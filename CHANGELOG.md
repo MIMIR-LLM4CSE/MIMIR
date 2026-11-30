@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.20.0] — 2026-11-30
+
 ### Added
 - **SWE-bench and SciCode as benchmarks.** `mimir.evals.benchmarks.swebench:SWEBench` (Lite,
   Verified, full) runs the agent on the repository at the issue's base commit and grades
