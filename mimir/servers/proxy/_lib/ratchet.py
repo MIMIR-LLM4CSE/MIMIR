@@ -5,7 +5,9 @@ ledger, and the measurement policy (replicates, margin). The session-level settl
 
 from __future__ import annotations
 
+import itertools
 import json
+import math
 import os
 from datetime import datetime, timezone
 
@@ -103,11 +105,14 @@ def _within_noise(new, old, goal: str, margin: float) -> bool:
 
 
 def objectives_verdict(feasible: bool, values: dict, best_values: dict | None,
-                       objectives: list[dict], margins: dict, neutral: bool = False) -> tuple[str | None, list, list]:
-    """The verdict against several objectives, with those bettered (past their margin, their
-    noise) and those worsened (past their tolerance). Better on some and worse on none accepts;
-    better on none rejects, a *neutral* refactor no worse on any kept; better on one and worse on
-    another is ``tradeoff``, which waits for a judgement. One objective judges as before.
+                       objectives: list[dict], margins: dict, neutral: bool = False,
+                       ranks: tuple[float | None, float | None] = (None, None),
+                       ) -> tuple[str | None, list, list]:
+    """The verdict against several objectives, with those bettered (past their margin) and
+    worsened (past their tolerance). Better on some and worse on none accepts; better on none
+    rejects, a *neutral* refactor no worse on any kept; better and worse is ``tradeoff``.
+    *ranks*, the rank test's chances for the primary's draws being better then worse, hold a
+    gain or a loss on the primary to ``RANK_ALPHA`` as well.
     """
     primary = objectives[0]["metric"]
     if not feasible:
@@ -124,15 +129,114 @@ def objectives_verdict(feasible: bool, values: dict, best_values: dict | None,
             continue
         margin = margins.get(name, 0.0)
         tolerance = objective.get("tolerance")
-        if is_improvement(value, base, goal, margin):
+        p_better, p_worse = ranks if objective is objectives[0] else (None, None)
+        if is_improvement(value, base, goal, margin) and (p_better is None or p_better <= RANK_ALPHA):
             better.append(name)
-        elif not _within_noise(value, base, goal, max(margin, tolerance if tolerance is not None else margin)):
+        elif (not _within_noise(value, base, goal, max(margin, tolerance if tolerance is not None else margin))
+              and (p_worse is None or p_worse <= RANK_ALPHA)):
             worse.append(name)
     if better and worse:
         return "tradeoff", better, worse
     if better:
         return "accept", better, worse
     return ("accept" if neutral and not worse else "reject"), better, worse
+
+
+# ── the draws of a timing ─────────────────────────────────────────────────────
+
+# A gain is kept only when the draws of the run rank below the best's with at most this
+# chance of arising from two runs of the same code.
+RANK_ALPHA = 0.05
+# Fewer draws than this a side, and the median alone decides, as before.
+RANK_MIN_DRAWS = 3
+# Past this many orderings the exact count gives way to the normal approximation.
+_EXACT_ORDERINGS = 200_000
+
+
+def _u_statistic(a: list[float], b: list[float]) -> float:
+    """How many pairs put *a* below *b*, a tie counting half."""
+    return sum(1.0 if x < y else 0.5 if x == y else 0.0 for x in a for y in b)
+
+
+def rank_test(a: list[float], b: list[float]) -> float | None:
+    """One-sided Mann–Whitney: the chance that draws of one code rank *a* this far below *b*.
+
+    A small value says *a* is lower (faster, for a time) than *b* beyond what their noise
+    gives. Exact over every ordering of the pooled draws while they are few, normal past
+    that. None with fewer than ``RANK_MIN_DRAWS`` a side.
+    """
+    a = [float(x) for x in a if isinstance(x, (int, float))]
+    b = [float(x) for x in b if isinstance(x, (int, float))]
+    n, m = len(a), len(b)
+    if n < RANK_MIN_DRAWS or m < RANK_MIN_DRAWS:
+        return None
+    observed = _u_statistic(a, b)
+    pooled = a + b
+    if math.comb(n + m, n) <= _EXACT_ORDERINGS:
+        total = hits = 0
+        for chosen in itertools.combinations(range(n + m), n):
+            picked = set(chosen)
+            u = _u_statistic([pooled[i] for i in chosen],
+                             [pooled[i] for i in range(n + m) if i not in picked])
+            total += 1
+            hits += u >= observed - 1e-9
+        return hits / total
+    ranks = _ranks(pooled)
+    ties = {}
+    for x in pooled:
+        ties[x] = ties.get(x, 0) + 1
+    correction = sum(t ** 3 - t for t in ties.values()) / ((n + m) * (n + m - 1))
+    sigma = math.sqrt(n * m / 12 * ((n + m + 1) - correction))
+    if not sigma:
+        return 1.0
+    u = n * m - (sum(ranks[:n]) - n * (n + 1) / 2)  # pairs with a below b
+    z = (u - n * m / 2 - 0.5) / sigma
+    return 0.5 * math.erfc(z / math.sqrt(2))
+
+
+def _ranks(values: list[float]) -> list[float]:
+    order = sorted(range(len(values)), key=lambda i: values[i])
+    ranks = [0.0] * len(values)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            ranks[order[k]] = (i + j) / 2 + 1
+        i = j + 1
+    return ranks
+
+
+def better_by_rank(new: list[float], old: list[float], goal: str) -> float | None:
+    """The rank test's chance that *new* beats *old* as noise would, for *goal*."""
+    return rank_test(new, old) if goal != "max" else rank_test(
+        [-x for x in new], [-x for x in old])
+
+
+def run_series(run_metrics: dict, primary_metric: str) -> list[float]:
+    """A run's draws of *primary_metric*, combined across its cases as its value is.
+
+    A run-level total sums the cases draw by draw, a best case gives its own, a metric
+    averaged over cases averages them draw by draw. [] when the cases did not keep the
+    same number of draws.
+    """
+    results = [r for r in run_metrics.get("results", []) if r.get("passed")]
+    series = [(r.get("metrics") or {}).get("primary_replicates") for r in results]
+    if not series or not all(isinstance(s, list) and s for s in series):
+        return []
+    if len({len(s) for s in series}) != 1:
+        return []
+    if primary_metric == "best_time_s":
+        best, _time = select_best_case([(r.get("case_id", ""), True,
+                                          (r.get("metrics") or {}).get("time_s"))
+                                         for r in results])
+        chosen = next((s for r, s in zip(results, series) if r.get("case_id") == best), None)
+        return [float(x) for x in chosen] if chosen else []
+    columns = list(zip(*series))
+    if primary_metric == "total_time_s":
+        return [float(sum(c)) for c in columns]
+    return [float(sum(c) / len(c)) for c in columns]
 
 
 # A loss this much worse than the best, or twice the margin if larger, is a regression:
@@ -236,7 +340,7 @@ def load_best(proxy_name: str) -> dict | None:
 def save_best(proxy_name: str, run_id: str, primary_value: float | None,
                tree_snapshot_id: str, wall_value: float | None = None,
                memory: dict | None = None, measured: float | None = None,
-               values: dict | None = None) -> str | None:
+               values: dict | None = None, replicates: list[float] | None = None) -> str | None:
     """Record *run_id* as best, pointing at the tree snapshot taken at its launch.
 
     One snapshot for the whole set, so a restore is a measured combination. *measured* is
@@ -251,6 +355,8 @@ def save_best(proxy_name: str, run_id: str, primary_value: float | None,
         **({"measured_value": measured} if measured is not None else {}),
         **(memory or {}),
         **({"values": values} if values else {}),
+        # The draws the value to beat was measured with: the next run is ranked against them.
+        **({"replicates": list(replicates)} if replicates else {}),
         "tree_snapshot": snapped,
         "updated_at":    datetime.now(timezone.utc).isoformat(),
     }
@@ -335,6 +441,16 @@ def effective_repeat(cfg: dict) -> int:
     if asked > 0:
         return asked
     return _AUTO_REPEAT if cfg.get("primary_metric", "time_s") in NOISY_METRICS else 1
+
+
+# A baseline whose draws spread past this share of their median is no reference: a quiet
+# laptop spreads a one-second run by 10 to 20 %.
+NOISE_CEILING = 0.5
+
+
+def noise_limit(cfg: dict) -> float:
+    """The widest spread a baseline may have: ``NOISE_CEILING``, or a margin set wider."""
+    return max(NOISE_CEILING, float(cfg.get("min_improvement", 0.0) or 0.0))
 
 
 def effective_min_improvement(cfg: dict) -> tuple[float, str]:

@@ -14,6 +14,8 @@ import socket
 import subprocess
 from collections.abc import Mapping
 
+from ..atomic import read_text
+
 
 # ── lscpu ─────────────────────────────────────────────────────────────────────
 
@@ -252,6 +254,71 @@ def _quiet(cmd: list[str], timeout: int = 8) -> str:
         return ""
 
 
+# ── clock settings ────────────────────────────────────────────────────────────
+
+_CPU_SYSFS = "/sys/devices/system/cpu"
+
+
+def _sysfs(path: str) -> str:
+    text = read_text(path, "") or ""
+    return text.strip()
+
+
+def _cpus() -> list[int]:
+    """The CPUs this process may run on: a job's allocation on a shared node."""
+    try:
+        return sorted(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        return list(range(os.cpu_count() or 1))
+
+
+def power_state(root: str = _CPU_SYSFS) -> dict:
+    """How the clock is set: governors, frequency bounds (kHz) and turbo, from sysfs.
+
+    {} where sysfs says nothing (a container, another OS). Two timings are comparable only
+    under the same settings: a governor or turbo switched between them moves the time as
+    much as an edit does.
+    """
+    governors, mins, maxs = set(), set(), set()
+    for cpu in _cpus():
+        base = os.path.join(root, f"cpu{cpu}", "cpufreq")
+        governor = _sysfs(os.path.join(base, "scaling_governor"))
+        if governor:
+            governors.add(governor)
+        for name, into in (("scaling_min_freq", mins), ("scaling_max_freq", maxs)):
+            value = _sysfs(os.path.join(base, name))
+            if value.isdigit():
+                into.add(int(value))
+    state: dict = {}
+    if governors:
+        state["governors"] = sorted(governors)
+    if mins:
+        state["min_khz"] = min(mins)
+    if maxs:
+        state["max_khz"] = max(maxs)
+    no_turbo = _sysfs(os.path.join(root, "intel_pstate", "no_turbo"))
+    boost = _sysfs(os.path.join(root, "cpufreq", "boost"))
+    if no_turbo in ("0", "1"):
+        state["turbo"] = no_turbo == "0"
+    elif boost in ("0", "1"):
+        state["turbo"] = boost == "1"
+    return state
+
+
+def frequency_sample(root: str = _CPU_SYSFS) -> float | None:
+    """The clock (kHz) of the fastest CPU this process may run on, or None.
+
+    The fastest is the one at work: the others idle at whatever the governor leaves them,
+    which says nothing about the run.
+    """
+    values = []
+    for cpu in _cpus():
+        value = _sysfs(os.path.join(root, f"cpu{cpu}", "cpufreq", "scaling_cur_freq"))
+        if value.isdigit():
+            values.append(int(value))
+    return float(max(values)) if values else None
+
+
 def local_machine() -> dict:
     """This machine's identity: host, context and signature. Cheap enough per run."""
     arch = platform.machine()
@@ -267,4 +334,5 @@ def local_machine() -> dict:
         "arch": arch,
         "cpu_model": cpu.get("model", ""),
         "machine_signature": machine_signature(arch, cpu, gpus),
+        "power": power_state(),
     }

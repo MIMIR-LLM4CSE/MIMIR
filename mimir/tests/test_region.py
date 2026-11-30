@@ -578,8 +578,10 @@ class SessionTests(_TmpStorageTest):
                                   output_format="npz", confirm=True)
         server_proxy.proxy_manage(op="suite_define", name="mb", cases=[{"case_id": "a", "proxy_name": "m"}],
                                   confirm=True)
+        # One draw a case: this is about what is measured, and a 25 ms region on a loaded
+        # machine can spread past what a baseline may.
         res = _eval(op="init", proxy_name="m", benchmark_name="mb", proxy_source_path=exe,
-                    optimize_paths=[tracked], primary_metric="time_s",
+                    optimize_paths=[tracked], primary_metric="time_s", repeat=1,
                     requirements=[{"metric": "time_s", "operator": "lt", "threshold": 100.0}], confirm=True)
         self.assertEqual(res.get("status"), "ok", res)
         real_which = shutil.which

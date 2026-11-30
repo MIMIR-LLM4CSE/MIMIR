@@ -637,12 +637,22 @@ hardware's bound (the spec's ``bound``, else the roofline of the proxy's flops a
 bytes_moved against its registered peaks); otherwise ``stalled`` first, asking for
 a review of what limits the code, and ``converged`` after one more streak.
 
+A timing is judged on its draws. With replicates on both sides, a gain counts only when
+the run's draws rank below the best's (a one-sided Mann–Whitney test, p at most 0.05) and
+the median clears ``min_improvement``; a loss the same way. Some runs are not judged at
+all, best, stall and baseline left as they are: ``incomparable`` (another machine, or the
+clock set otherwise: governor, turbo, frequency bounds), and ``noisy`` (a baseline whose
+draws spread past 50 % of their median). A case whose clock moved while its draws
+disagreed is judged, with a ``clock_warning``. The timed cases of a run, and a profile, wait for any other measure on the
+same machine to finish (``measure='queue'``, the default).
+
 Operations (set ``op``; all require confirm=True):
   init          -> start a session; snapshots the optimize_paths TREE as the
                    baseline (requires: proxy_name, benchmark_name,
                    requirements, proxy_source_path, optimize_paths)
   configure     -> patch the spec (or requirements), benchmark_name,
-                   python_executable, max_hours without re-snapshotting. Once the
+                   python_executable, max_hours, repeat, min_improvement and
+                   measure ('queue' | 'concurrent') without re-snapshotting. Once the
                    session is measured, a spec change gives spec.reason, kept in
                    its history; a best that no longer meets the constraints is
                    retired, the last kept run that does becoming the best
@@ -655,7 +665,9 @@ Operations (set ``op``; all require confirm=True):
                    Do not poll proxy_eval_status() around it. A run still going
                    after the wait budget detaches itself, and background=True
                    detaches up front: both hand it to a watcher that resumes you
-                   with the results — end your turn when told to.
+                   with the results — end your turn when told to. On a cluster's
+                   login node it is refused: proxy_cluster(op='eval') measures on a
+                   compute node; on_login=True measures here anyway.
   profile       -> build the tree as it stands and run one case under a profiler,
                    without measuring it: where the time goes, per workspace file
                    (`where_time_goes`). The baseline and every accepted run are
@@ -727,16 +739,17 @@ Parameters in detail:
     primary_metric: Scalar objective the ratchet improves (default 'time_s').
     primary_goal: 'min' or 'max' (default 'min').
     min_improvement: Relative margin a run must beat the incumbent by to count
-        as an improvement (default 0.02, i.e. 2%). A FLOOR, not the answer: once
-        the baseline has been measured more than once, the spread across its own
-        replicates is known and the larger of the two is used.
+        as an improvement (default 0.02, i.e. 2%). With draws on both sides the rank
+        test decides whether the gain is beyond the noise, and this is the gain asked
+        for; without, the baseline's own spread is used when larger.
     max_stall: Consecutive non-improving feasible runs before 'stalled' (far from the
         bound, or none known) or 'converged' (near it, or after one more streak).
     repeat: How many times each case is measured before its metrics are believed;
         the median is what the ratchet compares, never the best of them. 0
         (default) decides from the metric — 3 for a timing metric, 1 for one
         that is bit-reproducible against a sealed reference. Raise it on a busy
-        node, set 1 to opt out.
+        node or for a near miss the rank test refused (9 gives it the power three
+        lack), set 1 to opt out. From 5 draws the spread is their interquartile range.
     convergence: Optional {h_param, error_metric} to fit an observed order of
         accuracy across a sweep, exposed as the 'convergence_order' metric.
     background: For op='run', skip the wait and detach immediately, so a watcher
@@ -804,10 +817,12 @@ async def proxy_eval(
     max_hours: float = 0.0,
     primary_metric: str = "time_s",
     primary_goal: str = "min",
-    min_improvement: float = 0.02,
+    min_improvement: float | None = None,
     max_stall: int = 5,
     convergence: dict | None = None,
-    repeat: int = 0,
+    repeat: int | None = None,
+    measure: str = "",
+    on_login: bool = False,
     background: bool = False,
     axis: str = "",
     profile: bool = False,
@@ -831,8 +846,10 @@ async def proxy_eval(
                        proxy_name, benchmark_name, requirements or spec,
                        proxy_source_path, optimize_paths)
       configure        patch spec or requirements, benchmark_name, python_executable,
-                       max_hours; spec.reason once the session is measured
-      run              build, measure, answer with the verdict (axis: what it tries)
+                       max_hours, repeat, min_improvement, measure; spec.reason once
+                       the session is measured
+      run              build, measure, answer with the verdict (axis: what it tries);
+                       refused on a cluster's login node unless on_login
       profile          where the time goes in the tree as it stands (level, focus)
       stop             stop the active run
       reset            restore every optimize_paths file to the baseline
@@ -854,9 +871,13 @@ async def proxy_eval(
         primary_metric: Metric the ratchet improves (default 'time_s').
         primary_goal: 'min' or 'max' (default 'min').
         min_improvement: Relative margin a run must beat the best by (default 0.02; the
-            baseline's own spread when larger).
+            baseline's own spread when larger and no draws are ranked).
         max_stall: Non-improving feasible runs before 'stalled' or 'converged'.
-        repeat: Measurements per case, the median compared; 0 decides from the metric.
+        repeat: Measurements per case, their median and draws compared; 0 decides from
+            the metric.
+        measure: For 'configure': 'queue' (default: one timed measure at a time on this
+            machine) or 'concurrent'.
+        on_login: For 'run': measure on a cluster's login node anyway.
         convergence: {h_param, error_metric}: fits 'convergence_order' across a sweep.
         background: For 'run': detach at once; a watcher resumes you (end your turn).
         axis: For 'run': what this run tries, in a few words; kept in the ledger.
@@ -890,14 +911,16 @@ async def proxy_eval(
         return eval_session.init(proxy_name, benchmark_name, requirements or [],
                                  proxy_source_path, optimize_paths,
                                  python_executable, max_hours,
-                                 primary_metric, primary_goal, min_improvement,
-                                 max_stall, convergence, repeat, spec)
+                                 primary_metric, primary_goal,
+                                 0.02 if min_improvement is None else min_improvement,
+                                 max_stall, convergence, repeat or 0, spec)
     if op == "configure":
         return eval_session.configure(proxy_name, requirements, benchmark_name,
-                                      python_executable, max_hours, spec)
+                                      python_executable, max_hours, spec, repeat=repeat,
+                                      min_improvement=min_improvement, measure=measure)
     if op == "run":
         return await eval_runs.run_awaited(proxy_name, background=background,
-                                              axis=axis, profile=profile)
+                                           axis=axis, profile=profile, on_login=on_login)
     if op == "profile":
         return await eval_profile.profile_now(proxy_name, level=level, focus=focus)
     if op == "stop":

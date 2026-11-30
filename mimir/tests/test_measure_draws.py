@@ -1,0 +1,149 @@
+"""A timing gain is judged on its draws, under a clock that held still.
+
+The rank test, a run's draws across its cases, and the runs not judged: a baseline too
+noisy to be a reference, a clock set otherwise than for the baseline, a clock that moved
+under draws that disagree.
+"""
+from __future__ import annotations
+
+import json
+import os
+import statistics
+import unittest
+
+from mimir.servers.proxy._lib import ratchet, store
+from mimir.tests.test_proxy_opt_loop import _RatchetFixture
+
+_MACHINE = {"host": "h", "machine_signature": "sig", "power": {"governors": ["performance"]}}
+
+
+class RankTestTests(unittest.TestCase):
+    def test_draws_apart_rank_apart_and_mixed_draws_do_not(self) -> None:
+        self.assertAlmostEqual(ratchet.rank_test([1.0, 1.1, 1.05], [2.0, 2.1, 2.05]), 0.05)
+        self.assertGreater(ratchet.rank_test([1.0, 2.0, 3.0], [1.5, 2.5, 3.5]), 0.05)
+        self.assertIsNone(ratchet.rank_test([1.0, 2.0], [3.0, 4.0]))
+        # Larger samples go through the normal approximation and stay sound.
+        self.assertLess(ratchet.rank_test([1.0] * 30, [2.0] * 30), 1e-6)
+        # For a throughput, larger is better.
+        self.assertAlmostEqual(ratchet.better_by_rank([5.0, 5.1, 5.2], [3.0, 3.1, 3.2], "max"), 0.05)
+
+    def test_a_run_s_draws_follow_how_its_value_is_made(self) -> None:
+        run = {"results": [
+            {"case_id": "a", "passed": True, "metrics": {"time_s": 2.0, "primary_replicates": [1.0, 2.0, 3.0]}},
+            {"case_id": "b", "passed": True, "metrics": {"time_s": 1.0, "primary_replicates": [1.0, 1.0, 1.0]}},
+        ]}
+        self.assertEqual(ratchet.run_series(run, "total_time_s"), [2.0, 3.0, 4.0])
+        self.assertEqual(ratchet.run_series(run, "best_time_s"), [1.0, 1.0, 1.0])
+        self.assertEqual(ratchet.run_series(run, "time_s"), [1.0, 1.5, 2.0])
+
+
+class DrawsSettleTests(_RatchetFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        self._init(max_stall=9)
+
+    def _run(self, run_id: str, draws: list[float], machine: dict | None = None,
+             drift: float | None = None) -> dict:
+        self._write_source(run_id)
+        spread = (max(draws) - min(draws)) / statistics.median(draws)
+        extra = {"primary_replicates": draws, "primary_spread": spread,
+                 **({"freq_drift": drift} if drift is not None else {})}
+        run_dir = self._complete_run(run_id, all_passed=True, time_s=statistics.median(draws),
+                                     extra=extra)
+        with open(os.path.join(run_dir, "machine.json"), "w") as fh:
+            json.dump(machine or _MACHINE, fh)
+        return self._results()
+
+    def test_a_gain_is_kept_only_when_its_draws_rank_apart(self) -> None:
+        self.assertEqual(self._run("r0", [10.0, 10.2, 10.1])["verdict"], "accept")
+        self.assertEqual(ratchet.load_best("tiny")["replicates"], [10.0, 10.2, 10.1])
+        # The median clears the margin, but one draw sits among the best's.
+        mixed = self._run("r1", [9.0, 10.15, 9.2])
+        self.assertEqual(mixed["verdict"], "reject")
+        self.assertIn("did not rank apart", mixed["recommendation"])
+        self.assertIn("repeat=9", mixed["recommendation"])
+        clear = self._run("r2", [9.0, 9.1, 9.05])
+        self.assertEqual((clear["verdict"], clear["p_value"]), ("accept", 0.05))
+        self.assertEqual(ratchet.load_best("tiny")["run_id"], "r2")
+
+    def test_a_noisy_baseline_is_no_reference(self) -> None:
+        noisy = self._run("r0", [10.0, 22.0, 15.0])
+        self.assertEqual(noisy["verdict"], "noisy")
+        self.assertEqual(store.load_opt_config("tiny").get("baseline_run_id", ""), "")
+        self.assertIsNone(ratchet.load_best("tiny"))
+        self.assertIn("Quiet the machine", noisy["recommendation"])
+
+    def test_a_run_under_other_clock_settings_is_not_judged_and_a_moving_clock_is_said(self) -> None:
+        self._run("r0", [10.0, 10.2, 10.1])
+        other = dict(_MACHINE, power={"governors": ["powersave"]})
+        moved = self._run("r1", [8.0, 8.1, 8.05], machine=other)
+        self.assertEqual((moved["verdict"], moved["unjudged"]), ("incomparable", "clock settings"))
+        # A clock that moved under draws that disagree is said, and the draws still judge.
+        drifted = self._run("r2", [8.0, 8.4, 8.2], drift=0.2)
+        self.assertEqual(drifted["verdict"], "accept")
+        self.assertIn("the clock moved by 20%", drifted["clock_warning"])
+        # Under draws that agree it did no harm, and nothing is said.
+        steady = self._run("r3", [7.0, 7.01, 7.02], drift=0.5)
+        self.assertNotIn("clock_warning", steady)
+
+
+class MeasureQueueTests(unittest.TestCase):
+    """One timed measure at a time on a machine; a session may opt out."""
+
+    def setUp(self) -> None:
+        import tempfile
+        from unittest import mock
+        patcher = mock.patch.dict(os.environ, {"MIMIR_MEASURE_LOCK_DIR": tempfile.mkdtemp()})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_second_measure_waits_for_the_first_and_says_who_holds_it(self) -> None:
+        import threading
+        import time
+        from mimir.servers.proxy._lib import measure_queue
+        released = threading.Event()
+        seen: list = []
+        record: dict = {}
+
+        def second() -> None:
+            with measure_queue.measuring("/runs/r2", "queue", on_wait=seen.append) as r:
+                record.update(r)
+
+        with measure_queue.measuring("/runs/r1", "queue"):
+            waiter = threading.Thread(target=second)
+            waiter.start()
+            time.sleep(0.8)
+            self.assertTrue(waiter.is_alive(), "it did not wait")
+            released.set()
+        waiter.join(5)
+        self.assertEqual(seen[0]["run_dir"], "/runs/r1")
+        self.assertGreater(record["waited_s"], 0.0)
+        self.assertIsNone(measure_queue.holder())
+
+    def test_a_concurrent_session_times_without_waiting(self) -> None:
+        from mimir.servers.proxy._lib import measure_queue
+        with measure_queue.measuring("/runs/r1", "queue"):
+            with measure_queue.measuring("/runs/r2", "concurrent") as r:
+                self.assertEqual(r, {"mode": "concurrent", "waited_s": 0.0})
+
+
+class SessionSettingsTests(_RatchetFixture):
+    def test_configure_sets_the_draws_the_margin_and_the_queue(self) -> None:
+        from mimir.tests.support.proxy import _eval
+        self._init()
+        said = _eval(op="configure", confirm=True, repeat=9, min_improvement=0.05,
+                     measure="concurrent")
+        self.assertEqual(said.get("status"), "ok", said)
+        cfg = store.load_opt_config("tiny")
+        self.assertEqual((cfg["repeat"], cfg["min_improvement"], cfg["measure"]),
+                         (9, 0.05, "concurrent"))
+        self.assertEqual(_eval(op="configure", confirm=True, measure="sometimes")["status"], "error")
+
+    def test_a_run_on_a_login_node_is_refused_unless_asked(self) -> None:
+        from unittest import mock
+        from mimir.servers.proxy._ops import eval_runs
+        self._init()
+        with mock.patch.object(eval_runs, "execution_context", return_value={"context": "login"}):
+            refused = eval_runs.run("tiny")
+        self.assertEqual(refused["status"], "error")
+        self.assertIn("proxy_cluster(op='eval'", refused["hint"])

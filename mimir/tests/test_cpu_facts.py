@@ -216,3 +216,32 @@ class ProfileJsonTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClockSettingsTests(unittest.TestCase):
+    """How the clock is set, and how fast the busiest core runs, read off sysfs."""
+
+    def test_settings_and_clock_of_the_cores_this_process_may_use(self) -> None:
+        import os
+        import tempfile
+        from unittest import mock
+        from mimir.shared.cluster import cpu_facts
+        root = tempfile.mkdtemp()
+        for cpu, (gov, cur) in enumerate([("performance", "3000000"), ("performance", "4100000"),
+                                          ("powersave", "800000")]):
+            d = os.path.join(root, f"cpu{cpu}", "cpufreq")
+            os.makedirs(d)
+            for name, value in (("scaling_governor", gov), ("scaling_cur_freq", cur),
+                                ("scaling_min_freq", "400000"), ("scaling_max_freq", "4200000")):
+                with open(os.path.join(d, name), "w") as fh:
+                    fh.write(value + "\n")
+        os.makedirs(os.path.join(root, "intel_pstate"))
+        with open(os.path.join(root, "intel_pstate", "no_turbo"), "w") as fh:
+            fh.write("1\n")
+        # The job holds cpus 0 and 1: cpu 2, another job's, is not read.
+        with mock.patch.object(cpu_facts.os, "sched_getaffinity", return_value={0, 1}):
+            self.assertEqual(cpu_facts.power_state(root), {
+                "governors": ["performance"], "min_khz": 400000, "max_khz": 4200000,
+                "turbo": False})
+            self.assertEqual(cpu_facts.frequency_sample(root), 4100000.0)
+        self.assertEqual(cpu_facts.power_state(os.path.join(root, "missing")), {})

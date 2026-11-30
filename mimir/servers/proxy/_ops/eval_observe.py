@@ -239,6 +239,12 @@ def _bound_said(r: dict) -> str:
     return "No bound is known for this code on this machine."
 
 
+# A near miss refused by the rank test alone is drawn again with this many replicates,
+# when each draw is cheap enough for that to be worth it.
+_REDRAW_REPEAT = 9
+_REDRAW_MAX_S = 60.0
+
+
 def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
     """``(meaning, next_step)`` for the settled verdict: the loop's script."""
     verdict  = r["verdict"]
@@ -247,6 +253,24 @@ def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
     best_val = best.get("primary_value") if best else None
     pm, pv   = r["primary_metric"], r["primary_value"]
 
+    if verdict == "noisy":
+        return (
+            f"Not judged: {r.get('unjudged', 'the timing was too noisy')}. A {pm} measured "
+            "this way says more about the machine than about the code, so best, stall and "
+            "baseline are unchanged. Quiet the machine first (stop other work on it; ask the "
+            "user to fix the clock — performance governor, turbo off — if they can, giving them "
+            "the command), or raise the replicates (proxy_eval(op='configure', repeat=...)); "
+            "then measure again. If the noise cannot be lowered, set the margin to it "
+            "(configure min_improvement) so a gain has to clear it.",
+            "quiet the machine or raise repeat, then " + NEXT_RUN)
+    if verdict == "incomparable" and r.get("unjudged") == "clock settings":
+        ran, base = r["machine"]["run"].get("power"), r["machine"]["baseline"].get("power")
+        return (
+            f"Not compared: the clock was set otherwise than for the baseline (now {ran}, "
+            f"baseline {base}). A governor or turbo switched between two runs moves {pm} as "
+            "much as an edit does, so best and stall are unchanged. Put the settings back, or "
+            "if these are the ones to keep, proxy_eval(op='rebaseline') under them.",
+            "restore the clock settings and run again, or proxy_eval(op='rebaseline')")
     if verdict == "incomparable":
         ran, base = r["machine"]["run"], r["machine"]["baseline"]
         return (
@@ -298,6 +322,19 @@ def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
         if r.get("regressed") is not None:
             return (_diagnose(r["regressed"]),
                     "profile this tree down to the instructions, then " + NEXT_RESET_BEST)
+        if r.get("rank_refused"):
+            draws = r.get("primary_replicates") or []
+            cheap = draws and pm in ("time_s", "best_time_s", "total_time_s", "wall_time_s") and \
+                max(draws) < _REDRAW_MAX_S
+            again = (f" Three draws often lack the power to show a real gain: measure it once more "
+                     f"with {_REDRAW_REPEAT}, proxy_eval(op='configure', repeat={_REDRAW_REPEAT}), "
+                     "then proxy_eval(op='apply_run', run_id=<this run>) and run."
+                     if cheap and len(draws) < _REDRAW_REPEAT else "")
+            return (f"Requirements pass and the median of {pm} went the right way "
+                    f"({r['near_miss']:+.1%}), but its draws did not rank apart from the best's "
+                    f"(p={r.get('p_value')}), so the gain is not shown and it is not kept.{again}",
+                    (f"configure repeat={_REDRAW_REPEAT}, apply_run this run and " + NEXT_RUN)
+                    if again else NEXT_RESET_BEST + f", then edit '{proxy_source}' and {NEXT_RUN}")
         if r.get("near_miss") is not None:
             return (f"Requirements pass and {pm}={pv} went the right way ({r['near_miss']:+.1%}) but "
                     f"by less than the margin ({r.get('min_improvement', 0):.1%}), so it is not kept. It "
@@ -426,9 +463,11 @@ def results(proxy_name: str = "") -> dict:
         **({"where_time_goes": profiling.top(prof)} if prof else {}),
         **({"where_time_goes_best": profiling.top(best_prof)} if best_prof else {}),
         **{k: r[k] for k in ("values", "better", "worse", "broken", "regressed", "near_miss",
-                             "bound", "bound_basis", "bound_ratio") if r.get(k) is not None},
+                             "p_value", "unjudged", "bound", "bound_basis", "bound_ratio")
+           if r.get(k) is not None},
         **({"timing_warning": r["timing_warning"]} if r.get("timing_warning") else {}),
         **({"memory_warning": r["memory_warning"]} if r.get("memory_warning") else {}),
+        **({"clock_warning": r["clock_warning"]} if r.get("clock_warning") else {}),
         **({"harness_counted": counted} if counted else {}),
     }, next_step))
 

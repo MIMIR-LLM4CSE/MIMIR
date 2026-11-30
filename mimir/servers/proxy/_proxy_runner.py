@@ -12,6 +12,7 @@ import json
 import os
 import statistics
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -19,8 +20,9 @@ from typing import NoReturn
 
 from ._lib import build as build_mod
 from ._lib.build_files import read_report
-from ._lib import command, execute, metrics, proc_run, profiling, ratchet, spec, store, tree_snapshot
+from ._lib import command, execute, measure_queue, metrics, proc_run, profiling, ratchet, spec, store, tree_snapshot
 from ...shared.atomic import read_json
+from ...shared.cluster.cpu_facts import frequency_sample
 
 
 def _log(msg: str) -> None:
@@ -58,17 +60,38 @@ def _aggregate_replicates(replicates: list[dict]) -> dict:
     return out
 
 
+# From this many draws the spread is their interquartile range: two slow draws among
+# five or more no longer set it alone.
+_IQR_FROM = 5
+
+
+def _draws(replicates: list[dict], metric: str) -> list[float]:
+    """The values of *metric* the replicates measured, in their order."""
+    return [float(v) for v in (r.get(metric) for r in replicates)
+            if isinstance(v, (int, float)) and not isinstance(v, bool)]
+
+
 def _relative_spread(replicates: list[dict], metric: str) -> float | None:
-    """The full range of *metric* across replicates of the same code, as a fraction."""
-    values = [r.get(metric) for r in replicates]
-    numeric = [float(v) for v in values
-               if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    """How far draws of the same code lie apart, as a fraction of their median: the full
+    range, or the interquartile range from ``_IQR_FROM`` draws."""
+    numeric = _draws(replicates, metric)
     if len(numeric) < 2:
         return None
     mid = statistics.median(numeric)
     if not mid:
         return None
+    if len(numeric) >= _IQR_FROM:
+        q1, _q2, q3 = statistics.quantiles(numeric, n=4)
+        return abs(q3 - q1) / abs(mid)
     return abs(max(numeric) - min(numeric)) / abs(mid)
+
+
+def _clock_drift(samples: list[float]) -> float | None:
+    """How far the clock moved across the draws, as a fraction of its median; None unread."""
+    if len(samples) < 2:
+        return None
+    mid = statistics.median(samples)
+    return abs(max(samples) - min(samples)) / mid if mid else None
 
 
 def _fail(msg: str, code: int = 1) -> NoReturn:
@@ -139,6 +162,14 @@ def _build_phase(reg: dict, suite: dict, proxy_name: str, entry: dict, run_dir: 
     build_mod.write_report(run_dir, records)
     _write_phase(run_dir, "measure_start", "preparing measurements")
     return True
+
+
+def _queued(run_dir: str, held: dict | None) -> None:
+    """Say this run waits for another measure on this machine to end before timing."""
+    other = os.path.basename(str((held or {}).get("run_dir") or "")) or "another run"
+    _write_phase(run_dir, "queued", f"waiting for {other} to finish timing on this machine",
+                 holder=(held or {}).get("run_dir", ""))
+    _log(f"[proxy_runner] queued behind {other}")
 
 
 def _profile_only(cfg: dict, reg: dict, suite: dict, proxy_name: str, entry: dict,
@@ -234,6 +265,7 @@ class _Plan:
     primary_metric: str
     conv_h_param: str
     conv_err_key: str
+    measure: str = ""
 
     @classmethod
     def from_config(cls, cfg: dict, cases: list[dict]) -> _Plan:
@@ -249,6 +281,7 @@ class _Plan:
             primary_metric=cfg.get("primary_metric", "time_s"),
             conv_h_param=conv.get("h_param", ""),
             conv_err_key=conv.get("error_metric", "l2_rel"),
+            measure=cfg.get("measure") or "",
         )
 
     @property
@@ -286,16 +319,18 @@ class _Tally:
 
 def _measure_replicates(plan: _Plan, case: dict, case_entry: dict, idx: int,
                         overrides: dict, label: str, index: int,
-                        run_dir: str) -> tuple[str, dict, list[dict]]:
+                        run_dir: str) -> tuple[str, dict, list[dict], float | None]:
     """Run one sweep *repeat* times; stop at the first error. Returns the last case dir,
-    the last row and each replicate's metrics."""
+    the last row, each replicate's metrics and how far the clock moved across them."""
     case_id = case.get("case_id", "?")
     metric = ratchet.replicate_metric(plan.primary_metric)
     tag = f"opt_{plan.proxy_name}_{case_id}_{idx}"
     replicates: list[dict] = []
+    clock: list[float] = []
     run_case_dir: str = ""
     row: dict = {}
     for rep in range(plan.repeat):
+        sampler = _ClockSampler()
         if plan.repeat > 1:
             _write_phase(run_dir, "measure", f"{label} rep {rep + 1}/{plan.repeat}",
                          index=index, total=plan.planned,
@@ -313,12 +348,42 @@ def _measure_replicates(plan: _Plan, case: dict, case_entry: dict, idx: int,
         )
         if "error" in row:
             break
+        held = sampler.stop()
+        if held is not None:
+            clock.append(held)
         rep_metrics = read_json(os.path.join(run_case_dir, "metrics.json"), {}) or {}
         replicates.append(rep_metrics)
         if plan.repeat > 1:
             _log(f"[proxy_runner] case={case_id} sweep={idx} replicate={rep} "
                  f"{metric}={rep_metrics.get(metric)}")
-    return run_case_dir, row, replicates
+    return run_case_dir, row, replicates, _clock_drift(clock)
+
+
+class _ClockSampler:
+    """The clock the work ran at during one draw: the median of the fastest CPU's clock,
+    read every ``_CLOCK_PERIOD_S`` while the draw runs. None for a draw too short to read
+    or a machine whose sysfs says nothing."""
+
+    def __init__(self) -> None:
+        self._samples: list[float] = []
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._read, daemon=True)
+        self._thread.start()
+
+    def _read(self) -> None:
+        while not self._done.wait(_CLOCK_PERIOD_S):
+            value = frequency_sample()
+            if value is None:
+                return
+            self._samples.append(value)
+
+    def stop(self) -> float | None:
+        self._done.set()
+        self._thread.join(timeout=1.0)
+        return statistics.median(self._samples) if self._samples else None
+
+
+_CLOCK_PERIOD_S = 0.2
 
 
 def _measure_sweep(plan: _Plan, tally: _Tally, case: dict, case_entry: dict, idx: int,
@@ -331,7 +396,7 @@ def _measure_sweep(plan: _Plan, tally: _Tally, case: dict, case_entry: dict, idx
     _log(f"[proxy_runner] running case={case_id} sweep={idx} "
          f"overrides={overrides} repeat={plan.repeat}")
 
-    run_case_dir, row, replicates = _measure_replicates(
+    run_case_dir, row, replicates, drift = _measure_replicates(
         plan, case, case_entry, idx, overrides, label, tally.total, run_dir)
     if "error" in row:
         _log(f"[proxy_runner] case={case_id} sweep={idx} error={row['error']}")
@@ -344,9 +409,16 @@ def _measure_sweep(plan: _Plan, tally: _Tally, case: dict, case_entry: dict, idx
     # With replicates, the median of each metric, never the best: the minimum of
     # several draws measures how lucky the node was, not the code.
     case_metrics = _aggregate_replicates(replicates)
-    spread = _relative_spread(replicates, ratchet.replicate_metric(plan.primary_metric))
+    metric = ratchet.replicate_metric(plan.primary_metric)
+    spread = _relative_spread(replicates, metric)
     if spread is not None:
         case_metrics["primary_spread"] = spread
+    draws = _draws(replicates, metric)
+    if len(draws) > 1:
+        # Kept beside the median: the ratchet judges a gain on the draws, not on one number.
+        case_metrics["primary_replicates"] = draws
+    if drift is not None:
+        case_metrics["freq_drift"] = round(drift, 4)
 
     req_result = metrics.evaluate_requirements(case_metrics, plan.requirements_for(case))
     passed = req_result["passed"]
@@ -430,7 +502,6 @@ def _profile_phase(plan: _Plan, reg: dict, entry: dict, run_dir: str, tally: _Ta
     case_entry = reg.get(case.get("proxy_name", plan.proxy_name), entry)
     out_dir = os.path.dirname(profiling.profile_path(run_dir))
     try:
-        from ...shared import code_map
         os.makedirs(out_dir, exist_ok=True)
         argv = command.build_run_cmd(case_entry, out_dir, case.get("extra_params", ""), longest.get("sweep") or {})
         _write_phase(run_dir, "profile", f"profiling case {longest['case_id']} ({level})")
@@ -445,20 +516,32 @@ def _profile_phase(plan: _Plan, reg: dict, entry: dict, run_dir: str, tally: _Ta
         code, harness = _roles(plan.proxy_name, root)
         fingerprint = read_json(os.path.join(longest.get("run_dir") or "", proc_run.PROCESSES_FILE)) \
             if longest.get("run_dir") else None
-        result = profiling.profile(argv, out_dir, root, code_map.walk(root), timeout=timeout,
-                                   case=str(longest["case_id"]), level=level, focus=focus,
-                                   wall_s=float(wall) if wall else None,
-                                   peak_mb=longest["metrics"].get("peak_rss_mb"),
-                                   peak_gbytes_per_s=case_entry.get("peak_bandwidth_gbytes_per_s"),
-                                   code=code, harness=harness, fingerprint=fingerprint,
-                                   regions=bool(longest["metrics"].get("regions")),
-                                   region_s=_one_region_s(longest["metrics"]))
+        # A profile runs the code and loads the machine like a measure: it waits its turn.
+        with measure_queue.measuring(run_dir, plan.measure,
+                                     on_wait=lambda held: _queued(run_dir, held)):
+            result = _profile(argv, out_dir, root, timeout, longest, level, focus, case_entry,
+                              code, harness, fingerprint, wall)
         top = profiling.top(result, level=level)
         _log(f"[proxy_runner] profile tool={result.get('tool') or 'none'} "
              + (f"unavailable={top['unavailable']}" if "unavailable" in top
                 else " ".join(f"{f}={s:.0%}" for f, s in (top.get("files") or {}).items())))
     except Exception as exc:
         _log(f"[proxy_runner] WARNING: profile failed: {exc}")
+
+
+def _profile(argv: list[str], out_dir: str, root: str, timeout: float, longest: dict,
+             level: str, focus: str, case_entry: dict, code, harness, fingerprint,
+             wall) -> dict:
+    """Profile *longest*'s command once: ``profiling.profile`` with what the case measured."""
+    from ...shared import code_map
+    return profiling.profile(argv, out_dir, root, code_map.walk(root), timeout=timeout,
+                             case=str(longest["case_id"]), level=level, focus=focus,
+                             wall_s=float(wall) if wall else None,
+                             peak_mb=longest["metrics"].get("peak_rss_mb"),
+                             peak_gbytes_per_s=case_entry.get("peak_bandwidth_gbytes_per_s"),
+                             code=code, harness=harness, fingerprint=fingerprint,
+                             regions=bool(longest["metrics"].get("regions")),
+                             region_s=_one_region_s(longest["metrics"]))
 
 
 def _one_region_s(case: dict) -> float | None:
@@ -515,7 +598,9 @@ def main() -> None:
         _write_phase(run_dir, "measure_start", "preparing measurements")
 
     plan = _Plan.from_config(cfg, cases)
-    tally = _measure_suite(plan, reg, entry, run_dir)
+    with measure_queue.measuring(run_dir, cfg.get("measure") or "",
+                                 on_wait=lambda held: _queued(run_dir, held)) as queue_record:
+        tally = _measure_suite(plan, reg, entry, run_dir)
     convergence_order, run_level_passed = _run_level(plan, tally)
 
     _write_phase(run_dir, "settle", "settling")
@@ -544,6 +629,7 @@ def main() -> None:
         "build_s": build_report.get("total_duration_s", 0.0),
         **{k: max(v) for k, v in peaks.items() if v},
         "results": tally.results,
+        "measure": queue_record,
         "completed_at": datetime.now(timezone.utc).isoformat(),
     }
     _write_metrics(run_dir, output)

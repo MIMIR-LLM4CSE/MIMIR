@@ -15,6 +15,26 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **A timing gain is judged on its draws.** Each case keeps its replicates, and a gain
+  on the primary counts only when the run's draws rank below the best's (one-sided
+  Mann–Whitney, p ≤ 0.05) as well as clearing `min_improvement`: a few slow draws no
+  longer hide a real gain, and a lucky median no longer passes for one. A near miss the
+  test alone refused is advised to be drawn again with nine replicates.
+- **Clock settings are part of a timing.** A run under another governor, turbo or
+  frequency bounds than its baseline is `incomparable`; a case whose clock moved while
+  its draws disagreed comes with a `clock_warning`.
+- **One timed measure at a time on a machine.** Runs and profiles of every session
+  take turns (`queued` while they wait); `configure(measure='concurrent')` opts out.
+- **`configure` takes `repeat` and `min_improvement`.**
+
+### Changed
+- **A baseline too noisy to be a reference is not recorded** (`noisy`, its draws spread
+  past half their median); the reply says how to quiet the machine.
+- **From five replicates, a case's spread is its interquartile range.**
+- **`proxy_eval(op='run')` is refused on a cluster's login node**, pointing at
+  `proxy_cluster(op='eval')`; `on_login=True` measures there anyway.
+
 ## [1.22.0] — 2026-11-30
 
 ### Changed

@@ -93,6 +93,26 @@ reply says which kind of rejection it is, and the loop below says what each asks
    reproduce. Every run reports `min_improvement`, `margin_source` and `primary_spread`
    — if the spread is close to your gains, raise `repeat` before believing them.
 
+   **A gain is judged on its draws, not on its median alone.** Once the best and the run
+   both have their replicates, a gain counts only when the run's draws rank below the
+   best's (`p_value` at most 0.05, `margin_source: "rank test"`) as well as clearing
+   `min_improvement`: a few slow draws no longer widen the margin past a real gain, and a
+   lucky median no longer passes for one. Three draws a side is the least that can show
+   a gain; a near miss the test alone refused, whose draws each take under a minute, is
+   worth measuring once more with nine — `proxy_eval(op='configure', repeat=9)`, then
+   `apply_run` and run — before giving up on it.
+
+   **Quiet the machine before the first variant.** Read what the baseline measured — the
+   metric, its value and its spread — before you edit anything: a harness timing the wrong
+   region makes every later verdict meaningless. A baseline whose draws spread past half
+   their median is `noisy` and is not recorded; a run under another governor or turbo
+   setting is `incomparable`; a `clock_warning` says the clock moved under draws that
+   disagree. When that happens, stop other work on the machine and ask the user for
+   the command that fixes the clock (performance governor, turbo off) if they can run it;
+   timing with a profiler blocked (`perf_event_paranoid`) works too, but offer them the
+   command that unblocks it first. Timed runs on one machine take turns
+   (`measure='queue'`): a run waiting says `queued`.
+
    **Write the harness under `proxy_bench/harnesses/`.** Everything else the proxy owns
    already lives in `<workspace>/proxy_bench/` — the registry, the sealed references, the
    runs, the optimization state, the snapshot repository, and the harnesses

@@ -16,12 +16,16 @@ from .._lib.ratchet import (
     bound_ratio,
     effective_min_improvement,
     load_best,
+    better_by_rank,
     near_miss,
+    noise_limit,
     objectives_verdict,
     read_ledger,
     regression,
+    relative,
     rewrite_ledger,
     run_primary_value,
+    run_series,
     save_best,
 )
 from ....shared.atomic import write_json
@@ -204,22 +208,39 @@ def _ratchet_settle_locked(
     # or rejected on the hardware difference. An accuracy metric is reproducible
     # across machines, so it is never held back.
     machine = read_json(os.path.join(run_dir, "machine.json")) or {}
-    pinned = (cfg.get("machine") or {}).get("machine_signature", "")
-    if (primary_metric in NOISY_METRICS and pinned
-            and machine.get("machine_signature") not in ("", None, pinned)):
-        return _settle_incomparable(name, run_dir, cfg, outcome_path, machine, feasible,
-                                    primary_value, wall_value, primary_metric, goal,
-                                    max_stall, best)
+    unjudged = _why_unjudged(cfg, final_metrics, machine, primary_metric)
+    if unjudged is not None:
+        verdict, reason = unjudged
+        return _settle_unjudged(name, run_dir, cfg, outcome_path, verdict, reason, machine,
+                                feasible, primary_value, wall_value, primary_metric, goal,
+                                max_stall, best)
 
     # The first run that measured the metric is the baseline. A run without a value leaves
     # the launch gate closed: nothing could be compared to it. Its spread describes the
     # machine rather than the change, so it sets the noise floor every comparison uses.
     spread = run_primary_value(final_metrics, "primary_spread")
     is_baseline = not cfg.get("baseline_run_id") and primary_value is not None
+    if (is_baseline and isinstance(spread, (int, float)) and primary_metric in NOISY_METRICS
+            and spread > noise_limit(cfg)):
+        # A baseline this noisy is no reference: every later comparison would inherit it.
+        return _settle_unjudged(
+            name, run_dir, cfg, outcome_path, "noisy",
+            f"the baseline's draws spread over {spread:.0%} of their median, past the "
+            f"{noise_limit(cfg):.0%} a comparison can stand", machine, feasible,
+            primary_value, wall_value, primary_metric, goal, max_stall, best)
     if is_baseline and isinstance(spread, (int, float)):
         cfg["noise_floor"] = float(spread)
 
     min_improvement, margin_source = effective_min_improvement(cfg)
+    # With draws on both sides, the rank test says whether a gain is beyond the noise;
+    # the margin is then the gain asked for, not the baseline's widest spread.
+    draws = run_series(final_metrics, primary_metric) if primary_metric in NOISY_METRICS else []
+    best_draws = (best or {}).get("replicates") or []
+    p_better = better_by_rank(draws, best_draws, goal) if draws and best_draws else None
+    p_worse = better_by_rank(best_draws, draws, goal) if p_better is not None else None
+    if p_better is not None:
+        min_improvement = float(cfg.get("min_improvement", 0.0) or 0.0)
+        margin_source = "rank test"
     # A run tagged with a refactor request's axis is kept when it costs nothing measurable.
     neutral = is_refactor(_run_axis(run_dir))
     objectives = spec_lib.of(cfg)["objectives"]
@@ -230,7 +251,8 @@ def _ratchet_settle_locked(
     # The margin is the noise's: of the primary, and of any objective two runs of one code move.
     margins = {o["metric"]: (min_improvement if o is objectives[0] or metric_catalog.is_noisy(cfg, o["metric"])
                              else 0.0) for o in objectives}
-    verdict, better, worse = objectives_verdict(feasible, values, best_values, objectives, margins, neutral=neutral)
+    verdict, better, worse = objectives_verdict(feasible, values, best_values, objectives, margins,
+                                                neutral=neutral, ranks=(p_better, p_worse))
     kept_neutral = neutral and verdict == "accept" and best is not None and not better
 
     # A metric the spec already holds, as an objective or a constraint, is judged: no warning on it.
@@ -238,6 +260,7 @@ def _ratchet_settle_locked(
     measured = any((r.get("metrics") or {}).get("regions") for r in final_metrics.get("results") or [])
     timing_warning = (None if "wall_time_s" in covered
                       else _timing_warning(verdict, primary_metric, best, wall_value, measured))
+    clock_warning = _clock_warning(final_metrics)
     memory = {k: final_metrics[k] for k in MEMORY_KEYS if final_metrics.get(k) is not None}
     memory_warning = (None if covered & set(MEMORY_KEYS)
                       else _memory_warning(verdict, primary_metric, best, memory))
@@ -254,9 +277,14 @@ def _ratchet_settle_locked(
     # is a version to diagnose, a gain under the margin one to combine with others.
     best_val = best.get("primary_value") if best else None
     regressed = missed = None
+    rank_refused = False
     if verdict == "reject" and feasible:
         regressed = regression(primary_value, best_val, goal, min_improvement)
         missed = near_miss(primary_value, best_val, goal, min_improvement)
+        gain = relative(primary_value, best_val, goal)
+        if missed is None and p_better is not None and gain is not None and gain < 1:
+            # The median cleared the margin; the draws did not rank apart from the best's.
+            missed, rank_refused = round(gain - 1, 4), True
 
     stall = int(cfg.get("stall", 0))
     if verdict == "accept":
@@ -264,10 +292,11 @@ def _ratchet_settle_locked(
         # the reference, or neutral runs would let the time drift up a margin at a time.
         if kept_neutral:
             save_best(name, run_id, best_val, launch_tree, wall_value=best.get("wall_value"),
-                      memory=memory, measured=primary_value, values=best_values)
+                      memory=memory, measured=primary_value, values=best_values,
+                      replicates=best_draws)
         else:
             save_best(name, run_id, primary_value, launch_tree, wall_value=wall_value, memory=memory,
-                      values=values)
+                      values=values, replicates=draws)
         best  = load_best(name)
         stall = 0
         cfg["stall_reviewed"] = False
@@ -297,6 +326,7 @@ def _ratchet_settle_locked(
         **({"broken": broken} if broken else {}),
         **({"regressed": regressed} if regressed is not None else {}),
         **({"near_miss": missed} if missed is not None else {}),
+        **({"rank_refused": True} if rank_refused else {}),
         **bound_fields,
     }
 
@@ -315,6 +345,8 @@ def _ratchet_settle_locked(
         "stall":          stall,
         "primary_spread": spread,
         "min_improvement": min_improvement,
+        **({"primary_replicates": draws} if draws else {}),
+        **({"p_value": round(p_better, 4)} if p_better is not None else {}),
         "best_run_id":   best.get("run_id") if best else None,
         **({"neutral": True} if kept_neutral else {}),
         **judged,
@@ -323,6 +355,7 @@ def _ratchet_settle_locked(
         **memory,
         **({"timing_warning": timing_warning} if timing_warning else {}),
         **({"memory_warning": memory_warning} if memory_warning else {}),
+        **({"clock_warning": clock_warning} if clock_warning else {}),
     })
 
     outcome = {
@@ -346,10 +379,13 @@ def _ratchet_settle_locked(
         "min_improvement": min_improvement,
         "margin_source":   margin_source,
         "primary_spread":  spread,
+        **({"primary_replicates": draws} if draws else {}),
+        **({"p_value": round(p_better, 4)} if p_better is not None else {}),
         "noise_floor":     cfg.get("noise_floor"),
         "timing_warning": timing_warning,
         **memory,
         "memory_warning": memory_warning,
+        **({"clock_warning": clock_warning} if clock_warning else {}),
     }
     # Frozen to disk so a later results() replays this verdict instead of
     # recomputing one against a tree that has moved on since. Best-effort on
@@ -364,15 +400,56 @@ def _ratchet_settle_locked(
     return outcome
 
 
-def _settle_incomparable(
-    name: str, run_dir: str, cfg: dict, outcome_path: str, machine: dict,
-    feasible: bool, primary_value, wall_value, primary_metric: str, goal: str,
+# A clock that moved this much between the draws of a case, while the draws themselves
+# spread this much, is said: the noise comes partly from the machine.
+FREQ_DRIFT_LIMIT = 0.03
+
+
+def _why_unjudged(cfg: dict, final_metrics: dict, machine: dict,
+                  primary_metric: str) -> tuple[str, str] | None:
+    """``(verdict, reason)`` when this run's timing cannot be compared to the session's; else None.
+
+    A timing describes the machine as much as the code: the session is pinned to its
+    baseline's machine and clock settings. An accuracy metric is never held back.
+    """
+    if primary_metric not in NOISY_METRICS:
+        return None
+    pinned = cfg.get("machine") or {}
+    signature = pinned.get("machine_signature", "")
+    if signature and machine.get("machine_signature") not in ("", None, signature):
+        return "incomparable", "machine"
+    if pinned.get("power") and machine.get("power") and pinned["power"] != machine["power"]:
+        return "incomparable", "clock settings"
+    return None
+
+
+def _clock_warning(final_metrics: dict) -> str | None:
+    """What to say when the clock moved under a case's draws, which disagree; else None.
+
+    Said, not acted on: a governor at rest moves the clock all the time, and the rank test
+    already keeps a gain the noise made from being taken for one.
+    """
+    for r in final_metrics.get("results", []):
+        m = r.get("metrics") or {}
+        drift, spread = m.get("freq_drift"), m.get("primary_spread")
+        if (isinstance(drift, (int, float)) and drift > FREQ_DRIFT_LIMIT
+                and isinstance(spread, (int, float)) and spread > FREQ_DRIFT_LIMIT):
+            return (f"case {r.get('case_id', '?')}: the clock moved by {drift:.0%} while its "
+                    f"draws spread over {spread:.0%}. The machine's clock is part of this "
+                    "noise: a fixed governor (performance) and turbo off would narrow it.")
+    return None
+
+
+def _settle_unjudged(
+    name: str, run_dir: str, cfg: dict, outcome_path: str, verdict: str, reason: str,
+    machine: dict, feasible: bool, primary_value, wall_value, primary_metric: str, goal: str,
     max_stall: int, best: dict | None,
 ) -> dict:
-    """Freeze the outcome of a run taken on another machine than the baseline's.
+    """Freeze the outcome of a run whose timing cannot be judged (``incomparable``, ``noisy``).
 
-    Neither best nor stall moves: the number says nothing about the edit. The run is
-    still ledgered, so where it ran and what it measured stay on record.
+    Neither best, stall nor baseline moves: the number says nothing about the edit. The run
+    is still ledgered, so where it ran, what it measured and why it was not judged stay on
+    record.
     """
     pinned = cfg.get("machine") or {}
     run_id = os.path.basename(os.path.normpath(run_dir))
@@ -382,14 +459,14 @@ def _settle_incomparable(
         "launch_tree": (read_json(os.path.join(run_dir, "tree_at_launch.json"))
                         or {}).get("snapshot_id", ""),
         "feasible": feasible, "primary_value": primary_value, "wall_value": wall_value,
-        "verdict": "incomparable", "stall": int(cfg.get("stall", 0)),
+        "verdict": verdict, "unjudged": reason, "stall": int(cfg.get("stall", 0)),
         "machine": machine.get("host", ""),
         "best_run_id": best.get("run_id") if best else None,
     })
     outcome = {
         "baseline_run_id": cfg.get("baseline_run_id", ""),
         "feasible": feasible, "primary_value": primary_value, "wall_value": wall_value,
-        "verdict": "incomparable", "stall": int(cfg.get("stall", 0)),
+        "verdict": verdict, "unjudged": reason, "stall": int(cfg.get("stall", 0)),
         "max_stall": max_stall, "primary_metric": primary_metric, "goal": goal,
         "min_improvement": None, "margin_source": "", "primary_spread": None,
         "noise_floor": cfg.get("noise_floor"), "timing_warning": None,
@@ -434,6 +511,8 @@ def judge(proxy_name: str, run_id: str, decision: str, reason: str) -> dict:
             best = {"run_id": run_id, "primary_value": row.get("primary_value"), "wall_value": row.get("wall_value"),
                     **{k: row[k] for k in ("peak_rss_mb", "peak_rss_total_mb") if row.get(k) is not None},
                     "values": row.get("values") or {}, "tree_snapshot": row.get("launch_tree") or None,
+                    **({"replicates": row["primary_replicates"]}
+                       if row.get("primary_replicates") else {}),
                     "updated_at": datetime.now(timezone.utc).isoformat()}
             stall = 0
             row["best_after"] = best

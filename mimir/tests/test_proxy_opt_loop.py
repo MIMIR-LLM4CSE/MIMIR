@@ -71,7 +71,7 @@ class _RatchetFixture(_TmpStorageTest):
             json.dump({
                 "all_passed": all_passed,
                 "best_time_s": time_s if all_passed else None,
-                "results": [{"metrics": case_metrics}],
+                "results": [{"case_id": "a", "passed": all_passed, "metrics": case_metrics}],
             }, fh)
         # A summary line so the log-parsing path is exercised too.
         with open(procs.run_log_path(run_dir), "w") as fh:

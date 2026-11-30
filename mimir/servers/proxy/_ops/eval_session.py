@@ -14,6 +14,7 @@ from .._lib.procs import (
     run_state,
     opt_active_run_dir,
 )
+from .._lib.measure_queue import MEASURE_MODES
 from .._lib.ratchet import effective_repeat, load_best, read_ledger
 from ._eval_validate import (
     check_optimize_paths,
@@ -234,6 +235,10 @@ def configure(
     python_executable: str = "",
     max_hours: float = 0.0,
     spec: dict | None = None,
+    *,
+    repeat: int | None = None,
+    min_improvement: float | None = None,
+    measure: str = "",
 ) -> dict:
     cfg = load_opt_config(proxy_name)
     if not cfg:
@@ -273,6 +278,19 @@ def configure(
 
     if max_hours > 0:
         cfg["max_hours"] = max_hours
+
+    if repeat is not None:
+        if repeat < 0:
+            return err(f"repeat must be >= 0 (0 = decide from the metric), got {repeat}.")
+        cfg["repeat"] = int(repeat)
+    if min_improvement is not None:
+        if not 0 <= min_improvement < 1:
+            return err(f"min_improvement is a fraction in [0, 1), got {min_improvement}.")
+        cfg["min_improvement"] = float(min_improvement)
+    if measure:
+        if measure not in MEASURE_MODES:
+            return err(f"measure is one of {', '.join(MEASURE_MODES)}, got {measure!r}.")
+        cfg["measure"] = measure
 
     # Re-check reference-dependent requirements against the (possibly new)
     # suite and registration — same dead-end guard as init.

@@ -9,6 +9,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
+from ....shared.cluster.cpu_facts import execution_context
 from ....shared.launcher import launch_argv
 from . import with_next, err, ok
 from .._lib.procs import (
@@ -178,11 +179,20 @@ def prepare_run(
     return cfg, None, run_dir, notice
 
 
-def run(proxy_name: str = "", background: bool = False, axis: str = "", profile: bool = False) -> dict:
+def run(proxy_name: str = "", background: bool = False, axis: str = "", profile: bool = False,
+        on_login: bool = False) -> dict:
     """Launch an optimization run without waiting; *axis* names the idea it tries (ledger).
 
-    ``background=True`` attaches a ``background_job`` descriptor.
+    ``background=True`` attaches a ``background_job`` descriptor. On a cluster's login node
+    it is refused unless *on_login*: what it would time is a shared machine.
     """
+    if not on_login and execution_context().get("context") == "login":
+        return err(
+            "This is a cluster's login node: a run measured here times a machine other users "
+            "share, and not the one the code will run on.",
+            hint="Measure on a compute node: proxy_cluster(op='eval', ...) submits the run "
+                 "there. proxy_eval(op='run', on_login=True) measures here anyway, for a "
+                 "check that is not about speed.")
     cfg, error, run_dir, resume_notice = prepare_run(proxy_name, axis, profile)
     if error:
         return error
@@ -259,12 +269,14 @@ async def await_terminal_state(
 async def run_awaited(
     proxy_name: str = "", background: bool = False,
     wait_s: float = RUN_WAIT_BUDGET_S, axis: str = "", profile: bool = False,
+    on_login: bool = False,
 ) -> dict:
     """Launch a run and wait for its verdict (op='run'): the results inline.
 
     ``background=True``, or a run outlasting *wait_s*, detaches it to the client watcher.
     """
-    launched = run(proxy_name, background=background, axis=axis, profile=profile)
+    launched = run(proxy_name, background=background, axis=axis, profile=profile,
+                   on_login=on_login)
     if background or launched.get("status") != "ok":
         return launched
 
