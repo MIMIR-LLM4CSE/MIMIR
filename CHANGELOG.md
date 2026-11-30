@@ -23,6 +23,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`proxy_eval(op='profile', level='scaling')`**: the longest case timed at 1, 2, 4…
   threads up to the cores here, with speedup, efficiency, the Karp–Flatt fraction and
   Amdahl's serial fraction and the speedup it caps.
+- **`proxy_eval_status(op='efficiency')`**: what a session cost (its runs by verdict;
+  the time spent building, measuring and on the rest, idle stretches set apart) and the
+  gain its best holds over its baseline, per hour of work.
 - **`proxy_eval_status(op='patch', run_a=...)`**: the code a run changed, as unified
   diffs, against the run it was measured on (or `run_b`), on either snapshot backend.
 

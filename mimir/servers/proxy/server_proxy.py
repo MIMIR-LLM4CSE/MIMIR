@@ -32,6 +32,7 @@ from ._lib.execute import DEFAULT_MAX_OUTPUT_MB, REF_RUN_TIMEOUT
 from ._lib.procs import validate_slurm_args, validate_slurm_comment, validate_slurm_token
 from ...shared.cluster.script import validate_target
 from ._ops import (
+    efficiency,
     eval_observe,
     eval_profile,
     eval_runs,
@@ -214,7 +215,8 @@ _RUN_OUTCOME = {
     "measured_when": {"state": ["done"]},
 }
 
-_EVAL_STATUS_OPS = ("status", "results", "log", "runs", "diff", "patch", "config", "graph", "metrics")
+_EVAL_STATUS_OPS = ("status", "results", "log", "runs", "diff", "patch", "config", "graph", "metrics",
+                    "efficiency")
 
 
 # Polled while a run is going: only reading the results records its verdict.
@@ -246,6 +248,8 @@ def proxy_eval_status(
                  run_b default to the two newest)
       patch   -> the code run run_a changed, as unified diffs, against the run it
                  was measured on (or against run_b)
+      efficiency -> what the session cost (runs by verdict; time building, measuring
+                 and the rest, idle stretches apart) and the gain its best holds, per hour
       config  -> the current session configuration
       graph   -> every axis tried and what it measured, across all sessions:
                  which attempts came from the same incumbent (so are independent
@@ -282,6 +286,8 @@ def proxy_eval_status(
         return eval_observe.graph(proxy_name)
     if op == "metrics":
         return eval_observe.metrics_of(proxy_name)
+    if op == "efficiency":
+        return efficiency.report(proxy_name)
     return _unknown_op(op, _EVAL_STATUS_OPS)
 
 

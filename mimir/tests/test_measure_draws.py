@@ -209,3 +209,31 @@ class ScalingTests(unittest.TestCase):
         self.assertEqual([r["threads"] for r in found["counts"]], [1, 2, 4])
         self.assertGreater(found["counts"][-1]["speedup"], 1.5)
         self.assertIn("amdahl_serial_fraction", found)
+
+
+class EfficiencyTests(_RatchetFixture):
+    def test_what_a_session_cost_and_bought(self) -> None:
+        from mimir.servers.proxy import server_proxy
+        from mimir.shared.atomic import write_json
+        self._init()
+        stamps = [("r0", "2026-01-01T10:00:00+00:00", "2026-01-01T10:10:00+00:00", 10.0),
+                  ("r1", "2026-01-01T10:15:00+00:00", "2026-01-01T10:25:00+00:00", 8.0),
+                  # A night between two runs is set apart.
+                  ("r2", "2026-01-02T09:00:00+00:00", "2026-01-02T09:10:00+00:00", 9.0)]
+        for run_id, start, end, t in stamps:
+            self._write_source(run_id)
+            run_dir = self._complete_run(run_id, all_passed=True, time_s=t)
+            metrics = json.load(open(os.path.join(run_dir, "metrics.json")))
+            metrics.update(completed_at=end, build_s=300.0)
+            write_json(os.path.join(run_dir, "metrics.json"), metrics)
+            write_json(os.path.join(run_dir, "config.json"), {"started_at": start, "repeat": 1})
+            self._results()
+        said = server_proxy.proxy_eval_status(op="efficiency")
+        self.assertEqual(said["runs"], 3)
+        self.assertEqual(said["verdicts"], {"accept": 2, "reject": 1})
+        self.assertGreater(said["time_s"]["idle_set_apart"], 20 * 3600)
+        self.assertEqual(said["time_s"]["worked"], 35 * 60)
+        self.assertAlmostEqual(said["gain"]["relative"], 0.2)
+        self.assertAlmostEqual(said["gain"]["per_hour"], 0.2 / (35 / 60), places=3)
+        self.assertIn("Building took", said["note"])
+
