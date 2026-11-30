@@ -173,12 +173,15 @@ def thinking_can_disable(model: str) -> bool:
     return profile["mechanism"] != "effort" or bool(profile["toggle_param"])
 
 
-def enforcement_level(model: str) -> str:
+def enforcement_level(model: str, backend: str = "") -> str:
     """How much guidance *model* gets: "strict", "light" (the default) or "off".
 
-    Only the guidance nudges and the plan-mode explore phase depend on it (see
-    ``nudges.tiers``); safety and verification run at every level.
+    "off" for the Claude API, whatever name a proxy or an alias serves it under: each
+    nudge is a step more, billed. Only the guidance nudges and the plan-mode explore phase
+    depend on it (see ``nudges.tiers``); safety and verification run at every level.
     """
+    if (backend or LLM_BACKEND).strip().lower() in ("anthropic", "claude"):
+        return "off"
     level = profile_for_model(model).get("enforcement", "light")
     return level if level in ("strict", "light", "off") else "light"
 
@@ -188,4 +191,4 @@ def resolve_enforcement(agent: AgentSettings) -> str:
     level = agent.enforcement
     if level in ("strict", "light", "off"):
         return level
-    return enforcement_level(agent.model)
+    return enforcement_level(agent.model, agent.backend)

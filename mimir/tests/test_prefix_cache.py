@@ -14,7 +14,9 @@ import tempfile
 import types
 import unittest
 
-from mimir.client.prompt.system_prompt import build_system_content
+from mimir.client.prompt.system_prompt import (
+    CHECKLIST_NOTE_HEAD, build_system_content, checklist_note,
+)
 from mimir.client.guardrails.policy import toollist as pe
 from mimir.tests.support.golden_caps import build_declared_registry
 import mimir.client.query_engine.loop_base as loop_base_module
@@ -31,7 +33,6 @@ class _FakeAgent:
         self.builds += 1
         return build_system_content(
             active_mode=active_mode, tool_owner={}, sensitive_tools=set(),
-            todo_file=self.todo_fp,
         )
 
 
@@ -45,30 +46,56 @@ def _todo_file(test: unittest.TestCase, body: str) -> str:
 
 
 class ChecklistWithinTurnTests(unittest.TestCase):
-    """The checklist is rendered into messages[0] as the turn starts, and only then.
+    """The checklist is said in the conversation, never in the system message.
 
-    Within the turn a change comes back in the checklist tool's own reply, whose latest copy
-    is pinned, so the system message, and the prompt prefix with it, holds for every step.
+    Before the query when it changed since the conversation last said it; within the
+    turn a change comes back in the checklist tool's own reply, whose latest copy is
+    pinned. The system message, and the prompt prefix with it, holds across ticks.
     """
 
-    def _system(self, fp: str) -> str:
-        return build_system_content(
-            active_mode="agent", tool_owner={}, sensitive_tools=set(), todo_file=fp,
-        )
+    def test_the_system_message_is_the_same_either_side_of_a_tick(self):
+        fp = _todo_file(self, "- [ ] one\n- [ ] two\n")
+        kw = dict(active_mode="agent", tool_owner={}, sensitive_tools=set())
+        before = build_system_content(**kw)
+        with open(fp, "w", encoding="utf-8") as fh:
+            fh.write("- [x] one\n- [ ] two\n")
+        self.assertEqual(build_system_content(**kw), before)
 
-    def test_the_turn_starts_with_the_checklist_in_the_system_message(self):
-        out = self._system(_todo_file(self, "- [x] one\n- [ ] two\n"))
-        self.assertIn("Task checklist at the start of this turn (1 pending", out)
-        self.assertIn("[ ] two", out)
+    def test_the_note_is_said_once_then_again_when_it_changed(self):
+        from mimir.client.query_engine.turn import _say_checklist
+        fp = _todo_file(self, "- [x] one\n- [ ] two\n")
+        messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "go"}]
+        _say_checklist(messages, fp)
+        self.assertTrue(messages[1]["content"].startswith(CHECKLIST_NOTE_HEAD))
+        self.assertEqual(messages[-1]["content"], "go")
+        # The next turn, nothing changed: nothing said.
+        messages += [{"role": "assistant", "content": "ok"}, {"role": "user", "content": "next"}]
+        _say_checklist(messages, fp)
+        self.assertEqual(len(messages), 5)
+        # Ticked: said again, before the query.
+        with open(fp, "w", encoding="utf-8") as fh:
+            fh.write("- [x] one\n- [x] two\n")
+        _say_checklist(messages, fp)
+        self.assertIn("Finished", messages[-2]["content"])
+        # Cleared: said to be gone, once.
+        with open(fp, "w", encoding="utf-8") as fh:
+            fh.write("")
+        messages += [{"role": "assistant", "content": "ok"}, {"role": "user", "content": "x"}]
+        _say_checklist(messages, fp)
+        self.assertIn("None now", messages[-2]["content"])
+        messages += [{"role": "assistant", "content": "ok"}, {"role": "user", "content": "y"}]
+        _say_checklist(messages, fp)
+        self.assertEqual(messages[-2]["role"], "assistant")
 
-    def test_the_reply_renders_the_list_as_the_system_message_does(self):
+    def test_the_reply_renders_the_list_as_the_note_does(self):
         # One rendering, so the model reads the same lines in both places.
         from mimir.servers.agent_state import server_todo
         items = [{"index": 0, "text": "one", "done": True},
                  {"index": 1, "text": "two", "done": False}]
         reply = server_todo._checklist_reply(items, item=items[0])
         self.assertEqual(reply["pending"], 1)
-        self.assertIn(reply["checklist"], self._system(_todo_file(self, "- [x] one\n- [ ] two\n")))
+        self.assertIn(reply["checklist"],
+                      checklist_note(_todo_file(self, "- [x] one\n- [ ] two\n")))
 
     def _pin(self, ctx, call_id, reply, name="todo_update"):
         from mimir.client.query_engine import dispatch as dispatch_module
@@ -245,22 +272,6 @@ class JoinedSkillTests(unittest.TestCase):
     def test_a_tool_that_declares_none_brings_none(self):
         ctx = build_execution_context()
         self.assertEqual(self._join(self._agent(), ctx, name="read_file_lines"), self._OK)
-
-
-class PlanModeChecklistTests(unittest.TestCase):
-    """The plan-mode prompt carries no checklist section, so nothing to refresh there."""
-
-    def test_the_checklist_is_agent_mode_only(self):
-        d = tempfile.mkdtemp()
-        fp = os.path.join(d, "todo_list.md")
-        with open(fp, "w", encoding="utf-8") as fh:
-            fh.write("- [x] a step from the previous task\n")
-        self.addCleanup(lambda: (os.remove(fp), os.rmdir(d)))
-        kw = dict(tool_owner={}, sensitive_tools=set(), todo_file=fp)
-        self.assertIn("Task checklist", build_system_content(active_mode="agent", **kw))
-        # A second query asking for a plan must not be shown the finished checklist of
-        # the first one as the plan of record.
-        self.assertNotIn("Task checklist", build_system_content(active_mode="plan", **kw))
 
 
 class ToolListStabilityTest(unittest.TestCase):

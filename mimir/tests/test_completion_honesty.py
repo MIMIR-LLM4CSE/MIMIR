@@ -741,7 +741,7 @@ class WorkspaceRootIsNameableTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"SEARCH_ROOT": root}):
             return build_system_content(
                 active_mode="agent", tool_owner={}, sensitive_tools=set(),
-                memory_context_file="", todo_file="", plan_todos=None,
+                memory_context_file="",
             )
 
     def test_absolute_root_is_stated_explicitly(self):

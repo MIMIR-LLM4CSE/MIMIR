@@ -15,6 +15,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **The checklist no longer costs the prompt cache between turns.** It leaves the system
+  message, which every tick rewrote, along with everything a provider had cached after
+  it; it is said in the conversation before the user's message, only when it changed.
+  A finished checklist is said as finished, not as the plan for what follows.
+- **A plan proposed is not a plan owed.** A turn that writes a checklist, ticks nothing
+  and edits nothing may stop to ask; it was nudged to carry the plan out and its answer
+  reported the steps as incomplete.
+- **A call to Claude without thinking runs without it.** Omitting the parameter left Opus
+  5 and 5.5, Sonnet 5 and 5.5, Haiku 5.5 and Fable thinking at every step (a sub-agent's
+  included); each is now asked its own way (`disabled`, `between_tools`, or `low` effort
+  where thinking cannot be turned off).
+- **The Claude API gets no guidance nudges**, whatever name a proxy or an alias serves the
+  model under: each was a billed step more. Verification is unchanged.
+- **A tool result is one line of JSON**, and a diff is bounded (a line at 1,000
+  characters, the whole at 40,000): a data file written on one line no longer puts its
+  whole content into every later request.
+
 ## [1.21.0] — 2026-11-30
 
 ### Added

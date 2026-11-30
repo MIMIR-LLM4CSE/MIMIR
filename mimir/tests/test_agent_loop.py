@@ -177,6 +177,21 @@ class CommitmentTests(unittest.TestCase):
         from mimir.client.guardrails.workflow import turn_made_commitments
         self.assertFalse(turn_made_commitments(build_execution_context(code_mutation_started=False, declared_edit_set=set(), todo_written=False)))
 
+    def test_a_checklist_proposed_and_not_started_is_no_commitment(self):
+        # A turn may set out a plan and stop to ask; it is held to it once it starts.
+        from mimir.client.guardrails.workflow import turn_made_commitments
+        d = tempfile.mkdtemp()
+        fp = os.path.join(d, "todo_list.md")
+        self.addCleanup(lambda: (os.remove(fp), os.rmdir(d)))
+        with open(fp, "w", encoding="utf-8") as fh:
+            fh.write("- [ ] one\n- [ ] two\n")
+        proposed = build_execution_context(todo_written=True, todo_file_path=fp,
+                                           declared_edit_set=set(), code_mutation_started=False)
+        self.assertFalse(turn_made_commitments(proposed))
+        with open(fp, "w", encoding="utf-8") as fh:
+            fh.write("- [x] one\n- [ ] two\n")
+        self.assertTrue(turn_made_commitments(proposed))
+
     def test_declared_but_unwritten_files_are_unhonoured(self):
         from mimir.client.guardrails.workflow import unhonoured_commitments
         self.assertTrue(unhonoured_commitments(copy.deepcopy(self.ABANDONED)))
@@ -1332,7 +1347,7 @@ class ChecklistTickHoldsThePrefixTests(RunAgentQueryNonInteractiveTests):
 
         async def _system(**kwargs):
             return build_system_content(active_mode=kwargs.get("active_mode", "agent"),
-                                        tool_owner={}, sensitive_tools=set(), todo_file=todo_fp)
+                                        tool_owner={}, sensitive_tools=set())
         agent.build_system_content = _system
 
         ticks = iter(["- [x] one\n- [ ] two\n- [ ] three\n",
@@ -1365,11 +1380,13 @@ class ChecklistTickHoldsThePrefixTests(RunAgentQueryNonInteractiveTests):
         systems = [call["messages"][0]["content"] for call in backend.calls]
         self.assertEqual(len(systems), 4)
         self.assertEqual(len(set(systems)), 1)
-        self.assertIn("(3 pending", systems[0])
-
-        # The next turn starts from the list as the last one left it.
-        next_turn = asyncio.run(_system(active_mode="agent"))
-        self.assertIn("(0 pending", next_turn)
+        # The list as the turn started was said before the query, and only there.
+        notes = [m["content"] for m in backend.calls[0]["messages"]
+                 if m["role"] == "user" and m["content"].startswith("[Task checklist]")]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("3 of 3 steps pending", notes[0])
+        # The next turn's system message is the same: the ticks are said in the conversation.
+        self.assertEqual(asyncio.run(_system(active_mode="agent")), systems[0])
 
 
 class DrainSteerTests(unittest.TestCase):
@@ -1462,14 +1479,12 @@ class SteerInjectionInLoopTests(RunAgentQueryNonInteractiveTests):
         self.addCleanup(lambda: (os.remove(todo_fp), os.rmdir(d)))
         agent.todo_file = lambda: todo_fp
 
-        # The shared stub returns a constant; use the real builder so the checklist
-        # actually has to find its way into messages[0].
+        # The real builder, so the system message is the one a turn sends.
         from mimir.client.prompt.system_prompt import build_system_content
 
         async def _build(active_mode="agent", **kw):
             return build_system_content(
                 active_mode=active_mode, tool_owner={}, sensitive_tools=set(),
-                todo_file=todo_fp,
             )
 
         agent.build_system_content = _build
@@ -1503,8 +1518,11 @@ class SteerInjectionInLoopTests(RunAgentQueryNonInteractiveTests):
         tail = backend.calls[1]["messages"][-1]
         self.assertEqual(tail["role"], "user")
         self.assertEqual(tail["content"], "focus on the parser")
-        # And the checklist reached the model without taking that position.
-        self.assertIn("Task checklist", backend.calls[1]["messages"][0]["content"])
+        # And the checklist reached the model, before the query, without taking that position.
+        said = [m["content"] for m in backend.calls[1]["messages"]
+                if m["role"] == "user" and m["content"].startswith("[Task checklist]")]
+        self.assertEqual(len(said), 1)
+        self.assertIn("[ ] two", said[0])
 
 
 class EvidenceHandbackTests(RunAgentQueryNonInteractiveTests):

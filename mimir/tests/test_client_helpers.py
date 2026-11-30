@@ -2284,27 +2284,6 @@ class ClientHelperTests(unittest.TestCase):
                 self.assertIn("Workspace root (absolute):", content)
                 self.assertIn("Scratchpad", content)
 
-    def test_build_system_content_injects_checklist_in_agent_mode(self) -> None:
-        content = context_builder_module.build_system_content(
-            active_mode="agent",
-            tool_owner={},
-            sensitive_tools=set(),
-            plan_todos=["Read file", "Apply patch", "Run tests"],
-        )
-        self.assertIn("Task checklist", content)
-        self.assertIn("[ ] Read file", content)
-        self.assertIn("[ ] Apply patch", content)
-        self.assertIn("[ ] Run tests", content)
-
-    def test_build_system_content_no_checklist_in_plan_mode(self) -> None:
-        content = context_builder_module.build_system_content(
-            active_mode="plan",
-            tool_owner={},
-            sensitive_tools=set(),
-            plan_todos=["Read file", "Apply patch"],
-        )
-        self.assertNotIn("Task checklist", content)
-
     def test_build_system_content_plan_mode_requires_own_exploration(self) -> None:
         content = context_builder_module.build_system_content(
             active_mode="plan",
@@ -2322,12 +2301,11 @@ class ClientHelperTests(unittest.TestCase):
             active_mode="ask",
             tool_owner={"write_file": "fs"},
             sensitive_tools=set(),
-            plan_todos=["Read file", "Apply patch"],
         )
         self.assertIn("Current mode: ASK", content)
         self.assertIn("exploration tools", content)
         # No checklist (agent-only) and no planning tool catalog (plan-only).
-        self.assertNotIn("Task checklist", content)
+        self.assertNotIn("[Task checklist]", content)
         self.assertNotIn("Available tools by server", content)
         self.assertNotIn("Current mode: PLAN", content)
 
@@ -2396,44 +2374,6 @@ class ClientHelperTests(unittest.TestCase):
     def test_load_todo_items_returns_empty_for_missing_file(self) -> None:
         result = load_todo_items("/nonexistent/todo_list.md")
         self.assertEqual(result, [])
-
-    def test_build_system_content_injects_live_checklist_from_todo_file(self) -> None:
-        import tempfile, os
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
-            f.write("- [x] Read file\n- [ ] Apply patch\n")
-            tmp_path = f.name
-        try:
-            content = context_builder_module.build_system_content(
-                active_mode="agent",
-                tool_owner={},
-                sensitive_tools=set(),
-                todo_file=tmp_path,
-            )
-            self.assertIn("Task checklist", content)
-            self.assertIn("[x] Read file", content)
-            self.assertIn("[ ] Apply patch", content)
-            self.assertIn("1 pending", content)
-        finally:
-            os.unlink(tmp_path)
-
-    def test_build_system_content_live_checklist_takes_priority_over_plan_todos(self) -> None:
-        import tempfile, os
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
-            f.write("- [ ] live step\n")
-            tmp_path = f.name
-        try:
-            content = context_builder_module.build_system_content(
-                active_mode="agent",
-                tool_owner={},
-                sensitive_tools=set(),
-                todo_file=tmp_path,
-                plan_todos=["static step"],
-            )
-            self.assertIn("live step", content)
-            self.assertNotIn("static step", content)
-        finally:
-            os.unlink(tmp_path)
-
 
 class SubAgentRungTests(unittest.TestCase):
     """The sub-agent ladder, and the legacy name "parallel" a stored preference may still

@@ -15,6 +15,7 @@ from ..core.ports import AgentPort
 from ..core.settings import normalize_mode
 from ..protocol.event_sink import emit
 from ..protocol.messages import reconcile_tool_pairs
+from ..prompt.system_prompt import CHECKLIST_NOTE_HEAD, checklist_note
 from .agent_loop import AgentLoop
 from .deferral import KIND_CALLS, KIND_PLAN_DECISION, take_deferred_calls
 from .finalize import record_turn
@@ -74,6 +75,29 @@ def _emit_interrupted_state(execution_context: ExecutionContext) -> None:
         logger.debug("_emit_interrupted_state: a best-effort step failed and was skipped", exc_info=True)
 
 
+
+
+def _say_checklist(messages: list[dict], todo_file: str) -> None:
+    """Put the checklist before the query when it is not what the conversation last said.
+
+    Said in the conversation, not the system message: a tick there rewrote the whole
+    prompt each turn, and the provider's cache of everything after it. A note the history
+    passes took out is said again; a checklist cleared since is said to be gone.
+    """
+    note = checklist_note(todo_file)
+    last = next((m.get("content") for m in reversed(messages[:-1])
+                 if m.get("role") == "user" and isinstance(m.get("content"), str)
+                 and m["content"].startswith(CHECKLIST_NOTE_HEAD)), None)
+    if not note:
+        if last is None or last.endswith(_NO_CHECKLIST):
+            return
+        note = CHECKLIST_NOTE_HEAD + _NO_CHECKLIST
+    if note == last:
+        return
+    messages.insert(len(messages) - 1, {"role": "user", "content": note})
+
+
+_NO_CHECKLIST = " None now: the last one was cleared."
 
 
 async def run_agent_query(
@@ -146,6 +170,8 @@ async def run_agent_query(
         take_deferred_calls(messages, list(resume.get("call_ids") or []))
         if resume is not None and resume.get("kind") == KIND_CALLS else []
     )
+    if resume is None and active_mode == "agent":
+        _say_checklist(messages, agent.todo_file())
     agent.turn.opening_message = messages[-1] if messages else None
     # This turn owns the transcript slot from here on: an earlier turn's (or an earlier
     # session's) must never be read back as this one's, whatever way this one ends.

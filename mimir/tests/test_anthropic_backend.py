@@ -1,5 +1,6 @@
 """Tests for the Anthropic backend's request-shaping helpers (no network)."""
 
+import os
 import unittest
 
 import logging
@@ -200,3 +201,39 @@ class StopReasonTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThinkingOffTests(unittest.TestCase):
+    """A call asked without thinking runs without it, the way each model takes it."""
+
+    def _kwargs(self, model: str, effort: str = "max") -> dict:
+        from unittest import mock
+        from mimir.client.llm.anthropic_backend import AnthropicBackend
+        with mock.patch.dict(os.environ, {"MIMIR_ANTHROPIC_EFFORT": effort}):
+            return AnthropicBackend()._build_kwargs(
+                model, [{"role": "user", "content": "hi"}], [], False, {})
+
+    def test_each_model_is_asked_its_own_way(self) -> None:
+        opus55 = self._kwargs("claude-opus-5-5")
+        self.assertNotIn("thinking", opus55)            # disabled is refused there
+        self.assertEqual(opus55["output_config"], {"effort": "low"})
+        sonnet55 = self._kwargs("claude-sonnet-5-5")
+        self.assertEqual(sonnet55["thinking"], {"type": "between_tools"})
+        self.assertEqual(sonnet55["output_config"], {"effort": "high"})
+        haiku55 = self._kwargs("claude-haiku-5-5")
+        self.assertEqual(haiku55["thinking"], {"type": "disabled"})
+        self.assertEqual(haiku55["output_config"], {"effort": "high"})
+        self.assertEqual(self._kwargs("claude-fable-5-2")["output_config"], {"effort": "low"})
+        # A model that does not think unless asked is sent nothing, as before.
+        older = self._kwargs("claude-opus-4-8", effort="medium")
+        self.assertNotIn("thinking", older)
+        self.assertEqual(older["output_config"], {"effort": "medium"})
+
+    def test_a_call_with_thinking_keeps_the_effort_set(self) -> None:
+        from unittest import mock
+        from mimir.client.llm.anthropic_backend import AnthropicBackend
+        with mock.patch.dict(os.environ, {"MIMIR_ANTHROPIC_EFFORT": "xhigh"}):
+            kw = AnthropicBackend()._build_kwargs(
+                "claude-sonnet-5-5", [{"role": "user", "content": "hi"}], [], True, {})
+        self.assertEqual(kw["thinking"]["type"], "adaptive")
+        self.assertEqual(kw["output_config"], {"effort": "xhigh"})

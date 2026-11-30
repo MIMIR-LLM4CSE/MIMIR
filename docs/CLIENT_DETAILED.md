@@ -156,7 +156,9 @@ alias for `auto`. Sub-agents run at depth 0.
 
 Per-model and per-mode resolution, read from the matched vLLM profile.
 
-`enforcement_level(model)` → `strict` | `light` (**default**) | `off`. It governs **only**
+`enforcement_level(model, backend)` → `strict` | `light` (**default**) | `off`, and `off`
+on the Claude API (`anthropic` backend) whatever name it serves the model under, each
+nudge being a billed step more. It governs **only**
 the guidance nudge layer and the plan-mode explore phase — never the verification nudges,
 and never the approval, write or state guards. Which categories survive at each
 `(enforcement, mode)` is the `GUIDANCE_BY_LEVEL_MODE` table in `guardrails/nudges/tiers.py`;
@@ -525,14 +527,18 @@ model needs it to construct any in-workspace destination. It is there to be *joi
 reasoned about. No phrasing makes an inferred root reliable — a bare-name root reads like a
 subdirectory — so the prompt states the absolute path and infers nothing.
 
-**The live checklist, and where state may not sit.** `build_system_content` renders the
-checklist into `messages[0]` (agent mode only) as the turn starts, and only then. Within the
+**The live checklist, and where state may not sit.** The system message says how the
+checklist reaches the model and holds none of its state: in agent mode, the checklist is
+said in the conversation, as a note (`checklist_note`, starting `[Task checklist]`) put
+before the user's message by `query_engine.turn._say_checklist`, whenever it differs from
+the last note the conversation the model reads holds — a tick, a new list, a list cleared
+(said once as gone), or a note the history passes took out. A finished list is said as
+finished, not as the plan of record, so a new task is not steered back to it. Within the
 turn, the checklist tools reply with the whole list as it now stands (`CHECKLIST_STATE`,
-rendered by `shared/checklist` as the system prompt renders it), and
-`dispatch._pin_checklist` pins the latest such reply, releasing the one before. Rewriting
-`messages[0]` at each tick voided the prompt prefix for every step after it, a full cache
-miss per step ticked; within a turn only the model's own checklist tools write the file
-(a rewind or a conversation switch lands between turns), so the reply is a complete view.
+rendered by `shared/checklist` as the note renders it), and `dispatch._pin_checklist` pins
+the latest such reply, releasing the one before. In `messages[0]`, every tick rewrote the
+system message, and a provider's cache of everything after it: within a turn at each step
+ticked, and between turns at each turn that followed one.
 
 > **The invariant: a block of STATE never occupies the last position of the prompt.**
 
@@ -716,8 +722,10 @@ the loop sends live in `nudges/messages.py`.
   one predicate the policy engine consults to decline re-prompting. Thresholds in
   `config/limits.py`. See [POLICY.md](POLICY.md#if-approval-is-refused).
 - `turn_made_commitments(ctx)` / `unhonoured_commitments(ctx)` — did this turn commit to
-  producing something, and is some of it still undone? Three signals, all per-query: an edit
-  happened, a set of target files was declared, or a checklist was written. Not
+  producing something, and is some of it still undone? Three signals: an edit happened, a
+  set of target files was declared, or a checklist was written and a step of it ticked. A
+  checklist written and not started is a proposal: a turn may set out a plan and stop to
+  ask, without being held to carry it out. Not
   `code_mutation_started`, which would read a turn that declared eight files and wrote none
   as pure discovery — the exact case the completeness guards exist for.
 - `unchecked_checklist_items(ctx)` — the single reader of live checklist state outside the

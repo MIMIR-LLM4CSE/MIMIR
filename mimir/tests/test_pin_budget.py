@@ -13,7 +13,9 @@ from mimir.client.context.execution_context import (
     validate_execution_context,
 )
 from mimir.tests.support.context import build_execution_context
-from mimir.client.prompt.system_prompt import build_system_content
+from mimir.client.prompt.system_prompt import (
+    CHECKLIST_NOTE_HEAD, build_system_content, checklist_note,
+)
 
 
 class RecencySetTests(unittest.TestCase):
@@ -115,7 +117,9 @@ class SkillsIndexSectionTests(unittest.TestCase):
         self.assertEqual(self._prompt(), self._prompt())
 
 
-class ChecklistSectionTests(unittest.TestCase):
+class ChecklistNoteTests(unittest.TestCase):
+    """The checklist as it is said in the conversation: its three forms."""
+
     def _todo(self, body: str) -> str:
         tmp = tempfile.mkdtemp()
         path = os.path.join(tmp, "todo_list.md")
@@ -125,37 +129,26 @@ class ChecklistSectionTests(unittest.TestCase):
         self.addCleanup(os.remove, path)
         return path
 
-    def _prompt(self, body: str) -> str:
-        return build_system_content(
-            active_mode="agent", tool_owner={}, sensitive_tools=set(),
-            todo_file=self._todo(body),
-        )
-
-    def test_it_renders_the_checklist_with_the_pending_count(self) -> None:
-        out = self._prompt("- [x] read the solver\n- [ ] add the binding\n")
-        self.assertIn("Task checklist at the start of this turn (1 pending", out)
-        self.assertIn("[x] read the solver", out)
+    def test_a_checklist_under_way_is_the_plan_of_record(self) -> None:
+        out = checklist_note(self._todo("- [x] read the solver\n- [ ] add the binding\n"))
+        self.assertTrue(out.startswith(CHECKLIST_NOTE_HEAD))
+        self.assertIn("1 of 2 steps pending", out)
+        self.assertIn("plan of record", out)
         self.assertIn("[ ] add the binding", out)
 
-    def test_discovery_evidence_is_not_rendered(self) -> None:
-        # The paths are already in the transcript; repeating a bare list of them in the
-        # prompt is a pattern the model copies rather than uses.
-        out = self._prompt("- [ ] add the binding\n")
-        for absent in ("Files read", "Known existing paths",
-                       "Planned edit targets", "Files written"):
-            self.assertNotIn(absent, out)
+    def test_a_finished_checklist_is_no_plan_for_what_follows(self) -> None:
+        out = checklist_note(self._todo("- [x] a\n- [x] b\n"))
+        self.assertIn("Finished", out)
+        self.assertNotIn("plan of record", out)
 
-    def test_no_checklist_says_so_rather_than_rendering_one(self) -> None:
-        out = self._prompt("no items\n")
-        self.assertIn("No task checklist yet", out)
-        self.assertNotIn("Task checklist at the start", out)
+    def test_no_checklist_is_no_note(self) -> None:
+        self.assertEqual(checklist_note(self._todo("no items\n")), "")
+        self.assertEqual(checklist_note(""), "")
 
-    def test_rendering_is_stable_across_calls(self) -> None:
-        # Byte-stability is what lets the next turn's system message reuse the cached
-        # prefix when the checklist did not change.
-        path = self._todo("- [ ] a\n- [ ] b\n")
-        kw = dict(active_mode="agent", tool_owner={}, sensitive_tools=set(), todo_file=path)
-        self.assertEqual(build_system_content(**kw), build_system_content(**kw))
+    def test_the_system_message_holds_no_checklist_state(self) -> None:
+        out = build_system_content(active_mode="agent", tool_owner={}, sensitive_tools=set())
+        self.assertIn(CHECKLIST_NOTE_HEAD, out)
+        self.assertNotIn("pending", out)
 
 
 if __name__ == "__main__":

@@ -30,6 +30,7 @@ from ..context.execution_context import ExecutionContext
 from ..context.signals import SOURCE_FILE_EXTENSIONS
 from ..core.ports import ExecutorAgent
 from ...shared.protected_paths import PROXY_STORE_DIRNAME
+from ...shared.diff_text import bound_lines
 
 logger = logging.getLogger(__name__)
 
@@ -252,10 +253,10 @@ def _added_lines(probe: _Probe, relpath: str, was_clean: bool) -> list[str]:
 
 
 def _clip(lines: list[str], budget: int) -> list[str]:
-    """*lines* trimmed to *budget*, saying how many it dropped."""
+    """*lines* trimmed to *budget* and bounded for reading, saying how many it dropped."""
     if len(lines) <= budget:
-        return lines
-    return lines[:budget] + [f"  … {len(lines) - budget} more diff lines"]
+        return bound_lines(lines)
+    return bound_lines(lines[:budget]) + [f"  … {len(lines) - budget} more diff lines"]
 
 
 def _git_diff_text(probe: _Probe, relpath: str, budget: int) -> list[str]:

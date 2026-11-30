@@ -11,6 +11,8 @@ import bisect
 import difflib
 import re
 
+from ...shared.diff_text import bound_diff
+
 # Lines shown either side of a near-match when an anchor fails, so the excerpt can be
 # copied back into old_text without a further read.
 ANCHOR_SNIPPET_MARGIN = 3
@@ -44,7 +46,8 @@ def _ensure_final_newline_if_needed(text: str, newline: str) -> list[str]:
 
 
 def unified_diff(old_lines: list[str], new_lines: list[str], path: str) -> str:
-    return "".join(
+    """The edit's diff, bounded for reading (``shared.diff_text``)."""
+    return bound_diff("".join(
         difflib.unified_diff(
             old_lines,
             new_lines,
@@ -52,7 +55,7 @@ def unified_diff(old_lines: list[str], new_lines: list[str], path: str) -> str:
             tofile=path,
             lineterm="\n",
         )
-    )
+    ))
 
 
 def _changed_line_span(old_lines: list[str], new_lines: list[str]) -> tuple[int, int]:

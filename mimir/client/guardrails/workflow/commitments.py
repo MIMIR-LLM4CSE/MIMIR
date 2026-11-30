@@ -9,15 +9,17 @@ from ...context.execution_context import (
 
 
 def turn_made_commitments(execution_context: ContextView) -> bool:
-    """Did this turn commit to producing something: an edit, a declared target, a checklist?
-
-    All three are per-query fields, so no earlier turn's intent carries over.
+    """Did this turn commit to producing something: an edit, a declared target, a
+    checklist it started on? A checklist written, nothing ticked and nothing edited, is
+    a proposal: the turn may set out a plan and stop to ask.
     """
-    return bool(
-        execution_context.edits.code_mutation_started
-        or execution_context.edits.declared_edit_set
-        or execution_context.plan.todo_written
-    )
+    if (execution_context.edits.code_mutation_started
+            or execution_context.edits.declared_edit_set):
+        return True
+    if not execution_context.plan.todo_written:
+        return False
+    todo_fp = execution_context.plan.todo_file_path
+    return bool(todo_fp) and any(it.get("done") for it in load_todo_items(todo_fp))
 
 
 def unhonoured_commitments(execution_context: ContextView) -> bool:

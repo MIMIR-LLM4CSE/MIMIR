@@ -13,6 +13,7 @@ from typing import Any
 
 from .base import ChatTurn, LLMBackend, client_timeout, env_positive_int, tools_fingerprint
 from ...shared.tls import ca_bundle, ssl_context
+from .claude_models import thinking_off
 
 logger = logging.getLogger(__name__)
 
@@ -323,9 +324,14 @@ class AnthropicBackend(LLMBackend):
         anth_tools = _tools_to_anthropic(tools)
         if anth_tools:
             kwargs["tools"] = anth_tools
+        effort = _effort()
         if _thinking_enabled(thinking):
             kwargs["thinking"] = {"type": "adaptive", "display": "summarized"}
-        effort = _effort()
+        else:
+            # Left out, the field leaves most current models thinking at every step.
+            off, effort = thinking_off(model, effort)
+            if off is not None:
+                kwargs["thinking"] = off
         if effort is not None:
             kwargs["output_config"] = {"effort": effort}
         return kwargs

@@ -173,5 +173,5 @@ async def await_background_job(descriptor: dict, agent: JobsAgent, result_text: 
     note = f"\n\n[background:awaited] Run reached state '{waiter.event.get('state', '')}'."
     summary = waiter.event.get("summary")
     if summary:
-        note += f" Results:\n{json.dumps(summary, indent=2, default=str)}"
+        note += f" Results: {json.dumps(summary, ensure_ascii=False, default=str)}"
     return result_text + note

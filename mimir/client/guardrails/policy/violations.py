@@ -15,6 +15,7 @@ from ...context.execution_context import (
     unwritten_declared_files,
 )
 from ...core.ports import PolicyAgent
+from ...protocol.tool_result import payload_json
 
 
 logger = logging.getLogger(__name__)
@@ -248,4 +249,4 @@ def enrich_violation_payload(
         if nudges >= 2:
             payload.pop("missing_evidence", None)
 
-    return json.dumps(payload, indent=2, ensure_ascii=False)
+    return payload_json(payload)

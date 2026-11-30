@@ -839,39 +839,43 @@ def _memory_section(memory_context_file: str, global_memory_context_file: str) -
 
 
 
-def _checklist_section(todo_file: str, plan_todos: list[str] | None) -> str:
-    """The checklist as the turn starts in agent mode; the plan's static list when no todo server runs.
+# How the note that carries the checklist into the conversation starts: the turn reads
+# back the last one said by it (``query_engine.turn``).
+CHECKLIST_NOTE_HEAD = "[Task checklist]"
 
-    Rendered once per turn: within it, each checklist tool's reply carries the list as it
-    then stands, so the system message is never rewritten mid-turn (the prompt prefix holds).
+
+def _checklist_section() -> str:
+    """How the checklist reaches the model, in agent mode. Its state is no part of it.
+
+    The state changes at every tick; in the system message it rewrote the prompt every
+    turn, and with it everything a provider's cache held after it.
     """
-    if todo_file:
-        # Live state from the todo server — takes priority over the static plan_todos.
-        items = load_todo_items(todo_file)
-        if items:
-            pending = sum(1 for it in items if not it.get("done"))
-            return _section(
-                f"Task checklist at the start of this turn ({pending} pending — the current plan "
-                "of record for this task; within the turn, each reply of the checklist tools "
-                "carries the list as it then stands. Keep it in sync with what you actually do: "
-                "rewrite it when the approach changes, and do not consider a step already done "
-                "because memory suggests it was):\n"
-                + render_checklist(items)
-            )
-        else:
-            return _section(
-                "No task checklist yet at the start of this turn. For multi-step tasks, recording "
-                "the steps before starting work is recommended, then marking each one complete "
-                "as you go."
-            )
-    elif plan_todos:
-        # Fallback: static list from plan output (todo server not registered).
-        return _section(
-            "Task checklist (cross off each item as you complete it):\n"
-            + "\n".join(f"[ ] {step}" for step in plan_todos)
-        )
+    return _section(
+        f"The task checklist, when there is one, is said in the conversation in a note "
+        f"starting {CHECKLIST_NOTE_HEAD}, before the user's message, whenever it changed "
+        "since it was last said; within a turn, each reply of the checklist tools carries "
+        "it as it then stands. The latest of these is the checklist as it is. Keep it in "
+        "sync with what you actually do: rewrite it when the approach changes, start a new "
+        "one when a new task has several steps, and do not consider a step done because "
+        "memory suggests it was."
+    )
 
-    return ""
+
+def checklist_note(todo_file: str) -> str:
+    """The checklist as a note for the conversation: its steps, or that it is finished.
+
+    "" when there is no checklist. A finished one is said as finished: put as "the plan
+    of record", it steered the next, unrelated task back to it.
+    """
+    items = load_todo_items(todo_file) if todo_file else []
+    if not items:
+        return ""
+    pending = sum(1 for it in items if not it.get("done"))
+    if pending == 0:
+        return (f"{CHECKLIST_NOTE_HEAD} Finished: all {len(items)} steps are done. It is "
+                "not a plan for anything that follows.\n" + render_checklist(items))
+    return (f"{CHECKLIST_NOTE_HEAD} {pending} of {len(items)} steps pending; this is the "
+            "plan of record for the task it belongs to.\n" + render_checklist(items))
 
 
 def _plan_mode_section(tool_owner: dict[str, str], sensitive_tools: set[str],
@@ -947,8 +951,6 @@ def build_system_content(
     memory_context_file: str = "",
     # Defaults to "" like its sibling: existing callers pass only the workspace index.
     global_memory_context_file: str = "",
-    todo_file: str = "",
-    plan_todos: list[str] | None = None,
     context_file: str = "",
     thinking_depth: int = 0,
     delegation_available: bool = False,
@@ -963,7 +965,7 @@ def build_system_content(
         "plan": lambda: _plan_mode_section(tool_owner, sensitive_tools, tool_descriptions,
                                            delegation_available),
         "ask": lambda: _ask_mode_section(delegation_available),
-        "agent": lambda: _checklist_section(todo_file, plan_todos),
+        "agent": _checklist_section,
     }.get(active_mode, lambda: "")
     return (
         build_base_system_content(context_file)

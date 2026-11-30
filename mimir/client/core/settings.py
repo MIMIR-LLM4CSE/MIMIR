@@ -111,7 +111,7 @@ def _store_model(agent: Any, model: str) -> None:
     process it would change what another session's servers were told.
     """
     agent.model = model
-    agent.enforcement = enforcement_level(model)
+    agent.enforcement = enforcement_level(model, agent.backend)
     agent.temperature = load_temperature(model)
 
 

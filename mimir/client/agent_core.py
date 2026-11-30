@@ -154,7 +154,7 @@ class MimirAgent:
         # "off". Resolved once here from the model's vLLM profile — the model is
         # immutable for the agent's lifetime, so there is nothing to re-resolve per
         # turn. Overridable at runtime via set_enforcement / the /enforcement command.
-        self.enforcement: str = enforcement_level(model)
+        self.enforcement: str = enforcement_level(model, self.backend)
         # Sampling temperature the user chose for this model, or None for the model's
         # own (nothing sent). Persisted per model, so a sub-agent of the same model
         # starts from it too.
@@ -180,7 +180,6 @@ class MimirAgent:
         self.host = AgentHost(human=TerminalHuman())
         self.session_approved_scopes = self.approvals.approved_scopes
 
-        self.plan_todos: list[str] = []
         self.last_plan_query: str = ""
         # What one query leaves for the next in this session.
         self.carry = CarryContext()
@@ -345,16 +344,12 @@ class MimirAgent:
         global_memory_file = (
             os.path.join(GLOBAL_STATE_DIR, "memory", "MEMORY.md") if has_memory else ""
         )
-        todo_file = self.todo_file()
-
         return build_system_content(
             active_mode=active_mode,
             tool_owner=self.tool_owner,
             sensitive_tools=self.approvals.sensitive_tools,
             memory_context_file=memory_file,
             global_memory_context_file=global_memory_file,
-            todo_file=todo_file,
-            plan_todos=self.plan_todos,
             thinking_depth=self.thinking_depth,
             session_id=self.session_id,
             delegation_available=bool(names_with_cap(DELEGATE, self.tool_caps)),

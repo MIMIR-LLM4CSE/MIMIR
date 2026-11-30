@@ -19,28 +19,34 @@ _TEXT_BLOCK_KEYS = ("content", "stdout", "stderr")
 _MANIFEST_KEY = "text_blocks"
 
 
+def payload_json(payload: Any) -> str:
+    """*payload* as the model reads it: one line of JSON. Indentation was 15 to 40 % of a
+    result's characters, paid again at every step that reads it back."""
+    return json.dumps(payload, ensure_ascii=False)
+
+
 def _block_marker(name: str) -> str:
     return f"--- {name} ---"
 
 
 def _render_payload(payload: Any) -> str:
-    """Pretty-print *payload*, with program text moved out of the JSON into blocks.
+    """Render *payload* as one line of JSON, with program text moved out into blocks.
 
     Escaped text cannot be copied as an anchor. A manifest of ``{name: length}`` lets
     :func:`parse_tool_payload` put the blocks back exactly.
     """
     if not isinstance(payload, dict):
-        return json.dumps(payload, indent=2, ensure_ascii=False)
+        return payload_json(payload)
     blocks = {
         key: payload[key] for key in _TEXT_BLOCK_KEYS
         if isinstance(payload.get(key), str) and payload[key]
     }
     if not blocks:
-        return json.dumps(payload, indent=2, ensure_ascii=False)
+        return payload_json(payload)
 
     envelope = {k: v for k, v in payload.items() if k not in blocks}
     envelope[_MANIFEST_KEY] = {name: len(text) for name, text in blocks.items()}
-    rendered = json.dumps(envelope, indent=2, ensure_ascii=False)
+    rendered = payload_json(envelope)
     for name, text in blocks.items():
         rendered += f"\n\n{_block_marker(name)}\n{text}"
     return rendered
@@ -69,7 +75,7 @@ def truncate_text(text: str, limit: int = 20000) -> str:
 
 def json_error_payload(message: str, hint: str = "", **extra: Any) -> str:
     """An error answer as the model reads it, with *message* kept verbatim."""
-    return json.dumps(err(message, hint, tidy=False, **extra), indent=2, ensure_ascii=False)
+    return payload_json(err(message, hint, tidy=False, **extra))
 
 
 def parse_tool_payload(result_text: str) -> dict[str, Any] | None:
