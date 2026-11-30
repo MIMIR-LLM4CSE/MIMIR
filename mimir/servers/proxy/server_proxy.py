@@ -177,7 +177,8 @@ def proxy_runs(
         proxy_name: For 'list': restrict to one proxy's runs.
         run_id: Run ID (e.g. 'my_proxy/20250101T120000Z') or absolute path.
             Required for 'status' and 'logs'.
-        run_a, run_b: For 'diff': run IDs or absolute paths.
+        run_a, run_b: For 'diff': run IDs or absolute paths. For 'patch': the run, and
+            optionally the run to compare it with.
         reference_name: Reference dataset name for 'compare'/'aggregate'.
         tail: For 'logs': number of lines from the end (default 100).
         run_ids: For 'aggregate': list of run IDs or absolute paths.
@@ -213,7 +214,7 @@ _RUN_OUTCOME = {
     "measured_when": {"state": ["done"]},
 }
 
-_EVAL_STATUS_OPS = ("status", "results", "log", "runs", "diff", "config", "graph", "metrics")
+_EVAL_STATUS_OPS = ("status", "results", "log", "runs", "diff", "patch", "config", "graph", "metrics")
 
 
 # Polled while a run is going: only reading the results records its verdict.
@@ -243,6 +244,8 @@ def proxy_eval_status(
       runs    -> all optimization runs for the session, newest first
       diff    -> config + metric diff between two optimization runs (run_a/
                  run_b default to the two newest)
+      patch   -> the code run run_a changed, as unified diffs, against the run it
+                 was measured on (or against run_b)
       config  -> the current session configuration
       graph   -> every axis tried and what it measured, across all sessions:
                  which attempts came from the same incumbent (so are independent
@@ -269,6 +272,8 @@ def proxy_eval_status(
         return eval_observe.runs_list(proxy_name)
     if op == "diff":
         return eval_observe.runs_diff(run_a, run_b, proxy_name)
+    if op == "patch":
+        return _missing_args(op, run_a=run_a) or eval_observe.run_patch(run_a, run_b, proxy_name)
     if op == "config":
         return eval_observe.config_get(proxy_name)
     if op == "graph":

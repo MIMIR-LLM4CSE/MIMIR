@@ -10,6 +10,7 @@ whose content differs: a fresh mtime tells the build system to recompile.
 from __future__ import annotations
 
 import hashlib
+import difflib
 import os
 import shutil
 import subprocess
@@ -276,6 +277,24 @@ def diff(git_dir: str, work_tree: str, a: str, b: str) -> str:
     if not (a and b) or not git_available():
         return ""
     return _git_diff(git_dir, work_tree, a, b)
+
+
+def patch(git_dir: str, work_tree: str, a: str, b: str) -> str:
+    """The unified diff from snapshot *a* to snapshot *b*, on either backend; "" unread."""
+    if not (a and b):
+        return ""
+    if git_available():
+        r = _git(git_dir, work_tree, "diff", a, b)
+        if r.returncode == 0:
+            return r.stdout
+    before, after = read_all(git_dir, work_tree, a), read_all(git_dir, work_tree, b)
+    out: list[str] = []
+    for rel in sorted(set(before) | set(after)):
+        out.extend(difflib.unified_diff(
+            (before.get(rel) or "").splitlines(keepends=True),
+            (after.get(rel) or "").splitlines(keepends=True),
+            fromfile=f"a/{rel}", tofile=f"b/{rel}"))
+    return "".join(out)
 
 
 def apply_patch(git_dir: str, work_tree: str, paths: list[str], a: str, b: str) -> tuple[list[str], str]:

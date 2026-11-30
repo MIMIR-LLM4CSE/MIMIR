@@ -201,6 +201,7 @@ def _ratchet_settle_locked(
     wall_value    = run_primary_value(final_metrics, "wall_time_s")
     run_id        = os.path.basename(os.path.normpath(run_dir))
     best          = load_best(name)
+    best_before   = best.get("run_id") if best else None
 
     # A timing describes the machine as much as the code. The session is pinned to the
     # machine its baseline ran on, and a run elsewhere is not compared at all: judged
@@ -348,6 +349,8 @@ def _ratchet_settle_locked(
         "min_improvement": min_improvement,
         **({"primary_replicates": draws} if draws else {}),
         **({"p_value": round(p_better, 4)} if p_better is not None else {}),
+        # The best this run was judged against, before its verdict moved it.
+        "incumbent_run_id": best_before,
         "best_run_id":   best.get("run_id") if best else None,
         **({"neutral": True} if kept_neutral else {}),
         **judged,

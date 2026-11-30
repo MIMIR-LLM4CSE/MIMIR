@@ -16,7 +16,9 @@ from .._lib.procs import (
     opt_active_run_dir,
 )
 from .._lib.measure_queue import MEASURE_MODES
-from .._lib.ratchet import append_ledger, effective_repeat, load_best, read_ledger, save_best
+from .._lib.ratchet import (
+    append_ledger, effective_repeat, incumbent_tree, load_best, read_ledger, save_best,
+)
 from ._eval_validate import (
     check_optimize_paths,
     check_reference_requirements,
@@ -476,13 +478,12 @@ def apply_run(run_id: str, proxy_name: str = "") -> dict:
     if not cfg:
         return err("No optimization session found.", hint="Call proxy_eval(op='init', ...) first.")
     name = cfg.get("proxy_name", "")
-    rows = {r.get("run_id"): r for r in read_ledger(name)}
-    row = rows.get(run_id)
+    ledger = read_ledger(name)
+    row = next((r for r in ledger if r.get("run_id") == run_id), None)
     if row is None or not row.get("launch_tree"):
         return err(f"No settled run {run_id} with a launch tree in {name}.",
                    hint="proxy_eval_status(op='runs') lists them; axes_tried.near_misses names the ones to combine.")
-    parent = rows.get(row.get("best_run_id") or "")
-    base = (parent or {}).get("launch_tree") or ("" if parent else cfg.get("baseline_id", ""))
+    base = incumbent_tree(cfg, ledger, row)
     if not base:
         return err(f"The tree {run_id} was measured against is not on record.")
     paths = list(cfg.get("optimize_paths") or [])

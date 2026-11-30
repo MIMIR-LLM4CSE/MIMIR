@@ -15,6 +15,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **`proxy_eval_status(op='patch', run_a=...)`**: the code a run changed, as unified
+  diffs, against the run it was measured on (or `run_b`), on either snapshot backend.
+
+### Fixed
+- **`apply_run` of an accepted run applies its edit.** It took the run's own tree as the
+  one it was measured against, and applied nothing. Each ledger row now records the best
+  it was judged against (`incumbent_run_id`).
+
 ## [1.23.0] — 2026-11-30
 
 ### Added

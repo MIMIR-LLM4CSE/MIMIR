@@ -571,6 +571,44 @@ def runs_diff(run_a: str = "", run_b: str = "", proxy_name: str = "") -> dict:
                          "proxy_eval(op='results') for the ratchet view across all runs."))
 
 
+# A patch longer than this is cut: it is read, not applied (apply_run applies).
+PATCH_MAX_CHARS = 200_000
+
+
+def run_patch(run_id: str, against: str = "", proxy_name: str = "") -> dict:
+    """The code run *run_id* changed, as unified diffs: against the run it was measured on,
+    or against run *against*. Read from the trees snapshotted at their launches."""
+    from .._lib.ratchet import incumbent_tree
+    from .._lib.store import opt_git_dir, workspace_root
+    from .._lib import tree_snapshot
+    cfg = load_opt_config(proxy_name)
+    if not cfg:
+        return err("No optimization session found.")
+    ledger = read_ledger(cfg.get("proxy_name", ""))
+    by_id = {r.get("run_id"): r for r in ledger}
+    row = by_id.get(run_id)
+    if row is None or not row.get("launch_tree"):
+        return err(f"No settled run {run_id} with a launch tree.",
+                   hint="proxy_eval_status(op='runs') lists the runs.")
+    if against:
+        base = (by_id.get(against) or {}).get("launch_tree") or ""
+        if not base:
+            return err(f"No settled run {against} with a launch tree.")
+    else:
+        base = incumbent_tree(cfg, ledger, row)
+        if not base:
+            return err(f"The tree {run_id} was measured against is not on record.")
+    text = tree_snapshot.patch(opt_git_dir(), workspace_root(), base, row["launch_tree"])
+    cut = len(text) > PATCH_MAX_CHARS
+    return ok({
+        "run_id": run_id, "against": against or row.get("incumbent_run_id") or "baseline",
+        "axis": row.get("axis", ""), "verdict": row.get("verdict"),
+        "patch": text[:PATCH_MAX_CHARS] + ("\n… (cut)" if cut else ""),
+        **({"truncated": True} if cut else {}),
+        **({"note": "No change between the two trees."} if not text.strip() else {}),
+    })
+
+
 def metrics_of(proxy_name: str = "") -> dict:
     """The catalogue as this session can use it, its spec, and how the spec changed."""
     from .._lib import metric_catalog, spec as spec_lib

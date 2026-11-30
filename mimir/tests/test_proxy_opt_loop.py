@@ -250,6 +250,31 @@ class RatchetLoopTests(_RatchetFixture):
         with open(self.optimized) as fh:
             self.assertEqual(fh.read(), "Y = 2\nVERSION = 'A'\nX = 1\n")
 
+    def test_a_run_s_patch_and_an_accepted_run_applied_again(self) -> None:
+        from mimir.servers.proxy import server_proxy
+        self._init(max_stall=5)
+        self._write_source("A")
+        self._complete_run("20240101T000000Z", all_passed=True, time_s=10.0)
+        self._results()
+        with open(self.optimized, "w") as fh:
+            fh.write("VERSION = 'B'\nFAST = True\n")
+        self._complete_run("20240101T000100Z", all_passed=True, time_s=8.0)
+        self.assertEqual(self._results()["verdict"], "accept")
+        # What it changed, against the best it was measured on.
+        patch = server_proxy.proxy_eval_status(op="patch", run_a="20240101T000100Z")
+        self.assertEqual(patch["against"], "20240101T000000Z")
+        self.assertIn("+FAST = True", patch["patch"])
+        same = server_proxy.proxy_eval_status(op="patch", run_a="20240101T000100Z",
+                                               run_b="20240101T000100Z")
+        self.assertIn("No change", same["note"])
+        # An accepted run's edit is its own change, not nothing: back on the tree it was
+        # measured against, applying it gives its code again.
+        self._write_source("A")
+        said = _eval(op="apply_run", run_id="20240101T000100Z", confirm=True)
+        self.assertEqual(said.get("status"), "ok", said)
+        with open(self.optimized) as fh:
+            self.assertIn("FAST = True", fh.read())
+
     def test_results_are_idempotent_across_polls(self) -> None:
         """Polling results() repeatedly must not move best/stall twice."""
         self._init(max_stall=5)

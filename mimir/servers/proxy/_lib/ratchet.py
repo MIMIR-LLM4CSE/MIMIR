@@ -410,6 +410,26 @@ def read_ledger(proxy_name: str) -> list[dict]:
     return rows
 
 
+def incumbent_tree(cfg: dict, rows: list[dict], row: dict) -> str:
+    """The tree *row*'s run was measured against: its incumbent's launch tree, else the
+    baseline's. "" when it is not on record.
+
+    A row says its incumbent (``incumbent_run_id``); an older one only the best after it
+    settled, which for an accepted run is itself, so the row before it says it then.
+    """
+    by_id = {r.get("run_id"): r for r in rows}
+    incumbent = row.get("incumbent_run_id")
+    if "incumbent_run_id" not in row:
+        incumbent = row.get("best_run_id")
+        if incumbent == row.get("run_id"):
+            at = next((i for i, r in enumerate(rows) if r is row or r.get("run_id") == row.get("run_id")), 0)
+            incumbent = next((r.get("best_run_id") for r in reversed(rows[:at])
+                              if r.get("best_run_id")), None)
+    if incumbent:
+        return (by_id.get(incumbent) or {}).get("launch_tree") or ""
+    return cfg.get("baseline_id", "")
+
+
 def baseline_value(cfg: dict, rows: list[dict]):
     """The session's baseline metric, read off its ledger *rows*; None until it is measured."""
     run_id = cfg.get("baseline_run_id")
