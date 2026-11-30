@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.24.0] — 2026-11-30
+
 ### Added
 - **A machine's peaks are measured where none are registered.** The memory bandwidth
   (a STREAM triad on every core, else a NumPy copy) and the double-precision compute (a
