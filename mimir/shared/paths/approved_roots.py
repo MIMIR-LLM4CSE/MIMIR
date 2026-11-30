@@ -8,7 +8,7 @@ session, since consent is given per conversation. A missing or corrupt file allo
 import json
 import os
 
-from .state_paths import session_state_dir
+from ..paths.state import session_state_dir
 
 _APPROVED_FILE = "approved_paths.json"
 

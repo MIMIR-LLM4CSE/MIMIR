@@ -186,7 +186,7 @@ def _record_machine(run_dir: str) -> None:
     """Write ``machine.json`` from the machine running this, so the ratchet compares
     timings taken on the same kind of machine. Never fatal."""
     try:
-        from ...shared.cpu_facts import local_machine
+        from ...shared.cluster.cpu_facts import local_machine
         machine = local_machine()
         with open(os.path.join(run_dir, "machine.json"), "w") as fh:
             json.dump(machine, fh, indent=2)

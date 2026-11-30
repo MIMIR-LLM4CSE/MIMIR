@@ -177,8 +177,8 @@ readers:
 
 | Reader | Modules |
 |---|---|
-| **The client and the servers**: the contract between them, and what both run | `state_paths` (the on-disk layout), `checklist` (the task checklist's file, read and written by both ends, and its one rendering), `exec_seals` (the files a server seals for a conversation, which the guardrails refuse to run directly), `jobs` (the run contract), `run_channel` (the divert channel), `capabilities` (the vocabulary a server declares with), `responses` (the shape of a tool answer), `shell_paths`, `trusted_read_roots`, `extension_paths`, `skill_file`, `launcher`, `atomic`, `processes`, `embed`, `code_map` (a workspace's code read as a map, and the arguments a `CODE_MAP` tool answers it whole to), `user_question` (how long a question to the user stays open) |
-| **The servers only**: what two domains or more share | `cluster_site`, `schedulers`, `job_script`, `shell_activity`, `cpu_facts`, `build_progress`, `approved_roots`, `module_env`, `clock` |
+| **The client and the servers**: the contract between them, and what both run | `paths/state` (the on-disk layout), `checklist` (the task checklist's file, read and written by both ends, and its one rendering), `exec_seals` (the files a server seals for a conversation, which the guardrails refuse to run directly), `jobs` (the run contract), `run_channel` (the divert channel), `capabilities` (the vocabulary a server declares with), `responses` (the shape of a tool answer), `shell/` (how a command line is read: `vocabulary`, `quoting`, `syntax`, `operands`), `paths/trusted_read_roots`, `paths/extensions`, `paths/protected`, `tls`, `locks`, `diff_text`, `skill_file`, `launcher`, `atomic`, `processes`, `embed`, `code_map` (a workspace's code read as a map, and the arguments a `CODE_MAP` tool answers it whole to), `user_question` (how long a question to the user stays open) |
+| **The servers only**: what two domains or more share | `cluster/` (`site`, `schedulers`, `script`, `cpu_facts`, `module_env`), `shell_activity`, `build_progress`, `paths/approved_roots`, `clock` |
 
 ## The servers
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import unittest
 
-from mimir.shared import cluster_site
+from mimir.shared.cluster import site as cluster_site
 
 
 def local_slurm(case: unittest.TestCase, present: bool = True) -> None:

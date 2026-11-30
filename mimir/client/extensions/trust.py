@@ -15,7 +15,7 @@ import threading
 from typing import Callable
 
 from ...shared.atomic import read_json, write_json
-from ...shared.state_paths import ensure_private_dir
+from ...shared.paths.state import ensure_private_dir
 from ..config.paths import GLOBAL_STATE_DIR
 
 logger = logging.getLogger(__name__)

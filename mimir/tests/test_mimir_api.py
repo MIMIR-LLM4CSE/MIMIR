@@ -20,7 +20,7 @@ from mimir.client.config import paths as k
 from mimir.client.config.servers import SERVERS                   
 from mimir.client.tools import capabilities as caps             
 from mimir.client.extensions import resolve_skills_dir            
-from mimir.shared import extension_paths                 
+from mimir.shared.paths import extensions as extension_paths
 from mimir.tests.support.modules import spec_for
 
 

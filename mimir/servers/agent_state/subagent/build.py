@@ -20,7 +20,7 @@ from .brief import CONTINUE_BRIEF, COPY_BRIEF, EXPLORE_BRIEF, SLURM_BRIEF, SLURM
 from .outcome import final_state, human_budget, repo_relative
 from .watcher import ChildWatcher
 from .worktree import WORKTREE_BASE_SHARED, finish_worktree
-from ....shared.approved_roots import approved_roots
+from ....shared.paths.approved_roots import approved_roots
 from ....shared.atomic import write_json
 
 
@@ -42,7 +42,7 @@ def _write_record(session: str, record: dict) -> None:
     if not session:
         return
     try:
-        from ....shared.state_paths import session_dir
+        from ....shared.paths.state import session_dir
         write_json(os.path.join(session_dir(session), "subagent.json"), record,
                    ensure_ascii=False, indent=2)
     except Exception as exc:
@@ -62,7 +62,7 @@ def _carry_todo(previous: str, session: str) -> None:
     if not previous:
         return
     try:
-        from ....shared.state_paths import TODO_FILENAME, session_dir
+        from ....shared.paths.state import TODO_FILENAME, session_dir
         source = os.path.join(session_dir(previous), TODO_FILENAME)
         target = os.path.join(session_dir(session), TODO_FILENAME)
         if os.path.isfile(source) and not os.path.exists(target):
@@ -76,7 +76,7 @@ def new_sub_session() -> str:
     """A session of this child's own: ``<parent>/subagents/sub-xxxxxxxx`` (directories only)."""
     child = f"sub-{uuid.uuid4().hex[:8]}"
     try:
-        from ....shared.state_paths import active_session_id
+        from ....shared.paths.state import active_session_id
         parent = active_session_id()
     except Exception:
         parent = ""

@@ -16,7 +16,7 @@ from mcp.server.fastmcp import FastMCP
 from ...shared.atomic import write_text
 from ...shared.capabilities import tool_caps, MAIN_ONLY, PLAN_BLOCKED, RECOVERABLE
 from ...shared.responses import err, ok
-from ...shared.state_paths import global_state_dir, state_dir
+from ...shared.paths.state import global_state_dir, state_dir
 from .text_tools import yaml_scalar, yaml_unquote
 from ...shared import embed as _embed
 from ...shared.clock import utc_minute

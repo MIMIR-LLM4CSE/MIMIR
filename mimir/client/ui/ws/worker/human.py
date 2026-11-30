@@ -17,7 +17,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from .....shared.protected_paths import boundary_tag
+from .....shared.paths.protected import boundary_tag
 from ....protocol import human_pause
 from ....tools.capabilities import (
     IRREVERSIBLE,

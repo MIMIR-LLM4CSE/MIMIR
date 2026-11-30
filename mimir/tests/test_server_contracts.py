@@ -23,7 +23,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 # anywhere else — so the file would check one build while importing another. Anchored at
 # this file, it is always the tree this test belongs to.
 
-from mimir.shared import shell_paths as _shell_paths 
+from mimir.shared.shell import vocabulary as _shell_vocabulary
 from mimir.tests.support.modules import spec_for
 
 
@@ -1302,7 +1302,7 @@ class BashServerTests(unittest.TestCase):
         # reply to a *shell* call must not name something to "call" either — that
         # reads as another shell command to try.
         cwd = bash_validation.WORKSPACE_ROOT
-        for name in sorted(_shell_paths.DENIED_COMMANDS):
+        for name in sorted(_shell_vocabulary.DENIED_COMMANDS):
             payload = bash_validation.validate_command(f"{name} x", cwd)
             self.assertEqual(payload["status"], "error", name)
             self.assertIn(name, payload["error"], name)
@@ -1447,7 +1447,8 @@ class BashServerTests(unittest.TestCase):
         # command nobody classified from escaping it. The exemptions are the words
         # that open nothing: `tr`'s arguments are character sets, and the metadata
         # no-ops (`echo`, `which`, `pwd`, `df`) take words, not paths.
-        from mimir.shared.shell_paths import PATH_INSENSITIVE_COMMANDS, takes_path_operands
+        from mimir.shared.shell.operands import takes_path_operands
+        from mimir.shared.shell.vocabulary import PATH_INSENSITIVE_COMMANDS
         self.assertEqual(
             PATH_INSENSITIVE_COMMANDS,
             {"tr", "echo", "which", "pwd", "df", "basename", "dirname",
@@ -1560,7 +1561,7 @@ class BashServerTests(unittest.TestCase):
         # program path must appear there or only one side would see it — which is
         # exactly how it ended up unprompted by the client and unapprovable.
         import os
-        from mimir.shared.shell_paths import segment_path_operands
+        from mimir.shared.shell.operands import segment_path_operands
         cwd = bash_validation.WORKSPACE_ROOT
         self.assertIn("/opt/tools/run.sh",
                       segment_path_operands(["/opt/tools/run.sh"], cwd))
@@ -1654,7 +1655,8 @@ class BashServerTests(unittest.TestCase):
         """
         from mimir.client.guardrails import observations as obs
         from mimir.client.tools.bash_classify import READONLY_KINDS, classify_bash_command
-        from mimir.shared.shell_paths import (
+        from mimir.shared.shell.operands import WRITE_VALUE_FLAGS_BY_CMD
+        from mimir.shared.shell.vocabulary import (
             DENIED_COMMANDS,
             ENV_MANAGER_COMMANDS,
             EXEC_COMMANDS,
@@ -1663,7 +1665,6 @@ class BashServerTests(unittest.TestCase):
             READ_COMMANDS,
             SEARCH_COMMANDS,
             WRITE_COMMANDS,
-            WRITE_VALUE_FLAGS_BY_CMD,
         )
 
         categories = {
@@ -1689,7 +1690,7 @@ class BashServerTests(unittest.TestCase):
         }
         for name, group in groups.items():
             self.assertEqual(sorted(group & set(DENIED_COMMANDS)), [],
-                             f"shell_paths.{name} names commands the bash server "
+                             f"shell.vocabulary.{name} names commands the bash server "
                              f"refuses to run")
         # The category a command is filed under must agree with how a call to it is
         # actually gated: the side-effect-free categories are exactly the plan-safe ones.
@@ -1735,7 +1736,7 @@ class BashServerTests(unittest.TestCase):
         section = text.split("### What is refused, and why", 1)[1].split("\n### ", 1)[0]
         table = "\n".join(line for line in section.splitlines() if line.startswith("|"))
         missing = [
-            c for c in sorted(_shell_paths.DENIED_COMMANDS)
+            c for c in sorted(_shell_vocabulary.DENIED_COMMANDS)
             if f"`{c}`" not in table
         ]
         self.assertEqual(missing, [], "denied commands absent from the documented table")
@@ -1743,11 +1744,11 @@ class BashServerTests(unittest.TestCase):
     def test_a_wrapper_is_unwrapped_never_denied(self) -> None:
         """Wrappers are unwrapped, never denied; the wrapper set and the denylist stay disjoint."""
         self.assertEqual(
-            sorted(_shell_paths.COMMAND_WRAPPERS & _shell_paths.DENIED_COMMANDS), [],
+            sorted(_shell_vocabulary.COMMAND_WRAPPERS & _shell_vocabulary.DENIED_COMMANDS), [],
             "a wrapper is denylisted; it would be refused instead of unwrapped")
-        for wrapper in sorted(_shell_paths.COMMAND_WRAPPERS):
-            for denied in sorted(_shell_paths.SHELL_INTERPRETERS):
-                argv, _ = _shell_paths.unwrap_argv([wrapper, denied, "x"])
+        for wrapper in sorted(_shell_vocabulary.COMMAND_WRAPPERS):
+            for denied in sorted(_shell_vocabulary.SHELL_INTERPRETERS):
+                argv, _ = _shell_vocabulary.unwrap_argv([wrapper, denied, "x"])
                 self.assertEqual(argv[0], denied, f"{wrapper} {denied}")
 
     def test_a_wrapper_cannot_smuggle_a_refused_command(self) -> None:
@@ -1767,14 +1768,14 @@ class BashServerTests(unittest.TestCase):
     def test_unwrapping_terminates(self) -> None:
         # A chain deeper than the bound stops unwrapping rather than looping, and
         # never loses the head — what is left is still validated.
-        argv, wrappers = _shell_paths.unwrap_argv(["timeout", "5"] * 10 + ["ls"])
+        argv, wrappers = _shell_vocabulary.unwrap_argv(["timeout", "5"] * 10 + ["ls"])
         self.assertLessEqual(len(wrappers), 4)
         self.assertTrue(argv)
 
     def test_every_refused_path_is_one_the_user_can_be_asked_about(self) -> None:
         """Every path the guard refuses is one the gate would surface, so the user can grant it."""
         from mimir.client.tools.bash_classify import shell_segments
-        from mimir.shared.shell_paths import (
+        from mimir.shared.shell.operands import (
             cd_destination,
             normalize_path_arg,
             segment_path_operands,
@@ -1827,7 +1828,7 @@ class BashServerTests(unittest.TestCase):
         # a document compile is approval-gated and owes a verdict.
         for tool in ("pdflatex", "xelatex", "lualatex", "latexmk", "bibtex",
                      "biber", "makeindex"):
-            self.assertEqual(_shell_paths.EXEC_EFFECTS.get(tool), "build", tool)
+            self.assertEqual(_shell_vocabulary.EXEC_EFFECTS.get(tool), "build", tool)
 
     def test_tex_shell_escape_is_rejected(self) -> None:
         # \write18 is arbitrary execution outside the validator; every spelling

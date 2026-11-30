@@ -10,7 +10,7 @@ import re
 
 from mcp.server.fastmcp import FastMCP
 from ...shared.capabilities import CACHEABLE, tool_caps
-from ...shared.extension_paths import (
+from ...shared.paths.extensions import (
     MIMIR_DIRNAME,
     PLUGINS_DIR_ENV,
     PLUGINS_DIRNAME,

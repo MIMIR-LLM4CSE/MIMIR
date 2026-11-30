@@ -25,11 +25,11 @@ from ..workflow import (
 from ...tools.capabilities import shell_command_args
 from ...context.paths import is_python_test_filepath
 from ....shared.jobs import launched
-from ....shared.shell_paths import (
+from ....shared.shell.syntax import any_command_on_path
+from ....shared.shell.vocabulary import (
     EFFECT_BUILD,
     EFFECT_RUN,
     EFFECT_VALIDATE,
-    any_command_on_path,
     is_path_like_command,
 )
 from ...tools.bash_classify import (
@@ -45,7 +45,7 @@ from .files import enter_post_edit_state, record_code_edit, register_known_path
 
 
 # Checkers that cover a whole tree in one call: a green run naming no file clears every
-# pending file. Each is `validate` in `shell_paths.EXEC_EFFECTS` and in `VALIDATOR_TIER`
+# pending file. Each is `validate` in `shell.vocabulary.EXEC_EFFECTS` and in `VALIDATOR_TIER`
 # (test-enforced); test runners are `run` and credit no file.
 PROJECT_VALIDATORS = frozenset({
     "ruff", "mypy", "pyflakes", "black", "py_compile",
@@ -53,7 +53,7 @@ PROJECT_VALIDATORS = frozenset({
 
 
 # The checkers, keyed by command head, and what kind of check each one is. Reached only
-# for a segment `shell_paths.EXEC_EFFECTS` already declared a *validator*: a head absent
+# for a segment `shell.vocabulary.EXEC_EFFECTS` already declared a *validator*: a head absent
 # from this table credits nothing, it does not thereby become an execution.
 VALIDATOR_TIER = {
     "py_compile": "syntax",
@@ -109,7 +109,7 @@ def bash_validation_scan(
     """Scan a command: ``(targets, whole_project, tier, execution, missing_head, exit_is_the_run_s)``.
 
     Targets are the files EXEC segments name (a leading ``cd`` rebases them); *execution* is
-    ``EFFECT_RUN`` or ``EFFECT_BUILD`` from ``shell_paths.EXEC_EFFECTS``; *missing_head* is
+    ``EFFECT_RUN`` or ``EFFECT_BUILD`` from ``shell.vocabulary.EXEC_EFFECTS``; *missing_head* is
     the first command that is not installed. An unreadable command still reports execution.
     """
     segments = classify_bash_command(command)

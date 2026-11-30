@@ -32,7 +32,7 @@ from ..config.limits import (
     USER_QUESTION_TIMEOUT_SECS,
 )
 from ...shared.secret_env import without_secrets
-from ...shared.state_paths import scratch_home
+from ...shared.paths.state import scratch_home
 from ..core.ports import ConnectorAgent
 
 logger = logging.getLogger(__name__)

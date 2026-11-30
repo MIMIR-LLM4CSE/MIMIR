@@ -22,8 +22,8 @@ from ....shared import build_progress
 from ....shared.responses import err
 from ....shared import jobs
 from ....shared.jobs import WATCHER_FILE as _WATCHER_FILE
-from ....shared.schedulers import UNKNOWN_JOB as _UNKNOWN_JOB, JobState as _JobState
-from ....shared.cluster_site import (
+from ....shared.cluster.schedulers import UNKNOWN_JOB as _UNKNOWN_JOB, JobState as _JobState
+from ....shared.cluster.site import (
     locate_job as _locate_on_schedulers,
     job_state as _read_job_state,
     kind_of as _scheduler_kind,
@@ -39,7 +39,7 @@ from ....shared.cluster_site import (
     owns_job as _owns_slurm_job,
     record_host as _record_slurm_host,
 )
-from ....shared.state_paths import active_session_id, session_owns
+from ....shared.paths.state import active_session_id, session_owns
 
 from ....shared.atomic import replace_symlink
 from ....shared.processes import is_running, proc_starttime

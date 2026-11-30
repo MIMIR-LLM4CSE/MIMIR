@@ -27,7 +27,7 @@ from ...shared.jobs import (
 )
 from ...shared.atomic import read_json
 from ...shared.processes import is_running
-from ...shared.state_paths import sessions_root, subagents_dir
+from ...shared.paths.state import sessions_root, subagents_dir
 from ..config import paths
 from ..query_engine.jobs.wakes import job_complete
 

@@ -92,7 +92,7 @@ def compact_event(ev: dict) -> dict | None:
 
 
 def activity_path(session: str) -> str:
-    from ....shared.state_paths import ACTIVITY_FILENAME, session_dir
+    from ....shared.paths.state import ACTIVITY_FILENAME, session_dir
     return os.path.join(session_dir(session), ACTIVITY_FILENAME)
 
 

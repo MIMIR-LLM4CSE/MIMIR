@@ -12,9 +12,9 @@ from mcp.server.fastmcp import FastMCP
 from ...shared.capabilities import tool_caps, CACHEABLE, INSPECT_DIR, READ
 from ...shared.responses import err, ok
 from .root_paths import require_absolute, resolve_path_in_root
-from ...shared.approved_roots import approved_roots
-from ...shared.trusted_read_roots import trusted_read_roots
-from ...shared.state_paths import standing_roots
+from ...shared.paths.approved_roots import approved_roots
+from ...shared.paths.trusted_read_roots import trusted_read_roots
+from ...shared.paths.state import standing_roots
 
 # Sandbox root — restrict all operations to this tree
 SEARCH_ROOT = os.environ.get(

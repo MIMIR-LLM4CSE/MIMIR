@@ -13,7 +13,7 @@ from collections import deque
 
 from mimir.client.query_engine.jobs import RunWatcher, checkin_steer, wake_text
 from mimir.shared.atomic import write_json
-from mimir.shared.state_paths import RUNS_FILENAME, session_file
+from mimir.shared.paths.state import RUNS_FILENAME, session_file
 
 logger = logging.getLogger(__name__)
 

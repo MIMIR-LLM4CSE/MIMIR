@@ -10,7 +10,7 @@ Servers are organized into domain-based subdirectories:
 
 | Directory | Purpose | Servers |
 |---|---|---|
-| `mimir/shared/` (beside `servers/`) | What two domains or more use, and the contract with the client ([ARCHITECTURE.md](ARCHITECTURE.md#what-the-client-and-the-servers-share)) | `responses.py`, `capabilities.py`, `approved_roots.py`, `trusted_read_roots.py`, `module_env.py`, `embed.py`, `cpu_facts.py`, `job_script.py`, `schedulers.py`, `cluster_site.py`, `shell_paths.py`, `state_paths.py`, `checklist.py`, `extension_paths.py`, `jobs.py`, `run_channel.py`, `build_progress.py`, `shell_activity.py`, `atomic.py`, `clock.py`, `processes.py`, `launcher.py`, `skill_file.py` |
+| `mimir/shared/` (beside `servers/`) | What two domains or more use, and the contract with the client ([ARCHITECTURE.md](ARCHITECTURE.md#what-the-client-and-the-servers-share)) | `paths/` (`state.py`, `extensions.py`, `approved_roots.py`, `trusted_read_roots.py`, `protected.py`), `cluster/` (`site.py`, `script.py`, `schedulers.py`, `cpu_facts.py`, `module_env.py`), `shell/` (how a command line is read), `responses.py`, `capabilities.py`, `embed.py`, `tls.py`, `locks.py`, `checklist.py`, `jobs.py`, `run_channel.py`, `build_progress.py`, `shell_activity.py`, `atomic.py`, `diff_text.py`, `clock.py`, `processes.py`, `launcher.py`, `skill_file.py` |
 | `workspace/` | File & code interaction | `server_bash`, `server_files`, `server_search`, `server_code_intel` |
 | `utilities/` | Stateless data helpers | `server_math`, `server_strings`, `server_datetime`, `server_symbolic_math` |
 | `agent_state/` | Agent memory, planning, delegation & self-knowledge | `server_memory`, `server_todo`, `server_spawn_agent`, `server_mimir_api` |
@@ -389,7 +389,7 @@ Every `agent_state` server (and other persistent state: the module catalogue, se
 resolves paths off a single per-workspace **state dir**. The client computes
 `~/.mimir/<workspace-id>/` and passes it to server subprocesses via the `MIMIR_STATE_DIR`
 env var (`client/integration/server_manager.py`); servers read it through
-`shared/state_paths.py`. When `MIMIR_STATE_DIR` is unset (standalone runs, the
+`shared/paths/state.py`. When `MIMIR_STATE_DIR` is unset (standalone runs, the
 hermetic test suite), it is the in-workspace `<workspace>/.mimir`.
 
 Above it sits the **global state dir**, `~/.mimir/global/` — what belongs to the *user*
@@ -485,7 +485,7 @@ derived from the installed package at call time:
   says what a flag is *for*, which is what someone choosing between flags needs;
 - the templates are the shipped `mimir/examples/` files, **read verbatim**;
 - the drop-in paths come from the same
-  [`shared/extension_paths.py`](../mimir/shared/extension_paths.py) the loaders
+  [`shared/paths/extensions.py`](../mimir/shared/paths/extensions.py) the loaders
   resolve, so the path a user is handed is the one that will actually be scanned — env
   overrides included, reported with the value they are set to;
 - the bundled skills are scanned off disk with their front-matter, and the reserved
@@ -846,7 +846,7 @@ Tools:
 
 > **Which schedulers a workspace reaches — learned, not configured; several, not one.** Slurm's tools are commands on a host, and not always on the host MIMIR runs on: a login node holding the editor's remote session while the scheduler lives behind `ssh` is an ordinary arrangement, and on one of those every tool here answered "sbatch is not available" — so the work got submitted by hand through a shell, where nothing writes a descriptor, nothing is watched and no wake is ever owed. A setting would be the obvious fix and the wrong one: nobody knows to set it before the first night is lost. What is already happening instead is that the model reaches a scheduler over `ssh` constantly, to read the queue or check a job — so `shared/cluster_site` records that host the first time such a call *succeeds*. The signal is the shell validator's own parse of the command (the same mechanism that refuses a bare `sbatch`) plus the exit status: a fact, not a pattern over text.
 >
-> It is an **inventory**, and that is load-bearing. A machine reaches its own scheduler when it has one — a probe (`bash -lc 'command -v sbatch'`, then `bsub`, memoised; through a login shell because that is how the commands themselves run, so the `PATH` asked about is the one anybody uses) — plus every host `ssh` has proved, and one conversation uses several: a reference run on the local scheduler while a sweep goes out to another cluster. So learning a host *adds* a destination and displaces nothing; the jobs already running keep being polled where they are. Filed **per workspace** (`state_dir()/slurm_hosts`), because the clusters in play are a property of the work rather than of the conversation doing it: the sessions of one workspace share a project, the filesystems its inputs are on, and therefore the schedulers that can run it. It is also what makes the two halves of `cluster_site` agree — `recorded_jobs` already reads every session's descriptors, so a job submitted in one conversation is findable from the next; scoped per session, the registry would hand that conversation a job with no scheduler in its inventory to poll it on, which is a run watched by nobody.
+> It is an **inventory**, and that is load-bearing. A machine reaches its own scheduler when it has one — a probe (`bash -lc 'command -v sbatch'`, then `bsub`, memoised; through a login shell because that is how the commands themselves run, so the `PATH` asked about is the one anybody uses) — plus every host `ssh` has proved, and one conversation uses several: a reference run on the local scheduler while a sweep goes out to another cluster. So learning a host *adds* a destination and displaces nothing; the jobs already running keep being polled where they are. Filed **per workspace** (`state_dir()/slurm_hosts`), because the clusters in play are a property of the work rather than of the conversation doing it: the sessions of one workspace share a project, the filesystems its inputs are on, and therefore the schedulers that can run it. It is also what makes the two halves of `cluster/site` agree — `recorded_jobs` already reads every session's descriptors, so a job submitted in one conversation is findable from the next; scoped per session, the registry would hand that conversation a job with no scheduler in its inventory to poll it on, which is a run watched by nobody.
 >
 > **Choosing one is a per-call decision, and is refused rather than defaulted.** Every cluster tool takes `scheduler=` — `'local'` for this machine's own, or a hostname — and `resolve_host` answers it: with one reachable there is nothing to choose and it is used; with several the choice belongs to the work (the partitions and GPUs it needs, above all the filesystem holding its inputs and `work_dir`, since a job can only run where its files are), so the refusal names the candidates and says the user settles it when the task does not. A silent default on the local one is precisely what makes that decision invisible. `slurm_schedulers()` is what the model reads to choose, and `add=` records a host after verifying `sbatch` answers there, `forget=` drops one (never the local: a probe, not a record).
 >
@@ -864,7 +864,7 @@ Tools:
 
 > **Three contexts.** `none` (no Slurm), `login` (Slurm, but this host is not an allocated node) and `in_allocation` (`SLURM_JOB_ID` set and this host in the nodelist). Computed by `shared/cpu_facts.execution_context` and reported by `platform_probe` and `slurm_node_profile`. `local` stays a valid target from all three.
 >
-> **`srun` in the shell.** Outside an allocation it is a submission: it is never an approval-exempt read, and the cluster-submission hold applies to it (`shell_paths.allocates_cluster`). Inside an allocation it is a job step and is unchanged.
+> **`srun` in the shell.** Outside an allocation it is a submission: it is never an approval-exempt read, and the cluster-submission hold applies to it (`shell.syntax.allocates_cluster`). Inside an allocation it is a job step and is unchanged.
 
 > **One id can be many jobs.** An array submits as `15306621` and runs as `15306621_1 … _8`, and both `squeue` and `sacct` answer with a line per element. Read as a single line — which it was — an array whose first task finished while seven still ran reported as finished, waking its conversation on a run that had barely started. `normalized_job_state` takes the answer over the whole set: anything still going keeps the job live, and a terminal verdict is the worst outcome among the elements, since an array where one task failed is not an array that completed.
 
@@ -878,7 +878,7 @@ The server holds the tools and the panel. The probes are `hpc/host_probe.py` (on
 
 Tools:
 - `platform_probe` — collect and return a full profile of **this host** (CPU with caches, `-march`, OS and glibc, GPU, memory, Slurm, loaded modules, toolchains, Python environments), plus `execution_context` and `machine_signature`. Every fact is built on demand, so none of it can be stale; it reports the module catalogue's summary but never builds it. `python servers/_launch.py mimir.servers.hpc.server_platform --profile-json` prints the same profile without serving MCP: that is what a node probe runs. Probes run with `LC_ALL=C`, since `lscpu` translates its field names.
-  > **Nothing here assumes an architecture or a vendor.** The reported ISA extensions come from a per-architecture table (`ISA_EXTENSIONS` in `shared/cpu_facts.py`: AVX/FMA/AMX on x86_64, ASIMD/SVE/BF16 on aarch64, VSX on ppc64le) read from whichever key that host's `lscpu` uses — `Flags:` on x86, `Features:` on aarch64 — and an architecture with no entry says so rather than reporting a vector unit it never looked for. The accelerator probe detects NVIDIA, AMD and Intel tooling and only *enumerates* NVIDIA, reporting the others as present-but-unenumerated: answering "no GPU" on a host whose accelerator it cannot read would be a lie. The toolchain scan covers GNU, LLVM, Intel oneAPI, the NVIDIA HPC SDK, ROCm and Cray wrappers; whatever is absent simply does not appear.
+  > **Nothing here assumes an architecture or a vendor.** The reported ISA extensions come from a per-architecture table (`ISA_EXTENSIONS` in `shared/cluster/cpu_facts.py`: AVX/FMA/AMX on x86_64, ASIMD/SVE/BF16 on aarch64, VSX on ppc64le) read from whichever key that host's `lscpu` uses — `Flags:` on x86, `Features:` on aarch64 — and an architecture with no entry says so rather than reporting a vector unit it never looked for. The accelerator probe detects NVIDIA, AMD and Intel tooling and only *enumerates* NVIDIA, reporting the others as present-but-unenumerated: answering "no GPU" on a host whose accelerator it cannot read would be a lie. The toolchain scan covers GNU, LLVM, Intel oneAPI, the NVIDIA HPC SDK, ROCm and Cray wrappers; whatever is absent simply does not appear.
 - `platform_get_profile` — build and return a fresh profile for the current host plus a live `sinfo` partition/node table so the agent knows what Slurm resources are available without a separate command. Always built fresh for the current host (so it can never serve another node's hardware), no cache, no the catalogue guard arg. The collectors whose answer cannot change while the process lives (CPU, GPU, Slurm, modules, toolchains) are memoized, so a second probe costs a fraction of the first. The probe tools are the **only** source of live platform facts: nothing injects a hardware summary into the system prompt, which would pay for it on every query to answer a question most of them never ask.
 
 - `platform_search(query, limit=10, refresh=False)` — search the host's **environment-module catalogue** by name (`"cuda"`) or by capability (`"parallel hdf5"`). Each hit carries `load`, the exact string to pass to `module load`.
@@ -1057,7 +1057,7 @@ Backgrounding is a parameter on a command that has passed the same path checks a
 denylists, which is why the `&` operator stays refused: detaching is the server's job,
 not a shell operator the caller supplies. The job directory lives under the submitting
 session's own state dir (`<STATE_DIR>/sessions/<sid>/jobs/`), which is a trusted read root
-(`shared/trusted_read_roots.py`), so the log is readable with the ordinary file tools while
+(`shared/paths/trusted_read_roots.py`), so the log is readable with the ordinary file tools while
 the run is still going.
 
 **Per session**, for two reasons. `bash_job(op='list')` enumerates this conversation's jobs
@@ -1153,7 +1153,7 @@ implement. Read "confined" with that scope.
 Anything not named below runs. These four groups are refused because no approval
 prompt could make them reviewable, and each rejection names the route that replaces it
 — a refusal with no route is a dead end the model retries variants of. The sets live in
-`shared/shell_paths.py` (`DENIED_COMMANDS`) so both ends read the same list, and
+`shared/shell/syntax.py` (`DENIED_COMMANDS`) so both ends read the same list, and
 `test_the_documented_table_is_the_denylist` fails if this table drifts from it.
 
 | Group | Commands | Why | Instead |
@@ -1178,7 +1178,7 @@ the command has a `$` or a backtick outside single quotes. A glob part that coul
 A command whose argument list *is* another command — `timeout`, `nohup`, `env` (its
 `-S` string split as env splits it), `xargs`, `stdbuf`, `nice`, `ionice`, `srun`,
 `mpirun`, `mpiexec`, `time`, `setsid` and the negation `!` — is stripped by
-`shell_paths.unwrap_argv` before anything reads the head, recursively and depth-bounded.
+`shell.vocabulary.unwrap_argv` before anything reads the head, recursively and depth-bounded.
 So `timeout 60 pytest -q` is validated, classified and credited as the pytest run it is,
 while `timeout 5 nohup bash -c x` is refused on `bash`. Two tests hold the line:
 `test_a_wrapper_is_unwrapped_never_denied` (the sets are disjoint, and every
@@ -1187,7 +1187,7 @@ wrapper × interpreter pair unwraps to the interpreter) and
 
 ### What a command's category still decides
 
-The taxonomy in `shared/shell_paths.py` is not a gate — it is what the client's
+The taxonomy in `shared/shell/syntax.py` is not a gate — it is what the client's
 classifier reads to decide approval and plan-mode availability.
 
 | Category | Commands | Plan mode | Approval |
@@ -1332,7 +1332,7 @@ auto-approves everything.
   checking it. Backgrounding (`&`) and command/process substitution (`$(...)`,
   backticks, `<(...)`) remain rejected. A single pipe and shell globbing (`*.py`) are
   permitted.
-- **Segmentation lives in `shared/shell_paths.py`** (`parse_segments`), the same
+- **Segmentation lives in `shared/shell/syntax.py`** (`parse_segments`), the same
   module the client's gate and classifier import — one tokenizer, so "where does this
   command end" and "is `out.txt` a write or an argument of `ls`" cannot be answered two
   different ways by the guard and the prompt. The server keeps only the *policy*: the
@@ -1343,7 +1343,7 @@ auto-approves everything.
   in the wrapper around the validated command, so `module load cuda && nvcc ...` works
   within one call; module args are gated by a strict regex and a curated `MODULE*`/`LMOD_*`
   env is passed through — that allowlist is `MODULE_ENV_PASSTHROUGH` in
-  `shared/module_env.py`, shared with the platform server's catalogue build so the two
+  `shared/cluster/module_env.py`, shared with the platform server's catalogue build so the two
   cannot resolve different module trees.
 - **The environment managers (`pip`, `conda`, `mamba`) are available**, scoped in the same
   spirit as `module`: query (`list`, `show`, `freeze`, `info`, …) and add (`install`,
@@ -1370,7 +1370,7 @@ auto-approves everything.
   refused because a quoted line starting with `/` was judged as a path. A redirection
   target is still confined, whatever the command.
 - **A flag value is confined when the flag *writes*, and only then** — `WRITE_VALUE_FLAGS_BY_CMD`
-  in `shell_paths.py` (`gcc/g++/gfortran/nvcc -o`, `javac -d`, `sort -o/--output`,
+  in `shared/shell/` (`gcc/g++/gfortran/nvcc -o`, `javac -d`, `sort -o/--output`,
   `ruff --output-file`, `pytest --junitxml`, `mypy --cache-dir`, `cmake -B`, the TeX
   `-output-directory`/`-jobname`, …), in **both spellings**: separated (`-o out.o`) and
   glued (`-oout.o`, `--output-file=out.txt`). This closed a real asymmetry — the
@@ -1399,7 +1399,7 @@ auto-approves everything.
   forward, because that is an action the agent can take: the client's out-of-workspace
   gate surfaces every path a command names (see POLICY.md) and a grant reaches this
   guard through the shared sidecar, so an approved `cat /data/runs/log.txt` runs.
-- **One source of truth for "which tokens are paths"**: `shared/shell_paths.py`
+- **One source of truth for "which tokens are paths"**: `shared/shell/syntax.py`
   holds `EXEC_COMMANDS`, `PATH_INSENSITIVE_COMMANDS`, `normalize_path_arg`,
   `segment_path_operands` and `cd_destination`, and is imported by this guard *and* by
   the client gate. This guard confines what that gate prompts for; two copies would
@@ -1872,7 +1872,7 @@ Tools (sensitive / approval-gated, `confirm=True` required):
   - `proxy_eval_status()` returns `background_jobs` while the run it reports is `running` or `pending`, the same re-arming handle `bash_job` and `slurm_job_status` carry. `slurm_job_status` withholds it for a job another conversation submitted — reading a sibling's job stays allowed, adopting it does not, since the wake would be routed to whichever agent registered the watch.
 
 Tools (cluster, `CLUSTER_SUBMIT`):
-- `proxy_cluster(op, partition, …)` — ops: `run` (single job), `suite` (one job per case × sweep), `eval` (optimization run); carries a `risk_note` shown in the approval prompt. `run` and `eval` return a `background_job` descriptor unconditionally: `sbatch` and `bsub` answer while the job is still queued, so there is no variant of the call that carries a result, and a submission with no handle is a job nothing is watching — the agent ends its turn and is never resumed. `run` is watched through `proxy_runs(op='status', run_id=…)`, `eval` through `proxy_eval_status()`; `background=` is accepted for symmetry with `proxy_eval` and ignored. `suite` submits many jobs under one answer, which the single-descriptor shape cannot express — aggregate it with `proxy_get(op='report', …)` once they finish. All three ops accept `constraint` and `nodelist`: a partition says which queue, a feature expression says which hardware inside it, and the header carried neither before. Both land in `#SBATCH` or `#BSUB` lines rather than in a shell, so `validate_target` (`shared/job_script.py`, shared with the HPC server) refuses anything outside Slurm's feature grammar, and `validate_slurm_token` does the same for the `build_*` fields, which are not part of a node target — a newline in any of these values would otherwise append directives of the caller's choosing.
+- `proxy_cluster(op, partition, …)` — ops: `run` (single job), `suite` (one job per case × sweep), `eval` (optimization run); carries a `risk_note` shown in the approval prompt. `run` and `eval` return a `background_job` descriptor unconditionally: `sbatch` and `bsub` answer while the job is still queued, so there is no variant of the call that carries a result, and a submission with no handle is a job nothing is watching — the agent ends its turn and is never resumed. `run` is watched through `proxy_runs(op='status', run_id=…)`, `eval` through `proxy_eval_status()`; `background=` is accepted for symmetry with `proxy_eval` and ignored. `suite` submits many jobs under one answer, which the single-descriptor shape cannot express — aggregate it with `proxy_get(op='report', …)` once they finish. All three ops accept `constraint` and `nodelist`: a partition says which queue, a feature expression says which hardware inside it, and the header carried neither before. Both land in `#SBATCH` or `#BSUB` lines rather than in a shell, so `validate_target` (`shared/cluster/script.py`, shared with the HPC server) refuses anything outside Slurm's feature grammar, and `validate_slurm_token` does the same for the `build_*` fields, which are not part of a node target — a newline in any of these values would otherwise append directives of the caller's choosing.
   - All three ops also accept `comment` — free text stored with the job and read back by `sacct -j <id> -o Comment`, so a queue of near-identical submissions says what each one was for; one `comment` labels every job of a `suite`, and a split build/run `eval` puts the same text on both jobs. Being free text it gets the looser check: `validate_slurm_comment` refuses control characters and anything over 512 characters, and the value is `shlex.quote`d so spaces stay one directive value.
   - `ntasks` for an MPI proxy. `exclusive` defaults to on for `eval` and `suite` (timings) and off for `run`. The batch header comes from the host's backend (`shared/schedulers`: `#SBATCH` or `#BSUB`), shared with `sbatch_submit`.
   - Everything runs on the node — the build too, unless a `build_partition` splits it onto another (below). The runner and the post-run step pick a Python the node can run (`.venv-<os>-<arch>`, then the server's), unless `python_executable` is set.

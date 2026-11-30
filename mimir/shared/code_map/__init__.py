@@ -17,7 +17,7 @@ from collections import Counter, defaultdict
 from typing import Callable, Iterable
 
 from . import build_files, layout
-from ..protected_paths import PROXY_STORE_DIRNAME
+from ..paths.protected import PROXY_STORE_DIRNAME
 from . import c_reader, fortran_reader
 from .c_reader import read_c
 from .facts import Facts

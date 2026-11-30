@@ -9,8 +9,9 @@ from unittest import mock
 
 from mimir.servers.proxy._lib import measure
 from mimir.servers.workspace import bash_slurm
-from mimir.shared import schedulers, cluster_site
-from mimir.shared.schedulers import LSF, SLURM, bsub_header, lsf_minutes
+from mimir.shared.cluster import schedulers as schedulers
+from mimir.shared.cluster import site as cluster_site
+from mimir.shared.cluster.schedulers import LSF, SLURM, bsub_header, lsf_minutes
 from mimir.tests.support.proxy import _TmpStorageTest, _script, procs, server_proxy
 from mimir.tests.support.scheduler import local_scheduler
 

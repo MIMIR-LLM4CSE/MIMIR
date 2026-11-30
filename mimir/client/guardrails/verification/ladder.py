@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from ....shared.shell_paths import EFFECT_BUILD, EFFECT_RUN
+from ....shared.shell.vocabulary import EFFECT_BUILD, EFFECT_RUN
 from ...context import failed_runs, raise_validation_tier, record_run, run_ledger_key
 from ...context.execution_context import ExecutionContext
 from ...config.limits import VALIDATION_RETRY_BUDGET

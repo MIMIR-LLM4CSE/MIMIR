@@ -29,7 +29,7 @@ from ..context.checkpoints import Checkpoints
 from ..context.execution_context import ExecutionContext
 from ..context.signals import SOURCE_FILE_EXTENSIONS
 from ..core.ports import ExecutorAgent
-from ...shared.protected_paths import PROXY_STORE_DIRNAME
+from ...shared.paths.protected import PROXY_STORE_DIRNAME
 from ...shared.diff_text import bound_lines
 
 logger = logging.getLogger(__name__)

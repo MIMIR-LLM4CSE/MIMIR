@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 
-from . import state_paths
+from .paths import state as state_paths
 from .atomic import write_json
 
 SEALS_DIRNAME = "seals"

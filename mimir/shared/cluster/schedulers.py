@@ -12,8 +12,8 @@ import re
 import shlex
 from typing import Callable, NamedTuple
 
-from . import cpu_facts
-from .job_script import sbatch_header
+from ..cluster import cpu_facts as cpu_facts
+from ..cluster.script import sbatch_header
 
 
 class JobState(NamedTuple):

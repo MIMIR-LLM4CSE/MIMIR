@@ -13,15 +13,10 @@ import logging
 import os
 from typing import Any
 
-from ....shared.shell_paths import (
-    allocates_cluster,
-    cd_destination,
-    normalize_path_arg,
-    parse_segments,
-    segment_path_operands,
-)
-from ....shared.protected_paths import PROTECTED_TAG, boundary_tag, is_protected
-from ....shared.trusted_read_roots import trusted_read_roots
+from ....shared.shell.operands import cd_destination, normalize_path_arg, segment_path_operands
+from ....shared.shell.syntax import allocates_cluster, parse_segments
+from ....shared.paths.protected import PROTECTED_TAG, boundary_tag, is_protected
+from ....shared.paths.trusted_read_roots import trusted_read_roots
 from ...config import paths
 from ...config.servers import SKILL_LOAD_TOOL
 from ...tools.bash_classify import bash_command_is_readonly, segment_program, shell_segments

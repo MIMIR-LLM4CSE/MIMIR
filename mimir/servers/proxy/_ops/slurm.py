@@ -12,7 +12,7 @@ from . import with_next, err, ok
 from .._lib import build as build_mod
 from .._lib import placement
 from .._lib.command import batch_header_lines, build_batch_script
-from ....shared.job_script import node_python_lines
+from ....shared.cluster.script import node_python_lines
 from .._lib.procs import (
     run_log_path,
     cancel_batch_job,
@@ -34,7 +34,7 @@ from .._lib.store import (
 )
 from .eval_common import eval_background_descriptor
 from .eval_session import prepare_run
-from ....shared.cluster_site import resolve_host as _slurm_resolve_host, scheduler_for
+from ....shared.cluster.site import resolve_host as _slurm_resolve_host, scheduler_for
 from .suites import prevalidate_suite
 
 _OPT_RUNNER = "mimir.servers.proxy._proxy_runner"

@@ -11,7 +11,7 @@ import json
 import os
 import time
 
-from . import state_paths
+from .paths import state as state_paths
 from .atomic import write_text
 from .processes import is_running, proc_starttime
 

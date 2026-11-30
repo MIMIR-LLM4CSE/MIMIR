@@ -14,8 +14,8 @@ from ...shared.atomic import read_json, write_json
 from ...shared.jobs import slurm_descriptor
 from ...shared.responses import err, ok
 from ...shared.launcher import launch_argv
-from ...shared.state_paths import state_dir
-from ...shared.cluster_site import (
+from ...shared.paths.state import state_dir
+from ...shared.cluster.site import (
     LOCAL as _LOCAL_HOST,
     LOCAL_NAME as _LOCAL_NAME,
     name_of as _host_name,
@@ -29,8 +29,8 @@ from .slurm_nodes import (
     as_int as _as_int,
     hardware_key,
 )
-from ...shared.job_script import node_python_lines, sbatch_header
-from ...shared import cpu_facts
+from ...shared.cluster.script import node_python_lines, sbatch_header
+from ...shared.cluster import cpu_facts as cpu_facts
 from . import cli
 from .cli import (
     TIMEOUT_READ,

@@ -14,8 +14,8 @@ import re
 import shlex
 
 from . import procs
-from ....shared.schedulers import SLURM, Scheduler
-from ....shared.job_script import node_python_lines
+from ....shared.cluster.schedulers import SLURM, Scheduler
+from ....shared.cluster.script import node_python_lines
 
 PARAM_EXT: dict[str, str] = {
     "text":              "txt",

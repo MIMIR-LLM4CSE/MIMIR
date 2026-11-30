@@ -7,21 +7,25 @@ import os
 import re
 import shlex
 from ...shared.responses import err, ok
-from ...shared.shell_paths import (
+from ...shared.shell.operands import (
+    cd_destination as _cd_destination,
+    expansion_operands,
+    normalize_path_arg as _normalize_path_arg,
+    segment_path_operands,
+)
+from ...shared.shell.quoting import unquoted_shell_char
+from ...shared.shell.syntax import (
+    ShellParseError as _ShellParseError,
+    parse_segments as _parse_segments,
+)
+from ...shared.shell.vocabulary import (
     CLUSTER_SUBMIT_COMMANDS,
     COMPOUND_KEYWORDS,
     DESTRUCTIVE_COMMANDS,
     ENV_MANAGER_COMMANDS as _ENV_MANAGER_COMMANDS,
     READONLY_NESTED_COMMANDS,
     SHELL_INTERPRETERS,
-    ShellParseError as _ShellParseError,
-    cd_destination as _cd_destination,
-    expansion_operands,
-    normalize_path_arg as _normalize_path_arg,
     denied_command,
-    parse_segments as _parse_segments,
-    segment_path_operands,
-    unquoted_shell_char,
     unwrap_argv,
 )
 
@@ -70,7 +74,7 @@ _MODULE_ARG_RE = re.compile(
 
 
 # Why a command could not be segmented → what the agent should do about it. The
-# refusal itself (and its wording) comes from shell_paths.parse_segments, which the
+# refusal itself (and its wording) comes from shell.syntax.parse_segments, which the
 # client shares; only the remedy is server-side, since only this side has an
 # denylist to point at.
 _PARSE_HINTS = {
@@ -112,7 +116,7 @@ _TEX_FORBIDDEN_FLAGS = {
 # extraction cannot see it — a flag *value* (`find -fprint FILE`) or a nested command
 # (`find -exec`, `rg --pre`). Matched as an exact token or a glued '=' form. Keyed by
 # argv[0]. A write flag whose target the guard *can* see is confined instead of denied
-# (``shell_paths.WRITE_VALUE_FLAGS_BY_CMD``: `gcc -o`, `sort -o`, …).
+# (``shell.operands.WRITE_VALUE_FLAGS_BY_CMD``: `gcc -o`, `sort -o`, …).
 _FORBIDDEN_ARG_TOKENS_BY_CMD = {
     # -exec/-execdir are NOT here: the parser lifts their payload into its own nested
     # segment, judged on the nested command's own head (see validate_command).
@@ -213,8 +217,8 @@ def is_within_workspace(path: str) -> bool:
     # own standing grant (the scratchpad). Both read per-call: the server's env is
     # frozen at spawn, so the shared state dir is the only live channel.
     try:
-        from ...shared.approved_roots import approved_roots
-        from ...shared.state_paths import standing_roots
+        from ...shared.paths.approved_roots import approved_roots
+        from ...shared.paths.state import standing_roots
         for extra in list(approved_roots()) + standing_roots():
             base = os.path.realpath(os.path.abspath(os.path.expanduser(extra)))
             if path == base or path.startswith(base + os.sep):
@@ -256,7 +260,7 @@ def _resolve_cd_target(argv: list[str], cwd: str, call_cwd: str) -> tuple[str, d
     """``(new_cwd, None)`` for a ``cd`` segment, or ``("", error)``.
 
     Later segments are validated against the new directory. Outside the workspace it
-    needs the user's approval, and the refusal says so (``shell_paths.cd_destination``).
+    needs the user's approval, and the refusal says so (``shell.operands.cd_destination``).
     """
     resolved = _cd_destination(argv, cwd, call_cwd)
     if not is_within_workspace(resolved):

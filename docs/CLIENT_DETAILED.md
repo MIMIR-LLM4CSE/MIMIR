@@ -817,7 +817,7 @@ once — on the revision it will ship at.
 Two details worth stating here:
 
 - `_trusted_read_roots()` is the client mirror of the roots the servers admit silently. It
-  shares `shared.trusted_read_roots` with them, **plus `constants.STATE_DIR`
+  shares `shared.paths.trusted_read_roots` with them, **plus `constants.STATE_DIR`
   appended explicitly**: the shared helper resolves the state dir from `MIMIR_STATE_DIR`,
   and `server_manager` places that variable only in the *server subprocesses'* env. Without
   the explicit append the agent could not read back its own plans without a prompt, while

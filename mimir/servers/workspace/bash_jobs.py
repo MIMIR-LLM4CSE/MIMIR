@@ -24,7 +24,7 @@ from . import bash_slurm
 
 def jobs_root() -> str:
     """This session's job root, resolved per call (the session-less fallback can move)."""
-    from ...shared.state_paths import session_state_dir
+    from ...shared.paths.state import session_state_dir
     return os.path.join(session_state_dir(), "jobs")
 
 # A job key is used as a directory name and echoed back by the client watcher, so it is
@@ -507,7 +507,7 @@ def resolve_run_dir(run_dir: str, job_key: str) -> tuple[str, dict | None]:
     """``(run_dir, None)`` for an explicit job directory inside this session's own state dir
     (its sub-agents' runs), else ``("", error)``.
     """
-    from ...shared.state_paths import session_state_dir
+    from ...shared.paths.state import session_state_dir
     resolved = os.path.realpath(os.path.expanduser(run_dir))
     root = os.path.realpath(session_state_dir())
     if os.path.commonpath([resolved, root]) != root:

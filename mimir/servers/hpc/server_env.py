@@ -14,7 +14,7 @@ import sys
 from mcp.server.fastmcp import FastMCP
 from ...shared.capabilities import tool_caps, PLAN_BLOCKED, ENV_MUTATE, REMOVE, RECOVERABLE
 from ...shared.responses import err, ok
-from ...shared.state_paths import state_dir
+from ...shared.paths.state import state_dir
 
 mcp = FastMCP(
     "EnvServer",

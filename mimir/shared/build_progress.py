@@ -10,7 +10,7 @@ import os
 import re
 import shlex
 
-from . import shell_paths
+from .shell.syntax import ShellParseError, parse_segments, unquoted_pipe_offsets
 
 # Anchored at the start of a line: a compiler diagnostic quoting "[3/4]" mid-sentence
 # is not a progress report.
@@ -146,10 +146,10 @@ def tee_command(command: str, log_path: str) -> str | None:
     unchanged.
     """
     try:
-        segments = shell_paths.parse_segments(command)
-    except shell_paths.ShellParseError:
+        segments = parse_segments(command)
+    except ShellParseError:
         return None  # a command the parser refuses never reaches a shell anyway
-    offsets = shell_paths.unquoted_pipe_offsets(command)
+    offsets = unquoted_pipe_offsets(command)
 
     seen = 0
     for i, seg in enumerate(segments):

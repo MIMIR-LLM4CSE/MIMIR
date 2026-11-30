@@ -13,7 +13,7 @@ import time
 
 from .jobs import EXIT_CODE, META
 from .processes import is_running
-from .state_paths import session_family, session_state_dir, sessions_root
+from .paths.state import session_family, session_state_dir, sessions_root
 
 FILE = "shell_activity.jsonl"
 # Allowed between a command's window and a submission time: the clocks of this host and

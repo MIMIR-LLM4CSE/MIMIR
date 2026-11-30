@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from mimir.shared.state_paths import (
+from mimir.shared.paths.state import (
     active_session_id,
     global_state_dir,
     scratch_dir,

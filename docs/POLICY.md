@@ -747,7 +747,7 @@ attribution nobody could compute: `python main.py` exercises `mesh.py` without n
 and every rule for guessing which file a run credited was a guess. With the axes apart the
 question disappears — the run is the subject.
 
-**Which axis a command is on is declared, never inferred.** `shell_paths` splits the exec
+**Which axis a command is on is declared, never inferred.** `shared/shell/` splits the exec
 taxonomy into `VALIDATOR_COMMANDS` / `BUILD_COMMANDS` / `RUN_COMMANDS` /
 `ENV_SETUP_COMMANDS`, and `EXEC_EFFECTS` maps each head to its effect: a head is not a run
 by elimination. Environment setup (`source set_env.sh`) proves nothing and is recorded as
@@ -1084,7 +1084,7 @@ previewable write cannot slip past it.
 
 - paths under the workspace root;
 - **reads** under the trusted read roots (proxy/HPC caches, the state dir), defined once in
-  `shared/trusted_read_roots.py` and mirrored client-side so gate and servers
+  `shared/paths/trusted_read_roots.py` and mirrored client-side so gate and servers
   cannot drift. They *did* drift once, in the one direction nothing tested: the servers
   admitted the state dir, the gate prompted for it, and the agent could not read back its
   own plans;
@@ -1097,7 +1097,7 @@ its connection token. The state directory is read without asking, and a token in
 result is one fetch away from whoever would drive the agent with it.
 
 One kind of path **inside** the workspace is kept instead, for a call that writes: a path
-whose contents run later (`mimir/shared/protected_paths.py`). `.mimir` holds the plugins and
+whose contents run later (`mimir/shared/paths/protected.py`). `.mimir` holds the plugins and
 servers MIMIR loads at its next start, `.git` the configuration and hooks git runs (its
 fsmonitor setting fires on a plain `git status`), `.vscode` what the editor applies, and
 the registry under `proxy_bench` the command `proxy_exec` runs. Writing there is running code,
@@ -1134,7 +1134,7 @@ Behaviour:
 cannot see them. `_shell_path_targets` walks the segments and surfaces every path, so the rule is uniform:
 anything reaching outside the workspace asks, whatever tool or syntax it arrives in.
 
-The operand extraction lives in `shared/shell_paths.py`, imported by **both** this
+The operand extraction lives in `shared/shell/syntax.py`, imported by **both** this
 gate and the bash server's sandbox guard, so the gate prompts for exactly the paths the
 guard would otherwise refuse. Two copies of "which tokens are paths" would fail silently in
 both directions: a path the gate misses cannot be granted, a path the guard misses is never

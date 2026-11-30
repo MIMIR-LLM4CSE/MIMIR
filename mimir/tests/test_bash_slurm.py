@@ -10,9 +10,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from mimir.shared import jobs, cluster_site
+from mimir.shared import jobs
+from mimir.shared.cluster import site as cluster_site
 from mimir.shared.processes import session_argvs
-from mimir.shared.schedulers import JobState
+from mimir.shared.cluster.schedulers import JobState
 from mimir.tests.support.scheduler import local_slurm
 from mimir.servers.workspace import bash_exec, bash_jobs, bash_slurm, bash_validation, server_bash
 

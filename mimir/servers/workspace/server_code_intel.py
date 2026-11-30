@@ -26,8 +26,8 @@ from ...shared.capabilities import (
 )
 from ...shared.responses import err, ok
 from .root_paths import require_absolute, resolve_path_in_root
-from ...shared.approved_roots import approved_roots
-from ...shared.state_paths import standing_roots
+from ...shared.paths.approved_roots import approved_roots
+from ...shared.paths.state import standing_roots
 from .lsp_client import LSPPool, path_for
 from . import code_map_report
 from ...shared.code_map import FULL_ARGS, summary

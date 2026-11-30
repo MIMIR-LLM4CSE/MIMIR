@@ -17,11 +17,12 @@ import shlex
 import subprocess
 import time
 
-from . import schedulers
-from .jobs import SLURM_JOB_ID
-from .schedulers import UNKNOWN_JOB, JobState, Scheduler, array_base
-from .shell_paths import ShellParseError, parse_segments, unwrap_argv
-from .state_paths import session_family, session_state_dir, sessions_root, state_dir
+from ..cluster import schedulers as schedulers
+from ..jobs import SLURM_JOB_ID
+from ..cluster.schedulers import UNKNOWN_JOB, JobState, Scheduler, array_base
+from ..shell.syntax import ShellParseError, parse_segments
+from ..shell.vocabulary import unwrap_argv
+from ..paths.state import session_family, session_state_dir, sessions_root, state_dir
 
 # The commands that only exist where a scheduler does. A remote call whose head is one
 # of these, and that succeeded, proves the far side has a scheduler — no other host

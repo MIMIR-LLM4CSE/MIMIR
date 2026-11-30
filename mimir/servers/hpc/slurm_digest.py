@@ -25,7 +25,7 @@ from .slurm_nodes import (
     usable_nodes,
     usable_partitions,
 )
-from ...shared.cluster_site import LOCAL, kind_of, name_of, slurm_is_local
+from ...shared.cluster.site import LOCAL, kind_of, name_of, slurm_is_local
 from ...shared.clock import utc_stamp
 from . import cli
 

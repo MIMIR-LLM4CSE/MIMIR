@@ -1,6 +1,6 @@
 """Classify a ``bash_run`` command into capability kinds and the operands they act on.
 
-Segments come from ``shell_paths.parse_segments``, the parser the server validates with.
+Segments come from ``shell.syntax.parse_segments``, the parser the server validates with.
 Anything ambiguous yields ``None`` (opaque). This observes intent; the bash server is the
 security boundary.
 """
@@ -14,10 +14,17 @@ from typing import NamedTuple
 # Tokenization, command groups and path-operand extraction all come from the module
 # the bash *server* validates with, so classification tracks what the server
 # actually permits and confines — one implementation, no drift (see its docstring).
-from ...shared.shell_paths import (
+from ...shared.shell.operands import path_operand_tokens, write_value_operands
+from ...shared.shell.quoting import unquoted_shell_char
+from ...shared.shell.syntax import (
+    allocates_cluster,
+    ParsedSegment,
+    ShellParseError,
+    parse_segments,
+)
+from ...shared.shell.vocabulary import (
     COMMAND_WRAPPERS,
     EFFECT_RUN,
-    allocates_cluster,
     ENV_MANAGER_COMMANDS,
     EXEC_COMMANDS,
     EXEC_EFFECTS,
@@ -28,14 +35,8 @@ from ...shared.shell_paths import (
     READ_COMMANDS,
     SEARCH_COMMANDS,
     WRITE_COMMANDS,
-    ParsedSegment,
-    ShellParseError,
     is_path_like_command,
-    parse_segments,
-    unquoted_shell_char,
     unwrap_argv,
-    path_operand_tokens,
-    write_value_operands,
 )
 
 
@@ -69,7 +70,7 @@ class Segment(NamedTuple):
     operands: list[str]  # files/dirs/patterns the segment acts on (may be empty)
     head: str = ""       # leading command of an EXEC segment (module for `python -m X`), else ""
     argv: tuple[str, ...] = ()  # the segment's raw tokens; operands drop the flags
-    # What an EXEC segment's success would *prove* (see shell_paths.EXEC_EFFECTS).
+    # What an EXEC segment's success would *prove* (see shell.vocabulary.EXEC_EFFECTS).
     # Deliberately not a Kind: policy, plan mode and approval treat all four alike,
     # and only the evidence layer tells a check from a build from a run.
     effect: str = ""
@@ -80,7 +81,7 @@ class Segment(NamedTuple):
 # quotes that tell ``grep '$HOME'`` from an expansion.
 _EXPANSION_SIGILS = frozenset("$")
 
-# Leading command → kind comes from the shell_paths command *groups*, the same module
+# Leading command → kind comes from the `shared/shell/vocabulary` command *groups*, the same module
 # the bash server validates with, so classification cannot drift from what runs.
 # This module owns what a group cannot express: which option or sub-command changes the
 # effect (`sed -i` writes, `module load` mutates, `> file` turns a read into a write).
@@ -423,7 +424,7 @@ def _write_operand(argv: list[str]) -> list[str]:
     """The file a `sed -i` / `sort -o` segment writes.
 
     `sort -o FILE`: the flag's value, in whichever spelling — the same extraction the
-    server confines it with (``shell_paths.write_value_operands``).
+    server confines it with (``shell.operands.write_value_operands``).
     `sed -i SCRIPT FILE...`: the file positionals (script skipped, see _read_operands).
     """
     written = write_value_operands(argv)
@@ -453,7 +454,7 @@ _STDIN_ONLY_READ = frozenset({"tr"})
 
 
 def _file_operands(argv: list[str]) -> list[str]:
-    """The path-position arguments of *argv*, from ``shell_paths.path_operand_tokens``.
+    """The path-position arguments of *argv*, from ``shell.operands.path_operand_tokens``.
 
     The server confines that same extraction; only tokens that cannot be paths (options,
     numeric flag values) are dropped here.
@@ -639,7 +640,7 @@ def shell_segments(
 ) -> list[ParsedSegment] | None:
     """The commands the shell would run, each with its argv and redirection targets, or None.
 
-    None on anything ``shell_paths.parse_segments`` refuses, or a character whose effect
+    None on anything ``shell.syntax.parse_segments`` refuses, or a character whose effect
     only the running shell knows. *allow_expansion* lets a plain ``$VAR`` through, for path
     extraction; command substitution stays opaque.
     """

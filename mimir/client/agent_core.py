@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from mcp import ClientSession
 from pydantic import AnyUrl
 
-from ..shared.state_paths import (
+from ..shared.paths.state import (
     TODO_FILENAME,
     ensure_scratch_home,
     make_state_private,

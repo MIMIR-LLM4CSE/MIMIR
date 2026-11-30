@@ -19,8 +19,8 @@ from typing import Any
 from ...shared import embed as _embed
 from ...shared.atomic import write_json
 from ...shared.clock import utc_stamp
-from ...shared.module_env import module_probe_script
-from ...shared.state_paths import state_dir
+from ...shared.cluster.module_env import module_probe_script
+from ...shared.paths.state import state_dir
 from . import host_probe, vector_cache
 from .platform_parsers import (
     parse_avail_terse,

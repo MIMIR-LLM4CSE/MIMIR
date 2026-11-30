@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 from . import check_name, err, ok, with_next
 from ....shared.atomic import read_json, write_json
-from ....shared.state_paths import SUBAGENTS_DIRNAME, active_session_id
+from ....shared.paths.state import SUBAGENTS_DIRNAME, active_session_id
 from .._lib.layout import (cache_dir, merge_file, opt_runs_dir, opt_session_runs_dir, registry_path,
                            resolve_proxy_name)
 from .._lib.procs import opt_active_run_dir, run_state

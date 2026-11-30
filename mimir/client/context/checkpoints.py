@@ -20,7 +20,7 @@ from typing import Any
 from ..config import paths
 from ..config.limits import CHECKPOINT_MAX_FILE_BYTES
 from ...shared.atomic import write_json
-from ...shared.state_paths import session_dir
+from ...shared.paths.state import session_dir
 
 logger = logging.getLogger(__name__)
 

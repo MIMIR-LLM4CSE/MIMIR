@@ -13,7 +13,7 @@ import logging
 import os
 from typing import Any
 
-from ...shared.state_paths import LIVE_TURN_FILENAME, session_file
+from ...shared.paths.state import LIVE_TURN_FILENAME, session_file
 from ..config import paths
 
 logger = logging.getLogger(__name__)

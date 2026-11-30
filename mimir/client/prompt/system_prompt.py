@@ -16,7 +16,7 @@ from ..config.settings import (
     subagent_level_allows,
 )
 from ..config import paths, prompt_variants
-from ...shared.state_paths import scratch_dir
+from ...shared.paths.state import scratch_dir
 
 logger = logging.getLogger(__name__)
 

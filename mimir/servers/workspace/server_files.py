@@ -7,8 +7,8 @@ from ...shared.atomic import write_text
 from ...shared.responses import err, ok
 from . import text_edits
 from .root_paths import require_absolute, resolve_path_in_root
-from ...shared.approved_roots import approved_roots
-from ...shared.state_paths import standing_roots
+from ...shared.paths.approved_roots import approved_roots
+from ...shared.paths.state import standing_roots
 from ...shared.capabilities import (
     tool_caps,
     CONTENT_WRITE,

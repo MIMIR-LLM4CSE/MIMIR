@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import os
 
-from ....shared.state_paths import active_session_id
-from ....shared.protected_paths import PROXY_STORE_DIRNAME
+from ....shared.paths.state import active_session_id
+from ....shared.paths.protected import PROXY_STORE_DIRNAME
 
 # Under the workspace, so the experiment goes with the project; not `.mimir/` (the
 # extensions directory) nor the state dir (references are megabytes). Workspace from

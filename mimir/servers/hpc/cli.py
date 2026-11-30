@@ -10,7 +10,7 @@ import re
 import subprocess
 from ...shared.responses import err, ok
 from ...shared.secret_env import without_secrets
-from ...shared.cluster_site import (
+from ...shared.cluster.site import (
     LOCAL as _LOCAL_HOST,
     InvalidHost,
     hosts as slurm_hosts,

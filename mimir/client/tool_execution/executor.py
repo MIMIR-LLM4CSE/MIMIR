@@ -11,7 +11,7 @@ from mcp.shared.exceptions import McpError
 from mcp.types import CONNECTION_CLOSED
 
 from ...shared.jobs import launched
-from ...shared.state_paths import scratch_dir
+from ...shared.paths.state import scratch_dir
 from ..config import paths
 from ..config.models import (
     CALLER_MODE_META,

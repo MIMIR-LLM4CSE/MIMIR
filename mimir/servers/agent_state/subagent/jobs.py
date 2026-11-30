@@ -155,7 +155,7 @@ def entry_from_card(job_key: str) -> dict | None:
     if not job_key:
         return None
     try:
-        from ....shared.state_paths import active_session_id, subagents_dir
+        from ....shared.paths.state import active_session_id, subagents_dir
         path = os.path.join(subagents_dir(active_session_id()), job_key, "subagent.json")
         with open(path, encoding="utf-8") as fh:
             card = json.load(fh)

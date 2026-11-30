@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from datetime import datetime
 
-from ....shared.protected_paths import GIT_INERT
+from ....shared.paths.protected import GIT_INERT
 from .._lib import history, tree_snapshot
 from .._lib.ratchet import baseline_value, load_best, read_ledger, relative
 from .._lib.store import load_opt_config, opt_git_dir, opt_sessions, workspace_root

@@ -4,7 +4,7 @@ Opening one records where the session stands, so its variants all start from the
 from __future__ import annotations
 
 from . import err, ok, with_next
-from ....shared.state_paths import active_session_id
+from ....shared.paths.state import active_session_id
 from .._lib import requests
 from .._lib.layout import resolve_proxy_name
 from .._lib.ratchet import load_best

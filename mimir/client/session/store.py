@@ -17,7 +17,7 @@ from typing import Any
 from ..config import paths
 from ...shared.atomic import write_json
 from ...shared.atomic import read_json
-from ...shared.state_paths import (
+from ...shared.paths.state import (
     ACTIVITY_FILENAME,
     RUNS_FILENAME,
     SUBAGENTS_DIRNAME,

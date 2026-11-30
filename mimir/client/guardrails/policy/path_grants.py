@@ -11,7 +11,7 @@ import os
 
 from ...config import paths
 from ....shared.atomic import write_json
-from ....shared.state_paths import session_state_dir
+from ....shared.paths.state import session_state_dir
 
 
 def _real(abspath: str) -> str:

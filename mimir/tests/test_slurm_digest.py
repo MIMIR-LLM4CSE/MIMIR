@@ -9,7 +9,7 @@ _SERVERS = Path(__file__).resolve().parents[1] / "servers"
 
 from mimir.servers.hpc import cli, slurm_digest, slurm_nodes
 from mimir.tests.support.stubs import stub_attr
-from mimir.shared import cluster_site
+from mimir.shared.cluster import site as cluster_site
 
 from mimir.tests.support.scheduler import local_slurm
 

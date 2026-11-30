@@ -13,7 +13,7 @@ from functools import lru_cache
 from typing import Any
 
 from ...shared.clock import utc_stamp
-from ...shared.cpu_facts import (
+from ...shared.cluster.cpu_facts import (
     GPU_FIELDS,
     GPU_FIELDS_BASE,
     GPU_PROBES,
@@ -24,7 +24,7 @@ from ...shared.cpu_facts import (
     parse_march,
     parse_nvidia_csv,
 )
-from ...shared.cluster_site import hosts as slurm_hosts, name_of as _host_name
+from ...shared.cluster.site import hosts as slurm_hosts, name_of as _host_name
 from .slurm_digest import cached_cluster_digest
 
 

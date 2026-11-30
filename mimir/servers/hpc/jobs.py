@@ -11,14 +11,15 @@ import re
 import shlex
 from ...shared.responses import err, ok
 from ...shared import shell_activity
-from ...shared.state_paths import sessions_root
+from ...shared.paths.state import sessions_root
 from typing import Any
 
-from ...shared import build_progress, cluster_site
+from ...shared import build_progress
+from ...shared.cluster import site as cluster_site
 from ...shared.jobs import (SLURM_JOB_ID, is_terminal, record_terminal_state, recorded_terminal_state,
                             slurm_descriptor)
-from ...shared.schedulers import UNKNOWN_JOB, JobState
-from ...shared.cluster_site import (
+from ...shared.cluster.schedulers import UNKNOWN_JOB, JobState
+from ...shared.cluster.site import (
     job_state,
     scheduler_for,
     HOST_FILE as _HOST_FILE,

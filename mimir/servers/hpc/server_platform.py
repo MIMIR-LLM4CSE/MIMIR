@@ -18,7 +18,7 @@ from mcp.server.fastmcp import FastMCP
 
 from ...shared.capabilities import tool_caps, CACHEABLE, ENV_DISCOVERY, PANEL_REPORT
 from ...shared.clock import utc_stamp
-from ...shared.cpu_facts import execution_context, local_os, machine_signature
+from ...shared.cluster.cpu_facts import execution_context, local_os, machine_signature
 from ...shared.responses import ok
 from . import host_probe, module_catalogue
 

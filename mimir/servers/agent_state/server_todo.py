@@ -12,7 +12,7 @@ from mcp.server.fastmcp import FastMCP
 from ...shared.capabilities import CHECKLIST_STATE, MAIN_ONLY, TASK_PLANNING, tool_caps, RECOVERABLE
 from ...shared.checklist import read_checklist, read_deps, render_checklist, write_checklist, write_deps
 from ...shared.responses import err, ok
-from ...shared.state_paths import TODO_FILENAME, session_state_dir, state_dir
+from ...shared.paths.state import TODO_FILENAME, session_state_dir, state_dir
 from .text_tools import yaml_scalar, yaml_unquote
 from ...shared.clock import utc_date, utc_minute
 

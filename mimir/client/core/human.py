@@ -10,7 +10,7 @@ import os
 
 from typing import Any
 
-from ...shared.protected_paths import PROTECTED_TAG, boundary_tag
+from ...shared.paths.protected import PROTECTED_TAG, boundary_tag
 from ..protocol import human_pause
 from ..tools.capabilities import label_for
 from ..tools.display import shorten_display_args

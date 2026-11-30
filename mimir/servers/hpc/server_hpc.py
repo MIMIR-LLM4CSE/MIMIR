@@ -22,11 +22,11 @@ from ...shared.capabilities import (
     PANEL_REPORT,
 )
 from ...shared.responses import err, ok
-from ...shared import cluster_site
+from ...shared.cluster import site as cluster_site
 from . import slurm_digest
 from .slurm_nodes import aggregate_node_types, out_of_service, parse_pipe_table, usable_nodes
-from ...shared.job_script import validate_target
-from ...shared import cpu_facts
+from ...shared.cluster.script import validate_target
+from ...shared.cluster import cpu_facts as cpu_facts
 from . import cli
 from .cli import (
     TIMEOUT_ALLOC,

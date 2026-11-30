@@ -32,7 +32,7 @@ def _load(name: str, path: Path):
 def _report(hpc, **kwargs) -> dict:
     return asyncio.run(hpc.hpc_panel_report(**kwargs))
 
-from mimir.shared import cluster_site
+from mimir.shared.cluster import site as cluster_site
 from mimir.servers.hpc import panel
 
 from mimir.client.tools.capabilities import PANEL_REPORT, ToolCaps, panel_sections

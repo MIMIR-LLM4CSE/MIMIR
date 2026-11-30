@@ -12,12 +12,15 @@ import shlex
 import re
 import time
 
-from ...shared import schedulers, shell_activity, cluster_site
+from ...shared import shell_activity
+from ...shared.cluster import schedulers as schedulers
+from ...shared.cluster import site as cluster_site
 from ...shared.jobs import (EXIT_CODE, SHELL_SLURM_JOBS, WATCHER_FILE, is_terminal, launched,
                             record_terminal_state, recorded_terminal_state, shell_descriptor,
                             slurm_descriptor)
 from ...shared.processes import session_argvs
-from ...shared.shell_paths import ShellParseError, parse_segments, unwrap_argv
+from ...shared.shell.syntax import ShellParseError, parse_segments
+from ...shared.shell.vocabulary import unwrap_argv
 
 # What each scheduler's submitters print about a job (``shared/schedulers``).
 _PRINTED_IDS = [sched.printed_id for sched in schedulers.BY_KIND.values()]

@@ -10,9 +10,9 @@ import subprocess
 import threading
 import time
 from ....shared.atomic import write_json
-from ....shared.protected_paths import GIT_INERT
+from ....shared.paths.protected import GIT_INERT
 from ....shared.jobs import SLURM_JOB_ID, recorded_terminal_state
-from ....shared.state_paths import ensure_private_dir, scratch_home, site_scratch
+from ....shared.paths.state import ensure_private_dir, scratch_home, site_scratch
 
 
 def _copies_root() -> tuple[str, bool]:
@@ -74,7 +74,7 @@ def sibling_cards(session: str) -> tuple[str, list[dict]]:
     if not parent:
         return "", []
     try:
-        from ....shared.state_paths import subagents_dir
+        from ....shared.paths.state import subagents_dir
         base = subagents_dir(parent)
         names = sorted(os.listdir(base))
     except Exception:
@@ -105,7 +105,7 @@ def runs_slurm_jobs(session: str) -> bool:
     if not session:
         return False
     try:
-        from ....shared.state_paths import session_dir
+        from ....shared.paths.state import session_dir
         root = os.path.join(session_dir(session), "hpc_jobs")
         names = os.listdir(root)
     except Exception:
@@ -224,7 +224,7 @@ def sweep_orphan_copies(repo: str) -> None:
     registered = {line.split(" ", 1)[1] for line in listed.splitlines()
                   if ok and line.startswith("worktree ")}
     try:
-        from ....shared.state_paths import sessions_root
+        from ....shared.paths.state import sessions_root
         sessions = sessions_root()
     except Exception:
         return

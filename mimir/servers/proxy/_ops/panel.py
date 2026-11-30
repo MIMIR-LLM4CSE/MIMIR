@@ -29,7 +29,7 @@ def _this_machine() -> dict:
     now = time.time()
     if not _MACHINE["value"] or now - _MACHINE["at"] > _MACHINE_TTL_SECS:
         try:
-            from ....shared import cpu_facts
+            from ....shared.cluster import cpu_facts as cpu_facts
             _MACHINE["value"] = cpu_facts.local_machine()
             _MACHINE["at"] = now
         except Exception:

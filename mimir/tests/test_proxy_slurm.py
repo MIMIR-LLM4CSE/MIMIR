@@ -15,8 +15,9 @@ from mimir.tests.support.proxy import (
     server_proxy,
     store,
 )
-from mimir.shared import jobs as shared_jobs, cluster_site
-from mimir.shared.schedulers import JobState
+from mimir.shared import jobs as shared_jobs
+from mimir.shared.cluster import site as cluster_site
+from mimir.shared.cluster.schedulers import JobState
 from mimir.shared.atomic import read_json
 
 

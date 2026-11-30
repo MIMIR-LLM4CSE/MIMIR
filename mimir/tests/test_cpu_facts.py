@@ -9,9 +9,9 @@ from pathlib import Path
 
 _SHARED = Path(__file__).resolve().parents[1] / "shared"
 
-from mimir.shared import cpu_facts
-from mimir.shared import job_script
-from mimir.shared.shell_paths import allocates_cluster
+from mimir.shared.cluster import cpu_facts as cpu_facts
+from mimir.shared.cluster import script as job_script
+from mimir.shared.shell.syntax import allocates_cluster
 
 
 _LSCPU_X86 = """\
@@ -185,7 +185,7 @@ class ShellAllocationTests(unittest.TestCase):
 
     def test_lsf_submission_is_denied_in_bash(self) -> None:
         """`bsub` and `bkill` are cluster acts, refused like `sbatch` and `scancel`."""
-        from mimir.shared.shell_paths import denied_command
+        from mimir.shared.shell.vocabulary import denied_command
         for name in ("bsub", "/opt/lsf/bin/bsub", "bkill"):
             self.assertIsNotNone(denied_command(name), name)
         self.assertIsNone(denied_command("bjobs"))

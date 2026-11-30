@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from mimir.shared.state_paths import ensure_private_dir, make_state_private
+from mimir.shared.paths.state import ensure_private_dir, make_state_private
 
 
 class StatePrivacyTests(unittest.TestCase):

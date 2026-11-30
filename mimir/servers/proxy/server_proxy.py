@@ -30,7 +30,7 @@ from ...shared.capabilities import (
 from ...shared.responses import err, ok
 from ._lib.execute import DEFAULT_MAX_OUTPUT_MB, REF_RUN_TIMEOUT
 from ._lib.procs import validate_slurm_args, validate_slurm_comment, validate_slurm_token
-from ...shared.job_script import validate_target
+from ...shared.cluster.script import validate_target
 from ._ops import (
     eval_observe,
     eval_session,

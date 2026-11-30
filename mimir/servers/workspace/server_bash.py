@@ -27,7 +27,7 @@ from ...shared.capabilities import (
 from ...shared.responses import err, ok
 from . import bash_exec, bash_jobs, bash_slurm
 from ...shared.jobs import shell_descriptor
-from ...shared.cluster_site import (
+from ...shared.cluster.site import (
     SCHEDULER_COMMANDS,
     scheduler_from_ssh,
     queued_by_host as slurm_queued_by_host,
@@ -35,9 +35,7 @@ from ...shared.cluster_site import (
     unwatched_by_host as slurm_unwatched_by_host,
     unwatched_hint as slurm_unwatched_hint,
 )
-from ...shared.shell_paths import (
-    normalize_path_arg as _normalize_path_arg,
-)
+from ...shared.shell.operands import normalize_path_arg as _normalize_path_arg
 from .bash_validation import WORKSPACE_ROOT, module_preamble, validate_command
 
 mcp = FastMCP(
