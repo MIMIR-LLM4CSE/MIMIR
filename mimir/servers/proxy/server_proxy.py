@@ -688,7 +688,10 @@ Operations (set ``op``; all require confirm=True):
                    'asm' (the instruction mix of a kernel's SASS under Nsight
                    Compute, or of a function under perf annotate: what the code
                    spends its instructions on, the calls into slow paths and the
-                   spills; the costliest kernel or function unless `focus`). A
+                   spills; the costliest kernel or function unless `focus`),
+                   'scaling' (the longest case timed at 1, 2, 4… threads up to the
+                   cores here: speedup, efficiency, Karp–Flatt, Amdahl's serial
+                   fraction and the speedup it caps). A
                    list of levels profiles them all in one call, e.g. ['file',
                    'memory'] for time and memory. A run that uses a GPU also has
                    its kernels, copies and idle time traced (`where_time_goes.gpu`).
@@ -772,7 +775,7 @@ Parameters in detail:
         accepted (the baseline and accepted runs always are). The profile is a
         separate execution of the longest case and never part of the measurement.
     level: For op='profile': 'file' (default), 'function', 'line', 'counters',
-        'kernel', 'memory' or 'asm', or a list of them (e.g. ['file', 'memory']): each is
+        'kernel', 'memory', 'asm' or 'scaling', or a list of them (e.g. ['file', 'memory']): each is
         its own execution where it needs one (a memory or kernel profiler distorts
         time), one sampled run serves file, function and line, and
         `where_time_goes` then has one view per level.
@@ -889,7 +892,7 @@ async def proxy_eval(
         axis: For 'run': what this run tries, in a few words; kept in the ledger.
         profile: For 'run': profile it after its verdict even if it is not accepted.
         level: For 'profile': 'file' (default), 'function', 'line', 'counters', 'kernel',
-            'memory' or 'asm', or a list of them.
+            'memory', 'asm' or 'scaling', or a list of them.
         focus: For 'profile': the file, kernel or function a level narrows to.
         request_id: For 'reset_to_request': the request ("R3").
         run_id: For 'apply_run': the run whose edit to apply.

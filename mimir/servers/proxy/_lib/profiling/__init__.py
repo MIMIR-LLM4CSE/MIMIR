@@ -14,17 +14,18 @@ import subprocess
 
 from .....shared.atomic import write_json
 from .....shared.atomic import read_json
-from . import asm, cpu, gpu, memory
+from . import asm, cpu, gpu, memory, scaling
 from .target import Target, describe
 from .cpu import attribute, choose, cprofile_files, perf_allowed, perf_stacks, pyspy_stacks
 from .frames import Frame, resolver
 
 PROFILE_DIR, PROFILE_FILE = "profile", "profile.json"
-LEVELS = ("file", "function", "line", "counters", "kernel", "memory", "asm")
+LEVELS = ("file", "function", "line", "counters", "kernel", "memory", "asm", "scaling")
 # Levels read from the sampled stacks every profile keeps; the others take a run of their own
 # and add their section to the profile.
 SAMPLED = ("file", "function", "line")
-SECTION = {"counters": "counters", "kernel": "kernel_detail", "memory": "memory", "asm": "asm"}
+SECTION = {"counters": "counters", "kernel": "kernel_detail", "memory": "memory", "asm": "asm",
+           "scaling": "scaling"}
 
 
 def profile_path(run_dir: str) -> str:
@@ -56,6 +57,8 @@ def profile(argv: list[str], out_dir: str, root: str, files: list[str], *,
                     found = memory.profile(target, out_dir, resolve, fh, timeout, peak_mb)
                 elif level == "asm":
                     found = _asm(target, out_dir, focus, kept, fh, timeout, regions)
+                elif level == "scaling":
+                    found = scaling.study(target, out_dir, fh, timeout)
                 else:
                     found = _kernel(target, out_dir, focus, kept, fh, timeout, regions)
         except (OSError, subprocess.SubprocessError, ValueError) as exc:

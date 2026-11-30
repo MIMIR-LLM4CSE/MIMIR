@@ -294,14 +294,15 @@ def roofline_floor(run_metrics: dict, primary_metric: str, peaks: tuple[float, f
     return sum(f for _, _, f in floors) / len(floors)
 
 
-def bound_of(cfg: dict, best_metrics: dict, peaks: tuple[float, float]) -> tuple[float | None, str]:
+def bound_of(cfg: dict, best_metrics: dict, peaks: tuple[float, float],
+             peaks_basis: str = "registered peaks") -> tuple[float | None, str]:
     """``(bound, basis)``: the declared bound, else the roofline floor, else ``(None, "")``."""
     declared = cfg.get("bound")
     if isinstance(declared, (int, float)) and declared > 0:
         return float(declared), str(cfg.get("bound_basis") or "declared")
     floor = roofline_floor(best_metrics, cfg.get("primary_metric", "time_s"), peaks)
     if floor:
-        return floor, "roofline: flops and bytes_moved against the registered peaks"
+        return floor, f"roofline: flops and bytes_moved against the {peaks_basis}"
     return None, ""
 
 

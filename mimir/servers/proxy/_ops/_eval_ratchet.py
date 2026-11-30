@@ -30,7 +30,7 @@ from .._lib.ratchet import (
 )
 from ....shared.atomic import write_json
 from .._lib import metric_catalog, spec as spec_lib
-from .._lib.report import resolve_roofline
+from .._lib.profiling import peaks
 from .._lib.requests import is_refactor
 from .._lib.store import (file_lock, load_opt_config, load_ref_metrics, load_registry, load_suite,
                           opt_best_file, save_opt_config)
@@ -169,11 +169,12 @@ def _memory_warning(verdict: str | None, primary_metric: str, best: dict | None,
 def _bound(name: str, cfg: dict, best: dict | None) -> tuple[float | None, str]:
     """The session's hardware bound for the best run's cases: declared, else its roofline."""
     best_dir = os.path.join(opt_session_runs_dir(name), str((best or {}).get("run_id") or ""))
+    signature = (cfg.get("machine") or {}).get("machine_signature", "")
     try:
-        peaks = resolve_roofline(load_registry().get(name) or {})
+        gf, bw, basis = peaks.ceiling(load_registry().get(name) or {}, signature)
     except Exception:
-        peaks = (0.0, 0.0)
-    return bound_of(cfg, read_json(os.path.join(best_dir, "metrics.json")) or {}, peaks)
+        gf, bw, basis = 0.0, 0.0, "registered peaks"
+    return bound_of(cfg, read_json(os.path.join(best_dir, "metrics.json")) or {}, (gf, bw), basis)
 
 
 def _run_axis(run_dir: str) -> str:

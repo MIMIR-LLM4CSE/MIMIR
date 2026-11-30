@@ -513,6 +513,9 @@ def _profile_phase(plan: _Plan, reg: dict, entry: dict, run_dir: str, tally: _Ta
         # slower than the run.
         slower = {"kernel": 20, "memory": 60}.get(level) or (60 if not profiling.perf_allowed()[0] else None)
         timeout = max(300.0, slower * spent) if slower else max(120.0, 5 * spent)
+        if level == "scaling":
+            # One thread may take every core's share of the time: each of its runs is given it.
+            timeout = max(120.0, 5 * spent * (os.cpu_count() or 1))
         code, harness = _roles(plan.proxy_name, root)
         fingerprint = read_json(os.path.join(longest.get("run_dir") or "", proc_run.PROCESSES_FILE)) \
             if longest.get("run_dir") else None

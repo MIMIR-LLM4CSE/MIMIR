@@ -64,7 +64,10 @@ every measurement after that is noise.
   measurement at full width hides a plateau at four, which is the thing you most need to
   see, and the shape of the curve names the limit — flat from the start is a dependency
   or a lock, a plateau is bandwidth or sharing, a decline past a point is
-  oversubscription or communication.
+  oversubscription or communication. In an optimisation session,
+  `proxy_eval(op='profile', level='scaling')` runs the sweep for you on the longest case
+  and fits Amdahl's serial fraction to it; a plateau with little serial fraction is the
+  shared bandwidth, which `level='counters'` confirms.
 - **Median of repeats, never the best.** The minimum of several draws improves with the
   number of draws whatever the code does. Measure the spread first: when the run-to-run
   spread is 3%, a 2% gain is not a gain, and no amount of re-running makes it one.

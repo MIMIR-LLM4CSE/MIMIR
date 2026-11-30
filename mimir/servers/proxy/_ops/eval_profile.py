@@ -153,6 +153,9 @@ _PROFILE_NEXT = {
     "asm": "read where_time_goes: the instruction classes and opcodes by how often they ran, the "
            "calls into slow paths, the spills, and what the notes make of them. Work out how many "
            "instructions each point should take and compare: the gap is the next edit",
+    "scaling": "read where_time_goes: efficiency per thread count, and Amdahl's serial fraction "
+               "with the speedup it caps. A serial part is the next edit; a plateau with "
+               "little serial part is shared memory bandwidth: level='counters' to confirm",
     "memory": "read where_time_goes: the files whose allocations are live at the peak; for "
               "the functions and lines of one, op='profile', level='memory', focus=<file>",
 }

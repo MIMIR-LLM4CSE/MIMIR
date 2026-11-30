@@ -156,3 +156,56 @@ class BuildWarningTests(unittest.TestCase):
         self.assertIn("ccache", _build_warning(run))
         self.assertIsNone(_build_warning({**run, "build_s": 60.0}))
         self.assertIsNone(_build_warning({**run, "results": [{"metrics": {"wall_time_s": 200.0}}]}))
+
+
+class PeaksTests(unittest.TestCase):
+    """What the machine can do, registered or else measured once per machine."""
+
+    def test_registered_peaks_first_and_those_missing_measured_once(self) -> None:
+        import tempfile
+        from unittest import mock
+        from mimir.servers.proxy._lib.profiling import peaks
+        calls = []
+
+        def fake_measure():
+            calls.append(1)
+            return {"peak_gflops_per_s": 100.0, "compute_basis": "DGEMM",
+                    "peak_bandwidth_gbytes_per_s": 20.0, "bandwidth_basis": "STREAM triad"}
+
+        with mock.patch.dict(os.environ, {"MIMIR_STATE_DIR": tempfile.mkdtemp()}), \
+             mock.patch.object(peaks, "measure", fake_measure):
+            self.assertEqual(peaks.ceiling({"peak_gflops_per_s": 50, "peak_bandwidth_gbytes_per_s": 5}, "s"),
+                             (50.0, 5.0, "registered peaks"))
+            self.assertEqual(calls, [])
+            gf, bw, basis = peaks.ceiling({"peak_gflops_per_s": 50}, "s")
+            self.assertEqual((gf, bw), (50.0, 20.0))
+            self.assertIn("bandwidth measured: STREAM triad", basis)
+            peaks.ceiling({}, "s")
+            self.assertEqual(calls, [1])
+
+
+class ScalingTests(unittest.TestCase):
+    def test_amdahl_s_fraction_is_fitted_to_the_speedups(self) -> None:
+        from mimir.servers.proxy._lib.profiling import scaling
+        s = 0.2
+        points = [(p, 1 / (s + (1 - s) / p)) for p in (2, 4, 8)]
+        self.assertAlmostEqual(scaling.amdahl_fraction(points), 0.2, places=6)
+        self.assertEqual(scaling.counts(6), [1, 2, 4, 6])
+        self.assertIsNone(scaling.amdahl_fraction([(2, 1.5)]))
+
+    def test_a_real_command_is_timed_at_each_count(self) -> None:
+        import sys
+        import tempfile
+        from unittest import mock
+        from mimir.servers.proxy._lib.profiling import scaling
+        from mimir.servers.proxy._lib.profiling.target import Target
+        script = os.path.join(tempfile.mkdtemp(), "w.py")
+        with open(script, "w") as fh:
+            fh.write("import os, time\ntime.sleep(0.2 / int(os.environ['OMP_NUM_THREADS']) + 0.05)\n")
+        work = tempfile.mkdtemp()
+        with mock.patch.object(scaling, "_cores", return_value=4), \
+                open(os.path.join(work, "profile.log"), "w") as log:
+            found = scaling.study(Target(argv=[sys.executable, script]), work, log, 30)
+        self.assertEqual([r["threads"] for r in found["counts"]], [1, 2, 4])
+        self.assertGreater(found["counts"][-1]["speedup"], 1.5)
+        self.assertIn("amdahl_serial_fraction", found)

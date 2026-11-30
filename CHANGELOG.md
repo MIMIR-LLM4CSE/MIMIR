@@ -16,6 +16,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **A machine's peaks are measured where none are registered.** The memory bandwidth
+  (a STREAM triad on every core, else a NumPy copy) and the double-precision compute (a
+  DGEMM) of the machine a session runs on, once per machine; the hardware bound a stall
+  is judged against uses them, saying where they come from.
+- **`proxy_eval(op='profile', level='scaling')`**: the longest case timed at 1, 2, 4…
+  threads up to the cores here, with speedup, efficiency, the Karp–Flatt fraction and
+  Amdahl's serial fraction and the speedup it caps.
 - **`proxy_eval_status(op='patch', run_a=...)`**: the code a run changed, as unified
   diffs, against the run it was measured on (or `run_b`), on either snapshot backend.
 
