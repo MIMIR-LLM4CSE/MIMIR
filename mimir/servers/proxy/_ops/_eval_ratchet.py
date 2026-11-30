@@ -34,7 +34,7 @@ from .._lib.report import resolve_roofline
 from .._lib.requests import is_refactor
 from .._lib.store import (file_lock, load_opt_config, load_ref_metrics, load_registry, load_suite,
                           opt_best_file, save_opt_config)
-from .._lib.layout import opt_session_runs_dir
+from .._lib.layout import opt_runs_dir, opt_session_runs_dir
 from ....shared.atomic import read_json
 
 def ratchet_state(proxy_name: str, run_dir: str, final_metrics: dict, cfg: dict) -> dict:
@@ -68,7 +68,7 @@ def ratchet_state(proxy_name: str, run_dir: str, final_metrics: dict, cfg: dict)
 _TRADEOFF_STEP = (
     "Run {run} bettered {better} but worsened {worse} past its tolerance: it is not the best "
     "until judged. Weigh the two against the primary objective and what was asked, then "
-    "report_verdict(run='{run}', verdict='pass' to keep it or 'rejected', reason=...); when the "
+    "proxy_judge(run_id='{run}', decision='accept' to keep it or 'reject', reason=...); when the "
     "call is close, ask the user first (ask_user_question, your choice first).")
 
 
@@ -261,6 +261,7 @@ def _ratchet_settle_locked(
     timing_warning = (None if "wall_time_s" in covered
                       else _timing_warning(verdict, primary_metric, best, wall_value, measured))
     clock_warning = _clock_warning(final_metrics)
+    build_warning = _build_warning(final_metrics)
     memory = {k: final_metrics[k] for k in MEMORY_KEYS if final_metrics.get(k) is not None}
     memory_warning = (None if covered & set(MEMORY_KEYS)
                       else _memory_warning(verdict, primary_metric, best, memory))
@@ -356,6 +357,7 @@ def _ratchet_settle_locked(
         **({"timing_warning": timing_warning} if timing_warning else {}),
         **({"memory_warning": memory_warning} if memory_warning else {}),
         **({"clock_warning": clock_warning} if clock_warning else {}),
+        **({"build_warning": build_warning} if build_warning else {}),
     })
 
     outcome = {
@@ -386,6 +388,7 @@ def _ratchet_settle_locked(
         **memory,
         "memory_warning": memory_warning,
         **({"clock_warning": clock_warning} if clock_warning else {}),
+        **({"build_warning": build_warning} if build_warning else {}),
     }
     # Frozen to disk so a later results() replays this verdict instead of
     # recomputing one against a tree that has moved on since. Best-effort on
@@ -421,6 +424,26 @@ def _why_unjudged(cfg: dict, final_metrics: dict, machine: dict,
     if pinned.get("power") and machine.get("power") and pinned["power"] != machine["power"]:
         return "incomparable", "clock settings"
     return None
+
+
+# A build longer than this, and than twice what the run measured, is what each edit costs.
+BUILD_WARNED_S = 120.0
+
+
+def _build_warning(final_metrics: dict) -> str | None:
+    """What to say when building cost more than measuring, by far; else None."""
+    build_s = final_metrics.get("build_s")
+    if not isinstance(build_s, (int, float)) or build_s <= BUILD_WARNED_S:
+        return None
+    measured = sum(float((r.get("metrics") or {}).get("wall_time_s")
+                         or (r.get("metrics") or {}).get("time_s") or 0.0)
+                   for r in final_metrics.get("results", []))
+    if build_s <= 2 * measured:
+        return None
+    return (f"The build took {build_s:.0f} s against {measured:.0f} s measured: every edit pays "
+            "it. Make it cheap before the next variant: build the measured target alone, with "
+            "the options it uses, turn off in the project's configuration what the case does "
+            "not run, and use ccache; then rebaseline. Never change a global flag mid-session.")
 
 
 def _clock_warning(final_metrics: dict) -> str | None:
@@ -482,8 +505,24 @@ def _settle_unjudged(
     return outcome
 
 
+def judge_run(run_id: str, decision: str, reason: str) -> dict:
+    """Judge *run_id* in whichever session's ledger holds it (``proxy_judge``)."""
+    from . import err
+    if decision not in ("accept", "reject"):
+        return err("decision is 'accept' or 'reject'.")
+    try:
+        sessions = sorted(os.listdir(opt_runs_dir()))
+    except OSError:
+        sessions = []
+    for name in sessions:
+        if any(r.get("run_id") == run_id for r in read_ledger(name)):
+            return judge(name, run_id, decision, reason)
+    return err(f"No settled run {run_id} in any session.",
+               hint="proxy_eval_status(op='runs') lists a session's runs.")
+
+
 def judge(proxy_name: str, run_id: str, decision: str, reason: str) -> dict:
-    """The agent's verdict on a run (``report_verdict``): settle a ``tradeoff`` ("accept" makes it
+    """The agent's verdict on a run (``proxy_judge``): settle a ``tradeoff`` ("accept" makes it
     the best), or take back the best ("reject" of the best, say for breaking a directive: the best
     before it comes back). The ledger keeps the judgement and why; the user's word reaches it
     through the agent's question."""

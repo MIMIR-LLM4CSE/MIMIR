@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 from datetime import datetime, timezone
 
@@ -15,7 +16,7 @@ from .._lib.procs import (
     opt_active_run_dir,
 )
 from .._lib.measure_queue import MEASURE_MODES
-from .._lib.ratchet import effective_repeat, load_best, read_ledger
+from .._lib.ratchet import append_ledger, effective_repeat, load_best, read_ledger, save_best
 from ._eval_validate import (
     check_optimize_paths,
     check_reference_requirements,
@@ -26,13 +27,14 @@ from .._lib.store import (
     opt_git_dir, workspace_root, entry_or_err, load_suite, load_opt_config, save_opt_config,
     opt_ledger_file, opt_best_file, write_active_session, clear_active_session,
 )
-from .._lib.layout import cache_dir, resolve_proxy_name, spec_history_file
+from .._lib.layout import cache_dir, opt_session_runs_dir, resolve_proxy_name, spec_history_file
 from . import requests_ops
 from ._eval_ratchet import retire_failing_best
 from .code_map import session as code_map_session
 from .eval_common import (
     NEXT_RUN,
 )
+from ....shared.atomic import read_json
 
 
 _METRICS_HINT = "proxy_eval_status(op='metrics') lists the metrics and what each needs."
@@ -514,6 +516,8 @@ def rebaseline(proxy_name: str = "") -> dict:
         return err("A run is still active — stop it before re-baselining.",
                    hint="proxy_eval(op='stop', confirm=True), then retry.")
 
+    current = tree_snapshot.fingerprint(workspace_root(), paths)
+    adopted = _run_of_this_tree(name, current)
     # The map is drawn from the ledger, which moves aside: what it drew is kept first.
     try:
         frozen = code_map_session.freeze(name, "rebaselined")
@@ -542,8 +546,32 @@ def rebaseline(proxy_name: str = "") -> dict:
     cfg["stall_reviewed"] = False
     cfg["rebaselined_at"] = datetime.now(timezone.utc).isoformat()
     cfg["previous_baseline_id"] = previous
+    if adopted is not None:
+        row, machine = adopted
+        cfg["baseline_run_id"] = row["run_id"]
+        if machine.get("machine_signature"):
+            cfg["machine"] = machine
+        if isinstance(row.get("primary_spread"), (int, float)):
+            cfg["noise_floor"] = float(row["primary_spread"])
+        append_ledger(name, {**row, "verdict": "accept", "stall": 0, "adopted": True,
+                             "best_run_id": row["run_id"]})
+        save_best(name, row["run_id"], row.get("primary_value"), baseline_id,
+                  wall_value=row.get("wall_value"), values=row.get("values"),
+                  replicates=row.get("primary_replicates"))
     save_opt_config(cfg)
     write_active_session(name)
+
+    if adopted is not None:
+        return ok(with_next({
+            "rebaselined": name, "baseline_id": baseline_id,
+            "previous_baseline_id": previous, "archived": archived,
+            "adopted_run": adopted[0]["run_id"],
+            **({"graph_kept": frozen} if frozen else {}),
+            "note": f"The tree as it stands is the new baseline, and run {adopted[0]['run_id']} "
+                    "already measured exactly this tree, quietly and under this machine's "
+                    "settings: it is the baseline's measure, so nothing needs running before "
+                    "the next edit. The ledger and best that led here are archived.",
+        }, "edit the optimize_paths files, then " + NEXT_RUN))
 
     return ok(with_next({
         "rebaselined":         name,
@@ -556,6 +584,34 @@ def rebaseline(proxy_name: str = "") -> dict:
                 "that led here are archived, not deleted, so the earlier progression is "
                 "still on record. Measure the new baseline before editing anything.",
     }, NEXT_RUN + " to measure the new baseline"))
+
+
+def _run_of_this_tree(name: str, fingerprint: str) -> tuple[dict, dict] | None:
+    """The latest judged run that measured exactly *fingerprint*, feasibly and quietly, and
+    its machine. One taken here counts only under this machine's clock settings now; one
+    taken elsewhere (a compute node, from the login node) counts, compared to there.
+    """
+    from .._lib.ratchet import noise_limit
+    from ....shared.cluster.cpu_facts import power_state
+    cfg = load_opt_config(name) or {}
+    for row in reversed(read_ledger(name)):
+        if row.get("verdict") in ("noisy", "incomparable", None) or not row.get("feasible"):
+            continue
+        if row.get("primary_value") is None:
+            continue
+        spread = row.get("primary_spread")
+        if isinstance(spread, (int, float)) and spread > noise_limit(cfg):
+            continue
+        run_dir = os.path.join(opt_session_runs_dir(name), row.get("run_id", ""))
+        launch = read_json(os.path.join(run_dir, "tree_at_launch.json")) or {}
+        if launch.get("fingerprint") != fingerprint:
+            continue
+        machine = read_json(os.path.join(run_dir, "machine.json")) or {}
+        if (machine.get("host") == socket.gethostname()
+                and machine.get("power") and machine["power"] != power_state()):
+            return None
+        return row, machine
+    return None
 
 
 def _archive_session_history(proxy_name: str, stamp: str) -> list[str]:

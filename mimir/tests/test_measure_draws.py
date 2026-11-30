@@ -147,3 +147,12 @@ class SessionSettingsTests(_RatchetFixture):
             refused = eval_runs.run("tiny")
         self.assertEqual(refused["status"], "error")
         self.assertIn("proxy_cluster(op='eval'", refused["hint"])
+
+
+class BuildWarningTests(unittest.TestCase):
+    def test_a_build_dwarfing_the_measure_is_said(self) -> None:
+        from mimir.servers.proxy._ops._eval_ratchet import _build_warning
+        run = {"build_s": 300.0, "results": [{"metrics": {"wall_time_s": 20.0}}]}
+        self.assertIn("ccache", _build_warning(run))
+        self.assertIsNone(_build_warning({**run, "build_s": 60.0}))
+        self.assertIsNone(_build_warning({**run, "results": [{"metrics": {"wall_time_s": 200.0}}]}))

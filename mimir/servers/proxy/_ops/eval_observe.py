@@ -468,6 +468,7 @@ def results(proxy_name: str = "") -> dict:
         **({"timing_warning": r["timing_warning"]} if r.get("timing_warning") else {}),
         **({"memory_warning": r["memory_warning"]} if r.get("memory_warning") else {}),
         **({"clock_warning": r["clock_warning"]} if r.get("clock_warning") else {}),
+        **({"build_warning": r["build_warning"]} if r.get("build_warning") else {}),
         **({"harness_counted": counted} if counted else {}),
     }, next_step))
 

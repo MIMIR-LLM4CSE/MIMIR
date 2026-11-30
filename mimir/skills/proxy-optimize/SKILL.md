@@ -71,8 +71,8 @@ reply says which kind of rejection it is, and the loop below says what each asks
    allows (1e-5 in float32). A reordered sum, or a constant folded into a weight (w·c/DX),
    changes the last bits and is not wrong. A rule like "copy the reference's order"
    forbids exactly the edits that pay. A run better on one objective and worse on another
-   past its tolerance is a **tradeoff**: judge it with `report_verdict(run=<run id>,
-   verdict='pass' or 'rejected', reason=...)`, and ask the user when it is close.
+   past its tolerance is a **tradeoff**: judge it with `proxy_judge(run_id=<run id>,
+   decision='accept' or 'reject', reason=...)`, and ask the user when it is close.
 
    **Work out the bound before the first edit.** Count the bytes each step has to move
    and the flops it has to do, divide by the machine's bandwidth and peak, and declare the
@@ -362,7 +362,7 @@ hand: a combination nobody measured can run and mean nothing.
   tighten the constraint that catches it (`configure(spec={'constraints': ..., 'reason':
   ...})`). A best that fails it is retired, and the last kept run that meets it is the best
   again. Gains from there are counted against correct code. When no metric can catch it,
-  take the best back with `report_verdict(run=<best run>, verdict='rejected', reason=...)`.
+  take the best back with `proxy_judge(run_id=<best run>, decision='reject', reason=...)`.
   Report gains against the corrected code, not against the wrong best.
 - `reset_to_best` reverts every `optimize_paths` file to the best accepted run (keeps
   progress); `reset` reverts them all to the baseline taken at init. Both restore the

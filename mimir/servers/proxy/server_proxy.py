@@ -47,6 +47,7 @@ from ._ops import (
     slurm,
     suites,
 )
+from ._ops._eval_ratchet import judge_run
 from ._ops.code_map import tab as code_map_tab
 
 mcp = FastMCP(
@@ -1203,6 +1204,24 @@ def proxy_cluster(
                              build_cpus_per_task=build_cpus_per_task,
                              build_mem=build_mem, build_wall_time=build_wall_time,
                              build_gpus=build_gpus, scheduler=scheduler)
+
+
+@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CODE_MAP_MOVES],
+                      reversibility=RECOVERABLE, non_batch=True, label="Proxy judge: {run_id}"))
+def proxy_judge(run_id: str, decision: str, reason: str) -> dict:
+    """Judge an optimisation run the ratchet left to you, or take back the best.
+
+    A ``tradeoff`` (better on one objective, worse on another past its tolerance):
+    ``accept`` makes it the best, ``reject`` leaves it. The session's best: ``reject``
+    takes it back (it is wrong, or breaks a directive) and the best before it returns.
+    The ledger keeps the judgement and its reason. Answers with the ratchet's decision.
+
+    Args:
+        run_id: The run, as its id in the ledger ("20260130T101500Z").
+        decision: 'accept' or 'reject'.
+        reason: What decides it: the numbers weighed, the directive broken.
+    """
+    return judge_run(run_id, decision, reason)
 
 
 @mcp.tool(**tool_caps(kind="proxy",

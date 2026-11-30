@@ -27,6 +27,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **One timed measure at a time on a machine.** Runs and profiles of every session
   take turns (`queued` while they wait); `configure(measure='concurrent')` opts out.
 - **`configure` takes `repeat` and `min_improvement`.**
+- **`proxy_judge(run_id, decision, reason)`** judges a tradeoff or takes back the best.
+  `report_verdict` no longer does: it judges what a run's output showed.
 
 ### Changed
 - **A baseline too noisy to be a reference is not recorded** (`noisy`, its draws spread
@@ -34,6 +36,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **From five replicates, a case's spread is its interquartile range.**
 - **`proxy_eval(op='run')` is refused on a cluster's login node**, pointing at
   `proxy_cluster(op='eval')`; `on_login=True` measures there anyway.
+- **`rebaseline` adopts a run that measured the tree as it stands**, when there is one
+  quiet enough, instead of leaving the session to measure it again.
+- **A build that costs more than the measure, by far, is said** (`build_warning`).
 
 ## [1.22.0] — 2026-11-30
 

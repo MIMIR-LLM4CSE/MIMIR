@@ -5,6 +5,7 @@ snapshots are atomic.
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import tempfile
@@ -229,6 +230,32 @@ class RebaselineTests(_Workspace):
         write_json(store.opt_best_file("p"),
                                  {"run_id": "r1", "primary_value": 0.0538})
         return eval_session, store
+
+    def test_a_run_that_measured_this_very_tree_becomes_the_baseline(self) -> None:
+        from mimir.servers.proxy._lib import ratchet, tree_snapshot
+        eval_session, store = self._session()
+        run_dir = os.path.join(layout.opt_session_runs_dir("p"), "r1")
+        os.makedirs(run_dir, exist_ok=True)
+        write_json(os.path.join(run_dir, "tree_at_launch.json"), {
+            "fingerprint": tree_snapshot.fingerprint(eval_session.workspace_root(), [self.a, self.b])})
+        write_json(os.path.join(run_dir, "machine.json"), {"host": "a-compute-node",
+                                                          "machine_signature": "sig"})
+        with open(store.opt_ledger_file("p"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"run_id": "r1", "primary_value": 0.0538, "feasible": True,
+                                 "verdict": "accept", "primary_spread": 0.01,
+                                 "primary_replicates": [0.053, 0.0538, 0.054]}) + "\n")
+        out = eval_session.rebaseline("p")
+        self.assertEqual(out["adopted_run"], "r1")
+        cfg = store.load_opt_config("p")
+        self.assertEqual((cfg["baseline_run_id"], cfg["machine"]["machine_signature"]), ("r1", "sig"))
+        self.assertEqual(ratchet.load_best("p")["replicates"], [0.053, 0.0538, 0.054])
+        self.assertIn("edit", out["next_step"])
+
+    def test_a_run_of_other_code_is_not_adopted(self) -> None:
+        eval_session, store = self._session()
+        out = eval_session.rebaseline("p")
+        self.assertNotIn("adopted_run", out)
+        self.assertEqual(store.load_opt_config("p")["baseline_run_id"], "")
 
     def test_the_ledger_is_archived_not_destroyed(self) -> None:
         eval_session, store = self._session()

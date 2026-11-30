@@ -90,13 +90,14 @@ class SettleTests(_RatchetFixture):
         traded = self._settle("r2", 8.0, 3e-6)
         self.assertEqual((traded["verdict"], traded["better"], traded["worse"]), ("tradeoff", ["time_s"], ["err"]))
         self.assertIn("A tradeoff: better on time_s, worse on err", traded["recommendation"])
-        self.assertIn("report_verdict(run='r2'", traded["next_step"])
+        self.assertIn("proxy_judge(run_id='r2'", traded["next_step"])
         self.assertEqual(ratchet.load_best("tiny")["run_id"], "r1")
         self.assertEqual(store.load_opt_config("tiny")["stall"], 0)
 
         # The agent's verdict on the run is its judgement in the ledger.
-        said = server_bash.report_verdict(verdict="pass", run="r2", reason="20% faster, error far under tolerance")
-        self.assertEqual((said["ratchet"]["verdict"], said["ratchet"]["judged_by"]), ("accept", "agent"), said)
+        said = server_proxy.proxy_judge(run_id="r2", decision="accept",
+                                        reason="20% faster, error far under tolerance")
+        self.assertEqual((said["verdict"], said["judged_by"]), ("accept", "agent"), said)
         self.assertEqual(ratchet.load_best("tiny")["run_id"], "r2")
 
         # Twice the baseline's memory: broken, whatever it gains.
@@ -104,11 +105,14 @@ class SettleTests(_RatchetFixture):
         self.assertEqual((broken["verdict"], broken["broken"][0]["metric"]), ("reject", "peak_rss_mb"))
         self.assertEqual(self._settle("r4", 7.0, 2e-6)["verdict"], "accept")
         # The best taken back (it is wrong, or breaks a directive): the one before it returns.
-        back = server_bash.report_verdict(verdict="rejected", run="r4", reason="rewrote it in Fortran")["ratchet"]
+        back = server_proxy.proxy_judge(run_id="r4", decision="reject", reason="rewrote it in Fortran")
         self.assertEqual(back["best"]["run_id"], "r2")
         self.assertIn("reset_to_best", back["note"])
-        # A run neither a tradeoff nor the best: the verdict leaves the ratchet alone.
-        self.assertNotIn("ratchet", server_bash.report_verdict(verdict="pass", run="r3", reason="x"))
+        # A run neither a tradeoff nor the best is not judged, and a run no session holds is unknown.
+        self.assertEqual(server_proxy.proxy_judge(run_id="r3", decision="accept", reason="x")["status"], "error")
+        self.assertEqual(server_proxy.proxy_judge(run_id="nope", decision="accept", reason="x")["status"], "error")
+        # The shell's verdict tool judges a run's output, never the ratchet.
+        self.assertNotIn("ratchet", server_bash.report_verdict(verdict="pass", run="r2", reason="x"))
 
     def test_a_tightened_constraint_retires_a_best_that_fails_it(self) -> None:
         """A best fast because it was wrong is no value to beat: once the constraint that
