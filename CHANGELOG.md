@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.23.0] — 2026-11-30
+
 ### Added
 - **A timing gain is judged on its draws.** Each case keeps its replicates, and a gain
   on the primary counts only when the run's draws rank below the best's (one-sided
