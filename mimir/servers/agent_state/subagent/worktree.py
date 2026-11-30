@@ -13,6 +13,7 @@ from ....shared.atomic import write_json
 from ....shared.paths.protected import GIT_INERT
 from ....shared.jobs import SLURM_JOB_ID, recorded_terminal_state
 from ....shared.paths.state import ensure_private_dir, scratch_home, site_scratch
+from ....shared.git_project import PUT_UNDER_GIT
 
 
 def _copies_root() -> tuple[str, bool]:
@@ -290,8 +291,8 @@ def create_worktree(child_key: str, session: str = "") -> tuple[dict | None, str
     if not repo:
         return None, (
             "a sub-agent that writes needs a copy of the repository, and this workspace "
-            "is not a git repository — so there is none to make. Delegate the reading "
-            "and do the writing yourself."
+            "is not a git repository — so there is none to make. " + PUT_UNDER_GIT + " If "
+            "they decline, delegate the reading and do the writing yourself."
         )
     branch = f"mimir/{child_key}"
     path = os.path.join(WORKTREE_BASE, os.path.basename(repo), child_key)
@@ -419,7 +420,8 @@ def continue_worktree(previous: str, child_key: str,
     """
     repo = repo_root()
     if not repo:
-        return None, None, "this workspace is not a git repository, so there is no copy to continue."
+        return None, None, ("this workspace is not a git repository, so there is no copy to "
+                            "continue. " + PUT_UNDER_GIT)
     key = os.path.basename(previous.strip().rstrip("/"))
     base, cards = sibling_cards(session)
     card = next((c for c in cards

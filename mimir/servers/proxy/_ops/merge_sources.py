@@ -14,6 +14,7 @@ from ....shared.paths.protected import GIT_INERT
 from .._lib import history, tree_snapshot
 from .._lib.ratchet import baseline_value, load_best, read_ledger, relative
 from .._lib.store import load_opt_config, opt_git_dir, opt_sessions, workspace_root
+from ....shared.git_project import PUT_UNDER_GIT
 
 _GIT_TIMEOUT_S = 60
 
@@ -247,7 +248,8 @@ def kept_commit(src: dict) -> tuple[str, str]:
     head = git("rev-parse", "HEAD")
     prefix = git("rev-parse", "--show-prefix")
     if head.returncode != 0 or prefix.returncode != 0:
-        return "", "this workspace is not a git repository"
+        return "", ("this workspace is not a git repository with a commit, and a merge "
+                    "picks commits. " + PUT_UNDER_GIT)
     at = prefix.stdout.strip()
     with tempfile.TemporaryDirectory(prefix="mimir-merge-") as tmp:
         index = os.path.join(tmp, "index")

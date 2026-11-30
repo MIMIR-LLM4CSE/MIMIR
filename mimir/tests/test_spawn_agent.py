@@ -2432,3 +2432,15 @@ class ConcurrencyBoundTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoGitTests(unittest.TestCase):
+    """A writing sub-agent without a repository is told how to get one, not only around it."""
+
+    def test_the_refusal_says_how_to_put_the_project_under_git(self) -> None:
+        from mimir.servers.agent_state.subagent import worktree
+        with mock.patch.object(worktree, "repo_root", return_value=""):
+            wt, why = worktree.create_worktree("sub-x")
+        self.assertIsNone(wt)
+        self.assertIn("git init", why)
+        self.assertIn("Ask the user", why)

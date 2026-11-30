@@ -29,6 +29,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`proxy_eval_status(op='patch', run_a=...)`**: the code a run changed, as unified
   diffs, against the run it was measured on (or `run_b`), on either snapshot backend.
 
+### Changed
+- **Without git, a writing sub-agent or a merge is told how to get it**: ask the user,
+  `git init`, the proxy store and build outputs ignored, a first commit; it used to be
+  sent around the work.
+
 ### Fixed
 - **`apply_run` of an accepted run applies its edit.** It took the run's own tree as the
   one it was measured against, and applied nothing. Each ledger row now records the best
