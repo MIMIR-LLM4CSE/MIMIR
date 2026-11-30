@@ -15,6 +15,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **`proxy_eval_status(op='runs')` lists the newest 20 runs and the best**, with how many
+  it leaves out; **`op='graph'` shows at most 40 runs a session**: the kept ones and the
+  near misses, then the newest.
+
+### Fixed
+- **An accepted run hangs under the best it beat** in the attempt graph, the code map
+  and `axes_tried` (its independent axes were never found): each read the best after
+  the run settled, which for an accepted run is itself.
+
 ## [1.24.0] — 2026-11-30
 
 ### Added

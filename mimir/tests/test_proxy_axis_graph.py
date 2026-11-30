@@ -319,3 +319,32 @@ class RecordedAxisTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IncumbentAndBoundTests(_Ledgered):
+    """An accepted run hangs under the best it beat, and a long session is shown in part."""
+
+    def test_an_accepted_run_has_the_best_it_beat_as_parent(self):
+        self._write("solver", [
+            {"run_id": "r1", "verdict": "accept", "best_run_id": "r1"},
+            # A row as written now: its incumbent said before its verdict.
+            {"run_id": "r2", "verdict": "accept", "incumbent_run_id": "r1", "best_run_id": "r2"},
+            # An older row: only the best after it, which is itself.
+            {"run_id": "r3", "verdict": "accept", "best_run_id": "r3"},
+        ])
+        edges = {(e["from"], e["to"]) for e in self._graph()["edges"]}
+        self.assertEqual(edges, {("r1", "r2"), ("r2", "r3")})
+
+    def test_a_long_session_keeps_its_kept_runs_and_near_misses(self):
+        rows = [{"run_id": f"r{i:03d}", "verdict": "reject", "best_run_id": "r000"}
+                for i in range(1, 100)]
+        rows.insert(0, {"run_id": "r000", "verdict": "accept"})
+        rows[10]["near_miss"] = -0.01
+        self._write("solver", rows)
+        found = self._graph()
+        shown = {n["run_id"] for n in found["nodes"]}
+        self.assertEqual(len(shown), eval_observe.GRAPH_MAX_RUNS)
+        self.assertIn("r000", shown)
+        self.assertIn(rows[10]["run_id"], shown)
+        self.assertIn("r099", shown)
+        self.assertEqual(found["axes"][0]["omitted"], 100 - eval_observe.GRAPH_MAX_RUNS)

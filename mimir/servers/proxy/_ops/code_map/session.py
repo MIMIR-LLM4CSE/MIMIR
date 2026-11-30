@@ -15,7 +15,7 @@ from .....shared import code_map
 from ..._lib import history, profiling, tree_snapshot
 from ..._lib.layout import merge_file, opt_session_runs_dir, resolve_proxy_name
 from .....shared.atomic import read_json
-from ..._lib.ratchet import baseline_value, read_ledger, relative
+from ..._lib.ratchet import baseline_value, incumbent_of, read_ledger, relative
 from ..._lib.store import load_opt_config, opt_git_dir, opt_ledger_file, workspace_root
 from . import profile
 
@@ -70,7 +70,7 @@ def _build(name: str) -> dict:
     for i, row in enumerate(rows):
         if row.get("run_id") == baseline_run:
             continue
-        inc = (by_run.get(rows[i - 1].get("best_run_id")) if i else None) or first or {}
+        inc = by_run.get(incumbent_of(rows, row) or "") or first or {}
         inc_tree = inc.get("launch_tree") or cfg.get("baseline_id", "")
         tree = row.get("launch_tree") or ""
         changed = tree_snapshot.changed(opt_git_dir(), root, inc_tree, tree) if tree else None

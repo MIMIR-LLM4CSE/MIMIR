@@ -237,3 +237,21 @@ class EfficiencyTests(_RatchetFixture):
         self.assertAlmostEqual(said["gain"]["per_hour"], 0.2 / (35 / 60), places=3)
         self.assertIn("Building took", said["note"])
 
+
+
+class RunsListTests(_RatchetFixture):
+    def test_the_newest_runs_and_the_best_whatever_its_age(self) -> None:
+        from mimir.servers.proxy import server_proxy
+        from mimir.servers.proxy._ops import eval_observe
+        self._init(max_stall=99)
+        for i, t in enumerate([5.0] + [9.0] * 24):
+            self._write_source(f"v{i}")
+            self._complete_run(f"2024010{1 + i // 10}T00{i % 10:02d}00Z", all_passed=True, time_s=t)
+            self._results()
+        said = server_proxy.proxy_eval_status(op="runs")
+        listed = [r["run_id"] for r in said["runs"]]
+        self.assertEqual(said["count"], 25)
+        self.assertEqual(len(listed), eval_observe.RUNS_SHOWN + 1)
+        self.assertEqual(said["best_run_id"], "20240101T000000Z")
+        self.assertIn("20240101T000000Z", listed)
+        self.assertEqual(said["omitted"], 25 - eval_observe.RUNS_SHOWN - 1)

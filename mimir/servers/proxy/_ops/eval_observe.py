@@ -13,7 +13,7 @@ from .._lib.procs import (
     run_state,
     opt_active_run_dir,
 )
-from .._lib.ratchet import load_best, read_ledger
+from .._lib.ratchet import incumbent_of, load_best, read_ledger
 from .._lib.report import diff_run_pair, parse_runner_log
 from ._eval_ratchet import ratchet_state
 from ....shared import build_progress
@@ -33,6 +33,26 @@ from .eval_common import (
 
 # The edge of the attempt graph is `best_run_id` (the incumbent a run was measured
 # against), not `launch_tree` (a node's own identity, the state a restore returns to).
+
+
+# Runs of a session the graph shows at most: the kept ones and the near misses first.
+GRAPH_MAX_RUNS = 40
+# Runs op='runs' lists, the newest; the best is listed whatever its age.
+RUNS_SHOWN = 20
+
+
+def _graph_rows(ledger: list[dict]) -> tuple[list[dict], int]:
+    """The rows the graph shows, in ledger order, and how many it leaves out: every kept
+    run and near miss, then the newest of the others, ``GRAPH_MAX_RUNS`` in all."""
+    if len(ledger) <= GRAPH_MAX_RUNS:
+        return ledger, 0
+    keep = {id(r) for r in ledger if r.get("verdict") == "accept" or r.get("near_miss") is not None}
+    for row in reversed(ledger):
+        if len(keep) >= GRAPH_MAX_RUNS:
+            break
+        keep.add(id(row))
+    shown = [r for r in ledger if id(r) in keep][-GRAPH_MAX_RUNS:]
+    return shown, len(ledger) - len(shown)
 
 
 def graph(proxy_name: str = "") -> dict:
@@ -60,7 +80,10 @@ def graph(proxy_name: str = "") -> dict:
             "runs":            len(ledger),
             "accepted":        accepted,
         })
-        for row in ledger:
+        shown, omitted = _graph_rows(ledger)
+        if omitted:
+            axes[-1]["omitted"] = omitted
+        for row in shown:
             run_id = row.get("run_id", "")
             nodes.append({
                 "proxy":         name,
@@ -72,7 +95,7 @@ def graph(proxy_name: str = "") -> dict:
                 "launch_tree":   row.get("launch_tree", ""),
                 "ts":            row.get("ts", ""),
             })
-            parent = row.get("best_run_id")
+            parent = incumbent_of(ledger, row)
             if parent and parent != run_id:
                 edges.append({"proxy": name, "from": parent, "to": run_id})
 
@@ -149,7 +172,7 @@ def axes_tried(proxy_name: str = "") -> dict:
     # tree, so no one of them contains another's edit.
     from_same: dict[str, list[str]] = {}
     for row in rows:
-        parent, axis = row.get("best_run_id"), (row.get("axis") or "").strip()
+        parent, axis = incumbent_of(rows, row), (row.get("axis") or "").strip()
         if parent and parent != row.get("run_id") and row.get("verdict") == "accept" and axis:
             from_same.setdefault(parent, []).append(axis)
     pairs = [sorted(set(axes)) for axes in from_same.values() if len(set(axes)) > 1]
@@ -528,9 +551,12 @@ def runs_list(proxy_name: str = "") -> dict:
         return ok(with_next({"runs": [], "count": 0},
                              "proxy_eval(op='run', confirm=True) to produce a first run."))
 
-    names = run_dir_names(session_dir)
+    all_names = run_dir_names(session_dir)
     best        = load_best(resolved)
     best_run_id = best.get("run_id") if best else None
+    names = sorted(all_names)[-RUNS_SHOWN:]
+    if best_run_id in all_names and best_run_id not in names:
+        names = [best_run_id, *names]
     runs: list[dict] = []
     for name in names:
         run_dir = os.path.join(session_dir, name)
@@ -545,7 +571,8 @@ def runs_list(proxy_name: str = "") -> dict:
                 entry[k] = m.get(k)
         runs.append(entry)
     return ok(with_next(
-        {"runs": runs, "count": len(runs), "best_run_id": best_run_id},
+        {"runs": runs, "count": len(all_names), "best_run_id": best_run_id,
+         **({"omitted": len(all_names) - len(names)} if len(all_names) > len(names) else {})},
         "proxy_eval(op='diff') to compare the last two runs."))
 
 
