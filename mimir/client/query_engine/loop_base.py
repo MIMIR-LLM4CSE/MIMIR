@@ -8,24 +8,27 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import streaming as _streaming
-from ..config.limits import AGENT_EMPTY_TURN_RETRIES
+from ..config.limits import AGENT_EMPTY_TURN_RETRIES, OVERFLOW_SHRINK
 from ..config.models import READONLY_MODES, VALID_MODES
 from ..config.settings import THINKING_DEPTH_AUTO
 from ..protocol.event_sink import emit
 from ..guardrails.nudges import drop_transient_reminders, inject_reminder
-from ..guardrails.nudges.messages import empty_turn_retry_message
+from ..guardrails.nudges.messages import empty_turn_retry_message, message
+from ..llm.base import is_context_overflow
 from .deferral import end_deferred_calls, end_deferred_turn
 from .dispatch import dispatch_tool_calls, post_dispatch_inject
 from .finalize import finalize_answer
 from .history import bound_step_results, enforce_context_budget
-from .readonly_guard import filter_readonly_tool_calls
+from .readonly_guard import filter_readonly_tool_calls, refusal_reply
 from .streaming import DraftHold, note_truncated_turn, process_response, stream_chat
 from ..context.execution_context import ExecutionContext
+from ..context.live_turn import LiveTurn
 from ..core.ports import AgentPort
 
 logger = logging.getLogger(__name__)
@@ -52,6 +55,8 @@ class TurnContext:
     logger: Any = None
     # token_callback / think_token_callback / think_start_callback / think_end_callback.
     callbacks: dict = field(default_factory=dict)
+    # The turn's steps on disk until it is recorded; None writes nothing.
+    live: LiveTurn | None = None
 
     @property
     def model(self) -> str:
@@ -359,13 +364,13 @@ class StepLoop:
                 if may_refuse and callbacks.get("token_callback") is not None else None)
         step_callbacks = {**callbacks, "token_callback": hold.capture} if hold else callbacks
         try:
-            msg = await self._off_loop(
-                stream_chat, self.turn.model, self.messages, tools, self.thinking,
-                self.turn.streaming, self.step_options(),
-                cancel_flag=self.agent.turn.cancel_flag,
-                on_retry=hold.discard if hold else None,
-                **step_callbacks,
-            )
+            try:
+                msg = await self._send(tools, hold, step_callbacks)
+            except Exception as exc:  # noqa: BLE001 — provider error types vary
+                if not is_context_overflow(exc):
+                    raise
+                await self._off_loop(self.fit_after_overflow, tools)
+                msg = await self._send(tools, hold, step_callbacks)
         except BaseException:
             # Cancelled, or the backend gave up: no guardrail will get to refuse this
             # turn, so whatever prose was held is the user's to keep.
@@ -379,10 +384,78 @@ class StepLoop:
             drop_transient_reminders(self.messages, self.ec)
         process_response(msg, self.messages, self.thinking, streamed_thinking=(
             self.turn.streaming and callbacks.get("think_token_callback") is not None))
+        self.note_live_step()
         note_truncated_turn(msg, self.step)
         if hold and msg.get("tool_calls"):
             hold.flush()
         return msg, hold
+
+    async def _send(self, tools: list[dict], hold: DraftHold | None,
+                    step_callbacks: dict) -> dict:
+        return await self._off_loop(
+            stream_chat, self.turn.model, self.messages, tools, self.thinking,
+            self.turn.streaming, self.step_options(),
+            cancel_flag=self.agent.turn.cancel_flag,
+            on_retry=hold.discard if hold else None,
+            **step_callbacks,
+        )
+
+    def note_live_step(self) -> None:
+        """Put what the step added on disk, for a server that dies before the turn ends."""
+        if self.turn.live is not None:
+            self.turn.live.record(self.messages)
+
+    def fit_after_overflow(self, tools: list[dict]) -> None:
+        """Hold the turn under what the provider just refused as too long, and fit to it.
+
+        The provider counts the prompt its own way; the ceiling it implies holds for the
+        rest of the turn, since sending more again would be refused again.
+        """
+        backend = _streaming.get_backend()
+        sent = (backend.count_messages_tokens(self.turn.model, self.messages)
+                + self.turn.count_tokens(json.dumps(tools or [])))
+        ceiling = max(1, int(sent * OVERFLOW_SHRINK))
+        if self.context_ceiling:
+            ceiling = min(ceiling, self.context_ceiling)
+        self.context_ceiling = ceiling
+        emit({"type": "status", "context": {"kind": "overflow", "before": sent,
+                                            "after": ceiling}, "text": (
+            f"  \u2702 Context: the provider refused {sent:,} tokens as over its window; "
+            f"fitting to {ceiling:,} and sending again."
+        )})
+        self.enforce_budget(tools)
+
+    def refuse_cut_calls(self, msg: dict) -> bool:
+        """Answer the calls of a reply the output limit cut, without running them.
+
+        The last call's arguments stop where the limit fell: run, a file would be written
+        half. Returns whether the step's calls were refused.
+        """
+        calls = msg.get("tool_calls") or []
+        if msg.get("finish_reason") != "length" or not calls:
+            return False
+        emit({"type": "status", "text": (
+            f"  \u26a0 The reply reached the output limit inside a tool call; "
+            f"{len(calls)} call(s) not run, the model is asked to split it."
+        )})
+        for call in calls:
+            self.messages.append(refusal_reply(call, message("cut_call_refused")))
+        return True
+
+    async def on_refusal(self, msg: dict, hold: DraftHold | None) -> str | None:
+        """End the turn when the provider stopped the model as a refusal.
+
+        Retrying it as an empty turn asks the same thing again. What the model wrote
+        before stopping stays, with why the turn ends.
+        """
+        if msg.get("finish_reason") != "content_filter":
+            return None
+        if hold:
+            hold.flush()
+        said = (msg.get("content") or "").strip()
+        answer = f"{said}\n\n{message('model_refused_answer')}" if said \
+            else message("model_refused_answer")
+        return await self.finalize(answer)
 
     async def on_empty_turn(self, msg: dict, hold: DraftHold | None) -> str | None:
         """A turn with neither prose nor a call: drop it, then retry differently or end the run.
@@ -427,6 +500,7 @@ class StepLoop:
         self.empty_turns = 0
         tool_calls = self.prepare_calls(tool_calls)
         await dispatch_tool_calls(tool_calls, self.agent, self.messages, self.ec, bound=self.bound_results)
+        self.note_live_step()
         if end_deferred_calls(self.agent, self.messages, tool_calls,
                               query=self.turn.query, mode=self.mode):
             return end_deferred_turn(self.agent, self.ec)

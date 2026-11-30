@@ -43,7 +43,28 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   eviction (now announced), a result cut, an elision and the backstop carry a `context`
   field with their figures.
 
+- **A server that dies is started again.** A tool call whose MCP server died restarts it
+  with the same tools (three times at most); a read is sent again, any other call is told
+  its effect is unknown. A server that does not answer its handshake within 60 s, or fails
+  to start, is left out and the conversation starts without it, with a card saying which.
+- **A turn the server died in comes back.** Its steps are kept in `turn.live.jsonl` while
+  it runs; reopening the conversation puts them back with a note that the turn was
+  interrupted.
+
 ### Changed
+- **A model call is retried by its HTTP status.** 408, 409, 429 and 5xx are tried again,
+  waiting at least what the provider's `retry-after` asks (up to a minute); other 4xx
+  errors and errors of MIMIR's own code are not. The SDKs no longer retry underneath, and
+  a connection is given up after 10 s.
+- **A prompt the provider refuses as too long is fitted and sent once more**, to 85 % of
+  what was sent, instead of ending the turn.
+- **A model refusal ends the turn and says so**, instead of being retried as an empty turn.
+- **A tool call cut by the output limit is not run.** The model is told why and how to
+  write a large file in parts; a half-written file no longer lands on disk.
+- **What a failed attempt streamed is taken off the screen** before the retry
+  (`stream_reset`).
+- **Stop ends a stalled model stream at once**, and a tool call the client gives up on is
+  cancelled on its server.
 - **A streamed request to an OpenAI-compatible server asks for its usage** whatever the log
   level, so the context bar is calibrated on the server's own count in streaming too.
 - **A compaction's model call goes through the run's backend** in `mimir.runner`; a

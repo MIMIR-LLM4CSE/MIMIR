@@ -17,7 +17,7 @@ from ...protocol.event_sink import emit
 from ....shared.jobs import job_key_of
 from ...protocol.tool_result import json_error_payload
 from ...tools.exec_preview import extract_exec_preview
-from ...tool_execution.executor import run_post_tool_annotations
+from ...tool_execution.executor import run_post_tool_annotations, server_gone
 from ...tools.file_target import file_target
 from ...tools.math_preview import extract_math_preview
 from ...tools.display import error_detail, summarize_tool_result
@@ -55,16 +55,9 @@ async def _await_tool(coro, timeout: float):
         raise
 
 
-# What anyio raises once the stdio transport of an MCP server is gone — the server's
-# process died, or its exit stack was unwound while this agent still held the session.
-# Matched by name rather than by import: these come up through mcp's own stack, and the
-# string is what the user sees, so a rename there must not silently fall back.
-_DEAD_TRANSPORT = ("ClosedResourceError", "BrokenResourceError", "EndOfStream")
-
-
 def _dead_transport_hint(name: str, exc: BaseException, agent: DispatchAgent) -> str | None:
-    """The hint for a tool whose server is gone (it never recovers), or None."""
-    if type(exc).__name__ not in _DEAD_TRANSPORT:
+    """The hint for a tool whose server is gone and could not be started again, or None."""
+    if not server_gone(exc):
         return None
     owner = (agent.tool_owner or {}).get(name) or "its"
     siblings = sorted(
@@ -74,8 +67,9 @@ def _dead_transport_hint(name: str, exc: BaseException, agent: DispatchAgent) ->
     also = f" The same goes for {', '.join(siblings[:6])}." if siblings else ""
     return (
         f"The connection to the '{owner}' server is gone — its process died, or it was "
-        f"closed while this turn was running. It is not reconnected, so retrying this "
-        f"call, or any other tool of that server, fails the same way.{also} Do not retry: "
+        f"closed while this turn was running — and it could not be started again, so "
+        f"retrying this call, or any other tool of that server, fails the same way.{also} "
+        f"Do not retry: "
         f"stop, tell the user the '{owner}' server died and that this conversation needs "
         f"a restart to get it back, and say what was left unfinished."
     )

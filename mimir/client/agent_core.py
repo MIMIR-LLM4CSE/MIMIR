@@ -72,6 +72,7 @@ from .guardrails.workflow import (
 )
 from .integration.server_manager import connect_server as connect_server_runtime
 from .integration.server_manager import connect_servers as connect_servers_runtime
+from .integration.server_manager import restart_server as restart_server_runtime
 from .prompt.system_prompt import (
         build_base_system_content,
         build_system_content,
@@ -480,6 +481,10 @@ class MimirAgent:
         start-up and costing the slowest one.
         """
         await connect_servers_runtime(agent=self, registry=registry, on_error=on_error)
+
+    async def restart_server(self, name: str) -> bool:
+        """Start server *name* again after its process died; False when it stays down."""
+        return await restart_server_runtime(agent=self, name=name)
 
     async def read_resource(self, uri: str) -> str:
         """The text of an MCP resource by URI, from its owning session; "" when unknown or unreadable."""

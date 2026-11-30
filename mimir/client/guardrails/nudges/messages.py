@@ -493,6 +493,19 @@ STEP_LIMIT_NUDGE = (
 )
 
 
+CUT_CALL_REFUSED = (
+    "Not run: your reply reached the output limit while this call was being written, so "
+    "its arguments may be incomplete. Make the call again with smaller arguments. To "
+    "write a large file, create it with its first part and add the rest in later calls "
+    "(an edit or an append each), rather than all of it in one call."
+)
+
+MODEL_REFUSED_ANSWER = (
+    "The model declined to continue this request (the provider stopped it as a refusal). "
+    "Nothing further was done; rephrase the request or narrow it, and ask again."
+)
+
+
 # The half both wordings share: what happened. Public because it is the stable way
 # to recognise this reminder among others without pinning the advice half.
 EMPTY_TURN_OPENING = (
@@ -597,6 +610,8 @@ MESSAGES: dict[str, str] = {
     "plan_rework_nudge": PLAN_REWORK_NUDGE,
     "step_limit_nudge": STEP_LIMIT_NUDGE,
     "empty_turn_opening": EMPTY_TURN_OPENING,
+    "cut_call_refused": CUT_CALL_REFUSED,
+    "model_refused_answer": MODEL_REFUSED_ANSWER,
 }
 
 

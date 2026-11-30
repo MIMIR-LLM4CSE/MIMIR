@@ -11,7 +11,7 @@ import logging
 import os
 from typing import Any
 
-from .base import ChatTurn, LLMBackend, env_positive_int, tools_fingerprint
+from .base import ChatTurn, LLMBackend, client_timeout, env_positive_int, tools_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +147,8 @@ class AnthropicBackend(LLMBackend):
     def _get_client(self) -> Any:
         if self._client is None:
             import anthropic
-            self._client = anthropic.Anthropic(**_get_config())
+            self._client = anthropic.Anthropic(
+                **_get_config(), max_retries=0, timeout=client_timeout(anthropic))
         return self._client
 
     # ── context window ─────────────────────────────────────────────────────────
@@ -347,7 +348,7 @@ class AnthropicBackend(LLMBackend):
         create_kwargs = self._build_kwargs(model, messages, tools, thinking, options)
 
         if streaming:
-            with client.messages.stream(**create_kwargs) as stream:
+            with client.messages.stream(**create_kwargs) as stream, turn.closed_on_stop(stream):
                 for event in stream:
                     turn.check_cancelled()
                     if getattr(event, "type", None) != "content_block_delta":

@@ -147,3 +147,154 @@ class ToleratedFailureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# A server of three tools, started for real: one answers, one kills its own process, one
+# waits and leaves a mark when its request is cancelled.
+_LIVE_SERVER = '''
+import asyncio, os, sys
+from mcp.server.fastmcp import FastMCP
+
+if os.environ.get("SILENT_SERVER"):
+    import time
+    time.sleep(3600)
+
+mcp = FastMCP("live")
+
+@mcp.tool()
+def echo(text: str) -> str:
+    return text
+
+@mcp.tool()
+def die() -> str:
+    os._exit(3)
+
+@mcp.tool()
+async def slow(mark: str) -> str:
+    try:
+        await asyncio.sleep(60)
+    except asyncio.CancelledError:
+        open(mark, "w").write("cancelled")
+        raise
+    return "done"
+
+mcp.run()
+'''
+
+
+class _LiveAgent(_FakeAgent):
+    def __init__(self, root):
+        super().__init__()
+        import contextlib
+        self.exit_stack = contextlib.AsyncExitStack()
+        self.workspace_root = root
+        self.session_id = ""
+        self.model = "m"
+        self.backend = ""
+        self.server_env = {}
+
+
+class LiveServerTests(unittest.TestCase):
+    """What becomes of a call when the server behind it stops answering."""
+
+    def setUp(self):
+        import tempfile
+        self.root = tempfile.mkdtemp()
+        self.script = f"{self.root}/live_server.py"
+        with open(self.script, "w") as f:
+            f.write(_LIVE_SERVER)
+
+    def _with_agent(self, body):
+        async def go():
+            agent = _LiveAgent(self.root)
+            async with agent.exit_stack:
+                await server_manager.connect_server(agent=agent, name="live",
+                                                    script=self.script)
+                return await body(agent)
+        return _run(go())
+
+    def test_a_server_that_died_is_started_again(self):
+        from mcp.shared.exceptions import McpError
+
+        async def body(agent):
+            with self.assertRaises(McpError):
+                await agent.sessions["live"].call_tool("die", {})
+            self.assertTrue(await server_manager.restart_server(agent=agent, name="live"))
+            reply = await agent.sessions["live"].call_tool("echo", {"text": "back"})
+            return reply.content[0].text, agent.sessions["live"].restarts
+
+        self.assertEqual(self._with_agent(body), ("back", 1))
+
+    def test_a_server_is_started_again_only_so_many_times(self):
+        async def body(agent):
+            agent.sessions["live"].restarts = server_manager.MCP_RESTARTS_MAX
+            return await server_manager.restart_server(agent=agent, name="live")
+
+        self.assertFalse(self._with_agent(body))
+
+    def test_a_call_given_up_is_cancelled_on_the_server(self):
+        import os
+        mark = f"{self.root}/cancelled"
+
+        async def body(agent):
+            with self.assertRaises(asyncio.TimeoutError):
+                await asyncio.wait_for(
+                    agent.sessions["live"].call_tool("slow", {"mark": mark}), 1.0)
+            for _ in range(50):
+                if os.path.exists(mark):
+                    return True
+                await asyncio.sleep(0.1)
+            return False
+
+        self.assertTrue(self._with_agent(body))
+
+    def test_a_silent_server_is_left_out_after_its_handshake_timeout(self):
+        import os
+        failures = []
+
+        async def go():
+            agent = _LiveAgent(self.root)
+            async with agent.exit_stack:
+                with patch.dict(os.environ, {"SILENT_SERVER": "1"}), \
+                     patch.object(server_manager, "MCP_HANDSHAKE_TIMEOUT_SECS", 1.0):
+                    await server_manager.connect_servers(
+                        agent=agent, registry={"live": self.script},
+                        on_error=lambda name, exc: failures.append((name, exc)))
+                return agent.sessions
+
+        started = time.monotonic()
+        sessions = _run(go())
+        self.assertLess(time.monotonic() - started, 30)
+        self.assertEqual(sessions, {})
+        self.assertEqual(failures[0][0], "live")
+        self.assertIsInstance(failures[0][1], TimeoutError)
+
+
+class DeadServerCallTests(unittest.TestCase):
+    """A call whose server died is sent again only when running it twice is harmless."""
+
+    def test_only_a_closed_connection_reads_as_a_dead_server(self):
+        import anyio
+        from mcp.shared.exceptions import McpError
+        from mcp.types import CONNECTION_CLOSED, ErrorData
+        from mimir.client.tool_execution.executor import server_gone as _server_gone
+
+        self.assertTrue(_server_gone(McpError(ErrorData(code=CONNECTION_CLOSED, message="x"))))
+        self.assertTrue(_server_gone(anyio.ClosedResourceError()))
+        self.assertFalse(_server_gone(McpError(ErrorData(code=-32602, message="bad args"))))
+        self.assertFalse(_server_gone(RuntimeError("tool failed")))
+
+    def test_a_read_is_sent_again_and_a_write_or_a_run_is_not(self):
+        from mimir.client.tools.capabilities import (
+            EDIT, PLAN_BLOCKED, READ, SENSITIVE, ToolCaps)
+        from mimir.client.tool_execution.executor import _safe_to_resend
+
+        caps = {
+            "read_file": ToolCaps(name="read_file", capabilities=frozenset({READ})),
+            "edit_file": ToolCaps(name="edit_file", capabilities=frozenset({EDIT})),
+            "proxy_eval": ToolCaps(name="proxy_eval",
+                                   capabilities=frozenset({SENSITIVE, PLAN_BLOCKED})),
+        }
+        self.assertTrue(_safe_to_resend("read_file", {}, caps))
+        self.assertFalse(_safe_to_resend("edit_file", {}, caps))
+        self.assertFalse(_safe_to_resend("proxy_eval", {}, caps))

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..context.checkpoints import Checkpoints
+from ..context.live_turn import take_live_turn
 from ..protocol.messages import reconcile_tool_pairs
 from ..query_engine.history import carries_compaction_summary
 from .store import FullSession, SessionMeta, SessionStore
@@ -68,6 +69,12 @@ def _resume_window(record: FullSession) -> list[dict]:
         logger.warning("conversation %s: its stored window could not be repaired",
                        record.id, exc_info=True)
         return window
+
+
+INTERRUPTED_TURN_ANSWER = (
+    "This turn was interrupted: the MIMIR server stopped before it ended. The steps above "
+    "are what it did; files it wrote are as it left them. Ask to continue from there."
+)
 
 
 class Conversation:
@@ -270,6 +277,24 @@ class Conversation:
             self.pending_interaction = extras["_deferred"]
         return wrote_full
 
+    def take_interrupted_turn(self) -> bool:
+        """Take back the steps of a turn the server died in, if its log was left.
+
+        They join the history with their calls paired and an answer saying the turn was
+        cut, so the model and the user both see what was done. True when there was one.
+        """
+        steps = take_live_turn(self.id)
+        if steps and self.history and steps[0] == self.history[-1]:
+            steps = steps[1:]  # the opening message was saved with the conversation
+        if not steps:
+            return False
+        steps.append({"role": "assistant", "content": INTERRUPTED_TURN_ANSWER})
+        before = len(self.history)
+        self.history = reconcile_tool_pairs(self.history + steps)
+        self.history_full.extend(dict(m) for m in self.history[before:])
+        self.display.append({"role": "agent", "kind": "text", "text": INTERRUPTED_TURN_ANSWER})
+        return True
+
     def to_record(self) -> FullSession:
         """The record to save: the window as it now stands, the title if it has none."""
         record = self.record
@@ -324,6 +349,8 @@ class Conversations:
             return None
         conversation = Conversation(record, saved=True)
         self._open[session_id] = conversation
+        if conversation.take_interrupted_turn():
+            self.save(conversation)
         return conversation
 
     def save(self, conversation: Conversation) -> bool:

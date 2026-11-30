@@ -7,12 +7,20 @@ import json
 import logging
 import os
 import sys
+import threading
 import contextlib
 import contextvars
+import email.utils
+import time
 from abc import ABC
 from typing import Any, Callable, Iterator
 
-from ..config.limits import CHARS_PER_TOKEN
+from ..config.limits import (
+    CHARS_PER_TOKEN,
+    LLM_CONNECT_TIMEOUT_SECS,
+    LLM_READ_TIMEOUT_SECS,
+    LLM_RETRY_AFTER_MAX_SECS,
+)
 from ..protocol.messages import (
     merge_consecutive_user_messages,
     message_wire_form,
@@ -29,6 +37,85 @@ class PromptTooLongError(ValueError):
     A ``ValueError``, and a type of its own so the retry loop can tell the one failure
     that re-sending cannot fix from a flaky connection: it is not retried.
     """
+
+
+# Statuses worth sending the same request again for: a timeout, a conflict, a rate limit,
+# and any server-side failure (Anthropic's 529 "overloaded" among them).
+_RETRYABLE_STATUSES = frozenset({408, 409, 429})
+
+# Words a provider uses when the prompt does not fit its window; matched on the error's
+# text since no provider gives that refusal a type of its own.
+_OVERFLOW_MARKERS = (
+    "prompt is too long",
+    "context window",
+    "context length",
+    "maximum context",
+    "too many tokens",
+    "reduce the length of the messages",
+    "input is too long",
+)
+
+
+def error_status(exc: BaseException) -> int | None:
+    """The HTTP status a provider's error carries, or None (a connection failure, a bug)."""
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+    return status if isinstance(status, int) else None
+
+
+def is_retryable_status(status: int) -> bool:
+    """Whether a provider answering *status* may answer differently to the same request."""
+    return status in _RETRYABLE_STATUSES or status >= 500
+
+
+def retry_after_secs(exc: BaseException) -> float | None:
+    """How long the provider asked to be left alone (``retry-after-ms`` or ``retry-after``).
+
+    Capped at ``LLM_RETRY_AFTER_MAX_SECS``; None when the error names no wait.
+    """
+    headers = getattr(getattr(exc, "response", None), "headers", None)
+    if not headers:
+        return None
+    wait: float | None = None
+    try:
+        raw_ms = headers.get("retry-after-ms")
+        if raw_ms is not None:
+            wait = float(raw_ms) / 1000.0
+        else:
+            raw = headers.get("retry-after")
+            if raw is not None:
+                try:
+                    wait = float(raw)
+                except ValueError:
+                    when = email.utils.parsedate_to_datetime(raw)
+                    wait = when.timestamp() - time.time()
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if wait is None:
+        return None
+    return min(max(wait, 0.0), LLM_RETRY_AFTER_MAX_SECS)
+
+
+def is_context_overflow(exc: BaseException) -> bool:
+    """Whether *exc* says the prompt is larger than the model's window."""
+    if isinstance(exc, PromptTooLongError):
+        return True
+    status = error_status(exc)
+    if status is not None and status not in (400, 413):
+        return False
+    text = str(exc).lower()
+    return any(marker in text for marker in _OVERFLOW_MARKERS)
+
+
+def client_timeout(sdk: Any) -> Any:
+    """The timeouts a provider's client is built with, in the SDK's own ``Timeout`` type.
+
+    Each SDK re-exports the type of the HTTP library it is built on, so the value fits
+    whichever library that is. A connection is given up quickly (the retry loop tries
+    again); an answer, which streams for minutes, is not.
+    """
+    return sdk.Timeout(LLM_READ_TIMEOUT_SECS, connect=LLM_CONNECT_TIMEOUT_SECS)
 
 
 # What a model call reports of itself, beside the message: taken off before the message
@@ -151,6 +238,39 @@ class ChatTurn:
         self.cached_tokens = 0     # of prompt_tokens, those the server's prefix cache served
         # Message fields a provider reports beyond the text (``role``, ``name``).
         self.fields: dict[str, Any] = {}
+
+    @contextlib.contextmanager
+    def closed_on_stop(self, stream: Any) -> Iterator[None]:
+        """Close *stream* as soon as the user presses Stop, while it is being read.
+
+        A stream checks the flag per chunk; one that stalls sends no chunk, so without
+        this the call held the turn until the client's read timeout.
+        """
+        flag = self._cancel_flag
+        close = getattr(stream, "close", None)
+        if flag is None or not hasattr(flag, "wait") or not callable(close):
+            yield
+            return
+        done = threading.Event()
+
+        def watch() -> None:
+            while not done.is_set():
+                if flag.wait(0.25):
+                    if not done.is_set():
+                        with contextlib.suppress(Exception):
+                            close()
+                    return
+
+        watcher = threading.Thread(target=watch, name="mimir-stream-stop", daemon=True)
+        watcher.start()
+        try:
+            yield
+        except Exception:
+            # The read a closed stream breaks off with is the Stop, not a failure.
+            self.check_cancelled()
+            raise
+        finally:
+            done.set()
 
     def check_cancelled(self) -> None:
         """Raise when the user pressed Stop. Called per chunk by a streaming read."""

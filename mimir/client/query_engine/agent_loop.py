@@ -114,6 +114,12 @@ class AgentLoop(StepLoop):
                 may_refuse=_turn_may_be_rejected(
                     self.agent, self.turn.query, self.mode, self.ec),
             )
+            refused = await self.on_refusal(msg, hold)
+            if refused is not None:
+                return refused
+            if self.refuse_cut_calls(msg):
+                self.step += 1
+                continue
             tool_calls = msg.get("tool_calls") or []
             if not tool_calls:
                 answer = await self.on_answer(msg, hold)

@@ -108,6 +108,8 @@ JOURNAL_FILENAME = "transcript.jsonl"
 ACTIVITY_FILENAME = "activity.jsonl"
 # A sub-agent's runs still in flight, as its own watcher holds them (the panel reads it).
 RUNS_FILENAME = "runs.json"
+# The steps of the turn in progress, until the turn is recorded (``context.live_turn``).
+LIVE_TURN_FILENAME = "turn.live.jsonl"
 
 
 def sessions_root(base: str | None = None) -> str:

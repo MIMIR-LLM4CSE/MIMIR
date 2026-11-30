@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import copy
 import inspect
@@ -13,6 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 import mcp.types as types
+import anyio
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
@@ -23,7 +25,12 @@ from ..config import paths
 from ..config.paths import GLOBAL_STATE_DIR, SERVER_BASE
 from ..config.servers import SERVER_SECRETS
 from ...shared.launcher import launch_argv
-from ..config.limits import CHARS_PER_TOKEN, USER_QUESTION_TIMEOUT_SECS
+from ..config.limits import (
+    CHARS_PER_TOKEN,
+    MCP_HANDSHAKE_TIMEOUT_SECS,
+    MCP_RESTARTS_MAX,
+    USER_QUESTION_TIMEOUT_SECS,
+)
 from ...shared.secret_env import without_secrets
 from ...shared.state_paths import scratch_home
 from ..core.ports import ConnectorAgent
@@ -302,7 +309,35 @@ def server_environment(agent: ConnectorAgent, name: str = "") -> dict[str, str]:
     }
 
 
-async def _spawn_session(*, agent: ConnectorAgent, name: str, script: str) -> Any:
+class ServerSession(ClientSession):
+    """A session with one of the agent's servers, which knows how it was started.
+
+    A request the client stops waiting for (Stop, a call past its budget) is cancelled
+    on the server too, so the work behind it ends rather than running on unread.
+    """
+
+    def __init__(self, *args: Any, name: str, script: str, restarts: int = 0,
+                 **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.server_name = name
+        self.script = script
+        self.restarts = restarts
+
+    async def send_request(self, request: Any, result_type: Any, *args: Any,
+                           **kwargs: Any) -> Any:
+        request_id = self._request_id
+        try:
+            return await super().send_request(request, result_type, *args, **kwargs)
+        except anyio.get_cancelled_exc_class():
+            with anyio.CancelScope(shield=True), contextlib.suppress(Exception):
+                await self.send_notification(types.ClientNotification(
+                    types.CancelledNotification(params=types.CancelledNotificationParams(
+                        requestId=request_id, reason="the client stopped waiting"))))
+            raise
+
+
+async def _spawn_session(*, agent: ConnectorAgent, name: str, script: str,
+                         restarts: int = 0) -> Any:
     """Start a server and open its session, short of ``initialize``, on the agent's exit stack.
 
     Separate so the handshakes of a whole registry overlap.
@@ -317,7 +352,8 @@ async def _spawn_session(*, agent: ConnectorAgent, name: str, script: str) -> An
     transport = await agent.exit_stack.enter_async_context(stdio_client(params))
     stdio, write = transport
     return await agent.exit_stack.enter_async_context(
-        ClientSession(stdio, write, elicitation_callback=_make_elicitation_callback(agent))
+        ServerSession(stdio, write, elicitation_callback=_make_elicitation_callback(agent),
+                      name=name, script=script, restarts=restarts)
     )
 
 
@@ -374,9 +410,92 @@ async def _register_session(*, agent: ConnectorAgent, name: str, session: Any, l
 
 
 async def _handshake(session: Any) -> Any:
-    """Complete the MCP handshake on *session* and return its tool listing."""
-    await session.initialize()
-    return await session.list_tools()
+    """Complete the MCP handshake on *session* and return its tool listing.
+
+    Bounded by ``MCP_HANDSHAKE_TIMEOUT_SECS``: a server that never answers raises
+    ``TimeoutError`` instead of holding the agent's start.
+    """
+    async def exchange() -> Any:
+        await session.initialize()
+        return await session.list_tools()
+
+    try:
+        return await asyncio.wait_for(exchange(), MCP_HANDSHAKE_TIMEOUT_SECS)
+    except asyncio.TimeoutError:
+        raise TimeoutError(
+            f"no answer to the MCP handshake within {MCP_HANDSHAKE_TIMEOUT_SECS:.0f} s"
+        ) from None
+
+
+async def _session_in_task(*, agent: ConnectorAgent, name: str, script: str,
+                           restarts: int) -> Any:
+    """Start a server in a task of its own, which holds its session until the agent closes.
+
+    A restart happens inside whatever call found the server dead; the transport's
+    contexts must be left by the task that entered them, so a task of their own enters
+    and leaves them, and the agent's exit stack only tells it when.
+    """
+    opened: asyncio.Future = asyncio.get_running_loop().create_future()
+    closing = asyncio.Event()
+
+    async def hold() -> None:
+        try:
+            async with contextlib.AsyncExitStack() as stack:
+                proxy = _StackOf(agent, stack)
+                session = await _spawn_session(agent=proxy, name=name, script=script,
+                                               restarts=restarts)
+                opened.set_result(session)
+                await closing.wait()
+        except BaseException as exc:
+            if not opened.done():
+                opened.set_exception(exc)
+            if not isinstance(exc, Exception):
+                raise
+
+    task = asyncio.ensure_future(hold())
+
+    async def close() -> None:
+        closing.set()
+        with contextlib.suppress(BaseException):
+            await task
+
+    agent.exit_stack.push_async_callback(close)
+    return await opened
+
+
+class _StackOf:
+    """*agent* seen with another exit stack, for a session a task of its own holds."""
+
+    def __init__(self, agent: Any, stack: contextlib.AsyncExitStack) -> None:
+        self._agent = agent
+        self.exit_stack = stack
+
+    def __getattr__(self, attr: str) -> Any:
+        return getattr(self._agent, attr)
+
+
+async def restart_server(*, agent: ConnectorAgent, name: str) -> bool:
+    """Start server *name* again after its process died, keeping the tools it registered.
+
+    Returns False when it may not be restarted (unknown, ``MCP_RESTARTS_MAX`` reached) or
+    does not come back. The dead session's context stays on the exit stack, closed with
+    the agent.
+    """
+    old = agent.sessions.get(name)
+    script = getattr(old, "script", "")
+    restarts = getattr(old, "restarts", 0) + 1
+    if not script or restarts > MCP_RESTARTS_MAX:
+        return False
+    try:
+        session = await _session_in_task(agent=agent, name=name, script=script,
+                                         restarts=restarts)
+        await _handshake(session)
+    except Exception as exc:  # noqa: BLE001 — any failure leaves the server down
+        logger.warning("server %r did not come back: %s", name, exc)
+        return False
+    agent.sessions[name] = session
+    logger.warning("server %r started again (%d/%d)", name, restarts, MCP_RESTARTS_MAX)
+    return True
 
 
 def server_args(script: str) -> list[str]:

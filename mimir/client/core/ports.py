@@ -131,6 +131,10 @@ class Connections(Protocol):
     # Added to every server's environment (a sub-agent's session, its copy of the tree).
     server_env: dict[str, str]
 
+    async def restart_server(self, name: str) -> bool:
+        """Start server *name* again after its process died; False when it stays down."""
+        ...
+
 
 # ── Per layer ─────────────────────────────────────────────────────────────────
 

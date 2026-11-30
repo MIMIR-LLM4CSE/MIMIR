@@ -113,6 +113,19 @@ describe("chatReducer", () => {
     expect(state.toolCallAfterToken).toBe(false);
   });
 
+  it("takes back what a failed model call streamed, and keeps what came before it", () => {
+    const state = run([
+      { type: "token", text: "Kept. " },
+      { type: "thinking", text: "first idea" },
+      { type: "token", text: "half a sent" },
+      { type: "stream_reset", text_chars: 11, thinking_chars: 4 },
+      { type: "token", text: "Whole answer." },
+    ]);
+
+    expect(state.draft).toBe("Kept. Whole answer.");
+    expect(state.liveThinkingBlocks[0].text).toBe("first ");
+  });
+
   it("commits the draft above the cards of the step that follows it", () => {
     const state = run([
       { type: "token", text: "Let me look." },

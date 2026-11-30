@@ -226,6 +226,12 @@ class PlanLoop(StepLoop):
             # nudged back — so its prose is held rather than shown as a plan-shaped
             # answer the loop is about to drop.
             msg, hold = await self.call_model(self.tools, may_refuse=not self.plan_recorded)
+            refused = await self.on_refusal(msg, hold)
+            if refused is not None:
+                return refused
+            if self.refuse_cut_calls(msg):
+                self.step += 1
+                continue
             tool_calls = msg.get("tool_calls") or []
             if not tool_calls and not (msg.get("content") or "").strip():
                 gave_up = await self.on_empty_turn(msg, hold)

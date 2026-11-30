@@ -49,6 +49,18 @@ export const STREAM_HANDLERS: ChatHandlers = {
     return { ...s, draft: s.draft + delta };
   },
 
+  stream_reset: (state, action) => {
+    const textChars = Math.max(0, action.text_chars ?? 0);
+    const thinkingChars = Math.max(0, action.thinking_chars ?? 0);
+    const draft = state.draft.slice(0, Math.max(0, state.draft.length - textChars));
+    const lastIdx = state.liveThinkingBlocks.length - 1;
+    const liveThinkingBlocks = thinkingChars > 0 && lastIdx >= 0
+      ? state.liveThinkingBlocks.map((b, i) =>
+        i === lastIdx ? { ...b, text: b.text.slice(0, Math.max(0, b.text.length - thinkingChars)) } : b)
+      : state.liveThinkingBlocks;
+    return { ...state, draft, draftSeq: draft ? state.draftSeq : null, liveThinkingBlocks };
+  },
+
   thinking_start: (state, _action, makeId) => {
     const s = { ...state, toolCallAfterToken: true };
     const last = s.liveThinkingBlocks[s.liveThinkingBlocks.length - 1];

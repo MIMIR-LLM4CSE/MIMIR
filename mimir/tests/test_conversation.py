@@ -291,3 +291,37 @@ class TurnMessagesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InterruptedTurnTests(_CommitCase):
+    """A turn the server died in comes back with the conversation."""
+
+    def test_the_steps_of_a_turn_the_server_died_in_come_back(self):
+        from mimir.client.context.live_turn import LiveTurn, live_turn_path
+        import os
+
+        opening = {"role": "user", "content": "fix the solver"}
+        s = self._session(llm_history=[dict(opening)], llm_history_full=[dict(opening)])
+        call = {"role": "assistant", "content": "",
+                "tool_calls": [{"id": "c1", "function": {"name": "edit_file",
+                                                         "arguments": "{}"}}]}
+        live = LiveTurn(s.id, opening)
+        messages = [{"role": "system", "content": "sys"}, opening]
+        live.record(messages)
+        messages.append(call)
+        live.record(messages)      # the server dies before the edit's result
+        live.record(messages)      # a message is written once
+
+        conversation = self.conversations.get(s.id)
+        roles = [m["role"] for m in conversation.history]
+        self.assertEqual(roles, ["user", "assistant", "tool", "assistant"])
+        self.assertIn("interrupted", conversation.history[-1]["content"])
+        self.assertIn("interrupted", conversation.display[-1]["text"])
+        self.assertFalse(os.path.exists(live_turn_path(s.id)))
+        # Saved: a reload does not take it twice.
+        reloaded = Conversations(self.store).get(s.id)
+        self.assertEqual(len(reloaded.history), 4)
+
+    def test_a_conversation_without_a_log_loads_as_it_was(self):
+        s = self._session(llm_history=[{"role": "user", "content": "q"}])
+        self.assertEqual(len(self.conversations.get(s.id).history), 1)

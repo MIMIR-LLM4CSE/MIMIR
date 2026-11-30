@@ -1835,6 +1835,71 @@ class EmptyTurnTests(unittest.TestCase):
         self.assertIn("empty turns", result)
 
 
+class ProviderStopTests(unittest.TestCase):
+    """How a step ends when the provider, not the model, stopped it."""
+
+    def _run(self, script, backend=None):
+        agent = RunAgentQueryNonInteractiveTests._query_agent(self)
+        backend = backend or ScriptedBackend(script)
+        emitted: list[dict] = []
+        m = agent_loop_module
+        with patch.object(streaming_module, "get_backend", lambda: backend), \
+             patch.object(m, "tools_for_context", lambda **k: k["tools"]), \
+             capture_events(lambda ev: emitted.append(ev)), \
+             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+            result = asyncio.run(turn_module.run_agent_query(agent=agent, query="q", max_steps=8))
+        return result, backend, emitted
+
+    def test_a_call_the_output_limit_cut_is_not_run(self) -> None:
+        cut = {"content": "", "finish_reason": "length",
+               "tool_calls": [_tool_call("write_file", '{"path": "a.py", "content": "def f(')]}
+        with patch.object(dispatch_module, "dispatch_tool_calls") as dispatched:
+            result, backend, emitted = self._run([cut, {"content": "the answer"}])
+        self.assertEqual(result, "the answer")
+        dispatched.assert_not_called()
+        refusal = backend.calls[1]["messages"][-1]
+        self.assertEqual((refusal["role"], refusal["tool_call_id"]), ("tool", "1"))
+        self.assertIn("output limit", refusal["content"])
+        self.assertIn("in later calls", refusal["content"])
+
+    def test_a_refusal_ends_the_turn_instead_of_being_retried(self) -> None:
+        result, backend, _ = self._run([
+            {"content": "I can't help", "finish_reason": "content_filter"},
+            {"content": "never reached"},
+        ])
+        self.assertEqual(len(backend.calls), 1)
+        self.assertIn("I can't help", result)
+        self.assertIn("declined", result)
+
+    def test_a_prompt_refused_as_too_long_is_fitted_and_sent_once_more(self) -> None:
+        from mimir.client.llm.base import PromptTooLongError
+
+        class OverflowOnce(ScriptedBackend):
+            def chat(self, *args, **kwargs):
+                if not self.calls:
+                    self.calls.append({"messages": list(kwargs.get("messages") or args[1])})
+                    raise PromptTooLongError("prompt is too long: 300000 tokens > 200000")
+                return super().chat(*args, **kwargs)
+
+        backend = OverflowOnce([{"content": "the answer"}])
+        # Recorded rather than run: a one-line conversation has nothing to evict.
+        fitted: list[int | None] = []
+
+        def spy(loop, tools):
+            fitted.append(loop.context_ceiling)
+
+        with patch.object(loop_base_module.StepLoop, "enforce_budget", spy):
+            result, _, emitted = self._run(None, backend=backend)
+        self.assertEqual(result, "the answer")
+        self.assertEqual(len(backend.calls), 2)
+        # The second call is measured against a ceiling below what was refused.
+        self.assertIsNone(fitted[0])
+        self.assertIsNotNone(fitted[-1])
+        overflow = [e for e in emitted if (e.get("context") or {}).get("kind") == "overflow"]
+        self.assertEqual(len(overflow), 1)
+        self.assertLess(overflow[0]["context"]["after"], overflow[0]["context"]["before"])
+
+
 class PlanLoopModeSwitchTests(unittest.TestCase):
     """Leaving plan mode mid-draft hands the run to the agent loop."""
 
@@ -2006,17 +2071,15 @@ class RepeatedFailingCallGuardTests(unittest.TestCase):
         self.assertIn("Retry once", payload["hint"])
 
     def test_a_dead_transport_is_told_not_to_retry(self) -> None:
-        """``ClosedResourceError`` means the server's stdio transport is gone.
+        """``ClosedResourceError`` reaching the dispatch: the server is gone for good.
 
-        Nothing reconnects an MCP server, so every later call to any of its tools fails
-        identically. "Retry once" would spend the rest of the turn on calls that cannot
-        work, which is how a dead bash server reads as the model being stubborn.
+        Every later call to any of its tools fails identically, so "retry once" would
+        spend the rest of the turn on calls that cannot work.
         """
-        class ClosedResourceError(Exception):
-            pass
+        import anyio
 
         async def run_tool(name, args, execution_context=None, run_auto_validation=True, call_id=""):
-            raise ClosedResourceError()
+            raise anyio.ClosedResourceError()
 
         agent = self._agent(run_tool)
         agent.tool_owner = {"code_check_file": "code", "code_outline": "code",

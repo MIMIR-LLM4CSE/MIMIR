@@ -84,6 +84,14 @@ export interface TokenMessage {
   text: string;
 }
 
+/** A model call failed after streaming and is tried again: the last `text_chars` of
+ *  the prose and `thinking_chars` of the reasoning on screen were that attempt's. */
+export interface StreamResetMessage {
+  type: "stream_reset";
+  text_chars?: number;
+  thinking_chars?: number;
+}
+
 export interface ErrorMessage {
   type: "error";
   text: string;

@@ -73,6 +73,24 @@ VALIDATION_RETRY_BUDGET: int = 5
 LLM_RETRY_ATTEMPTS: int = 8
 LLM_RETRY_BASE_DELAY_SECS: float = 1.0
 LLM_RETRY_MAX_DELAY_SECS: float = 30.0
+# A provider's own wait (``retry-after``) is honoured up to this; past it the call is
+# tried again anyway, since a minute is as long as a step should sit idle unannounced.
+LLM_RETRY_AFTER_MAX_SECS: float = 60.0
+# The provider clients' timeouts. The SDKs retry nothing themselves (``max_retries=0``):
+# the loop above is the one place a call is tried again, with its status shown.
+LLM_CONNECT_TIMEOUT_SECS: float = 10.0
+LLM_READ_TIMEOUT_SECS: float = 600.0
+# An MCP server that has not answered its handshake by then is left out: the agent starts
+# without its tools, and says so, rather than waiting on it for good.
+MCP_HANDSHAKE_TIMEOUT_SECS: float = 60.0
+# How many times a server whose process died is started again for one agent. Past that it
+# is left down: a server that keeps dying takes its call's inputs with it each time.
+MCP_RESTARTS_MAX: int = 3
+
+# A prompt the provider refuses as larger than its window is fitted to this share of what
+# was sent and sent once more: the provider's count and ours differ, by how much is
+# unknown, and a second refusal costs a whole call.
+OVERFLOW_SHRINK: float = 0.85
 
 
 # ── Nudge frequency caps & thresholds ──────────────────────────────────────────

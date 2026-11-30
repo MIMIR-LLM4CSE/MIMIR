@@ -49,6 +49,18 @@ logger = logging.getLogger(__name__)
 _backend_seen_up = False
 
 
+
+def _drop_tail(parts: list[str], chars: int) -> None:
+    """Take the last *chars* characters off the text *parts* hold together."""
+    while chars > 0 and parts:
+        last = parts[-1]
+        if len(last) <= chars:
+            parts.pop()
+            chars -= len(last)
+        else:
+            parts[-1] = last[:-chars]
+            chars = 0
+
 class AgentWorker:
     """Runs MimirAgent in a dedicated background thread with its own event loop.
 
@@ -185,7 +197,7 @@ class AgentWorker:
                 await wait_for_backend(self.out_q)
                 _backend_seen_up = True
             agent = building = MimirAgent(model=self.model, session_id=self.session_id)
-            await agent.connect_servers(all_servers())
+            await agent.connect_servers(all_servers(), on_error=self._server_left_out)
             agent.seed_classification_from_caps()
 
             # Approvals, outside paths and questions become cards on this socket; a
@@ -213,6 +225,17 @@ class AgentWorker:
             if self._agent is not None:
                 asyncio.get_event_loop().create_task(prewarm_model(self.model))
 
+
+    def _server_left_out(self, name: str, exc: BaseException) -> None:
+        """A server that did not start: the agent starts without its tools, and says so."""
+        logger.warning("worker %s: server %r left out: %s",
+                       self.session_id or "<no session>", name, exc)
+        self.out_q.put({
+            "type": "command_output", "command": "", "tone": "warn",
+            "title": f"The '{name}' tool server did not start",
+            "note": (f"{type(exc).__name__}: {str(exc)[:200]}. This conversation runs "
+                     "without its tools."),
+        })
 
     async def _query_loop(self) -> None:
         # Bound to this loop, which is the one it is awaited on. A turn queued before
@@ -306,6 +329,13 @@ class AgentWorker:
             # onto out_q as event dicts — no stdout round-trip. The drain/send
             # loop already forwards any dict via json.dumps(ev).
             def _event_cb(ev: dict) -> None:
+                if ev.get("type") == "stream_reset":
+                    # A model call failed and is tried again: what it streamed is
+                    # dropped, not recorded as prose.
+                    _drop_tail(text_buf, int(ev.get("text_chars") or 0))
+                    _drop_tail(think_buf, int(ev.get("thinking_chars") or 0))
+                    self.out_q.put(ev)
+                    return
                 # Before the structured event, which is what puts the prose above the
                 # tools it preceded rather than after them.
                 _flush_text()

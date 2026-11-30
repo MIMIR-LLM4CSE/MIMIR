@@ -6,6 +6,10 @@ import logging
 import os
 from typing import Any
 
+import anyio
+from mcp.shared.exceptions import McpError
+from mcp.types import CONNECTION_CLOSED
+
 from ...shared.jobs import launched
 from ...shared.state_paths import scratch_dir
 from ..config import paths
@@ -22,6 +26,9 @@ from ..tools.capabilities import (
     DELEGATE,
     EDIT,
     JUDGE,
+    PLAN_BLOCKED,
+    PLAN_READONLY,
+    SENSITIVE,
     has_cap,
     is_write,
     names_with_cap,
@@ -35,6 +42,7 @@ from ..protocol.event_sink import captured_emitter
 from ..guardrails.observations import record_tool_observation
 from ..guardrails.policy.approval import APPROVAL_MODE_META
 from ..guardrails.policy.engine import evaluate_tool_preconditions
+from ..guardrails.policy.readonly_exempt import is_readonly_invocation
 from ..guardrails.policy.toollist import grantable_tools, grantable_writers
 from ..protocol.tool_result import json_error_payload, normalize_tool_content, parse_tool_payload
 from . import bash_effect
@@ -458,9 +466,24 @@ async def execute_tool_call(
         call_meta[GRANTABLE_WRITERS_META] = grantable_writers(agent, granted)
         call_meta[CALLER_MODE_META] = agent.mode
         call_meta[SUBAGENT_LEVEL_META] = agent.subagent_level
-    result = await session.call_tool(
-        tool_name, arguments, progress_callback=_make_subagent_progress_cb(call_id),
-        meta=call_meta)
+    try:
+        result = await session.call_tool(
+            tool_name, arguments, progress_callback=_make_subagent_progress_cb(call_id),
+            meta=call_meta)
+    except Exception as exc:  # noqa: BLE001 — only a dead server is handled here
+        if not server_gone(exc):
+            raise
+        owner = agent.tool_owner[tool_name]
+        if not await agent.restart_server(owner):
+            raise  # the dispatch says the server is gone for good
+        if not _safe_to_resend(tool_name, arguments, agent.tool_caps):
+            return json_error_payload(
+                f"The '{owner}' server stopped during this call and was started again. "
+                "Whether the call took effect is unknown: check its effect (read the "
+                "file, list the runs) before making it again.")
+        result = await agent.sessions[owner].call_tool(
+            tool_name, arguments, progress_callback=_make_subagent_progress_cb(call_id),
+            meta=call_meta)
     normalized = normalize_tool_content(result)
 
     if written_target and checkpoints is not None:
@@ -526,3 +549,20 @@ async def execute_tool_call(
         )
 
     return normalized
+
+
+def server_gone(exc: BaseException) -> bool:
+    """Whether *exc* says a tool's server process is gone, not that the tool failed."""
+    if isinstance(exc, McpError):
+        return exc.error.code == CONNECTION_CLOSED
+    return isinstance(exc, (anyio.ClosedResourceError, anyio.BrokenResourceError,
+                            anyio.EndOfStream))
+
+def _safe_to_resend(tool_name: str, arguments: dict, caps: Any) -> bool:
+    """Whether running *tool_name* twice changes nothing a single run would not."""
+    if has_cap(tool_name, PLAN_BLOCKED, caps) or has_cap(tool_name, SENSITIVE, caps):
+        return False
+    if has_cap(tool_name, PLAN_READONLY, caps):
+        return is_readonly_invocation(tool_name, arguments, caps)
+    return not is_write(tool_name, caps)
+

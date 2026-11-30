@@ -1173,6 +1173,83 @@ class ClientHelperTests(unittest.TestCase):
                 )
         self.assertEqual(calls["n"], 1)
 
+    def test_stream_chat_reads_the_http_status_before_the_text(self) -> None:
+        def failure(status: int, text: str = "boom") -> Exception:
+            exc = RuntimeError(text)
+            exc.status_code = status  # type: ignore[attr-defined]
+            return exc
+
+        for status in (408, 409, 429, 500, 502, 529):
+            self.assertTrue(streaming_module._is_retryable(failure(status)), status)
+        for status in (400, 401, 403, 404, 422):
+            self.assertFalse(streaming_module._is_retryable(failure(status)), status)
+        # A bug of the caller's is the same at every attempt.
+        for exc in (TypeError("x"), AttributeError("x"), NameError("x"), ImportError("x")):
+            self.assertFalse(streaming_module._is_retryable(exc))
+
+    def test_stream_chat_waits_what_the_provider_asks(self) -> None:
+        exc = RuntimeError("overloaded")
+        exc.status_code = 529  # type: ignore[attr-defined]
+        exc.response = types.SimpleNamespace(  # type: ignore[attr-defined]
+            status_code=529, headers={"retry-after": "12"})
+        self.assertGreaterEqual(streaming_module._retry_delay(exc, 0), 12.0)
+        exc.response.headers = {"retry-after-ms": "250"}  # type: ignore[attr-defined]
+        self.assertLess(streaming_module._retry_delay(exc, 0), 2.0)
+        exc.response.headers = {"retry-after": "3600"}  # type: ignore[attr-defined]
+        self.assertEqual(streaming_module._retry_delay(exc, 0),
+                         streaming_module.retry_after_secs(exc))
+        self.assertLessEqual(streaming_module._retry_delay(exc, 0), 60.0)
+
+    def test_stream_chat_takes_back_what_a_failed_attempt_streamed(self) -> None:
+        calls = {"n": 0}
+        shown: list[str] = []
+
+        def half_then_whole(**kwargs):
+            calls["n"] += 1
+            kwargs["token_callback"]("half a sent")
+            if calls["n"] == 1:
+                raise ConnectionError("reset by peer")
+            return {"content": "whole"}
+
+        events: list[dict] = []
+        fake_backend = types.SimpleNamespace(chat=half_then_whole)
+        with patch.object(streaming_module, "get_backend", return_value=fake_backend), \
+             patch.object(streaming_module.time, "sleep", return_value=None), \
+             capture_events(events.append):
+            loop_base_module.stream_chat(
+                model="m", messages=[], tools=[], thinking=False, streaming=True,
+                options={}, token_callback=shown.append,
+            )
+        kinds = [e["type"] for e in events]
+        self.assertLess(kinds.index("stream_reset"), kinds.index("status"))
+        reset = events[kinds.index("stream_reset")]
+        self.assertEqual((reset["text_chars"], reset["thinking_chars"]), (11, 0))
+
+    def test_stop_closes_a_stream_that_sends_nothing(self) -> None:
+        import threading
+        from mimir.client.llm.base import ChatTurn
+
+        cancel = threading.Event()
+        closed = threading.Event()
+
+        class Stalled:
+            def close(self) -> None:
+                closed.set()
+
+            def __iter__(self):
+                # A provider that went quiet: no chunk until the connection closes.
+                closed.wait(5)
+                raise ConnectionError("connection closed")
+
+        turn = ChatTurn(streaming=True, cancel_flag=cancel)
+        stream = Stalled()
+        threading.Timer(0.05, cancel.set).start()
+        with self.assertRaises(asyncio.CancelledError):
+            with turn.closed_on_stop(stream):
+                for _ in stream:
+                    pass
+        self.assertTrue(closed.is_set())
+
     def test_stream_chat_still_retries_an_unrecognised_failure(self) -> None:
         """The default has to stay "retry": a transient error called permanent
         loses a whole query, the reverse loses a few seconds."""
@@ -2496,3 +2573,16 @@ class ModulesCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StreamResetTranscriptTests(unittest.TestCase):
+    """What a failed attempt streamed leaves the turn's recorded prose."""
+
+    def test_the_tail_goes_across_deltas(self) -> None:
+        from mimir.client.ui.ws.worker.worker import _drop_tail
+
+        parts = ["Kept. ", "half ", "a sent"]
+        _drop_tail(parts, 11)
+        self.assertEqual("".join(parts), "Kept. ")
+        _drop_tail(parts, 100)
+        self.assertEqual(parts, [])

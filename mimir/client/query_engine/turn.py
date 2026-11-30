@@ -18,6 +18,7 @@ from ..protocol.messages import reconcile_tool_pairs
 from .agent_loop import AgentLoop
 from .deferral import KIND_CALLS, KIND_PLAN_DECISION, take_deferred_calls
 from .finalize import record_turn
+from ..context.live_turn import LiveTurn, clear_live_turn
 from .loop_base import ModeSwitch, StepLoop, TurnContext
 from .plan_loop import PlanLoop
 from .skill_invocation import invoked_skills, skill_block
@@ -178,6 +179,7 @@ async def run_agent_query(
             "think_start_callback": think_start_callback,
             "think_end_callback": think_end_callback,
         },
+        live=LiveTurn(agent.session_id or "", agent.turn.opening_message),
     )
 
     try:
@@ -195,3 +197,5 @@ async def run_agent_query(
         # A cancelled or failed turn never reaches finalize_answer; record what it did
         # so the front-end keeps its work instead of rolling back to the turn before.
         record_turn(agent, messages)
+        # The front-end records the turn from here; the step log was for a death before.
+        clear_live_turn(agent.session_id)

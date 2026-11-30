@@ -12,7 +12,10 @@ import threading
 from dataclasses import dataclass
 from typing import Any
 
-from .base import ChatTurn, LLMBackend, PromptTooLongError, env_positive_int, tools_fingerprint
+from .base import (
+    ChatTurn, LLMBackend, PromptTooLongError, client_timeout, env_positive_int,
+    tools_fingerprint,
+)
 from ..protocol.tool_call import normalize_arguments
 # The assistant↔tool pairing invariant belongs to the history, not to this provider:
 # LLMBackend.chat applies it before every call. Re-applied in
@@ -459,6 +462,7 @@ class OpenAICompatBackend(LLMBackend):
         with self._clients_lock:
             client = self._clients.get(key)
             if client is None:
+                import openai
                 from openai import DefaultHttpxClient, OpenAI
 
                 # trust_env=False so an HTTP proxy (HTTP_PROXY/HTTPS_PROXY)
@@ -468,6 +472,8 @@ class OpenAICompatBackend(LLMBackend):
                     base_url=base_url,
                     api_key=api_key,
                     http_client=DefaultHttpxClient(trust_env=False, verify=verify_ssl()),
+                    max_retries=0,
+                    timeout=client_timeout(openai),
                 )
                 self._clients[key] = client
             return client
@@ -607,7 +613,9 @@ class OpenAICompatBackend(LLMBackend):
             # calibration and every meter read it. A server that rejects the option is
             # retried without it once and remembered (`_create`).
             create_kwargs["stream_options"] = {"include_usage": True}
-            usage = _read_stream(_create(client, create_kwargs), turn)
+            stream = _create(client, create_kwargs)
+            with turn.closed_on_stop(stream):
+                usage = _read_stream(stream, turn)
         else:
             response = _create(client, create_kwargs)
             usage = getattr(response, "usage", None)

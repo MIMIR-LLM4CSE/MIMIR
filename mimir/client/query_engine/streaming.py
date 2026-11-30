@@ -6,12 +6,19 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 import time
 import uuid
 from typing import Any
 
-from ..llm.base import CALL_USAGE_KEYS, PromptTooLongError
+from ..llm.base import (
+    CALL_USAGE_KEYS,
+    error_status,
+    is_context_overflow,
+    is_retryable_status,
+    retry_after_secs,
+)
 from ..protocol.tool_call import as_dict
 from ..llm.factory import get_backend
 from ..protocol.event_sink import emit
@@ -20,6 +27,8 @@ from ..config.limits import (
     LLM_RETRY_BASE_DELAY_SECS,
     LLM_RETRY_MAX_DELAY_SECS,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _ensure_unique_call_ids(msg: dict, messages: list[dict]) -> None:
@@ -108,28 +117,81 @@ class DraftHold:
         self._buf.clear()
 
 
-# Provider errors that say the *request* is wrong, matched on the text because most
-# providers give no type to match on. Deliberately narrow: anything unrecognised stays
-# retryable, so an unfamiliar transient failure keeps the behaviour it always had.
+# Provider errors that say the *request* is wrong, for the errors that carry no HTTP
+# status to go by. Deliberately narrow: anything unrecognised stays retryable, so an
+# unfamiliar transient failure keeps the behaviour it always had.
 _DETERMINISTIC_ERROR_MARKERS = (
-    "context window",
-    "context length",
-    "maximum context",
-    "too many tokens",
-    "reduce the length of the messages",
     "invalid_request_error",
     "invalid api key",
     "authentication",
     "permission denied",
 )
 
+# Errors of MIMIR's own code (or of an SDK it does not fit): the same at every attempt.
+_CODE_ERRORS = (TypeError, AttributeError, NameError, ImportError)
+
 
 def _is_retryable(exc: Exception) -> bool:
-    """Whether re-sending the identical request could succeed; errs toward yes."""
-    if isinstance(exc, PromptTooLongError):
+    """Whether re-sending the identical request could succeed.
+
+    By the HTTP status when the error carries one, else by its text, erring toward yes.
+    """
+    if isinstance(exc, _CODE_ERRORS) or is_context_overflow(exc):
         return False
+    status = error_status(exc)
+    if status is not None:
+        return is_retryable_status(status)
     text = f"{exc}".lower()
     return not any(marker in text for marker in _DETERMINISTIC_ERROR_MARKERS)
+
+
+def _retry_delay(exc: Exception, attempt: int) -> float:
+    """The wait before attempt *attempt* + 1: the backoff, or the provider's own if longer."""
+    delay = min(LLM_RETRY_BASE_DELAY_SECS * (2 ** attempt), LLM_RETRY_MAX_DELAY_SECS)
+    delay += random.uniform(0, delay * 0.25)  # decorrelating jitter
+    asked = retry_after_secs(exc)
+    return max(delay, asked) if asked is not None else delay
+
+
+def _describe(exc: Exception) -> str:
+    """The error as a status line names it: its type, its HTTP status, its first line."""
+    status = error_status(exc)
+    head = (str(exc).strip().splitlines() or [""])[0][:200]
+    label = f"{type(exc).__name__}{f' {status}' if status else ''}"
+    return f"{label}: {head}" if head else label
+
+
+class _Streamed:
+    """The callbacks one attempt streams through, counting what it streamed."""
+
+    def __init__(self, on_text: Any, on_thinking: Any) -> None:
+        self._on_text = on_text
+        self._on_thinking = on_thinking
+        self.text_chars = 0
+        self.thinking_chars = 0
+
+    def restart(self) -> None:
+        self.text_chars = self.thinking_chars = 0
+
+    @property
+    def text(self) -> Any:
+        if self._on_text is None:
+            return None
+
+        def forward(delta: str) -> None:
+            self.text_chars += len(delta)
+            self._on_text(delta)
+        return forward
+
+    @property
+    def thinking(self) -> Any:
+        if self._on_thinking is None:
+            return None
+
+        def forward(delta: str) -> None:
+            self.thinking_chars += len(delta)
+            self._on_thinking(delta)
+        return forward
 
 
 def _calibrate_overhead(backend: Any, model: str, messages: list[dict], msg: Any,
@@ -165,9 +227,11 @@ def stream_chat(model: str,
     """
     backend = get_backend()
     last_exc: Exception | None = None
+    streamed = _Streamed(token_callback, think_token_callback)
     for attempt in range(LLM_RETRY_ATTEMPTS + 1):
         if cancel_flag is not None and cancel_flag.is_set():
             raise asyncio.CancelledError("Cancelled by user")
+        streamed.restart()
         try:
             msg = backend.chat(
                 model=model,
@@ -177,8 +241,8 @@ def stream_chat(model: str,
                 streaming=streaming,
                 options=options,
                 cancel_flag=cancel_flag,
-                token_callback=token_callback,
-                think_token_callback=think_token_callback,
+                token_callback=streamed.text,
+                think_token_callback=streamed.thinking,
                 think_start_callback=think_start_callback,
                 think_end_callback=think_end_callback,
             )
@@ -188,14 +252,15 @@ def stream_chat(model: str,
             last_exc = exc
             if attempt >= LLM_RETRY_ATTEMPTS or not _is_retryable(exc):
                 break
-            delay = min(
-                LLM_RETRY_BASE_DELAY_SECS * (2 ** attempt),
-                LLM_RETRY_MAX_DELAY_SECS,
-            )
-            delay += random.uniform(0, delay * 0.25)  # decorrelating jitter
+            delay = _retry_delay(exc, attempt)
+            # What the failed attempt streamed is not the answer: the screen and the
+            # transcript drop it, before the status line closes the prose it ends.
+            if streamed.text_chars or streamed.thinking_chars:
+                emit({"type": "stream_reset", "text_chars": streamed.text_chars,
+                      "thinking_chars": streamed.thinking_chars})
             emit({
                 "type": "status",
-                "text": f"  ⚠ Model call failed ({type(exc).__name__}); retrying in "
+                "text": f"  ⚠ Model call failed ({_describe(exc)}); retrying in "
                         f"{delay:.1f}s (attempt {attempt + 1}/{LLM_RETRY_ATTEMPTS})",
             })
             if on_retry is not None:
@@ -206,11 +271,12 @@ def stream_chat(model: str,
             else:
                 time.sleep(delay)
 
-    if last_exc is not None and not _is_retryable(last_exc):
+    assert last_exc is not None
+    logger.warning("model call given up: %s", _describe(last_exc), exc_info=last_exc)
+    if not _is_retryable(last_exc) and not is_context_overflow(last_exc):
         emit({
             "type": "status",
-            "text": f"  ⚠ Model call failed ({type(last_exc).__name__}); not retried — "
+            "text": f"  ⚠ Model call failed ({_describe(last_exc)}); not retried — "
                     f"the same request would fail the same way",
         })
-    assert last_exc is not None
     raise last_exc

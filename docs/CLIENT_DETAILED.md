@@ -18,7 +18,7 @@ about structure and flow. The VS Code frontend has its own file,
 | `config/` | the vocabulary: `paths`, `limits`, `settings` (the closed sets of each user setting), `servers`, `models` and the model catalogue, the `preferences` store |
 | `protocol/` | the shapes that cross a boundary: `events` (event types, the private answer extras), `messages` (chat-message invariants, `reconcile_tool_pairs`), `tool_call`, `tool_result`; `event_sink` (`emit()`: structured events to a bound callback (WS) or JSON on stdout (CLI)); `human_pause` (time spent waiting on a person, not charged to a tool's timeout) |
 | `tools/` | what the client knows about tools: `capabilities` (the registry each server declares into), `bash_classify` (what a shell command does), `display` and the previews (how a call and its result read on screen) |
-| `context/` | the `ExecutionContext` dataclass and its read-only `ContextView`, query signals, `@`-mention attach, the checklist file, the checkpoints a rewind reads, `current_call` (the tool call running in this context, which a card raised inside it names) |
+| `context/` | the `ExecutionContext` dataclass and its read-only `ContextView`, query signals, `@`-mention attach, the checklist file, the checkpoints a rewind reads, `current_call` (the tool call running in this context, which a card raised inside it names), `live_turn` (the running turn's steps on disk) |
 | `core/` | the contracts: `ports` (`AgentPort`, `HumanIO`), `settings` (`apply_setting` / `read_setting`), `human` (`TerminalHuman`, `Unattended`) |
 | `prompt/` | system-prompt construction |
 | `extensions/` | everything the user drops in the workspace `.mimir/` — servers, skills, plugin packs |
@@ -101,6 +101,10 @@ All in `config/limits.py`.
 | `PLAN_EVIDENCE_MIN_FILES_READ` | 1 | files read before plan mode offers the document tool |
 | `PLAN_EXPLORE_MAX_TURNS` | 8 | after which the document tool unlocks regardless |
 | `LLM_RETRY_ATTEMPTS` | 8 | transient backend failures retried with backoff (1 + 8 attempts) |
+| `LLM_RETRY_AFTER_MAX_SECS` | 60.0 | the longest `retry-after` a provider is granted |
+| `OVERFLOW_SHRINK` | 0.85 | a prompt refused as too long is fitted to this share and sent again |
+| `MCP_HANDSHAKE_TIMEOUT_SECS` | 60.0 | a server silent past this is left out |
+| `MCP_RESTARTS_MAX` | 3 | restarts of a dead server, per agent |
 
 ---
 
@@ -628,9 +632,18 @@ entered on `agent.exit_stack` from the caller's own task, so the stack stays sin
 and `stdio_client`'s cancel scope is unwound where it was opened. Registration stays
 sequential and in registry order — `agent.tools` is sent to the backend on every request,
 so an order that depended on which child answered first would move the prompt prefix and
-cost the backend's cache. A caller that can do without a given server passes `on_error`
-and gets the rest (`spawn_agent`); with no handler the first failure is raised and the
-caller closes the half-built agent (the CLI and the WS worker).
+cost the backend's cache. A handshake not answered within `MCP_HANDSHAKE_TIMEOUT_SECS`
+fails like any other. A caller that can do without a given server passes `on_error` and
+gets the rest — the WS worker (which shows a card naming the server left out), the CLI and
+`spawn_agent`; with no handler the first failure is raised and the caller closes the
+half-built agent.
+
+Every session is a `ServerSession`, which knows its server's name and script. A request
+the client stops waiting for (Stop, a call past its budget) is cancelled on the server too
+(`notifications/cancelled`), so the work behind it ends rather than running on unread.
+`restart_server()` starts a server whose process died again, in a task of its own that
+holds the new transport until the agent closes (a restart happens inside whatever call
+found the server dead, and anyio's contexts must be left by the task that entered them).
 
 ---
 
@@ -944,7 +957,29 @@ format in [POLICY.md](POLICY.md#verification-ledger).
   carry context, assemble the system prompt.
 - **`stream_chat()`** — iterative streaming backend calls, retrying transient failures with exponential backoff and jitter, cancel-aware. Thinking
   blocks stream for live display but are **excluded from history**: reasoning is never
-  re-fed. UI events go through `emit()`.
+  re-fed. UI events go through `emit()`. A failure is judged by its HTTP status when it
+  carries one (408, 409, 429 and 5xx are tried again, any other 4xx is not), else by its
+  text; an error of MIMIR's own code (`TypeError`, `AttributeError`, `NameError`,
+  `ImportError`) is never retried, and a call given up is logged with its traceback. The
+  wait is the backoff, or the provider's `retry-after` / `retry-after-ms` when longer (up to
+  `LLM_RETRY_AFTER_MAX_SECS`). The SDK clients retry nothing themselves (`max_retries=0`,
+  a 10 s connect timeout built with the SDK's own `Timeout`), so this loop is the one place
+  a call is tried again. What a failed attempt streamed is taken back: a `stream_reset`
+  event (`text_chars`, `thinking_chars`) leaves the screen and the recorded prose before the
+  status line announcing the retry. Stop closes a stream being read
+  (`ChatTurn.closed_on_stop`), so a provider that went quiet does not hold the turn.
+- **When the provider stops the step** (`StepLoop.call_model` and the loops):
+  a prompt it refuses as larger than its window (`llm.base.is_context_overflow`) holds
+  the turn under `OVERFLOW_SHRINK` of what was sent, is fitted to that and sent once more
+  (`fit_after_overflow`, a `context` status of kind `overflow`); a refusal
+  (`finish_reason` `content_filter`) ends the turn saying so (`on_refusal`) instead of
+  being retried as an empty turn; and the calls of a reply cut by the output limit are
+  answered, not run (`refuse_cut_calls`), with how to write a large file in parts.
+- **The turn's steps on disk** (`context/live_turn.py`). Each step's messages are added to
+  the conversation's `turn.live.jsonl` as the loop produces them, and the file goes when
+  `run_agent_query` returns. A conversation loaded with one left behind — the server died
+  mid-turn — takes those steps back (`Conversation.take_interrupted_turn`), its calls
+  paired, with an answer saying the turn was interrupted.
 - **`ToolDispatcher`** (`dispatch/`) — takes the model's per-call `doing` description out of the
   arguments first (the client adds that parameter to every tool's schema; no server declares
   or receives it), *before* the dedup key, so two identical calls with reworded descriptions
@@ -954,14 +989,16 @@ format in [POLICY.md](POLICY.md#verification-ledger).
   `asyncio.wait_for` with the wall `capabilities.timeout_for` resolves — the tool's own
   `timeout_secs` if it declared one, else `TOOL_CALL_TIMEOUT_SECS`, clamped by
   `TOOL_CALL_TIMEOUT_MAX_SECS`.
-- **A dead transport is the one failure not to retry.** Any exception from a call becomes an
-  ordinary tool error rather than killing the turn, with "retry once" as the advice — except
-  `ClosedResourceError` / `BrokenResourceError`, which mean that server's stdio transport is
-  gone: its process died, or its stack was unwound under the turn. Nothing reconnects an MCP
-  server, so every later call to any tool of that server fails identically. That failure
-  therefore names the server, lists the other tools it has just taken down, and tells the
-  model to stop and report what is unfinished instead of spending the turn on calls that
-  cannot work.
+- **A dead server is started again.** Any exception from a call becomes an ordinary tool
+  error rather than killing the turn, with "retry once" as the advice — except one that
+  says the server's process is gone (`executor.server_gone`: the connection closed under a
+  pending request, or `ClosedResourceError` / `BrokenResourceError` / `EndOfStream`). The
+  executor then starts that server again with the same tools (`agent.restart_server`, at
+  most `MCP_RESTARTS_MAX` times per server). A call that is safe to repeat (no write, no
+  card, a read-only invocation) is sent again once; any other is told its effect is
+  unknown and to check it before repeating. A server that does not come back gets the
+  dispatch's last word: it names the server, lists the other tools it has taken down, and
+  tells the model to stop and report what is unfinished.
 - **Step budget** — there is none. A query runs for as many steps as the work takes: it
   ends when the model delivers an answer, when a guard stops it (empty turns, validation
   budget), or when the user interrupts. Only a caller that asks for a bound gets one —
@@ -1441,7 +1478,9 @@ a steer, a compaction record, a job wake).
 Nothing is discarded on connect. The one thing not *recorded* is a
 streamed delta (`token`, `thinking`, and the rest of `_SKIPPED_TYPES`): hundreds per turn, so
 a replayed turn shows aggregates rather than keystrokes — which is what makes replay
-affordable.
+affordable. A `stream_reset` goes with them: it takes deltas back, and the aggregates a
+replay carries were already recorded without them (the worker drops the failed attempt's
+text from its buffer before it is flushed).
 
 **That left a real hole, reported from a real absence**: the tool calls came back and the
 prose did not. Correct for the deltas, but the consequence was that everything the agent said

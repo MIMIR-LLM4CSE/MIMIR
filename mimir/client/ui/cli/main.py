@@ -50,7 +50,10 @@ async def main(model: str | None = None) -> None:
 
     agent.attach(AgentHost(human=CliHuman()))
 
-    await agent.connect_servers(all_servers())
+    await agent.connect_servers(
+        all_servers(),
+        on_error=lambda name, exc: print(f"⚠️ [{name}]  did not start ({exc}); "
+                                         "running without its tools"))
     agent.seed_classification_from_caps()
 
     await run_chat_session(agent)
