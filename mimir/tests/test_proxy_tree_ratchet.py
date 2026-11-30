@@ -504,9 +504,9 @@ class ResumeNoticeTests(_Workspace):
         procs.update_opt_active_link("bench", run_dir)
 
     def _notice(self) -> str:
-        from mimir.servers.proxy._ops import eval_session
+        from mimir.servers.proxy._ops import eval_runs
         cfg = store.load_opt_config("bench")
-        return eval_session._resume_notice(cfg, "bench", [self.a])
+        return eval_runs._resume_notice(cfg, "bench", [self.a])
 
     def _activate(self, name: str | None) -> None:
         if name is None:
@@ -562,14 +562,14 @@ class ResumeNoticeTests(_Workspace):
         """
         import asyncio
         from unittest import mock
-        from mimir.servers.proxy._ops import eval_session
+        from mimir.servers.proxy._ops import eval_runs
         launched = {"status": "ok", "run_dir": "/runs/r1", "proxy_name": "bench",
                     "pid": 1, "resume_notice": "the code moved on"}
-        with mock.patch.object(eval_session, "run", return_value=launched), \
-                mock.patch.object(eval_session, "await_terminal_state",
+        with mock.patch.object(eval_runs, "run", return_value=launched), \
+                mock.patch.object(eval_runs, "await_terminal_state",
                                   mock.AsyncMock(return_value=("done", ""))), \
-                mock.patch.object(eval_session, "results", return_value={"status": "ok"}):
-            answer = asyncio.run(eval_session.run_awaited("bench"))
+                mock.patch.object(eval_runs, "results", return_value={"status": "ok"}):
+            answer = asyncio.run(eval_runs.run_awaited("bench"))
         self.assertEqual(answer["resume_notice"], "the code moved on")
 
 

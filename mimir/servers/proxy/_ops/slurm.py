@@ -33,7 +33,7 @@ from .._lib.store import (
     suite_results_dir,
 )
 from .eval_common import eval_background_descriptor
-from .eval_session import prepare_run
+from .eval_runs import prepare_run
 from ....shared.cluster.site import resolve_host as _slurm_resolve_host, scheduler_for
 from .suites import prevalidate_suite
 

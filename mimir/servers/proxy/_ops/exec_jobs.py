@@ -11,7 +11,7 @@ import sys
 from ....shared.launcher import launch_argv
 from . import with_next, err, ok
 from .eval_common import NEXT_DETACHED
-from .eval_session import RUN_WAIT_BUDGET_S, await_terminal_state
+from .eval_runs import RUN_WAIT_BUDGET_S, await_terminal_state
 from .._lib.procs import (
     launch_detached,
     run_log_path,

@@ -1,28 +1,18 @@
-"""Act ops of an optimization session (``proxy_eval``): init, configure, run, stop,
-reset, reset_to_best, rebaseline, end. Every response names the exact next call."""
+"""The life of an optimization session (``proxy_eval``): init, configure, the resets,
+rebaseline and end. Its measures are ``eval_runs``, its profiles ``eval_profile``; every
+response names the exact next call."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
-import shutil
 import subprocess
-import sys
-import time
 from datetime import datetime, timezone
 
-from ....shared.launcher import launch_argv
 from . import with_next, err, ok
 from .._lib.procs import (
-    run_log_path,
     run_state,
-    new_run_dir,
-    write_run_config,
-    launch_detached,
-    cancel_run,
     opt_active_run_dir,
-    update_opt_active_link,
 )
 from .._lib.ratchet import effective_repeat, load_best, read_ledger
 from ._eval_validate import (
@@ -30,48 +20,18 @@ from ._eval_validate import (
     check_reference_requirements,
     check_requirements,
 )
-from ....shared import build_progress, run_channel
-from .._lib import proc_run, requests, spec as spec_lib, tree_snapshot
-from ....shared.atomic import write_json
+from .._lib import requests, spec as spec_lib, tree_snapshot
 from .._lib.store import (
     opt_git_dir, workspace_root, entry_or_err, load_suite, load_opt_config, save_opt_config,
-    opt_ledger_file, opt_best_file, write_active_session, clear_active_session, run_dir_names,
+    opt_ledger_file, opt_best_file, write_active_session, clear_active_session,
 )
-from .._lib.layout import cache_dir, opt_session_runs_dir, resolve_proxy_name, spec_history_file
-from ....shared.atomic import read_json
+from .._lib.layout import cache_dir, resolve_proxy_name, spec_history_file
 from . import requests_ops
 from ._eval_ratchet import retire_failing_best
 from .code_map import session as code_map_session
 from .eval_common import (
-    NEXT_DETACHED,
     NEXT_RUN,
-    NEXT_STATUS,
-    eval_background_descriptor,
 )
-from .eval_observe import results
-
-
-_OPT_RUNNER = "mimir.servers.proxy._proxy_runner"
-
-
-# A run that has reached one of these has nothing left to wait for.
-_TERMINAL_STATES = ("done", "crashed")
-
-
-# How often the wait re-reads the run dir. The run writes metrics.json once, at the
-# end, so polling faster buys nothing and only spins the server.
-_RUN_POLL_S = 2.0
-
-
-# Which run channel a waiting op='run' publishes under. The channel is the blocking
-# tool's own registered name, so the client can address it off the tool row it is
-# diverting without either end spelling the other's name out.
-_DIVERT_CHANNEL = "proxy_eval"
-
-
-# How long op='run' waits before handing the run to the watcher: under the client's cap
-# on tool calls (TOOL_CALL_TIMEOUT_MAX_SECS, 1200 s), with room to settle and read results.
-RUN_WAIT_BUDGET_S = 1100.0
 
 
 _METRICS_HINT = "proxy_eval_status(op='metrics') lists the metrics and what each needs."
@@ -364,257 +324,6 @@ def _journal_spec(cfg: dict, before: dict, reason: str, loosened: list[dict]) ->
         pass
 
 
-def _resume_notice(cfg: dict, name: str, paths: list[str]) -> str:
-    """A notice when a resumed session's tree differs from its last run's launch tree, or "".
-
-    Inside a live session the tree changes every iteration and nothing fires. Never a refusal.
-    """
-    if not paths or not cfg.get("baseline_run_id"):
-        return ""
-    if resolve_proxy_name("") == name:
-        return ""  # a live session, not a resumption
-    last_run = opt_active_run_dir(name)
-    if not last_run:
-        return ""
-    measured = (read_json(os.path.join(last_run, "tree_at_launch.json")) or {}).get(
-        "fingerprint", "")
-    if not measured or measured == tree_snapshot.fingerprint(workspace_root(), paths):
-        return ""
-    return (
-        "Resuming a session whose tracked files have changed since it was last measured. "
-        "This run will be compared against the previous best, which was measured on code "
-        "that is no longer on disk. If the change is part of what you are optimising, "
-        "carry on. If it arrived from anywhere else, take the current state as the new "
-        "reference first: proxy_eval(op='rebaseline', confirm=True)."
-    )
-
-
-def prepare_run(
-    proxy_name: str,
-    axis: str = "",
-    profile: bool = False,
-) -> tuple[dict, dict | None, str, str]:
-    """The shared preamble of local and Slurm eval runs: ``(cfg, err, run_dir, notice)``.
-
-    On failure only *err* is set. *notice* comes back separately from *cfg*, which is
-    persisted.
-    """
-    cfg = load_opt_config(proxy_name)
-    if not cfg:
-        return {}, err("No optimization session found.",
-                         hint="Call proxy_eval(op='init', ...) first."), "", ""
-
-    name           = cfg.get("proxy_name", "")
-    benchmark_name = cfg.get("benchmark_name", "")
-    if not name or not benchmark_name:
-        return {}, err("proxy_name and benchmark_name must be set.",
-                         hint="Call proxy_eval(op='init', ...) first."), "", ""
-
-    active = opt_active_run_dir(name)
-    if active:
-        rs = run_state(active)
-        if rs["state"] in ("running", "pending"):
-            pid = rs.get("pid")
-            jid = rs.get("slurm_job_id")
-            tag = f"slurm_job_id={jid}" if jid else f"pid={pid}"
-            return {}, err(f"An optimization run is already active ({tag}).",
-                             hint="Use proxy_eval(op='stop', confirm=True) first."), "", ""
-
-    # The first run must measure the UNTOUCHED code. Checked here, before the run is
-    # spent, rather than at settle time: a run that cannot be compared to anything is
-    # not worth waiting for, and "restore and run" is an instruction the caller can act
-    # on immediately. Without it the first *feasible* run became the best, so a session
-    # whose first run was already an edit had no baseline at all and every later number
-    # was an assertion rather than a comparison.
-    paths = list(cfg.get("optimize_paths") or [])
-    if paths and not cfg.get("baseline_run_id"):
-        current = tree_snapshot.fingerprint(workspace_root(), paths)
-        if current != cfg.get("baseline_fingerprint", current):
-            return {}, err(
-                "No baseline run on record, and the tracked files have already been "
-                "edited — this run would have nothing to be compared against.",
-                hint="Restore the original with proxy_eval(op='reset', confirm=True), "
-                     "run once to measure it, then optimize from there. When the original "
-                     "itself cannot run, fix it and proxy_eval(op='rebaseline', confirm=True)."), "", ""
-
-    notice = _resume_notice(cfg, name, paths)
-
-    run_dir = new_run_dir(opt_session_runs_dir(name))
-    write_run_config(run_dir, {
-        "proxy_name":        name,
-        "benchmark_name":    benchmark_name,
-        "requirements":      cfg.get("requirements", []),
-        "python_executable": cfg.get("python_executable", ""),
-        "deadline_s":        (cfg.get("max_hours") or 24.0) * 3600,
-        "convergence":       cfg.get("convergence") or {},
-        "primary_metric":    cfg.get("primary_metric", "time_s"),
-        "repeat":            effective_repeat(cfg),
-        # What this run is trying, in the caller's words. Recorded with the run rather
-        # than derived at settle time: by then the edit is measured and nothing on disk
-        # says what it was for. It is the only field of the ledger the machine cannot
-        # supply, and without it a session's runs are a list of numbers with no account
-        # of which ideas produced them.
-        "axis":              (axis or "").strip()[:80],
-        # Profiled after its verdict even if it is not kept (the baseline and kept runs
-        # always are): where its time went, by workspace file.
-        "profile":           bool(profile),
-        "started_at":        datetime.now(timezone.utc).isoformat(),
-    })
-    # Freeze what is about to run. The accepted state must be the code that PRODUCED
-    # the run, not whatever the files hold when it settles — the agent may edit while a
-    # run is in flight, and an accepted "best" that never ran would poison every later
-    # comparison. Recorded as a tree snapshot, so a multi-file edit is captured whole.
-    paths = list(cfg.get("optimize_paths") or [])
-    launch_id = tree_snapshot.snapshot(
-        opt_git_dir(), workspace_root(), paths,
-        f"launch: {name} {os.path.basename(run_dir)}",
-    ) if paths else None
-    if launch_id:
-        write_json(os.path.join(run_dir, "tree_at_launch.json"), {
-            "snapshot_id": launch_id,
-            "paths":       paths,
-            "fingerprint": tree_snapshot.fingerprint(workspace_root(), paths),
-            "is_baseline": launch_id == cfg.get("baseline_id", ""),
-        }, indent=2)
-    return cfg, None, run_dir, notice
-
-
-def run(proxy_name: str = "", background: bool = False, axis: str = "", profile: bool = False) -> dict:
-    """Launch an optimization run without waiting; *axis* names the idea it tries (ledger).
-
-    ``background=True`` attaches a ``background_job`` descriptor.
-    """
-    cfg, error, run_dir, resume_notice = prepare_run(proxy_name, axis, profile)
-    if error:
-        return error
-    name       = cfg["proxy_name"]
-    log_file   = run_log_path(run_dir)
-    python_exe = cfg.get("python_executable") or sys.executable
-
-    pid = launch_detached(
-        [python_exe, *launch_argv(_OPT_RUNNER, "--run-dir", run_dir)], run_dir, log_file=log_file,
-    )
-    update_opt_active_link(name, run_dir)
-
-    payload = {
-        "run_dir":        run_dir,
-        "pid":            pid,
-        "log":            log_file,
-        "proxy_name":     name,
-        "benchmark_name": cfg["benchmark_name"],
-        "note": "Optimization run started in background.",
-    }
-    if resume_notice:
-        payload["resume_notice"] = resume_notice
-    if background:
-        payload["background_job"] = eval_background_descriptor(name, run_dir)
-        # States what was started; whether a watcher is on it is the client's to say.
-        payload["note"] = "Optimization run detached; this call returns before it ends."
-        return ok(with_next(payload, NEXT_DETACHED))
-    return ok(with_next(payload, NEXT_STATUS))
-
-
-async def await_terminal_state(
-    run_dir: str, wait_s: float, channel: str = "", job_key: str = "",
-    pid: int = 0, state_fn=None, label: str = "optimization run",
-) -> tuple[str | None, str]:
-    """Poll *run_dir* until it ends: ``(state, "")``, or ``(None, "budget" | "diverted")``.
-
-    Async, so the server keeps answering; it owns the run channel meanwhile (phase out,
-    divert requests in).
-    """
-    deadline = time.monotonic() + max(0.0, wait_s)
-    if channel:
-        # The launcher's pid, passed in rather than read back: the caller has just
-        # started the process, and an extra state read here would be one more poll of
-        # the run dir for a fact already in hand.
-        run_channel.publish(channel, job_key, pid,
-                            f"{label} {os.path.basename(run_dir)}",
-                            run_dir, wait_s)
-    try:
-        while True:
-            # One read serves both the terminal test and the phase: `run_state`
-            # already folds in what the run says it is doing.
-            st = (state_fn or run_state)(run_dir)
-            state = st["state"]
-            if state in _TERMINAL_STATES:
-                return state, ""
-            if channel:
-                phase = st.get("phase") or ""
-                if state == "pending" and st.get("slurm_job_id"):
-                    # Queued, not started. Only this loop is in a position to say so:
-                    # the runner that writes the phase file has not begun.
-                    phase = f"queued (slurm {st['slurm_job_id']})"
-                run_channel.update(channel, job_key, phase=phase,
-                                   percent=st.get("percent"))
-                if run_channel.requested(channel, job_key):
-                    return None, "diverted"
-            if time.monotonic() >= deadline:
-                return None, "budget"
-            await asyncio.sleep(_RUN_POLL_S)
-    finally:
-        if channel:
-            run_channel.clear(channel, job_key)
-
-
-async def run_awaited(
-    proxy_name: str = "", background: bool = False,
-    wait_s: float = RUN_WAIT_BUDGET_S, axis: str = "", profile: bool = False,
-) -> dict:
-    """Launch a run and wait for its verdict (op='run'): the results inline.
-
-    ``background=True``, or a run outlasting *wait_s*, detaches it to the client watcher.
-    """
-    launched = run(proxy_name, background=background, axis=axis, profile=profile)
-    if background or launched.get("status") != "ok":
-        return launched
-
-    run_dir = launched.get("run_dir", "")
-    name    = launched.get("proxy_name", "")
-    state, reason = await await_terminal_state(
-        run_dir, wait_s, _DIVERT_CHANNEL, os.path.basename(run_dir),
-        launched.get("pid") or 0)
-
-    if state is None:
-        # Still running. Detaching beats letting the tool call time out: a timeout
-        # would abandon a run that is alive and doing the work asked of it. The user
-        # asking for it and the budget running out reach the same place by design —
-        # one detached run, one watcher, one resume — so only the note differs.
-        detached = {k: v for k, v in launched.items() if k not in ("status", "next_step")}
-        detached["note"] = (
-            "The user moved this run to the background while it was still going. It "
-            "was not killed and it did not fail: it continues, and you are resumed "
-            "with its results when it ends."
-            if reason == "diverted" else
-            f"Still running after {int(wait_s)}s — handed to the background watcher."
-        )
-        detached["background_job"] = eval_background_descriptor(name, run_dir)
-        return ok(with_next(detached, NEXT_DETACHED))
-
-    settled = results(name)
-    settled.update(requests_ops.untagged_hint(name, axis, os.path.basename(run_dir)))
-    # Keep the launch identity on the answer: which run this was, and where its log
-    # is, are what a crash diagnosis needs and `results` does not carry; and the
-    # `resume_notice`, which this reply, rebuilt from `results()`, would otherwise drop.
-    for key in ("pid", "log", "benchmark_name", "resume_notice"):
-        settled.setdefault(key, launched.get(key))
-    settled.setdefault("run_dir", run_dir)
-    return settled
-
-
-def stop(proxy_name: str = "") -> dict:
-    resolved = resolve_proxy_name(proxy_name)
-    if not resolved:
-        return err("No proxy name or active session.")
-    run_dir = opt_active_run_dir(resolved)
-    if not run_dir:
-        return err("No active optimization run found.")
-
-    result = cancel_run(run_dir)
-    if "error" in result:
-        return err(result["error"])
-    return ok(with_next({"run_dir": run_dir, **result}, NEXT_RUN + " to start a new run"))
-
 
 def _restored_payload(paths: list[str], rewritten: list[str]) -> dict:
     """What a restore rewrote (the files the next build sees as new), not what it covered."""
@@ -870,133 +579,3 @@ def end(proxy_name: str = "") -> dict:
         "note": "Optimization session ended; source/snapshots/ledger kept for history. "
                 "The proxy can be run directly again. Re-init to optimize further.",
     }, "proxy_eval(op='init', ...) to start a new session, or you are done."))
-
-
-async def profile_now(proxy_name: str = "", wait_s: float = RUN_WAIT_BUDGET_S,
-                      level: str | list[str] = "file", focus: str = "") -> dict:
-    """Profile the code as it stands, without measuring it (op='profile'), at each *level*:
-    read from the profile of a run of this tree when it has that view, else built and run
-    in a directory of its own and filed with that run, for the code map to show."""
-    from .._lib import profiling
-    levels = list(dict.fromkeys([level] if isinstance(level, str) else level))
-    unknown = [lv for lv in levels if lv not in profiling.LEVELS]
-    if unknown or not levels:
-        return err(f"Unknown profile level {unknown or levels!r}.", hint=f"One or more of: {', '.join(profiling.LEVELS)}.")
-    cfg = load_opt_config(proxy_name)
-    name = cfg.get("proxy_name", "") if cfg else ""
-    if not name:
-        return err("No optimization session found.", hint="Call proxy_eval(op='init', ...) first.")
-    active = opt_active_run_dir(name)
-    if active and run_state(active)["state"] in ("running", "pending"):
-        return err("A run is active; a profile beside it would skew its timing.",
-                   hint="Wait for the run to finish, then profile.")
-    root = workspace_root()
-    fp = tree_snapshot.fingerprint(root, list(cfg.get("optimize_paths") or []))
-    runs = opt_session_runs_dir(name)
-    match = next((os.path.join(runs, d) for d in run_dir_names(runs)
-                  if (read_json(os.path.join(runs, d, "tree_at_launch.json")) or {}).get("fingerprint") == fp), "")
-    known = read_json(profiling.profile_path(match)) if match else None
-    views: dict[str, dict] = {}
-    logs: list[str] = []
-    ran = False
-    # In LEVELS' order: the sampled views first, so one run serves file, function and line.
-    for lv in sorted(levels, key=profiling.LEVELS.index):
-        shown = 5 if lv == "file" else 10
-        if _held(profiling, known, lv):
-            views[lv] = profiling.top(known, shown, lv, focus)
-            continue
-        found, log, failure = await _profile_run(profiling, name, cfg, fp, match, known, lv, focus, wait_s)
-        logs.append(log)
-        ran = True
-        if failure:
-            views[lv] = {"unavailable": failure, "log": log}
-            continue
-        known = found
-        views[lv] = profiling.top(found, shown, lv, focus)
-    profiled = os.path.basename(match) if match else "the current tree (no run measured it)"
-    if len(levels) == 1:
-        view = views[levels[0]]
-        if view.get("log") and set(view) == {"unavailable", "log"}:
-            return err(view["unavailable"], log=view["log"], log_tail=build_progress.read_tail(view["log"], 4096))
-        return ok(with_next({
-            "profiled": profiled, **({} if ran else {"from_profile_of": profiled}),
-            "where_time_goes": view, **({"log": logs[0]} if logs else {}),
-        }, _PROFILE_NEXT[levels[0]]))
-    return ok(with_next({
-        "profiled": profiled, "where_time_goes": views, **({"logs": logs} if logs else {}),
-    }, "read where_time_goes, one view per level: " + " / ".join(f"{lv}: {_PROFILE_NEXT[lv]}" for lv in views)))
-
-
-def _held(profiling, known: dict | None, level: str) -> bool:
-    """Whether the profile of this tree already answers *level*, so no run is needed."""
-    if level in profiling.SAMPLED:
-        return profiling.has(known, level)
-    held = (known or {}).get("memory") or {}
-    return level == "memory" and bool(held) and not held.get("unavailable")
-
-
-async def _profile_run(profiling, name: str, cfg: dict, fp: str, match: str, known: dict | None,
-                       level: str, focus: str, wait_s: float) -> tuple[dict, str, str]:
-    """One profiled execution of the tree at *level*: the profile it leaves (filed with
-    *match* when there is one, beside what that run's profile already held), its log,
-    and why it failed, or ""."""
-    work = os.path.join(cache_dir(), "profiles", name,
-                        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "-" + level)
-    os.makedirs(work, exist_ok=True)
-    log_path = os.path.join(work, "runner.log")
-    base = read_json(os.path.join(match, "config.json")) if match else None
-    write_run_config(work, {**(base or {}), "proxy_name": name, "benchmark_name": cfg.get("benchmark_name", ""),
-                            "primary_metric": cfg.get("primary_metric", "time_s"), "fingerprint": fp,
-                            "profile_level": level, "profile_focus": focus})
-    if known and level in profiling.SECTION:
-        # What the tree's profile already knows (its GPU, its kernels) guides this one.
-        os.makedirs(os.path.dirname(profiling.profile_path(work)), exist_ok=True)
-        write_json(profiling.profile_path(work), known, indent=2)
-    if match and os.path.isfile(os.path.join(match, "metrics.json")):
-        # The run's own measurements say which case is the longest: profile that one.
-        shutil.copy2(os.path.join(match, "metrics.json"), os.path.join(work, "metrics.json"))
-    python_exe = cfg.get("python_executable") or sys.executable
-    argv = [python_exe, *launch_argv(_OPT_RUNNER, "--run-dir", work, "--phase", "profile")]
-    try:
-        with open(log_path, "w") as log:
-            await asyncio.to_thread(proc_run.run, argv, stdout=log, stderr=subprocess.STDOUT, timeout=wait_s)
-    except subprocess.TimeoutExpired:
-        return {}, log_path, f"Profiling took longer than {int(wait_s)}s and was stopped."
-    result = read_json(profiling.profile_path(work)) or {}
-    if not result:
-        return {}, log_path, "Profiling did not run to the end: no profile was written."
-    if level in profiling.SAMPLED:
-        # A new sampled profile replaces the old one, but not the sections taken apart.
-        result = {**{k: v for k, v in (known or {}).items() if k in profiling.SECTION.values()}, **result}
-    else:
-        section = profiling.SECTION[level]
-        result = {**(known or {}), section: result.get(section)}
-    if match:
-        target = os.path.dirname(profiling.profile_path(match))
-        if level in profiling.SAMPLED:
-            shutil.rmtree(target, ignore_errors=True)
-            shutil.copytree(os.path.dirname(profiling.profile_path(work)), target)
-        os.makedirs(target, exist_ok=True)
-        write_json(profiling.profile_path(match), result, indent=2)
-    return result, log_path, ""
-
-
-_PROFILE_NEXT = {
-    "file": "read where_time_goes; the code map shows it per module. For the functions of the "
-            "costliest file: op='profile', level='function', focus=<that file>",
-    "function": "read where_time_goes; for the lines of a file: op='profile', level='line', focus=<file>",
-    "line": "read where_time_goes: edit there, then op='run'",
-    "counters": "read where_time_goes: a low ipc with a high cache_miss_rate says memory-bound, "
-                "a high ipc compute-bound; a bandwidth_fraction above 0.7 says the DRAM is the "
-                "limit: move fewer bytes (data layout, loop fusion), not fewer operations",
-    "kernel": "read where_time_goes: `bound` says whether the kernel waits on memory, on "
-              "compute (and which pipe: alu is integer and address arithmetic, fma the floating "
-              "point), or on neither (latency: too little parallel work or occupancy); "
-              "registers and spill_load_bytes say whether it spills. For what its instructions "
-              "are: op='profile', level='asm', focus=<kernel>",
-    "asm": "read where_time_goes: the instruction classes and opcodes by how often they ran, the "
-           "calls into slow paths, the spills, and what the notes make of them. Work out how many "
-           "instructions each point should take and compare: the gap is the next edit",
-    "memory": "read where_time_goes: the files whose allocations are live at the peak; for "
-              "the functions and lines of one, op='profile', level='memory', focus=<file>",
-}

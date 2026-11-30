@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from mimir.tests.support.proxy import eval_session, server_proxy
+from mimir.tests.support.proxy import eval_runs, server_proxy
 
 _LAUNCHED = {
     "status":         "ok",
@@ -40,11 +40,11 @@ class _StateSequence:
 class RunAwaitedTests(unittest.TestCase):
     def test_waits_then_returns_the_verdict_inline(self) -> None:
         states = _StateSequence(["running", "running", "done"])
-        with patch.object(eval_session, "run", return_value=dict(_LAUNCHED)), \
-             patch.object(eval_session, "run_state", states), \
-             patch.object(eval_session, "results", return_value=dict(_RESULTS)), \
-             patch.object(eval_session, "_RUN_POLL_S", 0.01):
-            res = asyncio.run(eval_session.run_awaited("tiny"))
+        with patch.object(eval_runs, "run", return_value=dict(_LAUNCHED)), \
+             patch.object(eval_runs, "run_state", states), \
+             patch.object(eval_runs, "results", return_value=dict(_RESULTS)), \
+             patch.object(eval_runs, "_RUN_POLL_S", 0.01):
+            res = asyncio.run(eval_runs.run_awaited("tiny"))
 
         # It kept looking until the run was over, rather than answering on the first read.
         self.assertEqual(states.calls, 3)
@@ -58,22 +58,22 @@ class RunAwaitedTests(unittest.TestCase):
 
     def test_a_crashed_run_ends_the_wait(self) -> None:
         states = _StateSequence(["running", "crashed"])
-        with patch.object(eval_session, "run", return_value=dict(_LAUNCHED)), \
-             patch.object(eval_session, "run_state", states), \
-             patch.object(eval_session, "results", return_value=dict(_RESULTS)) as results, \
-             patch.object(eval_session, "_RUN_POLL_S", 0.01):
-            asyncio.run(eval_session.run_awaited("tiny"))
+        with patch.object(eval_runs, "run", return_value=dict(_LAUNCHED)), \
+             patch.object(eval_runs, "run_state", states), \
+             patch.object(eval_runs, "results", return_value=dict(_RESULTS)) as results, \
+             patch.object(eval_runs, "_RUN_POLL_S", 0.01):
+            asyncio.run(eval_runs.run_awaited("tiny"))
 
         self.assertEqual(states.calls, 2)
         results.assert_called_once()
 
     def test_budget_exhaustion_detaches_rather_than_timing_out(self) -> None:
         """A run that outlives the wait is handed over, never abandoned."""
-        with patch.object(eval_session, "run", return_value=dict(_LAUNCHED)), \
-             patch.object(eval_session, "run_state", _StateSequence(["running"])), \
-             patch.object(eval_session, "results") as results, \
-             patch.object(eval_session, "_RUN_POLL_S", 0.01):
-            res = asyncio.run(eval_session.run_awaited("tiny", wait_s=0.05))
+        with patch.object(eval_runs, "run", return_value=dict(_LAUNCHED)), \
+             patch.object(eval_runs, "run_state", _StateSequence(["running"])), \
+             patch.object(eval_runs, "results") as results, \
+             patch.object(eval_runs, "_RUN_POLL_S", 0.01):
+            res = asyncio.run(eval_runs.run_awaited("tiny", wait_s=0.05))
 
         results.assert_not_called()
         self.assertEqual(res["status"], "ok")
@@ -84,9 +84,9 @@ class RunAwaitedTests(unittest.TestCase):
         launched = dict(_LAUNCHED)
         launched["background_job"] = {"run_dir": _LAUNCHED["run_dir"]}
         states = _StateSequence(["running"])
-        with patch.object(eval_session, "run", return_value=launched) as run, \
-             patch.object(eval_session, "run_state", states):
-            res = asyncio.run(eval_session.run_awaited("tiny", background=True))
+        with patch.object(eval_runs, "run", return_value=launched) as run, \
+             patch.object(eval_runs, "run_state", states):
+            res = asyncio.run(eval_runs.run_awaited("tiny", background=True))
 
         self.assertEqual(states.calls, 0)  # never even looked
         run.assert_called_once_with("tiny", background=True, axis="", profile=False)
@@ -94,10 +94,10 @@ class RunAwaitedTests(unittest.TestCase):
 
     def test_a_failed_launch_is_not_waited_on(self) -> None:
         states = _StateSequence(["running"])
-        with patch.object(eval_session, "run",
+        with patch.object(eval_runs, "run",
                           return_value={"status": "error", "error": "no session"}), \
-             patch.object(eval_session, "run_state", states):
-            res = asyncio.run(eval_session.run_awaited("tiny"))
+             patch.object(eval_runs, "run_state", states):
+            res = asyncio.run(eval_runs.run_awaited("tiny"))
 
         self.assertEqual(states.calls, 0)
         self.assertEqual(res["status"], "error")
@@ -125,7 +125,7 @@ class DivertedWaitTests(unittest.TestCase):
 
     def _divert(self) -> None:
         """Stand in for the click: name the run in the channel's request file."""
-        base = eval_session.run_channel._dir(eval_session._DIVERT_CHANNEL)
+        base = eval_runs.run_channel._dir(eval_runs._DIVERT_CHANNEL)
         os.makedirs(base, exist_ok=True)
         with open(os.path.join(base, "divert"), "w") as fh:
             fh.write(os.path.basename(_LAUNCHED["run_dir"]))
@@ -139,11 +139,11 @@ class DivertedWaitTests(unittest.TestCase):
             self._divert()
             return out
 
-        with patch.object(eval_session, "run", return_value=dict(_LAUNCHED)), \
-             patch.object(eval_session, "run_state", _state_then_divert), \
-             patch.object(eval_session, "results") as results, \
-             patch.object(eval_session, "_RUN_POLL_S", 0.01):
-            res = asyncio.run(eval_session.run_awaited("tiny", wait_s=30.0))
+        with patch.object(eval_runs, "run", return_value=dict(_LAUNCHED)), \
+             patch.object(eval_runs, "run_state", _state_then_divert), \
+             patch.object(eval_runs, "results") as results, \
+             patch.object(eval_runs, "_RUN_POLL_S", 0.01):
+            res = asyncio.run(eval_runs.run_awaited("tiny", wait_s=30.0))
 
         # It stopped waiting long before the budget, and settled nothing: the run is
         # still going, so there is no verdict to read.
@@ -158,15 +158,15 @@ class DivertedWaitTests(unittest.TestCase):
         seen = {}
 
         def _capture(run_dir):
-            seen["run"] = eval_session.run_channel._read_current(
-                eval_session._DIVERT_CHANNEL)
+            seen["run"] = eval_runs.run_channel._read_current(
+                eval_runs._DIVERT_CHANNEL)
             return {"state": "done", "pid": 1, "slurm_job_id": None, "elapsed_s": 1.0}
 
-        with patch.object(eval_session, "run", return_value=dict(_LAUNCHED)), \
-             patch.object(eval_session, "run_state", _capture), \
-             patch.object(eval_session, "results", return_value=dict(_RESULTS)), \
-             patch.object(eval_session, "_RUN_POLL_S", 0.01):
-            asyncio.run(eval_session.run_awaited("tiny"))
+        with patch.object(eval_runs, "run", return_value=dict(_LAUNCHED)), \
+             patch.object(eval_runs, "run_state", _capture), \
+             patch.object(eval_runs, "results", return_value=dict(_RESULTS)), \
+             patch.object(eval_runs, "_RUN_POLL_S", 0.01):
+            asyncio.run(eval_runs.run_awaited("tiny"))
 
         self.assertIsNotNone(seen["run"])
         self.assertEqual(seen["run"]["job_key"], os.path.basename(_LAUNCHED["run_dir"]))
@@ -174,14 +174,14 @@ class DivertedWaitTests(unittest.TestCase):
 
     def test_the_announcement_is_retracted_when_the_wait_ends(self) -> None:
         # A stale announcement would let a later click detach whatever ran next.
-        with patch.object(eval_session, "run", return_value=dict(_LAUNCHED)), \
-             patch.object(eval_session, "run_state", _StateSequence(["done"])), \
-             patch.object(eval_session, "results", return_value=dict(_RESULTS)), \
-             patch.object(eval_session, "_RUN_POLL_S", 0.01):
-            asyncio.run(eval_session.run_awaited("tiny"))
+        with patch.object(eval_runs, "run", return_value=dict(_LAUNCHED)), \
+             patch.object(eval_runs, "run_state", _StateSequence(["done"])), \
+             patch.object(eval_runs, "results", return_value=dict(_RESULTS)), \
+             patch.object(eval_runs, "_RUN_POLL_S", 0.01):
+            asyncio.run(eval_runs.run_awaited("tiny"))
 
-        self.assertIsNone(eval_session.run_channel._read_current(
-            eval_session._DIVERT_CHANNEL))
+        self.assertIsNone(eval_runs.run_channel._read_current(
+            eval_runs._DIVERT_CHANNEL))
 
     def test_the_phase_is_republished_for_the_client(self) -> None:
         phases = iter([
@@ -193,15 +193,15 @@ class DivertedWaitTests(unittest.TestCase):
 
         def _next(run_dir):
             st = next(phases)
-            seen.append(eval_session.run_channel._read_current(
-                eval_session._DIVERT_CHANNEL))
+            seen.append(eval_runs.run_channel._read_current(
+                eval_runs._DIVERT_CHANNEL))
             return st
 
-        with patch.object(eval_session, "run", return_value=dict(_LAUNCHED)), \
-             patch.object(eval_session, "run_state", _next), \
-             patch.object(eval_session, "results", return_value=dict(_RESULTS)), \
-             patch.object(eval_session, "_RUN_POLL_S", 0.01):
-            asyncio.run(eval_session.run_awaited("tiny"))
+        with patch.object(eval_runs, "run", return_value=dict(_LAUNCHED)), \
+             patch.object(eval_runs, "run_state", _next), \
+             patch.object(eval_runs, "results", return_value=dict(_RESULTS)), \
+             patch.object(eval_runs, "_RUN_POLL_S", 0.01):
+            asyncio.run(eval_runs.run_awaited("tiny"))
 
         # The second read happens after the first tick published what it learned.
         self.assertEqual(seen[1]["phase"], "building tiny")
@@ -214,7 +214,7 @@ class ToolDispatchTests(unittest.TestCase):
         async def _fake(proxy_name="", background=False, axis="", profile=False):
             return {"status": "ok", "verdict": "accept"}
 
-        with patch.object(eval_session, "run_awaited", _fake):
+        with patch.object(eval_runs, "run_awaited", _fake):
             res = asyncio.run(server_proxy.proxy_eval(op="run", confirm=True))
 
         self.assertEqual(res["verdict"], "accept")
@@ -222,7 +222,7 @@ class ToolDispatchTests(unittest.TestCase):
     def test_the_declared_budget_outlasts_the_wait(self) -> None:
         """The tool's wall must not cut off a wait the session is still inside."""
         self.assertGreater(server_proxy._EVAL_RUN_TIMEOUT,
-                           eval_session.RUN_WAIT_BUDGET_S)
+                           eval_runs.RUN_WAIT_BUDGET_S)
 
 
 if __name__ == "__main__":

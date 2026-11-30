@@ -10,7 +10,7 @@ from mimir.tests.support.proxy import (
     _TmpStorageTest,
     _call,
     _eval,
-    eval_session,
+    eval_runs,
     pin_local_scheduler,
     procs,
     ratchet,
@@ -364,7 +364,7 @@ class RunnerConvergenceRequirementTests(_TmpStorageTest):
         )
         self.assertEqual(res.get("status"), "ok")
 
-        cfg, err_response, run_dir, _notice = eval_session.prepare_run("conv")
+        cfg, err_response, run_dir, _notice = eval_runs.prepare_run("conv")
         self.assertIsNone(err_response)
 
         from mimir.servers.proxy import _proxy_runner
@@ -425,7 +425,7 @@ class RunnerSettlesRatchetTests(_TmpStorageTest):
     def _run_runner(self) -> str:
         import sys
         from unittest import mock
-        cfg, err_response, run_dir, _notice = eval_session.prepare_run("fast")
+        cfg, err_response, run_dir, _notice = eval_runs.prepare_run("fast")
         self.assertIsNone(err_response)
         procs.update_opt_active_link("fast", run_dir)
         from mimir.servers.proxy import _proxy_runner

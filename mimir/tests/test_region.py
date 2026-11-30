@@ -16,7 +16,7 @@ from mimir.servers.proxy._lib import execute, measure, metrics, proc_run, profil
 from mimir.servers.proxy._lib.profiling import Frame, callgrind, cpu, describe, frames
 from mimir.servers.proxy._lib.profiling.target import split
 from mimir.servers.proxy import server_proxy
-from mimir.servers.proxy._ops import _eval_ratchet, eval_observe, eval_session
+from mimir.servers.proxy._ops import _eval_ratchet, eval_observe, eval_runs
 from mimir.servers.proxy._lib import procs
 from mimir.shared.atomic import read_json
 from mimir.tests.support.proxy import _TmpStorageTest, _eval
@@ -584,7 +584,7 @@ class SessionTests(_TmpStorageTest):
         self.assertEqual(res.get("status"), "ok", res)
         real_which = shutil.which
         with mock.patch.object(cpu.shutil, "which", side_effect=lambda t: None if t == "py-spy" else real_which(t)):
-            cfg, error, run_dir, _ = eval_session.prepare_run("m", "", False)
+            cfg, error, run_dir, _ = eval_runs.prepare_run("m", "", False)
             self.assertIsNone(error)
             procs.update_opt_active_link("m", run_dir)
             from mimir.servers.proxy import _proxy_runner

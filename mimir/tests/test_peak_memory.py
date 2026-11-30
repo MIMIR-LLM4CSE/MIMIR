@@ -13,7 +13,7 @@ from unittest import mock
 
 from mimir.servers.proxy import server_proxy
 from mimir.servers.proxy._lib import command, measure, proc_run, procs, profiling
-from mimir.servers.proxy._ops import _eval_ratchet, eval_session
+from mimir.servers.proxy._ops import _eval_ratchet, eval_runs
 from mimir.tests.support.proxy import _TmpStorageTest, _eval
 from mimir.shared.atomic import read_json
 
@@ -63,7 +63,7 @@ class SessionTests(_TmpStorageTest):
         self.assertEqual(res.get("status"), "ok", res)
 
     def _run(self) -> dict:
-        cfg, error, run_dir, _notice = eval_session.prepare_run("alloc", "", False)
+        cfg, error, run_dir, _notice = eval_runs.prepare_run("alloc", "", False)
         self.assertIsNone(error)
         procs.update_opt_active_link("alloc", run_dir)
         from mimir.servers.proxy import _proxy_runner

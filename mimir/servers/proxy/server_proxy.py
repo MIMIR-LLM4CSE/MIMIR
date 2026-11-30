@@ -33,6 +33,8 @@ from ._lib.procs import validate_slurm_args, validate_slurm_comment, validate_sl
 from ...shared.cluster.script import validate_target
 from ._ops import (
     eval_observe,
+    eval_profile,
+    eval_runs,
     eval_session,
     exec_jobs,
     merge,
@@ -779,7 +781,7 @@ Parameters in detail:
 """
 
 # op='run' waits for the run it launched, so the default 120 s tool wall would cut it
-# off mid-measurement. Sits above eval_session's own wait budget, which detaches the
+# off mid-measurement. Sits above eval_runs' own wait budget, which detaches the
 # run before this is ever reached — this is the outer guard, not the normal path.
 _EVAL_RUN_TIMEOUT = 1800
 
@@ -894,12 +896,12 @@ async def proxy_eval(
         return eval_session.configure(proxy_name, requirements, benchmark_name,
                                       python_executable, max_hours, spec)
     if op == "run":
-        return await eval_session.run_awaited(proxy_name, background=background,
+        return await eval_runs.run_awaited(proxy_name, background=background,
                                               axis=axis, profile=profile)
     if op == "profile":
-        return await eval_session.profile_now(proxy_name, level=level, focus=focus)
+        return await eval_profile.profile_now(proxy_name, level=level, focus=focus)
     if op == "stop":
-        return eval_session.stop(proxy_name)
+        return eval_runs.stop(proxy_name)
     if op == "reset":
         return eval_session.reset(proxy_name)
     if op == "reset_to_best":

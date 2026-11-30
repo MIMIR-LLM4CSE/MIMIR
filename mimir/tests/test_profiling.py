@@ -18,7 +18,8 @@ from mimir.servers.proxy._lib import procs, profiling
 from mimir.servers.proxy._lib.profiling import Frame, asm, cpu, frames, gpu, memory
 from mimir.servers.proxy._lib.profiling import describe as T
 from mimir.servers.proxy import server_proxy
-from mimir.servers.proxy._ops import eval_session
+from mimir.servers.proxy._lib import proc_run
+from mimir.servers.proxy._ops import eval_runs, eval_session
 from mimir.tests.support.proxy import _TmpStorageTest, _eval
 from mimir.servers.proxy._lib.ratchet import load_best
 from mimir.shared.atomic import read_json
@@ -1000,7 +1001,7 @@ class RunnerProfilesTests(_TmpStorageTest):
         self.addCleanup(patcher.stop)
 
     def _run(self, profile: bool = False) -> str:
-        cfg, error, run_dir, _notice = eval_session.prepare_run("fast", "", profile)
+        cfg, error, run_dir, _notice = eval_runs.prepare_run("fast", "", profile)
         self.assertIsNone(error)
         procs.update_opt_active_link("fast", run_dir)
         from mimir.servers.proxy import _proxy_runner
@@ -1039,7 +1040,7 @@ class RunnerProfilesTests(_TmpStorageTest):
         # The gate stays closed: an edit still has nothing to be compared to.
         with open(cfg["optimize_paths"][0], "a") as fh:
             fh.write("EDITED = 1\n")
-        _cfg, error, _dir, _notice = eval_session.prepare_run("fast", "", False)
+        _cfg, error, _dir, _notice = eval_runs.prepare_run("fast", "", False)
         self.assertIn("No baseline run on record", (error or {}).get("error", ""))
 
     def test_a_run_level_time_sets_the_noise_floor(self) -> None:
@@ -1060,7 +1061,7 @@ class RunnerProfilesTests(_TmpStorageTest):
         os.remove(profiling.profile_path(base))
         from mimir.servers.proxy import _proxy_runner
 
-        real_run = eval_session.proc_run.run
+        real_run = proc_run.run
 
         def in_process(argv, **kwargs):
             # The runner in this process, where the test's storage is; anything else runs.
@@ -1068,7 +1069,7 @@ class RunnerProfilesTests(_TmpStorageTest):
                 return real_run(argv, **kwargs)
             with mock.patch.object(sys, "argv", ["_proxy_runner", *argv[argv.index("--run-dir"):]]):
                 _proxy_runner.main()
-        with mock.patch.object(eval_session.proc_run, "run", side_effect=in_process):
+        with mock.patch.object(proc_run, "run", side_effect=in_process):
             res = _eval(op="profile", proxy_name="fast", confirm=True)
         self.assertEqual(res["status"], "ok")
         self.assertEqual(res["profiled"], os.path.basename(base))
@@ -1077,7 +1078,7 @@ class RunnerProfilesTests(_TmpStorageTest):
 
     def test_a_deeper_view_of_a_profiled_tree_runs_nothing(self) -> None:
         base = self._run()
-        with mock.patch.object(eval_session.proc_run, "run", side_effect=AssertionError("ran")):
+        with mock.patch.object(proc_run, "run", side_effect=AssertionError("ran")):
             res = _eval(op="profile", proxy_name="fast", level="function", focus="tracked.py", confirm=True)
         self.assertEqual(res["status"], "ok")
         self.assertEqual(res["from_profile_of"], os.path.basename(base))
@@ -1093,12 +1094,12 @@ class RunnerProfilesTests(_TmpStorageTest):
                 _proxy_runner.main()
         found = {"tool": "massif", "peak_mb": 12.0, "files": {"fast.py": 1.0},
                  "functions": {}, "lines": {"fast.py:4": 1.0}, "outside": {}}
-        with mock.patch.object(eval_session.proc_run, "run", side_effect=in_process), \
+        with mock.patch.object(proc_run, "run", side_effect=in_process), \
              mock.patch.object(memory, "profile", return_value=found):
             res = _eval(op="profile", proxy_name="fast", level="memory", confirm=True)
         self.assertEqual(res["where_time_goes"]["files"], {"fast.py": 1.0})
         self.assertEqual(read_json(profiling.profile_path(base))["memory"], found)
-        with mock.patch.object(eval_session.proc_run, "run", side_effect=AssertionError("ran")):
+        with mock.patch.object(proc_run, "run", side_effect=AssertionError("ran")):
             again = _eval(op="profile", proxy_name="fast", level="memory", focus="fast.py", confirm=True)
         self.assertEqual(again["where_time_goes"]["lines"], {"fast.py:4": 1.0})
 
@@ -1106,7 +1107,7 @@ class RunnerProfilesTests(_TmpStorageTest):
         base = self._run()
         from mimir.servers.proxy import _proxy_runner
         runs = []
-        real_run = eval_session.proc_run.run
+        real_run = proc_run.run
 
         def in_process(argv, **kwargs):
             if "--run-dir" not in argv:
@@ -1116,7 +1117,7 @@ class RunnerProfilesTests(_TmpStorageTest):
             with mock.patch.object(sys, "argv", ["_proxy_runner", *argv[argv.index("--run-dir"):]]):
                 _proxy_runner.main()
         found = {"tool": "massif", "peak_mb": 12.0, "files": {"fast.py": 1.0}, "functions": {}, "lines": {}, "outside": {}}
-        with mock.patch.object(eval_session.proc_run, "run", side_effect=in_process), \
+        with mock.patch.object(proc_run, "run", side_effect=in_process), \
              mock.patch.object(memory, "profile", return_value=found), \
              mock.patch.object(cpu, "counters", return_value={"tool": "perf stat", "ipc": 0.7}):
             res = _eval(op="profile", proxy_name="fast", level=["memory", "function", "counters"], confirm=True)
@@ -1147,7 +1148,7 @@ class RunnerProfilesTests(_TmpStorageTest):
         def in_process(argv, **kwargs):
             with mock.patch.object(sys, "argv", ["_proxy_runner", *argv[argv.index("--run-dir"):]]):
                 _proxy_runner.main()
-        with mock.patch.object(eval_session.proc_run, "run", side_effect=in_process), \
+        with mock.patch.object(proc_run, "run", side_effect=in_process), \
              mock.patch.object(cpu, "counters", return_value={"tool": "perf stat", "ipc": 0.7}):
             res = _eval(op="profile", proxy_name="fast", level="counters", confirm=True)
         self.assertEqual(res["where_time_goes"], {"tool": "perf stat", "ipc": 0.7})

@@ -13,7 +13,7 @@ from . import eval_observe, eval_session, ok
 
 # A session is pinned to the machine its baseline ran on: a timing describes the
 # machine as much as the code, so a run taken elsewhere is settled as "incomparable"
-# and moves neither the best nor the stall counter (_ops.eval_session._settle_incomparable).
+# and moves neither the best nor the stall counter (_ops._eval_ratchet).
 # That verdict arrives after the run — after the build, the measurement and the wait.
 # The same comparison costs nothing before it, which is what this says.
 _MACHINE_TTL_SECS = 300
