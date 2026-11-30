@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.21.0] — 2026-11-30
+
 ### Added
 - **A site's CA is trusted.** `MIMIR_CA_BUNDLE` (else `SSL_CERT_FILE`) names a CA file
   trusted beside the usual roots by the model endpoint, the embedder, the Anthropic client
