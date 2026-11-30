@@ -5,13 +5,12 @@ suite, reference and optimization-session stores, and their locks.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import shutil
 import threading
 
-from ....shared import exec_seals
+from ....shared import exec_seals, locks
 from ....shared.atomic import read_json, write_json, write_text
 from .layout import (
     active_session_file,
@@ -70,14 +69,9 @@ def run_dir_names(parent: str) -> list[str]:
 
 @contextlib.contextmanager
 def file_lock(lock_path: str):
-    """Exclusive flock on *lock_path*, creating its directory if needed."""
-    os.makedirs(os.path.dirname(os.path.abspath(lock_path)), exist_ok=True)
-    with open(lock_path, "w") as fd:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+    """The exclusive lock on *lock_path* (``shared.locks``), its directory made if needed."""
+    with locks.exclusive(lock_path):
+        yield
 
 
 # ── registry ──────────────────────────────────────────────────────────────────
@@ -87,7 +81,7 @@ _REGISTRY_LOCK_LOCAL = threading.local()
 
 @contextlib.contextmanager
 def registry_lock(create: bool = False):
-    """A re-entrant (thread-local depth) flock around registry read-modify-write.
+    """A re-entrant (thread-local depth) lock around registry read-modify-write.
 
     Without a store on disk and without *create*, it does nothing: a read must not create
     ``proxy_bench/``. Only ``register`` passes ``create=True``.
@@ -104,15 +98,12 @@ def registry_lock(create: bool = False):
         yield
         return
     os.makedirs(cache_dir(), exist_ok=True)
-    fd = open(registry_lock_path(), "w")
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+    with locks.exclusive(registry_lock_path()):
         _REGISTRY_LOCK_LOCAL.depth = 1
-        yield
-    finally:
-        _REGISTRY_LOCK_LOCAL.depth = 0
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        fd.close()
+        try:
+            yield
+        finally:
+            _REGISTRY_LOCK_LOCAL.depth = 0
 
 
 def load_registry() -> dict:

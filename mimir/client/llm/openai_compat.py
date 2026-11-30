@@ -26,7 +26,7 @@ from ..protocol.messages import merge_consecutive_user_messages, reconcile_tool_
 
 # Single source of truth in shared so the embedding helper (which runs in the
 # separate MCP server processes too) applies the exact same TLS policy.
-from ...shared.embed import verify_ssl
+from ...shared.tls import endpoint_verify
 from ..config.limits import CTX_RESERVED_RATIO, CTX_TOTAL_FULL
 from ..config.models import thinking_profile
 
@@ -78,7 +78,7 @@ def probe_models(config: tuple[str, str]) -> tuple[list[dict], str]:
     if api_key and api_key != "EMPTY":
         headers["Authorization"] = f"Bearer {api_key}"
     try:
-        with httpx.Client(trust_env=False, timeout=5.0, verify=verify_ssl()) as client:
+        with httpx.Client(trust_env=False, timeout=5.0, verify=endpoint_verify()) as client:
             resp = client.get(url, headers=headers)
             resp.raise_for_status()
             data = resp.json()
@@ -471,7 +471,7 @@ class OpenAICompatBackend(LLMBackend):
                 client = OpenAI(
                     base_url=base_url,
                     api_key=api_key,
-                    http_client=DefaultHttpxClient(trust_env=False, verify=verify_ssl()),
+                    http_client=DefaultHttpxClient(trust_env=False, verify=endpoint_verify()),
                     max_retries=0,
                     timeout=client_timeout(openai),
                 )
@@ -513,7 +513,7 @@ class OpenAICompatBackend(LLMBackend):
         with self._clients_lock:
             if self._tokenize_http is None:
                 self._tokenize_http = httpx.Client(
-                    trust_env=False, timeout=5.0, verify=verify_ssl()
+                    trust_env=False, timeout=5.0, verify=endpoint_verify()
                 )
             client = self._tokenize_http
         resp = client.post(url, json=payload, headers=headers)

@@ -1157,7 +1157,9 @@ It should almost never fire, and it says so in the status line when it does.
 What a shell command changed, appended as `BASH_EFFECT`. `capture()` runs before the
 dispatch and `report()` after. The trigger is `bash_command_is_readonly` being **false**,
 never the classified kind. Detection is a git delta, or a bounded scan outside a repo —
-never a parse of the command, which is the guess the module exists to avoid. See
+never a parse of the command, which is the guess the module exists to avoid. The proxy
+store (`proxy_bench/`) is left out: every measure writes there, and it is the
+optimization server's record, not the command's effect. See
 [POLICY.md](POLICY.md#what-a-shell-command-changed).
 
 ### `validation.py`
@@ -1758,10 +1760,12 @@ run and never appear — until a reconnect happens to land on the other server a
 them. It was diagnosed from `/diag` reporting a running pump that had moved zero events, no
 worker in the pool, and a journal already at seq 55.
 
-So `serve()` takes an exclusive `flock` on `<STATE_DIR>/server.lock` **before binding**, and a
-loser does not serve. `flock` rather than a file the process writes, because the kernel
-releases it however the process dies — a crashed server must not keep a workspace locked, and
-nothing the process writes can promise that. A loser that finds a live entry prints
+So `serve()` takes an exclusive lock on `<STATE_DIR>/server.lock` **before binding**
+(`shared/locks.py`), and a loser does not serve. A `flock`, because the kernel releases it
+however the process dies — a crashed server must not keep a workspace locked. Where the
+filesystem refuses `flock` (NFS without its lock daemon, Lustre without `-o flock`), the lock
+is a directory made beside the file, naming its holder's host and pid, and a holder of this
+host whose process is gone has left it. A loser that finds a live entry prints
 `Listening on <the winner's url>` on the line the extension parses, so a caller that meant to
 spawn connects to the server that already serves this workspace instead of adding a second;
 a loser that finds no address refuses outright rather than serving unlocked, which is the

@@ -8,6 +8,7 @@ import shlex
 from typing import Any, Awaitable, Callable
 
 from ..context.execution_context import ExecutionContext
+from ...shared.atomic import read_text
 
 logger = logging.getLogger(__name__)
 
@@ -73,11 +74,7 @@ def _check_replacement_completeness(
     if not _is_specific:
         return ""
 
-    try:
-        with open(filepath, "r", encoding="utf-8", errors="replace") as f:
-            content = f.read()
-    except OSError:
-        return ""
+    content = read_text(filepath, "") or ""
 
     count = content.count(old_text)
     if count == 0:

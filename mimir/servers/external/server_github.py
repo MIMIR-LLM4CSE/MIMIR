@@ -15,6 +15,8 @@ import urllib.request
 from mcp.server.fastmcp import FastMCP
 from ...shared.capabilities import tool_caps, EXTERNAL_FETCH
 from ...shared.responses import err, ok
+from ...shared.tls import ssl_context
+from .offline import NO_NETWORK_HINT, unreached
 
 mcp = FastMCP(
     "GitHubServer",
@@ -66,7 +68,7 @@ def _request(path: str, params: dict | None = None) -> dict:
         url += "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers=_headers(url), method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=15, context=ssl_context()) as resp:
             body = resp.read(_MAX_API_BYTES).decode("utf-8", errors="replace")
             return ok({"data": json.loads(body)})
     except urllib.error.HTTPError as e:
@@ -81,7 +83,7 @@ def _request(path: str, params: dict | None = None) -> dict:
             http_status=e.code,
         )
     except Exception as e:
-        return err(str(e))
+        return err(str(e), hint=NO_NETWORK_HINT if unreached(e) else "")
 
 
 @mcp.tool(**tool_caps(kind="github", caps=[EXTERNAL_FETCH]))
@@ -215,7 +217,7 @@ def _raw_text(url: str) -> str:
         return ""
     try:
         req = urllib.request.Request(url, headers=_headers(url), method="GET")
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=15, context=ssl_context()) as resp:
             return resp.read(_MAX_RAW_BYTES).decode("utf-8", errors="replace")
     except Exception:
         return ""

@@ -1150,7 +1150,7 @@ implement. Read "confined" with that scope.
 
 ### What is refused, and why
 
-Anything not named below runs. These three groups are refused because no approval
+Anything not named below runs. These four groups are refused because no approval
 prompt could make them reviewable, and each rejection names the route that replaces it
 — a refusal with no route is a dead end the model retries variants of. The sets live in
 `shared/shell_paths.py` (`DENIED_COMMANDS`) so both ends read the same list, and
@@ -1158,17 +1158,26 @@ prompt could make them reviewable, and each rejection names the route that repla
 
 | Group | Commands | Why | Instead |
 |---|---|---|---|
-| interpreter | `bash` `sh` `zsh` `ksh` `dash` `csh` `tcsh` `fish` `eval` `exec` `.` `command` `sudo` `su` `doas` | runs a nested command the validator never sees, voiding segmentation and with it path confinement | write the command out; chain it; `./script.sh`; `source env.sh` |
+| interpreter | `bash` `sh` `zsh` `ksh` `dash` `csh` `tcsh` `fish` `eval` `exec` `.` `command` `builtin` `sudo` `su` `doas` | runs a nested command the validator never sees, voiding segmentation and with it path confinement | write the command out; chain it; `./script.sh`; `source env.sh` |
+| compound | `if` `then` `elif` `else` `fi` `for` `while` `until` `do` `done` `case` `esac` `select` `function` `coproc` `{` `}` `[[` `]]` | its body would be read as commands headed by keywords, judged as nothing they are | a chain (`&&`, `||`, `;`), or a script file run by path |
 | destructive | `shred` `dd` `mkfs` `fdisk` `parted` `swapoff` `mkswap` | destroys data outside anything a command line can review | `rm` is available and confined |
 | cluster | `sbatch` `salloc` `scancel` `bsub` `bkill` | a second submission route would produce jobs nothing tracks | the typed HPC tools, which return a tracked job handle, on Slurm and LSF alike |
 
 Refused in every spelling, including by absolute path and behind a wrapper
 (`timeout 5 /bin/sh -c x` is refused on `sh`).
 
+Three shapes are refused before any command is read, since the words bash would run are
+not the ones checked: a substitution (`$(…)`, backticks, `${…}`, `<(…)`), a heredoc, and a
+brace expansion outside quotes (`{a,/etc/passwd}`, `{1..3}`). A path operand built from an
+expansion (`$HOME/x`) is refused for every command that takes paths, known or not, when
+the command has a `$` or a backtick outside single quotes. A glob part that could match
+`..` (`.*`, `.?`: bash before 5.2 lets it) is confined as the parent it may name.
+
 ### Wrappers are unwrapped, not denied
 
-A command whose argument list *is* another command — `timeout`, `nohup`, `env`,
-`xargs`, `stdbuf`, `nice`, `ionice`, `srun`, `mpirun`, `mpiexec` — is stripped by
+A command whose argument list *is* another command — `timeout`, `nohup`, `env` (its
+`-S` string split as env splits it), `xargs`, `stdbuf`, `nice`, `ionice`, `srun`,
+`mpirun`, `mpiexec`, `time`, `setsid` and the negation `!` — is stripped by
 `shell_paths.unwrap_argv` before anything reads the head, recursively and depth-bounded.
 So `timeout 60 pytest -q` is validated, classified and credited as the pytest run it is,
 while `timeout 5 nohup bash -c x` is refused on `bash`. Two tests hold the line:

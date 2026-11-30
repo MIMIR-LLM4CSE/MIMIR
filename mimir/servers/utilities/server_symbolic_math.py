@@ -1,6 +1,6 @@
 """MCP Symbolic Math Server: SymPy simplification, calculus, equation solving, matrices, series."""
 
-
+import ast
 
 from mcp.server.fastmcp import FastMCP
 from ...shared.responses import err, ok
@@ -21,19 +21,64 @@ _SYMBOLIC_OPS = (
 )
 
 
+# The syntax an expression may use: arithmetic, comparisons, names and calls. SymPy's
+# parser evaluates the text as Python, so anything else (attributes, subscripts,
+# lambdas, comprehensions, strings) could reach any object in the process.
+_EXPR_NODES = (
+    ast.Expression, ast.BinOp, ast.UnaryOp, ast.Compare, ast.Call, ast.Name, ast.Load,
+    ast.Constant, ast.Tuple, ast.List,
+    ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow, ast.BitXor,
+    ast.UAdd, ast.USub,
+    ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE,
+)
+
+# Callables of SymPy that are plain functions rather than expression classes.
+_PLAIN_FUNCTIONS = frozenset({"sqrt", "root", "cbrt", "real_root"})
+
+
+def _callable(sp, name: str) -> bool:
+    """Whether *name* is a mathematical function or expression class of SymPy."""
+    if name.startswith("_"):
+        return False
+    obj = getattr(sp, name, None)
+    if isinstance(obj, type) and issubclass(obj, sp.Basic):
+        return True
+    return name in _PLAIN_FUNCTIONS
+
+
+def _expr(sp, text: str):
+    """*text* as a SymPy expression, once its syntax is shown to be mathematics alone."""
+    try:
+        tree = ast.parse(str(text).replace("^", "**").strip(), mode="eval")
+    except SyntaxError as exc:
+        raise ValueError(f"not an expression: {text!r}") from exc
+    for node in ast.walk(tree):
+        if not isinstance(node, _EXPR_NODES):
+            raise ValueError(f"{type(node).__name__} is not allowed in an expression")
+        if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float, complex)):
+            raise ValueError("only numbers may be written as constants")
+        if isinstance(node, ast.Name) and node.id.startswith("_"):
+            raise ValueError(f"the name {node.id!r} is not allowed")
+        if isinstance(node, ast.Call):
+            if node.keywords or not (isinstance(node.func, ast.Name)
+                                     and _callable(sp, node.func.id)):
+                raise ValueError("only SymPy's mathematical functions may be called")
+    return sp.sympify(text)
+
+
 def _equation_to_expr(sp, equation: str):
     """Parse 'expr1 = expr2' (or a bare expression) into a single SymPy expr = 0."""
     if "=" in equation:
         parts = equation.split("=")
         if len(parts) == 2:
-            return sp.sympify(parts[0]) - sp.sympify(parts[1])
-    return sp.sympify(equation)
+            return _expr(sp, parts[0]) - _expr(sp, parts[1])
+    return _expr(sp, equation)
 
 
 def _parse_matrix(sp, matrix_str: str):
     """Parse '[[a, b], [c, d]]' into a SymPy Matrix and its (rows, cols).
 
-    Each cell is run through ``sympify`` so numeric ('1', '2.5') and symbolic ('x')
+    Each cell is read by ``_expr`` so numeric ('1', '2.5') and symbolic ('x')
     entries are both supported, returning a proper ``Expr``-valued matrix.
     """
     s = matrix_str.strip()
@@ -47,7 +92,7 @@ def _parse_matrix(sp, matrix_str: str):
         if not part:
             continue
         entries = [e.strip() for e in part.split(",") if e.strip()]
-        rows.append([sp.sympify(e) for e in entries])
+        rows.append([_expr(sp, e) for e in entries])
     n_rows = len(rows)
     n_cols = len(rows[0]) if rows else 0
     return sp.Matrix(rows), n_rows, n_cols
@@ -107,24 +152,24 @@ def symbolic(
         def equation_tex(eq: str) -> str:
             if "=" in eq and len(eq.split("=")) == 2:
                 lhs, rhs = eq.split("=")
-                return f"{tex(sp.sympify(lhs))} = {tex(sp.sympify(rhs))}"
-            return f"{tex(sp.sympify(eq))} = 0"
+                return f"{tex(_expr(sp, lhs))} = {tex(_expr(sp, rhs))}"
+            return f"{tex(_expr(sp, eq))} = 0"
 
         if op in ("simplify", "expand", "factor"):
-            expr = sp.sympify(expression)
+            expr = _expr(sp, expression)
             value = {"simplify": sp.simplify, "expand": sp.expand, "factor": sp.factor}[op](expr)
             r = str(value)
             key = {"simplify": "simplified", "expand": "expanded", "factor": "factored"}[op]
             return done({"result": r, "input": expression, key: r},
                         lambda: f"{tex(expr)} = {tex(value)}")
         if op == "differentiate":
-            expr, x = sp.sympify(expression), sp.Symbol(variable)
+            expr, x = _expr(sp, expression), sp.Symbol(variable)
             value = sp.diff(expr, x)
             r = str(value)
             return done({"result": r, "input": expression, "variable": variable, "derivative": r},
                         lambda: rf"\frac{{d}}{{d{tex(x)}}}\left({tex(expr)}\right) = {tex(value)}")
         if op == "integrate":
-            expr, x = sp.sympify(expression), sp.Symbol(variable)
+            expr, x = _expr(sp, expression), sp.Symbol(variable)
             value = sp.integrate(expr, x)
             r = str(value)
             return done({"result": r, "input": expression, "variable": variable, "integral": r},
@@ -144,7 +189,7 @@ def symbolic(
                         build)
         if op == "compute_limit":
             x = sp.Symbol(variable)
-            expr = sp.sympify(expression)
+            expr = _expr(sp, expression)
             if point in ("inf", "infinity"):
                 pt = sp.oo
             elif point in ("-inf", "-infinity"):
@@ -160,7 +205,7 @@ def symbolic(
                         lambda: f"{tex(sp.Limit(expr, x, shown_pt))} = {tex(limit_val)}")
         if op == "series_expansion":
             x = sp.Symbol(variable)
-            expr = sp.sympify(expression)
+            expr = _expr(sp, expression)
             pt = sp.oo if point in ("inf", "infinity") else (
                 -sp.oo if point in ("-inf", "-infinity") else float(point))
             value = sp.series(expr, x, pt, n)

@@ -1388,10 +1388,13 @@ for a choice among a few: a memory's scope). An argless or kindless spec is
 dropped, and a tool without one keeps the coarse `server:tool` scope. A shell command
 whose first two words do not say what it runs is its own scope: a chain (`pytest -q &&
 curl … | sh`) or an inline program (`python3 -c "…"`), so *always* on it covers that
-command alone. In `auto`, a command that makes a link and goes on (`ln -s … && cat …`)
+command alone, and `python3 -m X` is X's family (`python3 -m pytest`, three words), not
+every module's. In `auto`, a command that makes a link and goes on (`ln -s … && cat …`)
 is still asked: its paths were checked before the link existed
 (`gates.links_then_continues`). This lets the user
 grant "always for *this* command family" without re-approving every unrelated call.
+The grant is read by the policy gate itself (`ApprovalManager.granted`), before any card,
+so it holds whichever front-end gave it.
 
 **A read-only shell command is waived in every mode, so read-only has to be proved.**
 `bash_command_is_readonly` places a command by its head, and a reading head stays

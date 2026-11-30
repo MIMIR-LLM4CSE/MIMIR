@@ -19,6 +19,8 @@ import urllib.request
 from mcp.server.fastmcp import FastMCP
 from ...shared.capabilities import tool_caps, EXTERNAL_FETCH, PLAN_BLOCKED, IRREVERSIBLE
 from ...shared.responses import err, ok
+from ...shared.tls import ssl_context
+from .offline import NO_NETWORK_HINT, unreached
 
 mcp = FastMCP(
     "WebServer",
@@ -105,7 +107,7 @@ def _safe_url(url: str) -> str:
     try:
         ips = _resolve_all_ips(host)
     except socket.gaierror as exc:
-        raise ValueError(f"DNS resolution failed for host '{host}': {exc}")
+        raise ValueError(f"DNS resolution failed for host '{host}': {exc}") from exc
 
     if not ips:
         raise ValueError(f"Could not resolve any IP address for host '{host}'.")
@@ -171,6 +173,9 @@ class _PinnedHTTPHandler(urllib.request.HTTPHandler):
 
 
 class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self) -> None:
+        super().__init__(context=ssl_context())
+
     def https_open(self, req):
         return self.do_open(_PinnedHTTPSConnection, req, context=self._context)
 
@@ -181,7 +186,8 @@ def _opener(url: str) -> urllib.request.OpenerDirector:
     scheme = urllib.parse.urlparse(url).scheme
     host = urllib.parse.urlparse(url).hostname or ""
     if scheme in urllib.request.getproxies() and not urllib.request.proxy_bypass(host):
-        return urllib.request.build_opener(_SafeRedirectHandler())
+        return urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=ssl_context()), _SafeRedirectHandler())
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), _PinnedHTTPHandler,
                                        _PinnedHTTPSHandler, _SafeRedirectHandler())
 
@@ -699,7 +705,8 @@ def http_get(url: str, headers: dict | None = None, raw: bool = False,
         return _http_request("GET", url, headers=headers, raw=raw,
                              contains=contains, offset=offset)
     except ValueError as e:
-        return err(str(e), hint="Use a public http(s) URL that does not resolve to internal addresses.")
+        return err(str(e), hint=NO_NETWORK_HINT if unreached(e) else
+                   "Use a public http(s) URL that does not resolve to internal addresses.")
     except urllib.error.HTTPError as e:
         body, note = _error_body(e)
         return err(
@@ -710,7 +717,7 @@ def http_get(url: str, headers: dict | None = None, raw: bool = False,
             **note,
         )
     except Exception as e:
-        return err(str(e), url=url)
+        return err(str(e), hint=NO_NETWORK_HINT if unreached(e) else "", url=url)
 
 
 @mcp.tool(**tool_caps(kind="web",
@@ -734,7 +741,8 @@ def http_post(url: str, payload: dict, headers: dict | None = None) -> dict:
             h.update(headers)
         return _http_request("POST", url, headers=h, data=data)
     except ValueError as e:
-        return err(str(e), hint="Use a public http(s) URL that does not resolve to internal addresses.")
+        return err(str(e), hint=NO_NETWORK_HINT if unreached(e) else
+                   "Use a public http(s) URL that does not resolve to internal addresses.")
     except urllib.error.HTTPError as e:
         body, note = _error_body(e)
         return err(
@@ -745,7 +753,7 @@ def http_post(url: str, payload: dict, headers: dict | None = None) -> dict:
             **note,
         )
     except Exception as e:
-        return err(str(e), url=url)
+        return err(str(e), hint=NO_NETWORK_HINT if unreached(e) else "", url=url)
 
 
 @mcp.tool(**tool_caps(kind="string"))

@@ -6,7 +6,6 @@ Advisory: a stale entry costs a failed connection.
 
 from __future__ import annotations
 
-import fcntl
 import http.client
 import json
 import logging
@@ -14,6 +13,7 @@ import os
 import time
 
 from .....shared.processes import is_running, proc_starttime
+from .....shared import locks
 from .....shared.atomic import write_json
 from ....config import paths
 
@@ -36,9 +36,10 @@ _FILENAME = paths.SERVER_REGISTRY_FILENAME
 _LOCKNAME = "server.lock"
 
 # Held for the life of the winning process. A module global because that is what its
-# lifetime is: released by the kernel when the process goes, which is the only release
-# that can be trusted — a crashed server must not keep a workspace locked.
-_LOCK_FH = None
+# lifetime is. A crashed server must not keep a workspace locked: a ``flock`` goes with
+# its process, and the directory a filesystem without flock gets names its holder's pid,
+# so the next claimant finds it gone (``shared.locks``).
+_LOCK_FH: locks.Lock | None = None
 
 
 def lock_path() -> str:
@@ -46,7 +47,7 @@ def lock_path() -> str:
 
 
 def acquire() -> bool:
-    """Claim the right to be this workspace's server with a kernel ``flock``; True when claimed.
+    """Claim the right to be this workspace's server (``shared.locks``); True when claimed.
 
     Two servers would share one journal and collide on ``seq``. Taken before binding.
     Raises ``OSError`` when the lock file cannot be created: no other server is to blame
@@ -55,36 +56,22 @@ def acquire() -> bool:
     global _LOCK_FH
     if _LOCK_FH is not None:
         return True
-    path = lock_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    handle = open(path, "a+", encoding="utf-8")
-    try:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        handle.close()
+    lock = locks.take(lock_path(), blocking=False)
+    if lock is None:
         return False
-    _LOCK_FH = handle
+    _LOCK_FH = lock
     return True
 
 
 def release() -> None:
-    """Drop the *lock*. Never raises; the kernel does this anyway when we go.
+    """Drop the *lock*. Never raises; a dead holder's lock is taken over anyway.
 
     Not to be confused with :func:`unclaim`, which drops a conversation's request to
     be left running.
     """
     global _LOCK_FH
-    handle, _LOCK_FH = _LOCK_FH, None
-    if handle is None:
-        return
-    try:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-    except Exception:
-        logger.debug("release: a best-effort step failed and was skipped", exc_info=True)
-    try:
-        handle.close()
-    except Exception:
-        logger.debug("release: a best-effort step failed and was skipped", exc_info=True)
+    lock, _LOCK_FH = _LOCK_FH, None
+    locks.release(lock)
 
 
 def registry_path() -> str:

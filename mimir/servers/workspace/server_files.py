@@ -60,7 +60,7 @@ def _write_validated_text(fp: str, path: str, content: str) -> None:
     syntax_error = text_edits.validate_python_content(path, content)
     if syntax_error:
         raise ValueError(syntax_error)
-    write_text(fp, content, newline="")
+    write_text(fp, content, newline="", keep_mode=True)
 
 
 
@@ -140,7 +140,7 @@ def write_file(path: str, content: str, overwrite: bool = False) -> dict:
                 ),
             )
 
-        write_text(fp, content, newline="")
+        write_text(fp, content, newline="", keep_mode=True)
         operation = "updated" if is_existing else "created"
 
         return ok({
@@ -191,7 +191,7 @@ def append_file(path: str, content: str) -> dict:
                 hint="The append would make the Python file invalid. Inspect the appended text and try again.",
             )
 
-        write_text(fp, updated, newline="")
+        write_text(fp, updated, newline="", keep_mode=True)
         size_kb = round(os.path.getsize(fp) / 1024, 2)
 
         return ok({
@@ -308,7 +308,7 @@ def replace_in_file(path: str, old_text: str, new_text: str) -> dict:
         old_lines = content.splitlines(True)
         new_lines = updated.splitlines(True)
         diff = text_edits.unified_diff(old_lines, new_lines, path)
-        write_text(fp, updated, newline="")
+        write_text(fp, updated, newline="", keep_mode=True)
         result = {
             "operation": "replaced",
             "path": path,
@@ -400,7 +400,7 @@ def replace_lines(path: str, start_line: int, end_line: int, new_content: str) -
 
         new_lines = updated.splitlines(True)
         diff = text_edits.unified_diff(old_lines, new_lines, path)
-        write_text(fp, updated, newline="")
+        write_text(fp, updated, newline="", keep_mode=True)
 
         return ok({
             "operation": "replace_lines",
@@ -522,7 +522,7 @@ def replace_all_in_file(
         if syntax_error:
             return err(syntax_error)
 
-        write_text(fp, updated, newline="")
+        write_text(fp, updated, newline="", keep_mode=True)
         return ok({
             "operation": "replace_all",
             "path": path,

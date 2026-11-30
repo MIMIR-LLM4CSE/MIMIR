@@ -17,12 +17,15 @@ from collections import Counter, defaultdict
 from typing import Callable, Iterable
 
 from . import build_files, layout
+from ..protected_paths import PROXY_STORE_DIRNAME
 from . import c_reader, fortran_reader
 from .c_reader import read_c
 from .facts import Facts
 from .fortran_reader import FIXED_FORM, read_fortran, read_pyf
 from .python_reader import read_cython, read_python
 from .resolve import BY_NAME, Linker
+
+from ..atomic import read_text
 
 _C = (".c",)
 _CPP = (".cc", ".cpp", ".cxx", ".c++", ".cu", ".h", ".hh", ".hpp", ".hxx", ".h++", ".cuh", ".inl", ".tpp")
@@ -33,7 +36,7 @@ _SKIPPED_DIRS = frozenset({"node_modules", "__pycache__", "venv", "site-packages
 _BUILD_DIR_RE = re.compile(r"^(build|cmake-build)[-_.]", re.I)
 # What the proxy server generates in its store. The harnesses beside them are code: the
 # profiles of the runs read them as the workspace's.
-_BENCH_DIR = "proxy_bench"
+_BENCH_DIR = PROXY_STORE_DIRNAME
 _BENCH_OUTPUT = frozenset({"runs", "opt_runs", "references", "suites", "history", "opt.git"})
 MAX_FILES = 20000
 # What a ``CODE_MAP`` tool is called with to answer the whole map rather than its summary.
@@ -115,11 +118,7 @@ def walk(root: str) -> list[str]:
 
 def _disk_reader(root: str) -> Callable[[str], str | None]:
     def read(rel: str) -> str | None:
-        try:
-            with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as fh:
-                return fh.read()
-        except OSError:
-            return None
+        return read_text(os.path.join(root, rel))
     return read
 
 

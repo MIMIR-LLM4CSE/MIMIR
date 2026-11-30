@@ -11,6 +11,8 @@ import functools
 import os
 import re
 
+from .tls import endpoint_verify
+
 _DEFAULT_OLLAMA_EMBED_MODEL = "nomic-embed-text"
 
 
@@ -48,17 +50,6 @@ def _timeout() -> float:
         return 10.0
 
 
-def verify_ssl() -> bool:
-    """Whether to verify TLS for an OpenAI-compatible endpoint (``VLLM_VERIFY_SSL``, default on).
-
-    Unverified, the endpoint's key and every prompt go to whoever answers in its place.
-    An internal endpoint behind a private CA sets ``VLLM_VERIFY_SSL=0``; the chat backend
-    and the embedder both read this one switch.
-    """
-    val = os.environ.get("VLLM_VERIFY_SSL", "1").strip().lower()
-    return val not in ("0", "false", "no", "off")
-
-
 # ── embedding backends ──────────────────────────────────────────────────────────
 
 def _embed_vllm(texts: list[str], model: str) -> list[list[float]]:
@@ -77,7 +68,7 @@ def _embed_vllm(texts: list[str], model: str) -> list[list[float]]:
     if api_key and api_key != "EMPTY":
         headers["Authorization"] = f"Bearer {api_key}"
 
-    with httpx.Client(trust_env=False, timeout=_timeout(), verify=verify_ssl()) as client:
+    with httpx.Client(trust_env=False, timeout=_timeout(), verify=endpoint_verify()) as client:
         resp = client.post(url, json={"model": model, "input": texts}, headers=headers)
         resp.raise_for_status()
         data = resp.json()

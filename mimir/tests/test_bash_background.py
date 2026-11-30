@@ -406,6 +406,23 @@ class BlockingRunTests(unittest.TestCase):
         with open(bash_jobs.log_path(job_key)) as fh:
             self.assertIn("late", fh.read())
 
+    def test_a_stop_ends_the_command_the_turn_waits_on(self) -> None:
+        # The bash server's thread is reached by no cancellation; the user's Stop comes
+        # through the run channel and kills the command's group at once.
+        def stop() -> None:
+            self._await_current()
+            run_channel.request_divert("bash_run", ask="cancel")
+
+        threading.Thread(target=stop, daemon=True).start()
+        started = time.time()
+        result = server_bash.bash_run("echo early; sleep 30; echo late", timeout=60)
+
+        self.assertLess(time.time() - started, 5.0, "it kept blocking")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["reason"], "cancelled")
+        self.assertIn("early", result["stdout"])
+        self.assertNotIn("late", result["stdout"])
+
     def test_a_diverted_run_keeps_its_job_directory(self) -> None:
         def divert() -> None:
             current = self._await_current()

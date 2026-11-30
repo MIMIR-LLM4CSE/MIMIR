@@ -199,6 +199,10 @@ def _approval_gate(call: _PolicyCall) -> PolicyEvaluation | None:
         # the same card in front of the user again. From `drop_or_stop` on, the ladder
         # has already ruled out another attempt at the same goal.
         approved, note = False, "already refused; not asked again"
+    elif approvals.granted(call.tool_name, agent.tool_owner.get(call.tool_name, "unknown"),
+                           call.arguments):
+        # An "always" given earlier in the session covers it, whichever front-end gave it.
+        approved, note = True, "approved for this session"
     elif approvals.auto_tools() and not links_then_continues(agent, call.tool_name,
                                                              call.arguments):
         # Auto mode: the user has taken the decision for the session. Deliberately

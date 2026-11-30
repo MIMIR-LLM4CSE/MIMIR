@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import os
 
+# The optimization server's store, in the workspace it optimizes.
+PROXY_STORE_DIRNAME = "proxy_bench"
+
 # Directories protected wherever they sit in the workspace (a submodule has its own .git).
 _PROTECTED_DIRS = frozenset({".git", ".mimir", ".vscode"})
 # Files protected at their workspace-relative path.
-_PROTECTED_FILES = frozenset({os.path.join("proxy_bench", "registry.json")})
+_PROTECTED_FILES = frozenset({os.path.join(PROXY_STORE_DIRNAME, "registry.json")})
 
 # What MIMIR's own git calls in a workspace repository pass first: no fsmonitor, no
 # hooks, whatever that repository's configuration says. A server commits and merges

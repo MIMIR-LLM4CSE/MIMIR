@@ -11,6 +11,7 @@ from ..runtime import (
     todo_file_for_session,
 )
 from .outbox import Outbox
+from .....shared.atomic import read_text
 
 logger = logging.getLogger(__name__)
 
@@ -37,11 +38,7 @@ class Review:
         snapshots = agent.approvals.batch.snapshots
         files: list[dict] = []
         for path, original in list(snapshots.items()):
-            try:
-                with open(path, "r", encoding="utf-8", errors="replace") as fh:
-                    current = fh.read()
-            except OSError:
-                current = ""
+            current = read_text(path, "") or ""
             # What the user is about to be shown, recorded so a later revert can tell
             # whether the file still holds it. Anything else on disk by then was written
             # by something outside this review — another session, or the user's editor.

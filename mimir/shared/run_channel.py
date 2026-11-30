@@ -1,7 +1,8 @@
 """The user's channel into a blocking run: two files under ``<session_state_dir>/runs/<channel>/``.
 
 ``current.json``, written by the server while it waits (job key, phase); ``divert``,
-written by the client, which the wait loop consumes to leave the run going. *channel* is
+written by the client, which the wait loop consumes: to leave the run going, or to stop
+it (``cancel``, the user's Stop reaching a command the turn waits on). *channel* is
 the blocking tool's name. Both ends are here: a server resolves its directory from its
 environment, the client names the state dir and session. Fail-open.
 """
@@ -13,6 +14,9 @@ import time
 from . import state_paths
 from .atomic import write_text
 from .processes import is_running, proc_starttime
+
+# What the client may ask of the run the server waits on.
+ASKS = ("divert", "cancel")
 
 # How long a divert request stays meaningful. Past this it names a run that has
 # almost certainly ended, and consuming it would detach the *next* command instead.
@@ -101,24 +105,24 @@ def clear(channel: str, job_key: str) -> None:
         pass
 
 
-def requested(channel: str, job_key: str) -> bool:
-    """True — and consume the request — iff a live divert names *job_key*."""
+def requested(channel: str, job_key: str) -> str | None:
+    """The ask (``divert`` or ``cancel``) a live request names *job_key* with, consumed; else None."""
     path = os.path.join(_dir(channel), "divert")
     try:
         if time.time() - os.path.getmtime(path) > _STALE_S:
             os.unlink(path)
-            return False
+            return None
         with open(path, encoding="utf-8") as fh:
-            named = fh.read().strip()
+            named, _, ask = fh.read().strip().partition("\n")
     except (OSError, ValueError):
-        return False
+        return None
     if named != job_key:
-        return False
+        return None
     try:
         os.unlink(path)
     except OSError:
         pass
-    return True
+    return ask.strip() if ask.strip() in ASKS else "divert"
 
 
 # ── The client's end ──────────────────────────────────────────────────────────
@@ -140,18 +144,18 @@ def current_run(channel: str, base: str | None = None,
 
 
 def request_divert(channel: str, base: str | None = None,
-                   session_id: str | None = None) -> dict | None:
-    """Ask the server to detach the current run; return what was targeted.
+                   session_id: str | None = None, ask: str = "divert") -> dict | None:
+    """Ask the server to detach the current run (*ask* ``cancel``: to stop it); return it.
 
     ``None`` means there was nothing to divert — almost always because the command
-    finished between the click and the read. The caller says so rather than
-    pretending something happened.
+    finished between the click and the read: the caller says so.
     """
     run = current_run(channel, base, session_id)
     if run is None:
         return None
     try:
-        write_text(os.path.join(_dir(channel, base, session_id), "divert"), str(run["job_key"]))
+        write_text(os.path.join(_dir(channel, base, session_id), "divert"),
+                   f"{run['job_key']}\n{ask if ask in ASKS else 'divert'}")
     except OSError:
         return None
     return run

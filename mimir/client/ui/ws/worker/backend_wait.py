@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from .....shared.embed import verify_ssl
+from .....shared.tls import CA_BUNDLE_ENV, endpoint_verify
 from ....llm.factory import get_backend
 from ..runtime import (
     ORIGINAL_STDOUT,
@@ -50,10 +50,10 @@ async def wait_for_backend(out_q: Outbox) -> None:
         """(ready, permanent failure reason) for one GET. Empty reason: retry."""
         try:
             # trust_env=False: a corporate proxy has no route to the cluster and
-            # swallows the request instead of refusing it. verify_ssl(): the same
+            # swallows the request instead of refusing it. endpoint_verify(): the same
             # switch the chat and embedding clients read, so the probe trusts
             # exactly what they trust.
-            with httpx.Client(trust_env=False, timeout=4.0, verify=verify_ssl()) as client:
+            with httpx.Client(trust_env=False, timeout=4.0, verify=endpoint_verify()) as client:
                 resp = client.get(url)
         except httpx.ConnectError as exc:
             # A refused certificate is the one connection failure that will not
@@ -61,9 +61,10 @@ async def wait_for_backend(out_q: Outbox) -> None:
             if "CERTIFICATE_VERIFY_FAILED" in str(exc) or "SSLCertVerificationError" in str(exc):
                 return False, (
                     f"the server at {url} answered, but its security certificate "
-                    f"is not trusted (common for internal servers). If you trust "
-                    f"this server, untick “Vllm Verify Ssl” in the MIMIR settings "
-                    f"(or set VLLM_VERIFY_SSL=0), then retry. Details: {exc}"
+                    f"is not trusted (common for internal servers). Name your site's "
+                    f"CA file in {CA_BUNDLE_ENV} (through “Server env” in the MIMIR "
+                    f"settings) and retry; only if no CA file is available, untick "
+                    f"“Vllm Verify Ssl” (VLLM_VERIFY_SSL=0). Details: {exc}"
                 )
             return False, ""
         except Exception:

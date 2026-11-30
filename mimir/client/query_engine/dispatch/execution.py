@@ -30,6 +30,7 @@ from ..jobs.background import (
 )
 from ...context.current_call import CURRENT_CALL_ID
 from .admission import Call, reads_progress_of_a_watched_run, watched_progress_note
+from ....shared.atomic import read_text
 
 logger = logging.getLogger(__name__)
 
@@ -109,13 +110,6 @@ class _ResultRow:
         return json_error_payload(message, hint=hint)
 
 
-def _read_text(path: str) -> str | None:
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
-            return fh.read()
-    except OSError:
-        return None
-
 
 def _snapshot(agent: DispatchAgent, targets: list[str]) -> dict[str, str | None]:
     """Each target's content just before this call.
@@ -126,14 +120,14 @@ def _snapshot(agent: DispatchAgent, targets: list[str]) -> dict[str, str | None]
     before: dict[str, str | None] = {}
     for path in targets:
         agent.approvals.batch.record_snapshot(path)
-        before[path] = _read_text(path)
+        before[path] = read_text(path)
     return before
 
 
 def _emit_diffs(before_by_path: dict[str, str | None]) -> None:
     """One ``diff`` event per file the call changed."""
     for path, before in before_by_path.items():
-        after = _read_text(path)
+        after = read_text(path)
         if before is None and after is None:
             continue
         rel = os.path.relpath(path)

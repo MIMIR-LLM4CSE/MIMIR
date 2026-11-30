@@ -203,10 +203,11 @@ def run_blocking(
     preamble: str = "",
     segments: list[list[str]] | None = None,
 ) -> dict:
-    """Run *command* to completion, the cap, or a user divert; output goes to a file.
+    """Run *command* to completion, the cap, a user divert or a Stop; output goes to a file.
 
-    At the cap the group is killed and the partial output returned; on a divert the run is
-    left going and a background handle returned (the only promotion, always a user act).
+    At the cap or a Stop the group is killed and the partial output returned; on a divert
+    the run is left going and a background handle returned (the only promotion, always a
+    user act).
     """
     started_at = time.time()
     try:
@@ -280,7 +281,22 @@ def run_blocking(
 
             if now >= next_divert_check:
                 next_divert_check = now + _DIVERT_POLL_S
-                if run_channel.requested(_DIVERT_CHANNEL, job_key):
+                ask = run_channel.requested(_DIVERT_CHANNEL, job_key)
+                if ask == "cancel":
+                    # The user pressed Stop: the turn waiting on this run is gone.
+                    stopped = bash_jobs.stop(job_key)
+                    stdout, stderr, truncated = bash_jobs.streams(
+                        job_key, MAX_OUTPUT, keep="tail")
+                    bash_jobs.discard(job_key)
+                    stopped_payload = err(
+                        "Command stopped: the user cancelled the turn.",
+                        returncode=stopped.get("returncode", 130), stdout=stdout,
+                        stderr=stderr, partial=True, reason="cancelled",
+                        elapsed_s=round(now - started, 1), cwd=cwd)
+                    if truncated:
+                        stopped_payload["truncated"] = True
+                    return stopped_payload
+                if ask:
                     diverted = True
                     bash_jobs.promote(job_key, "diverted")
                     bash_jobs.ABANDONED.append(proc)

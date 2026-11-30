@@ -205,10 +205,31 @@ class TlsVerificationDefaultTests(unittest.TestCase):
     """Unverified, an endpoint's key and prompts go to whoever answers in its place."""
 
     def test_verified_unless_turned_off(self) -> None:
-        from mimir.shared.embed import verify_ssl
+        import ssl
+        from mimir.shared.tls import endpoint_verify
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("VLLM_VERIFY_SSL", None)
-            self.assertTrue(verify_ssl())
+            # A context, not True: httpx built with trust_env=False ignores SSL_CERT_FILE.
+            self.assertIsInstance(endpoint_verify(), ssl.SSLContext)
             for off in ("0", "false", "off", "no"):
                 os.environ["VLLM_VERIFY_SSL"] = off
-                self.assertFalse(verify_ssl(), off)
+                self.assertIs(endpoint_verify(), False, off)
+
+    def test_the_site_ca_is_trusted_beside_the_usual_roots(self) -> None:
+        import ssl
+        import tempfile
+        import certifi
+        from mimir.shared import tls
+        # A real CA certificate, taken from the usual roots, stands in for a site's own.
+        with open(certifi.where(), encoding="ascii") as f:
+            first = f.read().split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----\n"
+        site = tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False)
+        site.write(first[first.index("-----BEGIN"):])
+        site.close()
+        with mock.patch.dict(os.environ, {"MIMIR_CA_BUNDLE": site.name,
+                                          "SSL_CERT_FILE": "/nowhere.pem"}):
+            self.assertEqual(tls.ca_bundle(), site.name)
+            self.assertIsInstance(tls.ssl_context(), ssl.SSLContext)
+        with mock.patch.dict(os.environ, {"MIMIR_CA_BUNDLE": "/nowhere.pem",
+                                          "SSL_CERT_FILE": site.name}):
+            self.assertEqual(tls.ca_bundle(), site.name)

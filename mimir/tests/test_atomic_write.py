@@ -63,3 +63,26 @@ class ReplaceSymlinkTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModeTests(unittest.TestCase):
+    """State is the owner's alone; a user's file keeps the mode it had."""
+
+    def test_state_is_private_and_a_rewritten_script_stays_executable(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            state = os.path.join(d, "state.json")
+            write_text(state, "{}")
+            self.assertEqual(os.stat(state).st_mode & 0o777, 0o600)
+
+            script = os.path.join(d, "run.sh")
+            with open(script, "w") as fh:
+                fh.write("#!/bin/sh\n")
+            os.chmod(script, 0o755)
+            write_text(script, "#!/bin/sh\necho hi\n", keep_mode=True)
+            self.assertEqual(os.stat(script).st_mode & 0o777, 0o755)
+
+            fresh = os.path.join(d, "new.txt")
+            write_text(fresh, "x", keep_mode=True)
+            umask = os.umask(0)
+            os.umask(umask)
+            self.assertEqual(os.stat(fresh).st_mode & 0o777, 0o666 & ~umask)

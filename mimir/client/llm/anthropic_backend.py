@@ -12,6 +12,7 @@ import os
 from typing import Any
 
 from .base import ChatTurn, LLMBackend, client_timeout, env_positive_int, tools_fingerprint
+from ...shared.tls import ca_bundle, ssl_context
 
 logger = logging.getLogger(__name__)
 
@@ -147,8 +148,12 @@ class AnthropicBackend(LLMBackend):
     def _get_client(self) -> Any:
         if self._client is None:
             import anthropic
+            extra: dict = {}
+            if ca_bundle():
+                # The SDK trusts SSL_CERT_FILE by itself, not the site's named bundle.
+                extra["http_client"] = anthropic.DefaultHttpxClient(verify=ssl_context())
             self._client = anthropic.Anthropic(
-                **_get_config(), max_retries=0, timeout=client_timeout(anthropic))
+                **_get_config(), **extra, max_retries=0, timeout=client_timeout(anthropic))
         return self._client
 
     # ── context window ─────────────────────────────────────────────────────────

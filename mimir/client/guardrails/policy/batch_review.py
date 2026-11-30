@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 from typing import Callable
+from ....shared.atomic import read_text
 
 
 class BatchReview:
@@ -125,11 +126,7 @@ class BatchReview:
 
         # Unified diffs for every snapshotted/modified file
         for path, original in self.snapshots.items():
-            try:
-                with open(path, "r", encoding="utf-8", errors="replace") as fh:
-                    current = fh.read()
-            except OSError:
-                current = ""
+            current = read_text(path, "") or ""
 
             before_lines = original.splitlines(keepends=True) if original is not None else []
             after_lines = current.splitlines(keepends=True)

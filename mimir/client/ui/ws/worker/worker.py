@@ -17,9 +17,10 @@ import threading
 from typing import Any
 
 from ....core.ports import AgentHost
+from .....shared import run_channel
 from .....shared.responses import err
 from ....agent_core import MimirAgent
-from ....config import TEMPERATURE_BACKENDS
+from ....config import TEMPERATURE_BACKENDS, paths
 from ....config.models import thinking_can_disable, thinking_profile
 from ....config.preferences import load_temperature
 from ....core.settings import read_setting
@@ -48,6 +49,10 @@ logger = logging.getLogger(__name__)
 # the next conversation's agent does not wait on it again.
 _backend_seen_up = False
 
+
+
+# The run channel of the blocking shell tool (its name, as for every channel).
+_SHELL_CHANNEL = "bash_run"
 
 
 def _drop_tail(parts: list[str], chars: int) -> None:
@@ -664,6 +669,10 @@ class AgentWorker:
         # without waiting for the next asyncio await point.
         if self._agent is not None:
             self._agent.turn.cancel_flag.set()
+        # A shell command the turn waits on runs in the bash server's thread, which no
+        # cancellation reaches: it is asked to stop through its run channel.
+        run_channel.request_divert(_SHELL_CHANNEL, paths.STATE_DIR, self.session_id,
+                                   ask="cancel")
         task = self._current_task
         if (task is not None and task is not self._loop_task and not task.done()
                 and self._loop is not None):

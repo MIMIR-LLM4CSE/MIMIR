@@ -168,11 +168,17 @@ class ChildRun:
         self.state["last_activity"] = started
         window = min(self.budget, limits.SUBAGENT_BLOCKING_WAIT_SECS)
         deadline = loop.time() + window
-        while (not self.future.done()
-               and loop.time() < deadline + human.paused_secs(self.session)):
-            await output.forward_pending(ctx, self.events, self.state)
-            await output.maybe_heartbeat(ctx, self.state, started)
-            await asyncio.sleep(output.POLL_SECS)
+        try:
+            while (not self.future.done()
+                   and loop.time() < deadline + human.paused_secs(self.session)):
+                await output.forward_pending(ctx, self.events, self.state)
+                await output.maybe_heartbeat(ctx, self.state, started)
+                await asyncio.sleep(output.POLL_SECS)
+        except asyncio.CancelledError:
+            # The caller stopped waiting (its user pressed Stop): a child nobody waits
+            # for any more is stopped with it.
+            abandon_child(self.child, stopped=True)
+            raise
         # A last drain, on overrun too: the final tool result says where the run stopped.
         await output.forward_pending(ctx, self.events, self.state)
         dropped = self.counters.get("dropped", 0) + self.state.get("dropped", 0)

@@ -3,6 +3,7 @@ from mimir.servers.workspace import bash_exec
 from mimir.servers.workspace import bash_validation
 import importlib.util
 import io
+import os
 import shutil
 import tempfile
 import unittest
@@ -224,6 +225,16 @@ class RepresentativeServerContractTests(unittest.TestCase):
         payload = server_files.list_files("")
         self.assertEqual(payload["status"], "ok")
         self.assertIn("entries", payload)
+
+    def test_a_large_directory_is_listed_in_part_with_its_total(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory(dir=server_search.SEARCH_ROOT) as d:
+            for i in range(server_search.LIST_DIRECTORY_MAX + 7):
+                open(os.path.join(d, f"f{i:04d}"), "w").close()
+            payload = server_search.list_directory(os.path.relpath(d, server_search.SEARCH_ROOT))
+        self.assertEqual(len(payload["entries"]), server_search.LIST_DIRECTORY_MAX)
+        self.assertEqual(payload["count"], server_search.LIST_DIRECTORY_MAX + 7)
+        self.assertTrue(payload["truncated"])
 
     def test_search_list_directory_empty_path_is_treated_as_root(self) -> None:
         payload = server_search.list_directory("")
@@ -836,6 +847,19 @@ class SymbolicMathServerTests(unittest.TestCase):
         payload = server_symbolic_math.symbolic("differentiate", expression="x**2")
         self.assertEqual(payload["latex"], r"\frac{d}{dx}\left(x^{2}\right) = 2 x")
 
+    def test_an_expression_runs_no_code(self) -> None:
+        import tempfile, os
+        mark = os.path.join(tempfile.mkdtemp(), "ran")
+        for text in (f"__import__('os').system('touch {mark}')",
+                     "x.__class__.__mro__", "(lambda: 1)()", "Symbol('y')",
+                     "[c for c in range(3)]"):
+            payload = server_symbolic_math.symbolic("expand", expression=text)
+            self.assertEqual(payload["status"], "error", text)
+        self.assertFalse(os.path.exists(mark))
+        # Mathematics still reads as it did.
+        payload = server_symbolic_math.symbolic("expand", expression="Rational(1, 2)*x^2")
+        self.assertEqual(payload["result"], "x**2/2")
+
     def test_simplify(self) -> None:
         payload = server_symbolic_math.symbolic("simplify", expression="sin(x)**2 + cos(x)**2")
         self.assertEqual(payload["status"], "ok")
@@ -956,6 +980,30 @@ class BashServerTests(unittest.TestCase):
         payload = bash_validation.validate_command("ls\ncat /etc/passwd", cwd)
         self.assertEqual(payload["status"], "error")
         self.assertIn("outside workspace", payload["error"])
+
+    def test_words_bash_would_make_otherwise_are_refused(self) -> None:
+        """Each of these runs words the validator never checked."""
+        cwd = bash_validation.WORKSPACE_ROOT
+        for cmd, needle in (
+            ("cat {notes.txt,/etc/passwd}", "Brace expansion"),
+            ("cp a{1..3}.txt out/", "Brace expansion"),
+            ("if true; then rm -rf /tmp/x; fi", "'if' is not available"),
+            ("builtin cd /", "'builtin' is not available"),
+            ("env -S 'cat /etc/shadow'", "outside workspace"),
+            ("! cat /etc/shadow", "outside workspace"),
+            ("setsid cat /etc/shadow", "outside workspace"),
+            ("my_tool $HOME/.ssh/id_rsa", "shell expansion"),
+            ("rm -rf .*", "outside workspace"),
+        ):
+            payload = bash_validation.validate_command(cmd, cwd)
+            self.assertEqual(payload["status"], "error", cmd)
+            self.assertIn(needle, payload["error"], cmd)
+
+    def test_text_that_only_looks_like_an_expansion_runs(self) -> None:
+        cwd = bash_validation.WORKSPACE_ROOT
+        for cmd in ("awk '{print $1}' data.txt", "my_tool '$HOME'", "echo '{a,b}'",
+                    "time -p make", "ls .*rc"):
+            self.assertEqual(bash_validation.validate_command(cmd, cwd)["status"], "ok", cmd)
 
     def test_find_exec_allows_a_read_only_nested_command(self) -> None:
         # Denying `-exec` on the token alone, without inspecting what is nested, leaves
@@ -2204,3 +2252,21 @@ class BinaryBodyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoNetworkTests(unittest.TestCase):
+    """A request that reached no server says retrying will not help."""
+
+    def test_a_name_that_does_not_resolve_says_so(self) -> None:
+        import socket
+        from unittest import mock
+        with mock.patch.object(server_web, "_resolve_all_ips",
+                               side_effect=socket.gaierror(-3, "Temporary failure")):
+            payload = server_web.http_get("https://example.org/page")
+        self.assertEqual(payload["status"], "error")
+        self.assertIn("retrying will not help", payload["hint"])
+
+    def test_a_refused_address_keeps_its_own_advice(self) -> None:
+        payload = server_web.http_get("http://127.0.0.1:9/x")
+        self.assertEqual(payload["status"], "error")
+        self.assertNotIn("retrying will not help", payload.get("hint", ""))

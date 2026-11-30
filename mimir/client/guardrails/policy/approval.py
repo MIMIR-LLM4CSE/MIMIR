@@ -53,6 +53,9 @@ _INLINE_PROGRAM = frozenset({"python", "python3", "python2", "perl", "ruby", "no
                              "sh", "bash", "zsh"})
 
 
+_PYTHON = re.compile(r"^python[0-9.]*$")
+
+
 def _exact_command(command: str) -> str:
     """*command* itself, as its own scope, when its first two words would not say what it
     runs: several commands chained, or an inline program. Else ""."""
@@ -106,6 +109,10 @@ def _scope_command_prefix(arguments: dict, args: tuple[str, ...]) -> str:
         else:
             break
     effective = argv[i:] if i < len(argv) else argv
+    if (len(effective) > 2 and _PYTHON.match(os.path.basename(effective[0]))
+            and effective[1] == "-m"):
+        # `python3 -m pytest` and `python3 -m pip` are two families, not one.
+        return " ".join(effective[:3])
     return " ".join(effective[:2])
 
 
@@ -451,6 +458,11 @@ class ApprovalManager:
 
         return False
 
+    def granted(self, tool_name: str, server_name: str, arguments: dict) -> bool:
+        """Whether an "always" the user gave this session already covers this call."""
+        return self._is_scope_approved(
+            tool_name, server_name, self._approval_scope(tool_name, server_name, arguments))
+
     def _approval_scope_label(self, tool_name: str, server_name: str, arguments: dict) -> str:
         """What "always" will approve, in words: ``<phrase> (<token>)``, ``<phrase>``, or "this tool"."""
         token, phrase = self._scope_token(tool_name, arguments)
@@ -506,8 +518,6 @@ class ApprovalManager:
                 return False, "denied because pending batch review was rejected"
 
         scope = self._approval_scope(tool_name, server_name, arguments)
-        if self._is_scope_approved(tool_name, server_name, scope):
-            return True, "approved for this session"
 
         # In batch mode: auto-approve and queue for end-of-turn review,
         # EXCEPT for tools in non_batch_tools (e.g. code execution).

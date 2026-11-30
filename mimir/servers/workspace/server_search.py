@@ -206,6 +206,10 @@ def read_file_lines(path: str, start_line: int = 1, end_line: int = 200) -> dict
         return err(str(e))
 
 
+# The most entries one listing returns; past it the total is said.
+LIST_DIRECTORY_MAX = 500
+
+
 @mcp.tool(**tool_caps(kind="list", caps=[CACHEABLE, INSPECT_DIR], path_args=['path'],
                       label="Listing directory: {path}"))
 def list_directory(path: str = ".") -> dict:
@@ -220,8 +224,9 @@ def list_directory(path: str = ".") -> dict:
         return err(str(e))
     if not os.path.isdir(full):
         return err(f"'{path}' is not a directory.")
+    names = sorted(os.listdir(full))
     entries = []
-    for name in sorted(os.listdir(full)):
+    for name in names[:LIST_DIRECTORY_MAX]:
         fp = os.path.join(full, name)
         entries.append({
             "name": name,
@@ -229,7 +234,13 @@ def list_directory(path: str = ".") -> dict:
             "type": "dir" if os.path.isdir(fp) else "file",
             "size_kb": round(os.path.getsize(fp) / 1024, 1) if os.path.isfile(fp) else None,
         })
-    return ok({"entries": entries, "count": len(entries), "path": full})
+    payload: dict = {"entries": entries, "count": len(names), "path": full}
+    if len(names) > LIST_DIRECTORY_MAX:
+        # A directory of a hundred thousand outputs would fill the whole context.
+        payload["truncated"] = True
+        payload["note"] = (f"First {LIST_DIRECTORY_MAX} of {len(names)} entries, by name. "
+                           "Narrow with search_files or a glob.")
+    return ok(payload)
 
 
 @mcp.tool(**tool_caps(kind="list", caps=[CACHEABLE, INSPECT_DIR], path_args=['path'],

@@ -29,10 +29,16 @@ from ..context.checkpoints import Checkpoints
 from ..context.execution_context import ExecutionContext
 from ..context.signals import SOURCE_FILE_EXTENSIONS
 from ..core.ports import ExecutorAgent
+from ...shared.protected_paths import PROXY_STORE_DIRNAME
 
 logger = logging.getLogger(__name__)
 
 _GIT_TIMEOUT_SECS = 10
+
+
+# The optimization server's store is its own record, written by every measure: what a
+# command did to the workspace is read outside it.
+_OUTSIDE_STORE = ("--", ".", f":(exclude){PROXY_STORE_DIRNAME}")
 
 
 def _git(root: str, *args: str) -> str | None:
@@ -77,7 +83,7 @@ def _read_bytes(path: str) -> bytes | None:
 
 def _git_state(root: str) -> tuple[dict[str, str], dict[str, tuple[int, int]]] | None:
     """(porcelain status by path, numstat counts by path), or None outside a repo."""
-    status = _git(root, "status", "--porcelain", "--untracked-files=all")
+    status = _git(root, "status", "--porcelain", "--untracked-files=all", *_OUTSIDE_STORE)
     if status is None:
         return None
     by_path: dict[str, str] = {}
@@ -85,7 +91,7 @@ def _git_state(root: str) -> tuple[dict[str, str], dict[str, tuple[int, int]]] |
         if len(line) > 3:
             by_path[line[3:].strip().strip('"')] = line[:2]
     counts: dict[str, tuple[int, int]] = {}
-    numstat = _git(root, "diff", "--numstat") or ""
+    numstat = _git(root, "diff", "--numstat", *_OUTSIDE_STORE) or ""
     for line in numstat.splitlines():
         parts = line.split("\t")
         if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():

@@ -6,6 +6,8 @@ import os
 import sys
 from typing import Any
 
+from ....shared import run_channel
+
 # The fields of a reply with no answer in it: a refusal, a crash, a blank delegation.
 NO_ANSWER: dict = {"answer": "", "completed": False, "files_read": [], "files_written": []}
 
@@ -39,12 +41,17 @@ def abandon_child(child: dict, stopped: bool = False) -> None:
     """Ask a child to stop (its ``cancel_flag``) and mark it abandoned: it overran its
     budget, or its caller *stopped* it.
 
-    Its thread cannot be cancelled from here; the flag stops it at its next read.
+    Its thread cannot be cancelled from here; the flag stops it at its next read, and the
+    shell command it waits on is asked to stop.
     """
     child["abandoned"] = True
     if stopped:
         child["stopped"] = True
     agent = child.get("agent")
+    if agent is not None and getattr(agent, "session_id", None):
+        # The flag is read between steps; a shell command the child waits on is asked
+        # to stop through its run channel, or it would hold the child until it ends.
+        run_channel.request_divert("bash_run", None, agent.session_id, ask="cancel")
     flag = agent.turn.cancel_flag if agent is not None else None
     if flag is None:
         return

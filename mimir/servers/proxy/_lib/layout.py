@@ -6,13 +6,14 @@ from __future__ import annotations
 import os
 
 from ....shared.state_paths import active_session_id
+from ....shared.protected_paths import PROXY_STORE_DIRNAME
 
 # Under the workspace, so the experiment goes with the project; not `.mimir/` (the
 # extensions directory) nor the state dir (references are megabytes). Workspace from
 # MCP_FILES_ROOT, else cwd; MIMIR_PROXY_BENCH_DIR wins (tests).
 _ROOT = (os.environ.get("MIMIR_PROXY_BENCH_DIR")
          or os.path.join(os.path.abspath(os.environ.get("MCP_FILES_ROOT") or os.getcwd()),
-                         "proxy_bench"))
+                         PROXY_STORE_DIRNAME))
 
 
 def cache_dir() -> str:

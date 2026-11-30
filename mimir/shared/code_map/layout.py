@@ -6,6 +6,7 @@ import posixpath
 from collections import Counter, defaultdict
 
 from .build_files import Build
+from ..protected_paths import PROXY_STORE_DIRNAME
 
 # A directory holding at least this share of the code is where the components start.
 _DOMINANT = 0.8
@@ -14,7 +15,7 @@ MAX_MODULES = 15
 _FOLDED = frozenset({"include", "inc", "src", "source", "sources"})
 # Code around the code: drawn as components, but it does not decide where the code starts.
 _AROUND = frozenset({"test", "tests", "testing", "example", "examples", "bench", "benchmarks",
-                     "doc", "docs", "script", "scripts", "tools", "proxy_bench"})
+                     "doc", "docs", "script", "scripts", "tools", PROXY_STORE_DIRNAME})
 _TESTS = frozenset({"test", "tests", "testing"})
 
 

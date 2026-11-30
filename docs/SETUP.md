@@ -200,8 +200,10 @@ The address is used exactly as given. If the endpoint is on the same machine,
 > **HTTPS behind a private CA.** Internal routes often carry a certificate the
 > system trust store doesn't know. Certificate verification is on by default: an
 > unverified endpoint receives the API key and every prompt from whoever answers in its
-> place. Set `VLLM_VERIFY_SSL=0` for an endpoint behind a private CA you trust, or point
-> `SSL_CERT_FILE` at that CA. The extension exposes this as `mimir.vllmVerifySsl`.
+> place. Name your site's CA file in `MIMIR_CA_BUNDLE` (or `SSL_CERT_FILE`): it is
+> trusted beside the usual roots, by the model endpoint, the embedder, the Anthropic
+> client and the web and GitHub tools alike. Only when no CA file is available, set
+> `VLLM_VERIFY_SSL=0` (`mimir.vllmVerifySsl` unticked) to stop verifying the endpoint.
 
 `--tool-call-parser` and `--reasoning-parser` are yours to choose here: MIMIR never
 sends them, it only reads what your server produces. Consult vLLM's own docs for the
@@ -358,7 +360,8 @@ most of the others from its settings ([6d](#6d-optional-settings)).
 | `VLLM_API_KEY` | `EMPTY` | API key for vLLM calls |
 | `MIMIR_VLLM_MAX_MODEL_LEN` | *(unset)* | Context window to use when `/v1/models` does not report `max_model_len` |
 | `MIMIR_VLLM_TOKENIZE` | *(on)* | `0` stops every call to `/tokenize` (vLLM and Ray Serve). Set it for a router that does not serve the endpoint or answers it slowly. Token counts then use an estimate calibrated against the `prompt_tokens` the server reports |
-| `VLLM_VERIFY_SSL` | `0` | Verify the TLS certificate of the vLLM **or Ray Serve** endpoint — one switch for both. Off by default so an internal HTTPS route behind a private CA works out of the box |
+| `VLLM_VERIFY_SSL` | `1` | Verify the TLS certificate of the vLLM **or Ray Serve** endpoint — one switch for both. `0` turns it off; prefer `MIMIR_CA_BUNDLE` |
+| `MIMIR_CA_BUNDLE` | *(unset)* | A CA file (PEM) trusted beside the usual roots, for an endpoint or a proxy behind a private CA. `SSL_CERT_FILE` is read when this is unset |
 | `RAY_BASE_URL` | `http://127.0.0.1:8000` | Ray Serve LLM router URL, including the app's route prefix |
 | `RAY_API_KEY` | `EMPTY` | API key for the Ray Serve router |
 | `MIMIR_RAY_MAX_MODEL_LEN` | *(unset)* | Context window to use when the Ray router does not report `max_model_len` |

@@ -167,7 +167,8 @@ def _run_ctags(extra: list[str]) -> str:
     cmd = ["ctags", "-R", "--fields=+nKsSe"] + _CTAGS_EXCLUDES + extra + [SEARCH_ROOT]
     try:
         proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=120, cwd=SEARCH_ROOT,
+            cmd, capture_output=True, text=True, errors="replace", timeout=120,
+            cwd=SEARCH_ROOT,
             stdin=subprocess.DEVNULL,   # never the server's MCP pipe
         )
     except (OSError, subprocess.TimeoutExpired):

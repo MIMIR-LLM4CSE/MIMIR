@@ -9,6 +9,7 @@ import shlex
 from ...shared.responses import err, ok
 from ...shared.shell_paths import (
     CLUSTER_SUBMIT_COMMANDS,
+    COMPOUND_KEYWORDS,
     DESTRUCTIVE_COMMANDS,
     ENV_MANAGER_COMMANDS as _ENV_MANAGER_COMMANDS,
     READONLY_NESTED_COMMANDS,
@@ -20,6 +21,7 @@ from ...shared.shell_paths import (
     denied_command,
     parse_segments as _parse_segments,
     segment_path_operands,
+    unquoted_shell_char,
     unwrap_argv,
 )
 
@@ -85,6 +87,8 @@ _PARSE_HINTS = {
                "redirect from it ('< input.txt').",
     "redirect": "Give the redirection a target file ('> out.txt') or an fd "
                 "('2>&1').",
+    "brace": "Write each word out ('cp a.txt b.txt dest/'), or quote the braces when "
+             "they are text ('{a,b}' in single quotes).",
 }
 
 
@@ -136,6 +140,12 @@ _DENIAL_HINTS = {
         "'chmod +x ./build.sh' first if needed. To set up an environment for the rest "
         "of a chain, use 'source env.sh'."
     ),
+    "compound": (
+        "'{name}' opens one of the shell's compound commands, whose body this validator "
+        "would read as commands headed by keywords. Write the steps as a chain instead "
+        "('make && ./run || echo failed', one command per segment), or put a loop in a "
+        "script file written with the file-write tool and run that file by path."
+    ),
     "destructive": (
         "'{name}' destroys data outside anything this session can review or undo. "
         "There is no variant of it that is available — report the limitation. To "
@@ -155,6 +165,8 @@ _DENIAL_HINTS = {
 def _denial_kind(name: str) -> str:
     if name in SHELL_INTERPRETERS:
         return "interpreter"
+    if name in COMPOUND_KEYWORDS:
+        return "compound"
     if name in DESTRUCTIVE_COMMANDS:
         return "destructive"
     assert name in CLUSTER_SUBMIT_COMMANDS
@@ -258,9 +270,16 @@ def _resolve_cd_target(argv: list[str], cwd: str, call_cwd: str) -> tuple[str, d
     return resolved, None
 
 
-def _validate_path_args(argv: list[str], cwd: str) -> dict | None:
-    """Confine every path a command names (``segment_path_operands``, as the client prompts for)."""
-    expanded = expansion_operands(argv)
+_EXPANDING = frozenset("$`")
+
+
+def _validate_path_args(argv: list[str], cwd: str, may_expand: bool = True) -> dict | None:
+    """Confine every path a command names (``segment_path_operands``, as the client prompts for).
+
+    *may_expand* is False when no '$' or backtick of the command is outside single quotes:
+    its '$' tokens are then text, not expansions.
+    """
+    expanded = expansion_operands(argv) if may_expand else []
     if expanded:
         return err(
             f"A path built from a shell expansion cannot be checked: {expanded[0]}",
@@ -301,6 +320,7 @@ def _validate(command: str, cwd: str) -> dict:
         return err(e.message, hint=_PARSE_HINTS.get(e.reason, ""))
 
     parsed = []
+    may_expand = unquoted_shell_char(command, _EXPANDING) is not None
     # Base for path confinement; a 'cd' segment moves it (see _resolve_cd_target).
     seg_cwd = cwd
     for segment in segments:
@@ -337,7 +357,7 @@ def _validate(command: str, cwd: str) -> dict:
                 return redir_err
             # An expanded destination has the same validate-vs-execute divergence as
             # any other path, and worse consequences: it rebases the whole chain.
-            cd_expansion_err = _validate_path_args(argv, seg_cwd)
+            cd_expansion_err = _validate_path_args(argv, seg_cwd, may_expand)
             if cd_expansion_err is not None:
                 return cd_expansion_err
             new_cwd, cd_err = _resolve_cd_target(argv, seg_cwd, cwd)
@@ -361,7 +381,7 @@ def _validate(command: str, cwd: str) -> dict:
                          "on the matches, list them first and pass the paths "
                          "explicitly in a second command.",
                 )
-            path_err = _validate_path_args(argv, seg_cwd)
+            path_err = _validate_path_args(argv, seg_cwd, may_expand)
             if path_err is not None:
                 return path_err
             parsed.append(argv)
@@ -381,7 +401,7 @@ def _validate(command: str, cwd: str) -> dict:
                      "'find … -exec grep -l PATTERN {} \\;'.",
             )
 
-        path_err = _validate_path_args(argv, seg_cwd)
+        path_err = _validate_path_args(argv, seg_cwd, may_expand)
         if path_err is not None:
             return path_err
 

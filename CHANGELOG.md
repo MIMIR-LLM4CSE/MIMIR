@@ -15,6 +15,43 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **A site's CA is trusted.** `MIMIR_CA_BUNDLE` (else `SSL_CERT_FILE`) names a CA file
+  trusted beside the usual roots by the model endpoint, the embedder, the Anthropic client
+  and the web and GitHub tools. **Before, `SSL_CERT_FILE` was ignored by the vLLM client:
+  a private CA left only `VLLM_VERIFY_SSL=0`.**
+- **Locks hold on NFS and Lustre.** Where the filesystem refuses `flock`, the server's
+  claim on its workspace and the proxy store's locks are a directory naming their holder;
+  the server no longer refuses to start there.
+- **A fetch that reached no server says retrying will not help**, as on a compute node
+  without network.
+
+### Changed
+- **Stop ends the shell command the turn waits on**, and the sub-agents it waits on with
+  their own commands.
+- **`list_directory` lists the first 500 entries** of a directory and says how many there
+  are.
+- **The proxy store is left out of what a shell command changed.**
+
+### Fixed
+- **An "always" given in VS Code is honoured.** The panel recorded it and asked again at
+  the next call; the policy gate now reads every grant, whatever front-end gave it.
+- **The edit tools keep a file's mode.** A rewritten script stayed `0600` and lost its
+  executable bit; a new file now gets what the umask gives.
+- **`ctags` output in another encoding** no longer fails the symbol outline.
+
+### Security
+- **`python3 -m X` is its own family for "always".** All modules shared one scope, so
+  *always* on `python3 -m pytest` covered `python3 -m pip install …`.
+- **The symbolic maths tool runs no code.** An expression is read as mathematics
+  (numbers, arithmetic, names, SymPy's functions) before SymPy parses it; `sympify`
+  evaluated whatever it was given.
+- **The shell runs only the words it checked.** A brace expansion outside quotes
+  (`{a,/etc/passwd}`), the compound commands (`if`, `for`, `while`, `{ … }`) and `builtin`
+  are refused; `time`, `setsid`, `!` and `env -S` are looked through; a path built from an
+  expansion is refused for any command that takes paths, not only the known ones; and a
+  glob such as `.*`, which matches `..` in this bash, is confined as the parent.
+
 ## [1.20.0] — 2026-11-30
 
 ### Added

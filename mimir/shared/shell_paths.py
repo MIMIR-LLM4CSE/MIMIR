@@ -6,6 +6,7 @@ caller's decision.
 """
 
 import functools
+import fnmatch
 import os
 import re
 import shlex
@@ -151,7 +152,15 @@ NEUTRAL_COMMANDS = frozenset({
 # other path. Only the readable spelling is offered, so ``.`` stays here.
 SHELL_INTERPRETERS = frozenset({
     "bash", "sh", "zsh", "ksh", "dash", "csh", "tcsh", "fish",
-    "eval", "exec", ".", "command", "sudo", "su", "doas",
+    "eval", "exec", ".", "command", "builtin", "sudo", "su", "doas",
+})
+
+# The shell's own compound commands. Split into segments, their bodies read as commands
+# whose head is a keyword (``then rm -rf x``): nothing would judge what runs as what it
+# is. A chain says the same thing in words this validator reads.
+COMPOUND_KEYWORDS = frozenset({
+    "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done",
+    "case", "esac", "select", "function", "coproc", "{", "}", "[[", "]]",
 })
 
 # Destroy data outside any notion of a workspace, or repartition the machine. No
@@ -170,7 +179,7 @@ DESTRUCTIVE_COMMANDS = frozenset({
 CLUSTER_SUBMIT_COMMANDS = frozenset({"sbatch", "salloc", "scancel", "bsub", "bkill"})
 
 DENIED_COMMANDS = (
-    SHELL_INTERPRETERS | DESTRUCTIVE_COMMANDS | CLUSTER_SUBMIT_COMMANDS
+    SHELL_INTERPRETERS | COMPOUND_KEYWORDS | DESTRUCTIVE_COMMANDS | CLUSTER_SUBMIT_COMMANDS
 )
 
 
@@ -201,6 +210,10 @@ _WRAPPER_VALUE_FLAGS = {
                "--machinefile", "--map-by", "--bind-to", "-x"),
     "mpiexec": ("-n", "-np", "--n", "--np", "-c", "-N", "--host", "--hostfile",
                 "--machinefile", "--map-by", "--bind-to", "-x"),
+    # GNU time (bash's keyword takes only -p), setsid, and the pipeline's negation.
+    "time": ("-f", "--format", "-o", "--output"),
+    "setsid": (),
+    "!": (),
 }
 COMMAND_WRAPPERS = frozenset(_WRAPPER_VALUE_FLAGS)
 
@@ -227,6 +240,18 @@ def _unwrap_once(argv: list[str]) -> list[str] | None:
     i, n = 1, len(argv)
     while i < n:
         tok = argv[i]
+        if head == "env" and (tok in ("-S", "--split-string") or tok.startswith("--split-string=")
+                              or (tok.startswith("-S") and len(tok) > 2)):
+            # 'env -S "cmd args"' splits its value into the command, as env does.
+            if tok in ("-S", "--split-string"):
+                value, rest = (argv[i + 1] if i + 1 < n else ""), argv[i + 2:]
+            else:
+                value, rest = tok.split("=", 1)[1] if "=" in tok else tok[2:], argv[i + 1:]
+            try:
+                split = shlex.split(value)
+            except ValueError:
+                split = value.split()
+            return (split + rest) or None
         if tok.startswith("-") and tok != "-":
             i += 2 if tok in value_flags and i + 1 < n else 1
             continue
@@ -417,6 +442,30 @@ def unquoted_substitution_marker(command: str) -> str | None:
     return None
 
 
+_BRACE_RE = re.compile(r"\{[^{}\s'\"]*(?:,|\.\.)[^{}\s'\"]*\}")
+
+
+def unquoted_brace_expansion(command: str) -> str | None:
+    """The first ``{a,b}`` or ``{1..3}`` bash would expand in *command*, or None."""
+    i, n = 0, len(command)
+    in_single = in_double = False
+    while i < n:
+        ch = command[i]
+        if ch == "\\" and not in_single and i + 1 < n:
+            i += 2
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "{" and not in_single and not in_double:
+            match = _BRACE_RE.match(command, i)
+            if match:
+                return match.group(0)
+        i += 1
+    return None
+
+
 # Characters bash still acts on inside double quotes. Everything else in a double-quoted
 # string is text, parentheses and redirection arrows included.
 _DOUBLE_QUOTE_ACTIVE = frozenset("$`")
@@ -545,6 +594,11 @@ def _tokenize(command: str) -> list[str]:
     if unquoted_substitution_marker(command) is not None:
         raise ShellParseError(
             "substitution", "Command/parameter substitution is not allowed.")
+    brace = unquoted_brace_expansion(command)
+    if brace is not None:
+        raise ShellParseError(
+            "brace", f"Brace expansion ({brace}) is not allowed: the words bash makes of "
+            "it are not the ones checked.")
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
         lexer.whitespace_split = True
@@ -710,6 +764,12 @@ def is_path_like_command(argv0: str) -> bool:
     return bool(argv0) and (os.sep in argv0 or argv0.startswith("." + os.sep))
 
 
+def _may_match_parent(part: str) -> bool:
+    """Whether the glob *part* could match '..' (bash before 5.2 lets '.*' do so)."""
+    return (part.startswith(".") and part != ".." and any(c in part for c in "*?[")
+            and fnmatch.fnmatchcase("..", part))
+
+
 def normalize_path_arg(raw_arg: str, cwd: str) -> str | None:
     """The real path a path-like argument names, against *cwd*; None for options, ``-`` and URLs."""
     arg = (raw_arg or "").strip()
@@ -721,6 +781,10 @@ def normalize_path_arg(raw_arg: str, cwd: str) -> str | None:
         return None
 
     expanded = os.path.expanduser(os.path.expandvars(arg))
+    # A glob part starting with '.' ('.*', '.?') matches '..' in bash before 5.2, so it
+    # is read as the parent it may name.
+    expanded = os.sep.join(".." if _may_match_parent(part) else part
+                           for part in expanded.split(os.sep))
     if os.path.isabs(expanded):
         return os.path.realpath(expanded)
     return os.path.realpath(os.path.abspath(os.path.join(cwd, expanded)))
@@ -855,14 +919,13 @@ def takes_path_operands(argv0: str) -> bool:
 
 
 def expansion_operands(argv: list[str]) -> list[str]:
-    """Path-position tokens carrying a shell expansion, for classified commands only.
+    """Path-position tokens carrying a shell expansion, for any command that takes paths.
 
     They cannot be validated (expansion happens in the child's environment), so callers
-    refuse them.
+    refuse them. An unknown command's operands are confined like a known one's, so its
+    expanded ones are refused alike.
     """
-    if not argv or argv[0] not in KNOWN_COMMANDS and not is_path_like_command(argv[0]):
-        return []
-    if not takes_path_operands(argv[0]):
+    if not argv or not takes_path_operands(argv[0]):
         return []
     return [t for t in path_operand_tokens(argv) if "$" in t or "`" in t]
 

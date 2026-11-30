@@ -349,3 +349,36 @@ class SettledRefusalTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GrantTests(unittest.TestCase):
+    """What an "always" covers, read the same way by every front-end."""
+
+    def test_an_always_covers_the_next_call_of_its_scope_and_no_other(self) -> None:
+        manager = _manager()
+        run = {"command": "python3 -m pytest -q tests"}
+        self.assertFalse(manager.granted("bash_run", "bash", run))
+        manager.approved_scopes.add(manager._approval_scope("bash_run", "bash", run))
+        self.assertTrue(manager.granted("bash_run", "bash", {"command": "python3 -m pytest -x"}))
+        # Another module is another family.
+        self.assertFalse(manager.granted("bash_run", "bash", {"command": "python3 -m pip install x"}))
+
+    def test_the_policy_gate_reads_the_grant_without_asking(self) -> None:
+        from unittest import mock
+        from mimir.client.guardrails.policy import engine
+
+        asked: list[str] = []
+        manager = _manager()
+        manager.batch_mode = False
+        call = {"command": "make -j4"}
+        manager.approved_scopes.add(manager._approval_scope("bash_run", "bash", call))
+        agent = mock.MagicMock()
+        agent.approvals = manager
+        agent.tool_owner = {"bash_run": "bash"}
+        agent.request_tool_approval.side_effect = lambda *a, **k: (asked.append(a[0]), (False, "no"))[1]
+        policy_call = mock.MagicMock(agent=agent, tool_name="bash_run", arguments=call,
+                                     oow_targets=[], execution_context=None)
+        with mock.patch.object(engine, "readonly_bash_exempt", return_value=False), \
+             mock.patch.object(engine, "links_then_continues", return_value=False):
+            self.assertIsNone(engine._approval_gate(policy_call))
+        self.assertEqual(asked, [])

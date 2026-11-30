@@ -223,3 +223,30 @@ class DeadServerTests(_ChannelFixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StopTests(_ChannelFixture):
+    """A Stop travels the same channel as a divert, and says which it is."""
+
+    def test_the_request_says_what_is_asked(self) -> None:
+        channel.publish("bash_run", _KEY, 4242, "make", "/w", 60.0)
+        channel.request_divert("bash_run", ask="cancel")
+        self.assertEqual(channel.requested("bash_run", _KEY), "cancel")
+        channel.request_divert("bash_run")
+        self.assertEqual(channel.requested("bash_run", _KEY), "divert")
+        self.assertIsNone(channel.requested("bash_run", _KEY))
+
+    def test_a_sub_agent_stopped_has_its_command_stopped_too(self) -> None:
+        import types
+        from mimir.servers.agent_state.subagent.outcome import abandon_child
+        import threading
+
+        os.environ["MIMIR_SESSION_ID"] = "child-1"
+        self.addCleanup(os.environ.pop, "MIMIR_SESSION_ID", None)
+        channel.publish("bash_run", _KEY, 4242, "make", "/w", 60.0)
+        agent = types.SimpleNamespace(session_id="child-1",
+                                      turn=types.SimpleNamespace(cancel_flag=threading.Event()))
+        child = {"agent": agent}
+        abandon_child(child, stopped=True)
+        self.assertTrue(agent.turn.cancel_flag.is_set())
+        self.assertEqual(channel.requested("bash_run", _KEY), "cancel")
