@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.22.0] — 2026-11-30
+
 ### Changed
 - **The checklist no longer costs the prompt cache between turns.** It leaves the system
   message, which every tick rewrote, along with everything a provider had cached after
