@@ -94,7 +94,7 @@ class ExecutionContextTests(unittest.TestCase):
     """The three places MIMIR can run from, each told apart by a deterministic signal."""
 
     def test_no_scheduler(self) -> None:
-        self.assertEqual(cpu_facts.execution_context({}, "ws1", has_slurm=False),
+        self.assertEqual(cpu_facts.execution_context({}, "ws1", has_slurm=False, has_lsf=False),
                          {"context": "none"})
 
     def test_login_node(self) -> None:
