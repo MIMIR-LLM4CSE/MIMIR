@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from collections import Counter
+from collections import defaultdict
 from typing import TextIO
 
 from .. import proc_run
@@ -52,9 +52,10 @@ def classify(opcode: str) -> str:
 def mix(lines: list[tuple[str, float]]) -> dict:
     """The mix of ``(instruction text, weight)``: each class's share, the costliest opcodes,
     the calls (by target) and the spills. Weights are executions or samples."""
-    by_op: Counter = Counter()
-    by_class: Counter = Counter()
-    calls: Counter = Counter()
+    # Weights are floats (samples are fractional), which a Counter's counts are not.
+    by_op: defaultdict[str, float] = defaultdict(float)
+    by_class: defaultdict[str, float] = defaultdict(float)
+    calls: defaultdict[str, float] = defaultdict(float)
     total = 0.0
     for text, weight in lines:
         words = re.sub(r"^@!?U?P\w+\s+", "", text.strip()).split()
@@ -70,7 +71,8 @@ def mix(lines: list[tuple[str, float]]) -> dict:
             calls[(target.group(1) if target else " ".join(words[1:2])).strip()] += weight
     if not total:
         return {}
-    share = lambda c: {k: round(v / total, 4) for k, v in c.most_common(_TOP)}  # noqa: E731
+    share = lambda c: {k: round(v / total, 4)  # noqa: E731
+                       for k, v in sorted(c.items(), key=lambda kv: -kv[1])[:_TOP]}
     found = {"executed": round(total), "classes": share(by_class), "opcodes": share(by_op)}
     if calls:
         found["calls"] = share(calls)

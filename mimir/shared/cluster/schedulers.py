@@ -337,11 +337,11 @@ class Lsf:
         return f"bjobs -noheader -o submit_time {shlex.quote(job_id)}"
 
 
+Scheduler = Slurm | Lsf
+
 SLURM = Slurm()
 LSF = Lsf()
-BY_KIND = {SLURM.kind: SLURM, LSF.kind: LSF}
-
-Scheduler = Slurm | Lsf
+BY_KIND: dict[str, Scheduler] = {SLURM.kind: SLURM, LSF.kind: LSF}
 
 # Every command a scheduler answers, whichever it is: a successful remote call naming
 # one of these proves a scheduler on the far side.

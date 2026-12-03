@@ -9,17 +9,17 @@ import itertools
 import json
 import math
 import os
+from collections.abc import Sequence
 from datetime import datetime, timezone
 
-from ....shared.atomic import write_json
+from ....shared.atomic import read_json, write_json
 from . import metric_catalog, store
-from ....shared.atomic import read_json
 
 
 # ── case selection ────────────────────────────────────────────────────────────
 
 def select_best_case(
-    results: list[tuple[str, bool, float | None]],
+    results: Sequence[tuple[str, bool, float | None]],
 ) -> tuple[str | None, float | None]:
     """The fastest passing case of ``(case_id, passed, time_s)``, or ``(None, None)``.
 
@@ -37,7 +37,7 @@ def select_best_case(
     return best_case, best_time
 
 
-def case_times(results: list[tuple[str, bool, float | None]]) -> dict[str, float | None]:
+def case_times(results: Sequence[tuple[str, bool, float | None]]) -> dict[str, float | None]:
     """Each case at its fastest passing configuration; None for a case that has none."""
     best: dict[str, float | None] = {}
     for case_id, passed, time_s in results:
@@ -47,7 +47,7 @@ def case_times(results: list[tuple[str, bool, float | None]]) -> dict[str, float
     return best
 
 
-def total_time(results: list[tuple[str, bool, float | None]]) -> float | None:
+def total_time(results: Sequence[tuple[str, bool, float | None]]) -> float | None:
     """The suite's cases end to end: each case at its fastest passing configuration,
     summed; None when a case has none. What a merge of several kernels is judged on,
     where the fastest case alone would speak for one of them."""
@@ -182,7 +182,7 @@ def rank_test(a: list[float], b: list[float]) -> float | None:
             hits += u >= observed - 1e-9
         return hits / total
     ranks = _ranks(pooled)
-    ties = {}
+    ties: dict[float, int] = {}
     for x in pooled:
         ties[x] = ties.get(x, 0) + 1
     correction = sum(t ** 3 - t for t in ties.values()) / ((n + m) * (n + m - 1))
@@ -222,8 +222,9 @@ def run_series(run_metrics: dict, primary_metric: str) -> list[float]:
     same number of draws.
     """
     results = [r for r in run_metrics.get("results", []) if r.get("passed")]
-    series = [(r.get("metrics") or {}).get("primary_replicates") for r in results]
-    if not series or not all(isinstance(s, list) and s for s in series):
+    replicates = [(r.get("metrics") or {}).get("primary_replicates") for r in results]
+    series = [s for s in replicates if isinstance(s, list) and s]
+    if not series or len(series) != len(replicates):
         return []
     if len({len(s) for s in series}) != 1:
         return []
@@ -277,7 +278,7 @@ def roofline_floor(run_metrics: dict, primary_metric: str, peaks: tuple[float, f
     gf, bw = peaks
     if primary_metric not in _TIME_METRICS or not (gf > 0 and bw > 0):
         return None
-    floors = []
+    floors: list[tuple[str, bool, float]] = []
     for r in run_metrics.get("results") or []:
         m = r.get("metrics") or {}
         flops, moved = m.get("flops"), m.get("bytes_moved")

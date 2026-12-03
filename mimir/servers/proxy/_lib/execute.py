@@ -380,9 +380,11 @@ def _post_run_finalize(
             wall_s = round(wall_ms / 1000.0, 3)
 
     stdout = procs.read_log(run_dir)
-    run_metrics = _settle_metrics(stdout, wall_s, returncode,
-                                  *(procs.read_int_file(os.path.join(run_dir, name))
-                                    for name in ("peak_rss_kb", "peak_rss_total_kb", "processes")),
+    peak_rss_kb, peak_rss_total_kb, processes = (
+        procs.read_int_file(os.path.join(run_dir, name))
+        for name in ("peak_rss_kb", "peak_rss_total_kb", "processes"))
+    run_metrics = _settle_metrics(stdout, wall_s, returncode, peak_rss_kb, peak_rss_total_kb,
+                                  processes,
                                   region=read_json(os.path.join(run_dir, proc_run.REGION_FILE)))
 
     # The registry entry only carries conserved_metric here; a missing or

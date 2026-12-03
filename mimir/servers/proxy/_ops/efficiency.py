@@ -45,8 +45,10 @@ def report(proxy_name: str = "") -> dict:
         return err("No optimization session found.")
     name = cfg.get("proxy_name", "")
     session_dir = opt_session_runs_dir(name)
-    spans = [_span(os.path.join(session_dir, d)) for d in run_dir_names(session_dir)]
-    spans = sorted((s for s in spans if s[0] is not None), key=lambda s: s[0])
+    spans = sorted(((start, end, build, measure)
+                    for start, end, build, measure in
+                    (_span(os.path.join(session_dir, d)) for d in run_dir_names(session_dir))
+                    if start is not None), key=lambda s: s[0])
     building = sum(s[2] for s in spans)
     measuring = sum(s[3] for s in spans)
     worked = idle = 0.0

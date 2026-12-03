@@ -12,10 +12,11 @@ import contextlib
 import ctypes
 import fcntl
 import os
+from typing import Literal
 
 _fds: tuple[int, int] | None = None
 _off = False
-_gpu: tuple[str, ctypes.CDLL] | None | bool = False      # False: not looked for yet
+_gpu: tuple[str, ctypes.CDLL] | None | Literal[False] = False      # False: not looked for yet
 
 
 def _channel() -> tuple[int, int] | None:

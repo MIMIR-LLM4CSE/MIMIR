@@ -279,7 +279,9 @@ def power_state(root: str = _CPU_SYSFS) -> dict:
     under the same settings: a governor or turbo switched between them moves the time as
     much as an edit does.
     """
-    governors, mins, maxs = set(), set(), set()
+    governors: set[str] = set()
+    mins: set[int] = set()
+    maxs: set[int] = set()
     for cpu in _cpus():
         base = os.path.join(root, f"cpu{cpu}", "cpufreq")
         governor = _sysfs(os.path.join(base, "scaling_governor"))

@@ -134,7 +134,15 @@ def apply(cfg: dict, spec: dict) -> dict:
     """*cfg* holding *spec*."""
     primary, *secondary = spec["objectives"]
     known = {**cfg, "declared": _declared(spec, cfg)}
-    goal_of = lambda o: o.get("goal") or metric_catalog.lookup(known, o["metric"]).goal  # noqa: E731
+
+    def goal_of(o: dict) -> str:
+        if o.get("goal"):
+            return o["goal"]
+        metric = metric_catalog.lookup(known, o["metric"])
+        if metric is None:
+            raise ValueError(f"no metric is named {o['metric']!r}: a spec is validated before it is applied")
+        return metric.goal
+
     constraints = [dict(c) for c in spec.get("constraints") or []]
     cfg.update({
         "primary_metric": primary["metric"],
@@ -156,8 +164,8 @@ def apply(cfg: dict, spec: dict) -> dict:
 
 def _declared(spec: dict, cfg: dict) -> list[dict]:
     """The program's metrics, as the spec declares them, else as the config holds them."""
-    return [dict(d) for d in (spec.get("declare") if spec.get("declare") is not None
-                              else cfg.get("declared") or [])]
+    declare = spec.get("declare")
+    return [dict(d) for d in (declare if declare is not None else cfg.get("declared") or [])]
 
 
 def absolute(requirements: list[dict]) -> list[dict]:

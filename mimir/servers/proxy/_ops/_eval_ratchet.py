@@ -187,7 +187,7 @@ def _run_axis(run_dir: str) -> str:
     return str((read_json(os.path.join(run_dir, "config.json")) or {}).get("axis") or "")
 
 
-def _ceiling_fields(run_dir: str, verdict: str, value, best_value, goal: str) -> dict:
+def _ceiling_fields(run_dir: str, verdict: str | None, value, best_value, goal: str) -> dict:
     """The run's ceiling for the ledger, and what to say when its gain went past it: the
     profile missed what the edit changed."""
     cfg = read_json(os.path.join(run_dir, "config.json")) or {}
@@ -229,8 +229,7 @@ def _ratchet_settle_locked(
     machine = read_json(os.path.join(run_dir, "machine.json")) or {}
     unjudged = _why_unjudged(cfg, final_metrics, machine, primary_metric)
     if unjudged is not None:
-        verdict, reason = unjudged
-        return _settle_unjudged(name, run_dir, cfg, outcome_path, verdict, reason, machine,
+        return _settle_unjudged(name, run_dir, cfg, outcome_path, *unjudged, machine,
                                 feasible, primary_value, wall_value, primary_metric, goal,
                                 max_stall, best)
 
@@ -318,7 +317,7 @@ def _ratchet_settle_locked(
     if verdict == "accept":
         # A refactor kept as neutral moves the code, not the value to beat: the faster stays
         # the reference, or neutral runs would let the time drift up a margin at a time.
-        if kept_neutral:
+        if kept_neutral and best is not None:  # kept_neutral holds only against a best
             save_best(name, run_id, best_val, launch_tree, wall_value=best.get("wall_value"),
                       memory=memory, measured=primary_value, values=best_values,
                       replicates=best_draws)

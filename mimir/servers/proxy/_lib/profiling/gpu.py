@@ -490,7 +490,7 @@ def bound(detail: dict) -> str:
     if dram > sm:
         return "memory"
     pipes = {name: detail[k] for k, name in _PIPES.items() if isinstance(detail.get(k), (int, float))}
-    return f"compute: {max(pipes, key=pipes.get)}" if pipes else "compute"
+    return f"compute: {max(pipes, key=lambda p: pipes[p])}" if pipes else "compute"
 
 
 def kernel_detail(tool: str, target: Target, out_dir: str, name: str, log: TextIO,
@@ -502,7 +502,8 @@ def kernel_detail(tool: str, target: Target, out_dir: str, name: str, log: TextI
     regex = re.escape(kernel_base(name) or name)
     if tool == "ncu":
         out = os.path.join(gpu_dir, "ncu.csv")
-        found = None
+        # Set by a window, or the last window's failure raises.
+        found: dict = {}
         for window in ([True, False] if regions else [False]):
             if os.path.exists(out):
                 os.unlink(out)

@@ -270,7 +270,8 @@ def main(argv: list[str] | None = None) -> int:
                   force_usage=not args.no_force_usage)
     host, _, port = args.listen.rpartition(":")
     server = make_server(meter, host or "127.0.0.1", int(port))
-    print(f"meter: http://{server.server_address[0]}:{server.server_address[1]}/v1 → "
+    bound_host, bound_port = server.socket.getsockname()[:2]
+    print(f"meter: http://{bound_host}:{bound_port}/v1 → "
           f"{default or ''} {by_model or ''}; log {args.log}", flush=True)
     try:
         server.serve_forever()

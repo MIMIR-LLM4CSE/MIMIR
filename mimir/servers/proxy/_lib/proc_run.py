@@ -99,7 +99,7 @@ def _run_measured(argv: list[str], timeout: float | None, kwargs: dict,
         done = _reap(argv, timeout, kwargs, tree, reaped, spawner)
     finally:
         regions.close()
-    done.region = regions.summary()  # type: ignore[attr-defined]
+    done.region = regions.summary()
     return done
 
 
@@ -195,7 +195,7 @@ class SessionMemory:
     def _members(self) -> list[tuple[str, bytes]]:
         """The session's processes now, each as (pid, start time): a recycled pid is
         another process."""
-        found = []
+        found: list[tuple[str, bytes]] = []
         if not self.sid or not os.path.isdir("/proc"):
             return found
         for name in os.listdir("/proc"):

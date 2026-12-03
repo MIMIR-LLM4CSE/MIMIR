@@ -79,7 +79,8 @@ def _curve(rows: list[dict], cfg: dict, base, best) -> dict | None:
         return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
     base, best = num(base), num(best)
-    incumbent, points = base, []
+    incumbent = base
+    points: list[dict] = []
     for row in rows:
         value = num(row.get("primary_value"))
         kind = _POINT_KIND.get(row.get("verdict") or "", "not kept")
