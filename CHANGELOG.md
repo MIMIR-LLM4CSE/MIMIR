@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.26.0] — 2026-12-03
+
 ### Added
 - **The baseline says what an edit will cost to build.** When the build is long, the
   dependencies the build tools wrote (ninja's log, make-format `.d` files, CMake's
