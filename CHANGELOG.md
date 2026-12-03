@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.27.0] — 2026-12-03
+
 ### Added
 - **`proxy_eval(op='profile', tool=...)`** profiles with the sampler named (`py-spy`,
   `perf`, `callgrind`, `cprofile`) in place of the one chosen for what the run loads,
