@@ -69,6 +69,25 @@ def perf_allowed() -> tuple[bool, str]:
     return _perf_checked
 
 
+# The sampling profilers a profile may be asked to use in place of the one chosen.
+TOOLS = ("py-spy", "perf", "callgrind", "cprofile")
+
+
+def usable(tool: str, target: Target) -> str:
+    """Why *tool* cannot profile *target* here, or ""."""
+    if tool == "py-spy" and not shutil.which("py-spy"):
+        return missing("py-spy")
+    if tool == "perf":
+        ok, why = perf_allowed()
+        return "" if ok else why
+    if tool == "callgrind" and not shutil.which("valgrind"):
+        return "valgrind (callgrind) is not installed"
+    if tool == "cprofile" and not (target.interpreter and len(target.command) > 1
+                                   and target.command[1] != "-c"):
+        return "cProfile needs a Python interpreter and a script, which this command is not"
+    return ""
+
+
 def choose(target: Target) -> tuple[str, str]:
     """The profiler for *target* here, or "" with the reason none fits."""
     if target.python:

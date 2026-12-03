@@ -38,12 +38,12 @@ def profile(argv: list[str], out_dir: str, root: str, files: list[str], *,
             wall_s: float | None = None, peak_mb: float | None = None,
             peak_gbytes_per_s: float | None = None, code: list[str] | None = None,
             harness: list[str] | None = None, fingerprint: dict | None = None,
-            regions: bool = False, region_s: float | None = None) -> dict:
+            regions: bool = False, region_s: float | None = None, tool: str = "") -> dict:
     """Run *argv* under the profiler *level* asks for, write ``profile.json`` in *out_dir*
     and return it; never raises. *code* and *harness* (files or directories) name the
     code optimized and the harness measuring it; *fingerprint* is what the measured run
     ran, *regions* whether it marked its region (*region_s* long); *wall_s* and *peak_mb*
-    its measures."""
+    its measures. *tool* names a sampling profiler to use in place of the one chosen."""
     log = os.path.join(out_dir, "profile.log")
     resolve = resolver(root, os.getcwd(), files, code, harness)
     target = describe(argv, fingerprint, _languages(files, resolve))
@@ -64,7 +64,11 @@ def profile(argv: list[str], out_dir: str, root: str, files: list[str], *,
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             found = {"unavailable": f"{level} profiling failed: {exc}"}
         return _write(out_dir, {**kept, SECTION[level]: found})
-    tool, why = choose(target)
+    if tool:
+        why = cpu.usable(tool, target)
+        tool = "" if why else tool
+    else:
+        tool, why = choose(target)
     result: dict = {"tool": tool, "case": case}
     if not tool:
         result["unavailable"] = why

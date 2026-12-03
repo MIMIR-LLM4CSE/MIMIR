@@ -185,7 +185,7 @@ def _profile_only(cfg: dict, reg: dict, suite: dict, proxy_name: str, entry: dic
         {"case_id": first.get("case_id", "?"), "sweep": (first.get("param_sweeps") or [{}])[0],
          "metrics": {}}])
     _profile_phase(plan, reg, entry, run_dir, tally, level=cfg.get("profile_level") or "file",
-                   focus=cfg.get("profile_focus") or "")
+                   focus=cfg.get("profile_focus") or "", tool=cfg.get("profile_tool") or "")
 
 
 def _parse_args() -> argparse.Namespace:
@@ -489,9 +489,10 @@ def _settle_ratchet(proxy_name: str, run_dir: str, output: dict) -> dict:
 
 
 def _profile_phase(plan: _Plan, reg: dict, entry: dict, run_dir: str, tally: _Tally,
-                   level: str = "file", focus: str = "") -> None:
-    """Run the run's longest case once more under a profiler, after the verdict: where
-    its time goes at *level* (see ``profiling.LEVELS``). Not a measurement, and never fatal."""
+                   level: str = "file", focus: str = "", tool: str = "") -> None:
+    """Run the run's longest case once more under a profiler (*tool*, else the one that
+    fits), after the verdict: where its time goes at *level* (see ``profiling.LEVELS``).
+    Not a measurement, and never fatal."""
     timed = [r for r in tally.results if isinstance(r.get("metrics"), dict)]
     if not timed:
         return
@@ -523,7 +524,7 @@ def _profile_phase(plan: _Plan, reg: dict, entry: dict, run_dir: str, tally: _Ta
         with measure_queue.measuring(run_dir, plan.measure,
                                      on_wait=lambda held: _queued(run_dir, held)):
             result = _profile(argv, out_dir, root, timeout, longest, level, focus, case_entry,
-                              code, harness, fingerprint, wall)
+                              code, harness, fingerprint, wall, tool)
         top = profiling.top(result, level=level)
         _log(f"[proxy_runner] profile tool={result.get('tool') or 'none'} "
              + (f"unavailable={top['unavailable']}" if "unavailable" in top
@@ -534,7 +535,7 @@ def _profile_phase(plan: _Plan, reg: dict, entry: dict, run_dir: str, tally: _Ta
 
 def _profile(argv: list[str], out_dir: str, root: str, timeout: float, longest: dict,
              level: str, focus: str, case_entry: dict, code, harness, fingerprint,
-             wall) -> dict:
+             wall, tool: str = "") -> dict:
     """Profile *longest*'s command once: ``profiling.profile`` with what the case measured."""
     from ...shared import code_map
     return profiling.profile(argv, out_dir, root, code_map.walk(root), timeout=timeout,
@@ -544,7 +545,7 @@ def _profile(argv: list[str], out_dir: str, root: str, timeout: float, longest: 
                              peak_gbytes_per_s=case_entry.get("peak_bandwidth_gbytes_per_s"),
                              code=code, harness=harness, fingerprint=fingerprint,
                              regions=bool(longest["metrics"].get("regions")),
-                             region_s=_one_region_s(longest["metrics"]))
+                             region_s=_one_region_s(longest["metrics"]), tool=tool)
 
 
 def _one_region_s(case: dict) -> float | None:

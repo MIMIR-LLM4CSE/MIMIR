@@ -29,7 +29,7 @@ from ....shared.atomic import read_json
 from .eval_runs import OPT_RUNNER, RUN_WAIT_BUDGET_S
 
 async def profile_now(proxy_name: str = "", wait_s: float = RUN_WAIT_BUDGET_S,
-                      level: str | list[str] = "file", focus: str = "") -> dict:
+                      level: str | list[str] = "file", focus: str = "", tool: str = "") -> dict:
     """Profile the code as it stands, without measuring it (op='profile'), at each *level*:
     read from the profile of a run of this tree when it has that view, else built and run
     in a directory of its own and filed with that run, for the code map to show."""
@@ -38,6 +38,8 @@ async def profile_now(proxy_name: str = "", wait_s: float = RUN_WAIT_BUDGET_S,
     unknown = [lv for lv in levels if lv not in profiling.LEVELS]
     if unknown or not levels:
         return err(f"Unknown profile level {unknown or levels!r}.", hint=f"One or more of: {', '.join(profiling.LEVELS)}.")
+    if tool and tool not in profiling.cpu.TOOLS:
+        return err(f"Unknown profiler {tool!r}.", hint=f"One of: {', '.join(profiling.cpu.TOOLS)}.")
     cfg = load_opt_config(proxy_name)
     name = cfg.get("proxy_name", "") if cfg else ""
     if not name:
@@ -58,10 +60,12 @@ async def profile_now(proxy_name: str = "", wait_s: float = RUN_WAIT_BUDGET_S,
     # In LEVELS' order: the sampled views first, so one run serves file, function and line.
     for lv in sorted(levels, key=profiling.LEVELS.index):
         shown = 5 if lv == "file" else 10
-        if _held(profiling, known, lv):
+        # A profiler named is a run of its own: the profile on file was another's.
+        if _held(profiling, known, lv) and not (tool and lv in profiling.SAMPLED):
             views[lv] = profiling.top(known, shown, lv, focus)
             continue
-        found, log, failure = await _profile_run(profiling, name, cfg, fp, match, known, lv, focus, wait_s)
+        found, log, failure = await _profile_run(profiling, name, cfg, fp, match, known, lv, focus,
+                                                 wait_s, tool)
         logs.append(log)
         ran = True
         if failure:
@@ -92,7 +96,8 @@ def _held(profiling, known: dict | None, level: str) -> bool:
 
 
 async def _profile_run(profiling, name: str, cfg: dict, fp: str, match: str, known: dict | None,
-                       level: str, focus: str, wait_s: float) -> tuple[dict, str, str]:
+                       level: str, focus: str, wait_s: float,
+                       tool: str = "") -> tuple[dict, str, str]:
     """One profiled execution of the tree at *level*: the profile it leaves (filed with
     *match* when there is one, beside what that run's profile already held), its log,
     and why it failed, or ""."""
@@ -103,7 +108,7 @@ async def _profile_run(profiling, name: str, cfg: dict, fp: str, match: str, kno
     base = read_json(os.path.join(match, "config.json")) if match else None
     write_run_config(work, {**(base or {}), "proxy_name": name, "benchmark_name": cfg.get("benchmark_name", ""),
                             "primary_metric": cfg.get("primary_metric", "time_s"), "fingerprint": fp,
-                            "profile_level": level, "profile_focus": focus})
+                            "profile_level": level, "profile_focus": focus, "profile_tool": tool})
     if known and level in profiling.SECTION:
         # What the tree's profile already knows (its GPU, its kernels) guides this one.
         os.makedirs(os.path.dirname(profiling.profile_path(work)), exist_ok=True)

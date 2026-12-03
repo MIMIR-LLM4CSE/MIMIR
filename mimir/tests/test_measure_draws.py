@@ -359,3 +359,26 @@ class BuildTraceTests(unittest.TestCase):
         note = build_trace.rebuild_note(root, [header, os.path.join(root, "src", "k0.c")], 300.0)
         self.assertIn("src/grid.h recompiles 9 files", note)
         self.assertIsNone(build_trace.rebuild_note(root, [header], 10.0))
+
+
+class ProfilerToolTests(unittest.TestCase):
+    """A profile may be asked of a profiler other than the one chosen."""
+
+    def test_the_profiler_named_is_the_one_that_runs_or_says_why_not(self) -> None:
+        import sys
+        import tempfile
+        from unittest import mock
+        from mimir.servers.proxy._lib import profiling
+        work = tempfile.mkdtemp()
+        script = os.path.join(work, "w.py")
+        with open(script, "w") as fh:
+            fh.write("def spin():\n    return sum(i * i for i in range(300000))\nspin()\n")
+        out = os.path.join(work, "prof")
+        os.makedirs(out)
+        found = profiling.profile([sys.executable, script], out, work, [script], tool="cprofile",
+                                  code=[script], timeout=60)
+        self.assertEqual(found["tool"], "cprofile")
+        with mock.patch.object(profiling.cpu.shutil, "which", return_value=None):
+            missed = profiling.profile([sys.executable, script], out, work, [script], tool="py-spy",
+                                       timeout=60)
+        self.assertIn("py-spy", missed["unavailable"])

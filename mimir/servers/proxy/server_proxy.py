@@ -806,6 +806,11 @@ Parameters in detail:
         workspace file whose functions or lines to show, as `where_time_goes`
         names it; at level 'kernel', the kernel's name, as `where_time_goes.gpu`
         names it; at level 'asm', the kernel's name or the function's (its symbol).
+    tool: For op='profile', at the sampled levels: the profiler to use in place of the
+        one chosen for what the run loads — 'py-spy', 'perf', 'callgrind' (needs no
+        privilege, counts instructions) or 'cprofile' (Python alone). For when the one
+        chosen missed the code; refused with why when it cannot run here.
+    measure, on_login: see configure and run above.
         With a list of levels, it applies to each that takes one.
     request_id: For op='reset_to_request': the request whose start to restore ("R3").
     run_id: For op='apply_run': the run whose edit to apply.
@@ -855,6 +860,7 @@ async def proxy_eval(
     repeat: int | None = None,
     measure: str = "",
     on_login: bool = False,
+    tool: str = "",
     background: bool = False,
     axis: str = "",
     profile: bool = False,
@@ -917,6 +923,8 @@ async def proxy_eval(
         level: For 'profile': 'file' (default), 'function', 'line', 'counters', 'kernel',
             'memory', 'asm' or 'scaling', or a list of them.
         focus: For 'profile': the file, kernel or function a level narrows to.
+        tool: For 'profile': the sampling profiler to use in place of the one chosen
+            ('py-spy', 'perf', 'callgrind', 'cprofile'), when that one missed the code.
         request_id: For 'reset_to_request': the request ("R3").
         run_id: For 'apply_run': the run whose edit to apply.
         spec: For 'init' or 'configure', in place of primary_metric/primary_goal/
@@ -954,7 +962,7 @@ async def proxy_eval(
         return await eval_runs.run_awaited(proxy_name, background=background,
                                            axis=axis, profile=profile, on_login=on_login)
     if op == "profile":
-        return await eval_profile.profile_now(proxy_name, level=level, focus=focus)
+        return await eval_profile.profile_now(proxy_name, level=level, focus=focus, tool=tool)
     if op == "stop":
         return eval_runs.stop(proxy_name)
     if op == "reset":
