@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.28.0] — 2026-12-03
+
 ### Added
 - **A memory says when the files it names are gone or changed.** A memory records the
   files its text names, with their digest; `memory_search` and `memory_list_all` give
