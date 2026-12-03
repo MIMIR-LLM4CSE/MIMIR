@@ -6,7 +6,9 @@
  */
 import * as vscode from "vscode";
 import { ADDRESSED_BACKENDS } from "./endpoints";
-import { explainFetchError, fetchModels, type DiscoverableBackend } from "./modelList";
+import {
+  ANTHROPIC_API, explainFetchError, fetchAnthropicModels, fetchModels, type DiscoverableBackend,
+} from "./modelList";
 
 export class ModelProbe {
   /**
@@ -24,8 +26,14 @@ export class ModelProbe {
 
   constructor(private readonly post: (message: Record<string, unknown>) => void) {}
 
-  /** Ask *baseUrl* for its models and post them (or why not) to the webview. */
-  async probe(backend: string, baseUrl: string): Promise<void> {
+  /** Ask *baseUrl* for its models and post them (or why not) to the webview. Claude's
+   *  are asked with *apiKey*, else the host's ANTHROPIC_API_KEY; without either the form
+   *  keeps the list from settings. */
+  async probe(backend: string, baseUrl: string, apiKey = ""): Promise<void> {
+    if (backend === "anthropic") {
+      await this.probeAnthropic(apiKey || process.env.ANTHROPIC_API_KEY || "");
+      return;
+    }
     if (!ADDRESSED_BACKENDS.includes(backend)) {
       return;
     }
@@ -50,6 +58,27 @@ export class ModelProbe {
       this.post({
         type: "models", backend, models: [], error: explainFetchError(err, baseUrl),
       });
+    }
+  }
+
+  private async probeAnthropic(apiKey: string): Promise<void> {
+    const seq = ++this.seq;
+    if (!apiKey) {
+      this.post({ type: "models", backend: "anthropic", models: [] });
+      return;
+    }
+    const base = process.env.ANTHROPIC_BASE_URL || ANTHROPIC_API;
+    try {
+      const models = await fetchAnthropicModels(apiKey, base);
+      this.channel().appendLine(`Claude models for this key: ${models.join(", ") || "(none)"}`);
+      if (seq !== this.seq) return;
+      this.post({ type: "models", backend: "anthropic", models });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      this.channel().appendLine(`Claude model list failed: ${reason}`);
+      if (seq !== this.seq) return;
+      this.post({ type: "models", backend: "anthropic", models: [],
+                  error: `Could not list the models for this key (${reason}); the list below is the one in settings.` });
     }
   }
 

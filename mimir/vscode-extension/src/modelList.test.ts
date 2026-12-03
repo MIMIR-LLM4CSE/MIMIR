@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as http from "http";
 import type { AddressInfo } from "net";
-import { explainFetchError, fetchModels, modelsUrl, parseModels } from "./modelList";
+import { explainFetchError, fetchModels, modelsUrl, parseAnthropicModels, parseModels } from "./modelList";
 
 describe("modelsUrl", () => {
   it("builds the OpenAI models path for vLLM", () => {
@@ -129,5 +129,14 @@ describe("explainFetchError", () => {
     expect(explainFetchError(new Error("timed out after 5000 ms — x"), base)).toMatch(/did not answer in time/);
     expect(explainFetchError(new Error(`HTTP 404 from ${base}/v1/models`), base)).toMatch(/no model list/);
     expect(explainFetchError(new Error("invalid URL"), "not a url")).toMatch(/not a valid address/);
+  });
+});
+
+describe("parseAnthropicModels", () => {
+  it("reads the ids of a Models API answer, once each", () => {
+    expect(parseAnthropicModels({ data: [{ id: "claude-opus-5-5" }, { id: "claude-haiku-5-5" },
+                                         { id: "claude-opus-5-5" }, { id: "" }, {}] }))
+      .toEqual(["claude-opus-5-5", "claude-haiku-5-5"]);
+    expect(parseAnthropicModels({ error: "nope" })).toEqual([]);
   });
 });

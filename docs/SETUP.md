@@ -546,7 +546,7 @@ install an extension, or open your home to the agent. The state directory
 | Section | Setting | Variable |
 |---|---|---|
 | Connection | `mimir.backend`, `mimir.vllmBaseUrl`, `mimir.rayBaseUrl`, `mimir.ollamaUrl` | — (the values the Connect form starts on) |
-| | `mimir.anthropicAvailableModels` | — (models offered for the Anthropic backend) |
+| | `mimir.anthropicAvailableModels` | — (models offered for the Anthropic backend when the key's own cannot be listed: the connect form asks the Models API with the key typed, else `ANTHROPIC_API_KEY`) |
 | | `mimir.vllmVerifySsl` | `VLLM_VERIFY_SSL=0` when unticked |
 | | `mimir.wsUrl` | — (attach to a server you run yourself) |
 | | `mimir.wsToken` | the value of `MIMIR_WS_TOKEN` on that server; a server on this machine needs none |

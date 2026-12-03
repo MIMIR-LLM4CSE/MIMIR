@@ -9,7 +9,7 @@ export type HostMessage =
   | { type: "disconnect" }
   | { type: "file_search"; query: string }
   | { type: "get_config" }
-  | { type: "fetch_models"; backend?: string; baseUrl?: string }
+  | { type: "fetch_models"; backend?: string; baseUrl?: string; apiKey?: string }
   | { type: "connect"; model?: string; backend?: string; baseUrl?: string;
       anthropicApiKey?: string; remember?: boolean }
   | { type: "ws_send"; payload: string }

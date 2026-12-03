@@ -18,7 +18,9 @@ interface Props {
   modelsProbed?: boolean;
   /** Endpoint the host remembers — seeds the address, model and the checkbox. */
   remembered?: RememberedEndpoint | null;
-  onFetchModels: (backend: string, baseUrl: string) => void;
+  /** The backend *models* was read from. */
+  modelsBackend?: string;
+  onFetchModels: (backend: string, baseUrl: string, apiKey?: string) => void;
   onConnect: (
     model: string,
     backend: string,
@@ -42,6 +44,7 @@ export const ConnectForm: React.FC<Props> = ({
   ollamaBaseUrl = DEFAULT_OLLAMA_URL,
   anthropicModels = [],
   models = [],
+  modelsBackend = "",
   modelsError = null,
   modelsProbed = false,
   remembered = null,
@@ -60,7 +63,10 @@ export const ConnectForm: React.FC<Props> = ({
   const [remember, setRemember] = useState(remembered !== null);
 
   const anthropic = backend === "anthropic";
-  const options = anthropic ? anthropicModels : models;
+  // Claude's list is read from the API when a key is at hand, else the configured one.
+  const options = anthropic
+    ? (modelsBackend === "anthropic" && models.length > 0 ? models : anthropicModels)
+    : models;
 
   const handleBackendChange = (next: string) => {
     setBackend(next);
@@ -73,10 +79,12 @@ export const ConnectForm: React.FC<Props> = ({
   const urlRef = useRef(url);
   urlRef.current = url;
   useEffect(() => {
-    if (anthropic) return;
-    const t = setTimeout(() => onFetchModels(backend, urlRef.current), 600);
+    const t = setTimeout(
+      () => onFetchModels(backend, anthropic ? "" : urlRef.current, anthropic ? apiKey : undefined),
+      600,
+    );
     return () => clearTimeout(t);
-  }, [backend, url, anthropic, onFetchModels]);
+  }, [backend, url, anthropic, apiKey, onFetchModels]);
 
   // A probe waits up to 30 s on the endpoint, because a reachable one behind a VPN
   // or still loading weights often takes several seconds to answer. Past a few of

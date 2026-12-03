@@ -15,6 +15,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **The connect form lists the Claude models your key may use**, from the Models API
+  (the key typed, else `ANTHROPIC_API_KEY`); the list in settings is the fallback, and
+  its default now names the current models.
+
 ### Changed
 - **`proxy_eval_status(op='runs')` lists the newest 20 runs and the best**, with how many
   it leaves out; **`op='graph'` shows at most 40 runs a session**: the kept ones and the

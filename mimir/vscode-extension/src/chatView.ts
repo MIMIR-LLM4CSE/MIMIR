@@ -434,7 +434,7 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
       void this.files.matching(query).then((files) => this.post({ type: "file_results", query, files }));
     },
     get_config: () => this.onWebviewMounted(),
-    fetch_models: (m) => void this.models.probe(m.backend ?? DEFAULT_BACKEND, m.baseUrl ?? ""),
+    fetch_models: (m) => void this.models.probe(m.backend ?? DEFAULT_BACKEND, m.baseUrl ?? "", m.apiKey ?? ""),
     connect: (m) => this.connect(m),
     ws_send: (m) => this.forwardToServer(m.payload),
     open_code_map: () => openCodeMap(this.extensionUri, this.mapActions),

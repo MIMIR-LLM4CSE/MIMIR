@@ -6,7 +6,54 @@
  * The fetch lives in the extension host, not the webview: the webview's CSP only
  * allows `connect-src ws://localhost:*`, so React cannot reach an HTTP endpoint.
  */
+import * as https from "https";
 import { directGet } from "./directHttp";
+
+/** Where Claude's models are listed, unless ANTHROPIC_BASE_URL names another host. */
+export const ANTHROPIC_API = "https://api.anthropic.com";
+
+/** The model ids in a Models API answer (``{data: [{id}, ...]}``); [] for any other shape. */
+export function parseAnthropicModels(body: unknown): string[] {
+  const data = (body as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data)) return [];
+  return [...new Set(data
+    .map((m) => (m as { id?: unknown } | null)?.id)
+    .filter((id): id is string => typeof id === "string" && id.trim() !== ""))];
+}
+
+/**
+ * The Claude models *apiKey* may use, from the Models API. Through Node's `https`, which
+ * VS Code routes through the user's proxy: the public API is reached the way the user's
+ * other traffic is, unlike a cluster endpoint (directGet).
+ */
+export function fetchAnthropicModels(apiKey: string, baseUrl = ANTHROPIC_API,
+                                     timeoutMs = 15000): Promise<string[]> {
+  const url = new URL("/v1/models?limit=100", baseUrl.replace(/\/+$/, ""));
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, {
+      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+      timeout: timeoutMs,
+    }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk: string) => { body += chunk; });
+      res.on("end", () => {
+        const status = res.statusCode ?? 0;
+        if (status < 200 || status >= 300) {
+          reject(new Error(status === 401 ? "the API key was refused" : `HTTP ${status} from ${url.host}`));
+          return;
+        }
+        try {
+          resolve(parseAnthropicModels(JSON.parse(body)));
+        } catch {
+          reject(new Error(`unreadable response from ${url.host}`));
+        }
+      });
+    });
+    req.on("timeout", () => req.destroy(new Error(`no answer from ${url.host} in ${timeoutMs / 1000} s`)));
+    req.on("error", reject);
+  });
+}
 
 /** Endpoints that can enumerate their own models. Anthropic keeps a static list. */
 export type DiscoverableBackend = "vllm" | "ollama" | "ray";

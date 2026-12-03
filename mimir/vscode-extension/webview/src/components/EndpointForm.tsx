@@ -14,6 +14,7 @@ export const EndpointForm: React.FC<{ endpoint: ReturnType<typeof useEndpoint> }
     ollamaBaseUrl={endpoint.ollamaBaseUrl}
     anthropicModels={endpoint.anthropicModels}
     models={endpoint.endpointModels}
+    modelsBackend={endpoint.modelsBackend}
     modelsError={endpoint.modelsError}
     modelsProbed={endpoint.modelsProbed}
     remembered={endpoint.remembered}

@@ -11,7 +11,7 @@ type ConnectArgs = [string, string, string, string | undefined, boolean | undefi
 /** What the extension host does for the panel (see useWebSocket). */
 export interface Host {
   connect: (...args: ConnectArgs) => void;
-  fetchModels: (backend: string, baseUrl: string) => void;
+  fetchModels: (backend: string, baseUrl: string, apiKey?: string) => void;
   disconnect: () => void;
 }
 
@@ -32,6 +32,8 @@ export function useEndpoint(host: () => Host) {
   const [runningServer, setRunningServer] = useState<RunningServer | null>(null);
   // Models the endpoint reports it serves, and whether it answered at all.
   const [endpointModels, setEndpointModels] = useState<string[]>([]);
+  // Which backend the list was read from: Claude's and an endpoint's never mix.
+  const [modelsBackend, setModelsBackend] = useState("");
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [modelsProbed, setModelsProbed] = useState(false);
   // The last connect's arguments (ours or the host's auto-connect), for Reconnect.
@@ -67,15 +69,13 @@ export function useEndpoint(host: () => Host) {
     host().connect(...args);
   }, [host, seedAddress, connecting]);
 
-  // Anthropic has no key-free listing: its models stay the static list from settings.
-  const fetchModels = useCallback((be: string, baseUrl: string) => {
+  // Claude's models are read from the API with the key given (or the host's); until they
+  // come, and without a key, the form offers the list from settings.
+  const fetchModels = useCallback((be: string, baseUrl: string, apiKey?: string) => {
     setModelsError(null);
     setModelsProbed(false);
-    if (be === "anthropic") {
-      setEndpointModels([]);
-      return;
-    }
-    host().fetchModels(be, baseUrl);
+    if (be === "anthropic") setEndpointModels([]);
+    host().fetchModels(be, baseUrl, apiKey);
   }, [host]);
 
   /** Rejoin the server this workspace has: an ordinary connect, which the host turns
@@ -138,6 +138,7 @@ export function useEndpoint(host: () => Host) {
     // An answer, whatever it says: an empty list is not a list never asked for.
     models: (msg) => {
       setEndpointModels(msg.models);
+      setModelsBackend(msg.backend ?? "");
       setModelsError(msg.error ?? null);
       setModelsProbed(true);
     },
@@ -155,7 +156,7 @@ export function useEndpoint(host: () => Host) {
 
   return {
     connection, agentReady, model, anthropicModels, backend, vllmBaseUrl, rayBaseUrl,
-    ollamaBaseUrl, remembered, runningServer, endpointModels, modelsError, modelsProbed,
+    ollamaBaseUrl, remembered, runningServer, endpointModels, modelsBackend, modelsError, modelsProbed,
     connectFormKey, hasLastConnect: () => lastConnectArgsRef.current !== null,
     connect, fetchModels, reattach, reconnect, cancelConnect, lose, reset,
     on,

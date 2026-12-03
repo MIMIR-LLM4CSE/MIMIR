@@ -95,8 +95,8 @@ export function useWebSocket({
     [],
   );
 
-  const fetchModels = useCallback((backend: string, baseUrl: string) => {
-    _vscode?.postMessage({ type: "fetch_models", backend, baseUrl });
+  const fetchModels = useCallback((backend: string, baseUrl: string, apiKey?: string) => {
+    _vscode?.postMessage({ type: "fetch_models", backend, baseUrl, apiKey });
   }, []);
 
   const getConfig = useCallback(() => {
