@@ -121,13 +121,18 @@ class CallSiteTests(unittest.IsolatedAsyncioTestCase):
 
     async def _call(self, call_id: str, tool_caps: dict | None = None):
         captured: dict = {}
+        # The real manager: which scopes a child inherits is its scope logic.
+        from mimir.client.guardrails.policy.approval import ApprovalManager
+        approvals = ApprovalManager()
+        approvals.batch_mode, approvals.approval_mode = False, "auto"
+        approvals.approved_scopes.update({"srv:read_thing", "srv:delegate"})
 
         class Connection:
             async def call_tool(self, name, args, **kwargs):
                 captured.update(kwargs)
                 return types.SimpleNamespace(content=[])
 
-        agent = fake_agent(model="served/model", sessions={"srv": Connection()}, tool_owner={"delegate": "srv", "read_thing": "srv"}, mode="agent", tool_caps=tool_caps or {}, disabled_servers=set(), approvals=types.SimpleNamespace(batch_mode=False, approval_mode="auto"), normalize_workspace_path=lambda p: p, tools=[{"type": "function", "function": {"name": n}}
+        agent = fake_agent(model="served/model", sessions={"srv": Connection()}, tool_owner={"delegate": "srv", "read_thing": "srv"}, mode="agent", tool_caps=tool_caps or {}, disabled_servers=set(), approvals=approvals, normalize_workspace_path=lambda p: p, tools=[{"type": "function", "function": {"name": n}}
                    for n in ("delegate", "read_thing")], turn=TurnState(tool_cache={}))
         agent.advertised_tools = lambda: agent.tools
         evaluation = types.SimpleNamespace(
@@ -167,7 +172,8 @@ class CallSiteTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_a_delegating_call_carries_what_it_may_grant(self):
         """The table is for the one tool that hands tools on. On every other call it
         would be payload nobody reads."""
-        from mimir.client.config.models import CALLER_MODE_META, GRANTABLE_TOOLS_META
+        from mimir.client.config.models import (
+            APPROVED_SCOPES_META, CALLER_MODE_META, GRANTABLE_TOOLS_META)
         from mimir.client.tools.capabilities import DELEGATE, ToolCaps
         captured = await self._call("call_7")
         self.assertNotIn(GRANTABLE_TOOLS_META, captured["meta"])
@@ -180,6 +186,8 @@ class CallSiteTests(unittest.IsolatedAsyncioTestCase):
         # budgeted.
         self.assertEqual(captured["meta"][GRANTABLE_TOOLS_META], {"read_thing": "srv"})
         self.assertEqual(captured["meta"][CALLER_MODE_META], "agent")
+        # The user's "always" travels for the tools the child may be granted, only those.
+        self.assertEqual(captured["meta"][APPROVED_SCOPES_META], ["srv:read_thing"])
 
 
 if __name__ == "__main__":

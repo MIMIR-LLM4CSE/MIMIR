@@ -195,6 +195,7 @@ async def spawn_agent(
     run.start(
         task=task, context=context, grantable=grantable, max_steps=max_steps,
         approval_mode=caller.approval_mode(ctx), level=level,
+        approved_scopes=caller.approved_scopes(ctx),
         # The long-lived MCP session (one per stdio connection), read on this loop:
         # without one, the child runs unattended.
         ask_session=getattr(ctx, "session", None),

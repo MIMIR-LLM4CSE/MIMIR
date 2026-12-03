@@ -382,3 +382,40 @@ class GrantTests(unittest.TestCase):
              mock.patch.object(engine, "links_then_continues", return_value=False):
             self.assertIsNone(engine._approval_gate(policy_call))
         self.assertEqual(asked, [])
+
+    def test_a_child_is_handed_the_scopes_of_the_tools_it_may_be_granted(self) -> None:
+        manager = _manager()
+        manager.approved_scopes.update({"proxy:proxy_eval", "bash:bash_run:make",
+                                        "*:grep_files", "web:fetch_url:example.org"})
+        self.assertEqual(manager.scopes_for({"proxy_eval", "bash_run", "grep_files"}),
+                         ["*:grep_files", "bash:bash_run:make", "proxy:proxy_eval"])
+        self.assertEqual(manager.scopes_for(set()), [])
+
+    def _unattended_gate(self, granted: bool):
+        from unittest import mock
+        from mimir.client.guardrails.policy import engine
+
+        manager = _manager()
+        manager.unattended = True
+        call = {"command": "make -j4"}
+        if granted:
+            manager.approved_scopes.add(manager._approval_scope("bash_run", "bash", call))
+        agent = mock.MagicMock()
+        agent.approvals = manager
+        agent.tool_owner = {"bash_run": "bash"}
+        policy_call = mock.MagicMock(agent=agent, tool_name="bash_run", arguments=call,
+                                     oow_targets=[], execution_context=None)
+        with mock.patch.object(engine, "readonly_bash_exempt", return_value=False), \
+             mock.patch.object(engine, "links_then_continues", return_value=False), \
+             mock.patch.object(engine, "mode_denied_payload", return_value="denied"):
+            return engine._approval_gate(policy_call), agent
+
+    def test_an_unattended_child_runs_what_an_always_covers(self) -> None:
+        result, agent = self._unattended_gate(granted=True)
+        self.assertIsNone(result)
+        agent.request_tool_approval.assert_not_called()
+
+    def test_an_unattended_child_is_still_refused_the_rest(self) -> None:
+        result, agent = self._unattended_gate(granted=False)
+        self.assertIsNotNone(result)
+        agent.request_tool_approval.assert_not_called()

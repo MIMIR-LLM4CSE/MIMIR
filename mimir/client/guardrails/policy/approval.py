@@ -4,7 +4,7 @@ import json
 import os
 import re
 import shlex
-from typing import Callable
+from typing import Callable, Iterable
 from urllib.parse import urlparse
 
 from ....shared.shell.syntax import ShellParseError, parse_segments
@@ -358,6 +358,12 @@ class ApprovalManager:
     def _base_scope(tool_name: str, server_name: str) -> str:
         return f"{server_name}:{tool_name}"
 
+    @staticmethod
+    def _scope_tool(scope: str) -> str:
+        """The tool a scope trusts: ``server:tool[:token]`` and ``*:tool`` alike, else ""."""
+        parts = scope.split(":", 2)
+        return parts[1] if len(parts) >= 2 else ""
+
     def trust_tool(self, tool_name: str, server_name: str | None = None) -> None:
         """
         Trust a tool for the current session.
@@ -377,17 +383,7 @@ class ApprovalManager:
         if server_name is None:
             wildcard = self._wildcard_tool_scope(tool_name)
             self.approved_scopes.discard(wildcard)
-            to_remove = []
-            for scope in self.approved_scopes:
-                parts = scope.split(":", 2)
-                if scope.startswith("*:"):
-                    current_tool = scope.split(":", 1)[1]
-                elif len(parts) >= 2:
-                    current_tool = parts[1]
-                else:
-                    continue
-                if current_tool == tool_name:
-                    to_remove.append(scope)
+            to_remove = [s for s in self.approved_scopes if self._scope_tool(s) == tool_name]
             for scope in to_remove:
                 self.approved_scopes.discard(scope)
             return
@@ -402,15 +398,13 @@ class ApprovalManager:
         Return the set of tool names that currently have any trust scope
         (global, base, or narrower).
         """
-        names: set[str] = set()
-        for scope in self.approved_scopes:
-            if scope.startswith("*:"):
-                names.add(scope.split(":", 1)[1])
-                continue
-            parts = scope.split(":", 2)
-            if len(parts) >= 2:
-                names.add(parts[1])
-        return names
+        return {t for t in map(self._scope_tool, self.approved_scopes) if t}
+
+    def scopes_for(self, tools: Iterable[str]) -> list[str]:
+        """The session's "always" scopes that trust one of *tools*: what a sub-agent
+        granted those tools inherits."""
+        wanted = set(tools)
+        return sorted(s for s in self.approved_scopes if self._scope_tool(s) in wanted)
 
     def trusted_tools_view(self) -> TrustedToolsView:
         return TrustedToolsView(self)

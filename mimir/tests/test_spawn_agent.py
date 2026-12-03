@@ -451,6 +451,35 @@ class ApprovalModeInheritanceTests(unittest.TestCase):
                 self.assertEqual(agent.approvals.approval_mode, mode)
 
 
+class _GrantsCtx(_RecordingCtx):
+    """A caller sending its mode and the "always" scopes of the tools it may grant."""
+
+    def __init__(self, scopes):
+        super().__init__()
+        from mcp.types import RequestParams
+        self.request_context = types.SimpleNamespace(meta=RequestParams.Meta(**{
+            caller.APPROVAL_MODE_META: "manual", caller.APPROVED_SCOPES_META: scopes}))
+
+
+class ApprovedScopeInheritanceTests(unittest.TestCase):
+    """An "always" the user gave the caller holds in its child: the same person."""
+
+    def test_the_meta_key_matches_the_client_s(self):
+        from mimir.client.config.models import APPROVED_SCOPES_META
+        self.assertEqual(caller.APPROVED_SCOPES_META, APPROVED_SCOPES_META)
+
+    def test_the_child_starts_with_the_caller_s_scopes(self):
+        agent = _FakeAgent()
+        run_tool(agent, _GrantsCtx(["bash:bash_run:make", "proxy:proxy_eval"]))
+        self.assertTrue({"bash:bash_run:make", "proxy:proxy_eval"}
+                        <= agent.approvals.approved_scopes)
+
+    def test_without_them_the_child_starts_with_none(self):
+        agent = _FakeAgent()
+        run_tool(agent, _MetaCtx("manual"))
+        self.assertEqual(agent.approvals.approved_scopes, set())
+
+
 class UserChannelTests(unittest.TestCase):
     """What a sub-agent cannot decide reaches the person, or it does not run."""
 

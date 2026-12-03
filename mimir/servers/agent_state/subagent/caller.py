@@ -31,6 +31,9 @@ CALLER_MODEL_META = "mimir/model"
 GRANTABLE_TOOLS_META = "mimir/grantable"
 GRANTABLE_WRITERS_META = "mimir/grantable_writers"
 CALLER_MODE_META = "mimir/mode"
+# The caller's "always" scopes for the tools it may grant (client
+# config.models.APPROVED_SCOPES_META): the child starts with them.
+APPROVED_SCOPES_META = "mimir/approved_scopes"
 
 # How far the user lets a sub-agent go (client config.settings.SUBAGENT_LEVELS,
 # config.models.SUBAGENT_LEVEL_META). A rung hands something over, so an absent or
@@ -90,6 +93,12 @@ def grantable(ctx: Context | None) -> dict[str, str]:
     if not isinstance(raw, dict):
         return {}
     return {str(k): str(v) for k, v in raw.items() if k and v}
+
+
+def approved_scopes(ctx: Context | None) -> frozenset[str]:
+    """The "always" scopes the caller's user gave for the grantable tools; missing means none."""
+    raw = _meta_value(ctx, APPROVED_SCOPES_META)
+    return frozenset(str(x) for x in raw if x) if isinstance(raw, list) else frozenset()
 
 
 def writers(ctx: Context | None) -> set[str]:

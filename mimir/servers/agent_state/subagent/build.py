@@ -109,6 +109,7 @@ async def run_sub_agent(
     continues: dict | None = None,
     ask_session=None,
     ask_loop=None,
+    approved_scopes: frozenset[str] = frozenset(),
 ) -> dict:
     """Async implementation: create MimirAgent, wire tools, run query.
 
@@ -186,7 +187,8 @@ async def run_sub_agent(
         result = await drive_sub_agent(
             agent, task, context, requested, grantable, max_steps, on_event,
             approval_mode=approval_mode, budget=budget, level=level, worktree=worktree,
-            continues=continues, ask_session=ask_session, ask_loop=ask_loop)
+            continues=continues, ask_session=ask_session, ask_loop=ask_loop,
+            approved_scopes=approved_scopes)
         # A run it launched can outlive the answer it gives. Named on the result the
         # caller reads, because a run named nowhere in it is a run nobody is left
         # holding — and the plural key is what has the client adopt it for the parent
@@ -253,6 +255,7 @@ async def drive_sub_agent(
     continues: dict | None = None,
     ask_session=None,
     ask_loop=None,
+    approved_scopes: frozenset[str] = frozenset(),
 ) -> dict:
     """Configure the child agent, run it, and report what it did."""
     from mimir.client.extensions import all_servers
@@ -276,6 +279,10 @@ async def drive_sub_agent(
     # has no one to ask (its stdin is this server's JSON-RPC pipe), so what the mode
     # does not cover is refused without a prompt and reported back as blocked.
     agent.apply_setting("approval_mode", approval_mode)
+    # What the user already allowed for the session, for the tools this child may be
+    # granted: the same person, so the child does not ask again — and, unattended, is
+    # not refused what was allowed.
+    agent.approvals.approved_scopes.update(approved_scopes)
     agent.approvals.unattended = True
     if ask_session is not None and ask_loop is not None:
         # There is a person at the end of this call: its approvals and its questions go

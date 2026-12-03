@@ -60,7 +60,8 @@ class ChildRun:
         self._guard: asyncio.Task | None = None
 
     def start(self, *, task: str, context: str, grantable: dict[str, str],
-              max_steps: int, approval_mode: str, level: str, ask_session: Any) -> None:
+              max_steps: int, approval_mode: str, level: str, ask_session: Any,
+              approved_scopes: frozenset[str] = frozenset()) -> None:
         """Run the child in its own thread and event loop.
 
         Its MCP exit stack must open and close in one task on one loop, and the hard cap
@@ -81,6 +82,7 @@ class ChildRun:
                     # Detached or not, the child can reach the person: the session
                     # outlives the request.
                     ask_session=ask_session, ask_loop=loop,
+                    approved_scopes=approved_scopes,
                 ))
                 self.future.set_result(result)
                 if self.child.get("abandoned"):

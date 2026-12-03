@@ -187,9 +187,12 @@ def _approval_gate(call: _PolicyCall) -> PolicyEvaluation | None:
             or call.oow_targets
             or readonly_bash_exempt(agent, call.tool_name, call.arguments)):
         return None
-    if approvals.unattended and not approvals.auto_tools():
-        # No one can answer a card here (a sub-agent): refuse without asking. First,
-        # so a repeat reads as the mode's refusal too — no user was ever asked.
+    owner = agent.tool_owner.get(call.tool_name, "unknown")
+    if (approvals.unattended and not approvals.auto_tools()
+            and not approvals.granted(call.tool_name, owner, call.arguments)):
+        # No one can answer a card here (a sub-agent), and no "always" the user gave
+        # covers it: refuse without asking. First, so a repeat reads as the mode's
+        # refusal too — no user was ever asked.
         call.record_denial(MODE_DENIED_NOTE)
         return call.refuse(
             mode_denied_payload(agent, call.tool_name, call.arguments, "auto"), "approval")
@@ -199,8 +202,7 @@ def _approval_gate(call: _PolicyCall) -> PolicyEvaluation | None:
         # the same card in front of the user again. From `drop_or_stop` on, the ladder
         # has already ruled out another attempt at the same goal.
         approved, note = False, "already refused; not asked again"
-    elif approvals.granted(call.tool_name, agent.tool_owner.get(call.tool_name, "unknown"),
-                           call.arguments):
+    elif approvals.granted(call.tool_name, owner, call.arguments):
         # An "always" given earlier in the session covers it, whichever front-end gave it.
         approved, note = True, "approved for this session"
     elif approvals.auto_tools() and not links_then_continues(agent, call.tool_name,

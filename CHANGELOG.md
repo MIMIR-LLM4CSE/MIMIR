@@ -20,6 +20,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   files its text names, with their digest; `memory_search` and `memory_list_all` give
   each its `drift` (missing, changed), and the memory index in the prompt marks a memory
   whose file is gone. `memory_update` records the files afresh.
+- **A sub-agent inherits the session's "always".** A grant the user gave for a tool a
+  child may be granted holds in the child: an axis worked in a copy no longer asks again
+  for `proxy_eval`, and a child that cannot ask is no longer refused it.
 
 ### Fixed
 - Two prompt bullets (Discovery's last, Thinking's last) ran on the line before them.

@@ -128,6 +128,11 @@ delegation. A sub-agent cannot ask anything: where the table says **asks**, it r
 instead. The refusal tells it to skip the step, or to stop if the task cannot go on
 without it. The parent gets the list back in `blocked_by_mode`.
 
+It also starts with the parent's **"always"** grants for the tools it may be granted
+(`_meta` key `mimir/approved_scopes`, `ApprovalManager.scopes_for`): the same person gave
+them, so a child working an axis does not ask again for `proxy_eval`, and one that cannot
+ask is not refused it. A grant a child is given stays with that child.
+
 ### What each session mode changes
 
 | | `agent` | `plan` | `ask` |

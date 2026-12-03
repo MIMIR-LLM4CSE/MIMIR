@@ -1443,7 +1443,7 @@ package:
 
 | Module | What it holds |
 |---|---|
-| `caller.py` | what a call says about its caller (approval mode, model, grantable tools, the user's rung) and what follows from it: the grant refused, the budget, the model |
+| `caller.py` | what a call says about its caller (approval mode and "always" grants, model, grantable tools, the user's rung) and what follows from it: the grant refused, the budget, the model |
 | `limits.py` | the budgets, the blocking wait, the step and token ceilings |
 | `run.py` | `ChildRun`: the thread and loop a child runs in, the wait, the budget guard, the reply |
 | `build.py` | the child agent built, configured and driven; its session card, and its session journal (`transcript.jsonl`, written by the client's `session/journal.TranscriptLog` as a conversation's is: the task, every event, the answer) |
@@ -1704,7 +1704,8 @@ Execution model:
   two proxies are back), so the tool's description keeps a short account of the fields.
 - The child runs in the caller's approval mode, read from the request `_meta`
   (`manual` when absent). It never prompts: its stdin is this server's JSON-RPC pipe.
-  What the mode does not cover is refused (see POLICY.md).
+  What the mode does not cover is refused (see POLICY.md). It starts with the caller's
+  "always" grants for the tools it may be granted (`caller.approved_scopes`).
 - Sub-agent stdout is prefixed with the task name so its activity stays identifiable in
   the UI. The capability registry is strictly per-agent, which is what makes concurrent
   sub-agents on different server subsets safe.

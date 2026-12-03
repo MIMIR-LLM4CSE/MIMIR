@@ -27,6 +27,9 @@ GRANTABLE_TOOLS_META = "mimir/grantable"
 # (it holds names, and no capability registry until it connects the servers).
 GRANTABLE_WRITERS_META = "mimir/grantable_writers"
 CALLER_MODE_META = "mimir/mode"
+# The "always" scopes the user gave this session for the tools a child may be granted:
+# the same person approved them, so the child does not ask again.
+APPROVED_SCOPES_META = "mimir/approved_scopes"
 # How far the user lets a sub-agent go (config.settings.SUBAGENT_LEVELS). Sent with
 # the same call, because the server that spawns the child cannot read a preference
 # that lives in the client's state dir and changes mid-session.

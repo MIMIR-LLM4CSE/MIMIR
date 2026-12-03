@@ -14,6 +14,7 @@ from ...shared.jobs import launched
 from ...shared.paths.state import scratch_dir
 from ..config import paths
 from ..config.models import (
+    APPROVED_SCOPES_META,
     CALLER_MODE_META,
     CALLER_MODEL_META,
     GRANTABLE_TOOLS_META,
@@ -465,6 +466,7 @@ async def execute_tool_call(
         call_meta[GRANTABLE_TOOLS_META] = granted
         call_meta[GRANTABLE_WRITERS_META] = grantable_writers(agent, granted)
         call_meta[CALLER_MODE_META] = agent.mode
+        call_meta[APPROVED_SCOPES_META] = agent.approvals.scopes_for(granted)
         call_meta[SUBAGENT_LEVEL_META] = agent.subagent_level
     try:
         result = await session.call_tool(
