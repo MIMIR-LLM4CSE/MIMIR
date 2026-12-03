@@ -27,17 +27,49 @@ _RANGE_RE = re.compile(r"^(?P<path>.+?):(?P<start>\d+)(?:-(?P<end>\d+))?$")
 _WHOLE_FILE_CHAR_CAP = 20_000
 
 
+# What a template's ``{part}`` stands for: one path segment, not ending on the prose
+# punctuation a mention is often followed by.
+_SEGMENT = r"[^/{}\s]*[A-Za-z0-9_\-]"
+
+
+def template_match(uri: str, registry: dict[str, dict[str, Any]]) -> str | None:
+    """The registered template *uri* is an instance of (``run://{proxy}/{run_id}`` for
+    ``run://bench/r7``), or None. Each ``{part}`` stands for one path segment."""
+    for template, info in registry.items():
+        if not info.get("template"):
+            continue
+        pattern = "^" + re.sub(r"\\\{[^}]+\\\}", lambda _m: _SEGMENT, re.escape(template)) + "$"
+        if re.match(pattern, uri):
+            return template
+    return None
+
+
+def _instance(candidate: str, registry: dict[str, dict[str, Any]]) -> str | None:
+    """*candidate* as an instance of a registered template, written in full or short
+    (``run:bench/r7`` for ``run://bench/r7``); its entry is added to *registry*."""
+    for uri in (candidate, re.sub(r"^([a-z][a-z0-9+.-]*):(?!//)", r"\1://", candidate)):
+        template = template_match(uri, registry)
+        if template is not None:
+            registry[uri] = {"name": uri, "session": registry[template]["session"],
+                             "description": registry[template].get("description", "")}
+            return uri
+    return None
+
+
 def _resolve_token(token: str, registry: dict[str, dict[str, Any]]) -> str | None:
     """Resolve a mention token to a registered resource URI, or None.
 
-    Matches an exact URI first, then falls back to a case-insensitive resource-name
-    match. Trailing punctuation (``.``, ``,`` …) commonly follows a mention in prose,
-    so it is stripped progressively before giving up.
+    Matches an exact URI first, then an instance of a resource template, then falls back
+    to a case-insensitive resource-name match. Trailing punctuation (``.``, ``,`` …)
+    commonly follows a mention in prose, so it is stripped progressively before giving up.
     """
     candidate = token
     while candidate:
-        if candidate in registry:
+        if candidate in registry and not registry[candidate].get("template"):
             return candidate
+        instance = _instance(candidate, registry)
+        if instance is not None:
+            return instance
         lowered = candidate.lower()
         for uri, info in registry.items():
             if str(info.get("name", "")).lower() == lowered:
@@ -70,9 +102,11 @@ def parse_resource_mentions(
             seen.add(uri)
             uris.append(uri)
         # Preserve any trailing punctuation the token-resolver peeled off.
-        trailing = token[len(uri):] if token.startswith(uri) else ""
+        short = re.sub(r"^([a-z][a-z0-9+.-]*)://", r"\1:", uri)
+        trailing = (token[len(uri):] if token.startswith(uri)
+                    else token[len(short):] if token.startswith(short) else "")
         matched_name = registry[uri].get("name", "")
-        if not trailing and not token.startswith(uri):
+        if not trailing and not token.startswith(uri) and not token.startswith(short):
             # name-shorthand match: recover trailing punctuation after the name
             trailing = token[len(str(matched_name)):]
         return trailing

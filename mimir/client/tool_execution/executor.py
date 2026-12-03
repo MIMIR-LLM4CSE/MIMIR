@@ -484,7 +484,10 @@ async def execute_tool_call(
         result = await agent.sessions[owner].call_tool(
             tool_name, arguments, progress_callback=_make_subagent_progress_cb(call_id),
             meta=call_meta)
-    normalized = normalize_tool_content(result)
+    pictures: list[dict] = []
+    normalized = normalize_tool_content(result, pictures)
+    if pictures and execution_context is not None and call_id:
+        execution_context.bookkeeping.held_images[call_id] = pictures
 
     if written_target and checkpoints is not None:
         checkpoints.note_written(written_target)

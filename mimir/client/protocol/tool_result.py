@@ -52,11 +52,30 @@ def _render_payload(payload: Any) -> str:
     return rendered
 
 
-def normalize_tool_content(result: Any) -> str:
-    """Convert an MCP tool result into a text payload for Ollama."""
+# How the note in place of an image begins; dispatch says whether it was shown.
+PICTURE_NOTE = "an image the tool returned"
+
+# The largest image a result may carry to the model; past it the note says it was left out.
+IMAGE_MAX_BYTES = 4_000_000
+
+
+def normalize_tool_content(result: Any, images: list[dict] | None = None) -> str:
+    """Convert an MCP tool result into the text the model reads.
+
+    An image block leaves a note in its place, never its base64; given *images*, the
+    image itself is added there (``{media_type, data}``) for a backend that shows it.
+    """
     parts: list[str] = []
     for block in result.content:
-        if hasattr(block, "text"):
+        if getattr(block, "type", "") == "image" and isinstance(getattr(block, "data", None), str):
+            size = len(block.data) * 3 // 4
+            kind = getattr(block, "mimeType", "") or "image"
+            if images is not None and size <= IMAGE_MAX_BYTES:
+                images.append({"media_type": kind, "data": block.data})
+                parts.append(f"[{PICTURE_NOTE} ({kind}, {size // 1024} kB)]")
+            else:
+                parts.append(f"[an image ({kind}, {size // 1024} kB) the tool returned, not shown]")
+        elif hasattr(block, "text"):
             text = block.text
             try:
                 parts.append(_render_payload(json.loads(text)))

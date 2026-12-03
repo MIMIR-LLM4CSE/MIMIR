@@ -354,6 +354,7 @@ def _extract_reasoning(obj: Any) -> str | None:
 def _prepare_messages_for_openai(messages: list[dict]) -> list[dict]:
     """Internal history in the strict OpenAI chat schema, pairing repaired (``reconcile_tool_pairs``)."""
     prepared: list[dict] = []
+    pending: list[dict] = []
 
     for msg in messages:
         if not isinstance(msg, dict):
@@ -403,9 +404,27 @@ def _prepare_messages_for_openai(messages: list[dict]) -> list[dict]:
             except (TypeError, ValueError):
                 m["content"] = str(m.get("content", ""))
 
+        # A tool message carries no image in this schema: the images its result returned
+        # follow the run of results, as a user message of image parts.
+        images = m.pop("images", None)
+        if role != "tool" and pending:
+            prepared.append(_images_message(pending))
+            pending = []
         prepared.append(m)
+        if images:
+            pending.extend(images)
 
+    if pending:
+        prepared.append(_images_message(pending))
     return merge_consecutive_user_messages(reconcile_tool_pairs(prepared))
+
+
+def _images_message(images: list[dict]) -> dict:
+    """A user message showing *images* (``{media_type, data}``) as ``image_url`` parts."""
+    return {"role": "user", "content": [
+        {"type": "text", "text": "The images the tool results above returned:"},
+        *({"type": "image_url", "image_url": {"url": f"data:{i['media_type']};base64,{i['data']}"}}
+          for i in images)]}
 
 
 

@@ -566,4 +566,20 @@ async def register_resources(*, agent: ConnectorAgent, name: str, session: Any) 
             "session": name,
         }
         n_resources += 1
+    # Templates name a family of resources (``run://{proxy}/{run_id}``): a mention of one
+    # of its instances is read from this server.
+    try:
+        templates = (await session.list_resource_templates()).resourceTemplates
+    except Exception:
+        logger.debug("register_resources: no resource templates from %s", name, exc_info=True)
+        templates = []
+    for template in templates:
+        agent.resources[str(template.uriTemplate)] = {
+            "name": template.name or str(template.uriTemplate),
+            "description": template.description or "",
+            "mimeType": getattr(template, "mimeType", None),
+            "session": name,
+            "template": True,
+        }
+        n_resources += 1
     return n_resources

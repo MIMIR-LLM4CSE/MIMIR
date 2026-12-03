@@ -12,6 +12,10 @@ from .tool_result import json_error_payload
 # also count local bookkeeping a backend never sees, so the wire form is spelled
 # out rather than inferred — an extra key added here later must be one the
 # provider receives.
+# What one image costs a request, roughly, in tokens: what a provider charges a picture
+# of a screen's size, whatever its base64 weighs.
+IMAGE_TOKEN_ESTIMATE = 1600
+
 _WIRE_KEYS = ("role", "content", "name", "tool_call_id", "tool_calls", "thinking",
               "reasoning")
 
@@ -27,6 +31,9 @@ def message_wire_form(message: dict) -> str:
     # ones would reintroduce the same under-count one level down — ~16 characters
     # per assistant turn, and an assistant turn is every other message.
     payload = {k: message[k] for k in _WIRE_KEYS if k in message}
+    if message.get("images"):
+        # Measured as a provider charges an image, not as its base64.
+        payload["images"] = "x" * (IMAGE_TOKEN_ESTIMATE * 4 * len(message["images"]))
     if not payload:
         return ""
     try:
@@ -136,14 +143,24 @@ def merge_consecutive_user_messages(prepared: list[dict]) -> list[dict]:
             out
             and m.get("role") == "user"
             and out[-1].get("role") == "user"
-            and isinstance(m.get("content"), str)
-            and isinstance(out[-1].get("content"), str)
+            and isinstance(m.get("content"), (str, list))
+            and isinstance(out[-1].get("content"), (str, list))
             and not m.get("tool_calls")
             and not out[-1].get("tool_calls")
         ):
-            if m["content"] != out[-1]["content"]:
-                out[-1] = {**out[-1], "content": out[-1]["content"] + "\n\n" + m["content"]}
+            before, after = out[-1]["content"], m["content"]
+            if isinstance(before, str) and isinstance(after, str):
+                if after != before:
+                    out[-1] = {**out[-1], "content": before + "\n\n" + after}
+            elif after != before:
+                # Content in parts (text and images) joins part by part.
+                out[-1] = {**out[-1], "content": _parts(before) + _parts(after)}
             # identical duplicate → drop entirely
             continue
         out.append(m)
     return out
+
+
+def _parts(content: str | list) -> list:
+    """*content* as a list of parts: a string is one text part."""
+    return list(content) if isinstance(content, list) else [{"type": "text", "text": content}]

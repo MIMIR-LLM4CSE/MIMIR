@@ -336,7 +336,7 @@ concern, plus two fields read across all of them (`workflow_state`, `action_op_c
 | `denials` (`Denials`) | refused calls and the escalation log |
 | `plan` (`PlanState`) | the checklist and its file |
 | `nudges` (`NudgeState`) | fire counts, transient reminders, one-shot correctives |
-| `bookkeeping` (`Bookkeeping`) | the loop's own state: message↔file map, pins, skills, mode, workspace root, dispatch guards |
+| `bookkeeping` (`Bookkeeping`) | the loop's own state: message↔file map, pins, skills, mode, workspace root, dispatch guards, images held for a result |
 
 Each field declares its default, its types and its `traits`; `leaf_fields()` walks them
 all, `ctx.get(name)` and `ctx.home(name)` reach a field by name, and `ctx.take(name)` reads
@@ -404,7 +404,7 @@ missing content).
 | `denials` | `observations.evidence` (`record_denial`, which the agent's approvals call; the clearing), `dispatch.inject` (`handback_told`) | the denial ladder, the completion report |
 | `plan` | `observations.plan`, `query_engine.turn`, `plan_loop`, `dispatch.inject` | the commitments check, the checklist reminders |
 | `nudges` | `nudges.cascade`, `nudges.reminders`, `observations`, `verification.ladder` (resets), `dispatch.inject`, `agent_loop` | the per-category caps, the injections |
-| `bookkeeping` | `query_engine.dispatch`, `turn`, `loop_base` | the history budget, the dispatch guards |
+| `bookkeeping` | `query_engine.dispatch`, `turn`, `loop_base`; `tool_execution.executor` (a result's images, until the dispatch takes them) | the history budget, the dispatch guards |
 | `workflow_state` | `guardrails.workflow.set_workflow_state` | every state gate |
 | `action_op_count` | `observations.shell`, `observations.runs` | the todo nudge |
 
@@ -468,6 +468,17 @@ properties for the rest. `ExecutionContext` satisfies it as it is. A function th
 reads takes it, and mypy refuses a write through it; `test_architecture` holds each view
 to its record's fields.
 
+### Images a tool returns
+
+`normalize_tool_content` leaves a note where an image block was, never its base64, and hands
+the image (`{media_type, data}`, at most `IMAGE_MAX_BYTES`) to the executor, which holds it by
+call id (`Bookkeeping.held_images`). The dispatch puts it on the tool message (`images`) when
+the model is shown images — Claude always, a model served elsewhere with
+`MIMIR_SEES_IMAGES=1` — and else says in the note that it was not shown. The Anthropic
+backend sends it inside the `tool_result`, the OpenAI-compatible one as `image_url` parts of
+the user turn after the results, Ollama as its own `images` field; a window counts an image
+at `IMAGE_TOKEN_ESTIMATE` tokens.
+
 ### `resource_context.py`
 
 User-attached context via `@`-mention — **context, not model-invokable tools**. Both
@@ -475,7 +486,10 @@ frontends call `augment_query_with_resources` to expand a raw message into an ef
 query with the referenced content prepended.
 
 - Two attach kinds: **MCP resources** (read-only, URI-addressed data a server exposes —
-  `@memory://all`, or the `@memory` shorthand; the registry is populated at connect time)
+  `@memory://all`, or the `@memory` shorthand; the registry is populated at connect time,
+  resource templates included: `@run://bench/r7`, or `@run:bench/r7`, is an instance of
+  the proxy's `run://{proxy}/{run_id}` and is read from it, `template_match` reading each
+  `{part}` as one path segment)
   and **workspace files** (`@src/foo.py`, or a slice `@src/foo.py:10-20`, read locally — no
   server needed).
 - A mention is `@` plus a run of non-whitespace, resolved against the registry then the

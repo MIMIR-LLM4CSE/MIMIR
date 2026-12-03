@@ -264,6 +264,8 @@ class Bookkeeping:
     # results the history budget may not evict while anything else is reducible;
     # carried, since the pinned message is replayed into the next query
     pinned_call_ids: set[str] = _spec(set, (set,), CARRY)
+    # tool_call_id -> the images its result carried, until dispatch attaches them
+    held_images: dict[str, list] = _spec(dict, (dict,))
     # skill -> tool_call_id of its pinned instructions, moved on a reload
     skills_loaded: dict[str, str] = _spec(dict, (dict,), CARRY)
     # the /<skill> blocks folded into the system message, put back on every rebuild
@@ -342,7 +344,8 @@ WRITERS: dict[str, frozenset[str]] = {
     "plan":           frozenset({"guardrails/observations", "query_engine"}),
     "nudges":         frozenset({"guardrails/nudges", "guardrails/observations",
                                  "guardrails/verification", "query_engine"}),
-    "bookkeeping":    frozenset({"query_engine"}),
+    # tool_execution holds a result's images (held_images) until the dispatch takes them.
+    "bookkeeping":    frozenset({"query_engine", "tool_execution"}),
     "workflow_state": frozenset({"guardrails/workflow"}),
     "action_op_count": frozenset({"guardrails/observations"}),
 }

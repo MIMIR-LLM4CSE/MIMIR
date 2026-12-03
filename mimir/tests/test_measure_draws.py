@@ -255,3 +255,53 @@ class RunsListTests(_RatchetFixture):
         self.assertEqual(said["best_run_id"], "20240101T000000Z")
         self.assertIn("20240101T000000Z", listed)
         self.assertEqual(said["omitted"], 25 - eval_observe.RUNS_SHOWN - 1)
+
+
+class ResourceTemplateTests(_RatchetFixture):
+    """A session and a run can be attached with @, through the proxy's resource templates."""
+
+    def test_a_mention_of_a_run_reads_it_from_the_server_that_declares_runs(self) -> None:
+        import asyncio
+        import types
+        from mimir.client.context.resource_context import augment_query_with_resources
+        from mimir.servers.proxy._ops import eval_observe
+        self._init()
+        self._write_source("a")
+        self._complete_run("20240101T000000Z", all_passed=True, time_s=4.0)
+        self._results()
+        read: list[str] = []
+
+        async def read_resource(uri: str) -> str:
+            read.append(uri)
+            proxy, run_id = uri[len("run://"):].split("/")
+            return json.dumps(eval_observe.run_summary(proxy, run_id))
+
+        agent = types.SimpleNamespace(
+            resources={"run://{proxy}/{run_id}": {"name": "optimisation run",
+                                                  "session": "proxy", "template": True}},
+            read_resource=read_resource)
+        text, labels = asyncio.run(augment_query_with_resources(
+            agent, "why is @run:tiny/20240101T000000Z slow?"))
+        self.assertEqual(labels, ["run://tiny/20240101T000000Z"])
+        self.assertIn('"verdict": "accept"', text)
+        self.assertTrue(text.endswith("why is slow?"))
+        self.assertEqual(eval_observe.session_summary("tiny")["best"]["run_id"], "20240101T000000Z")
+
+    def test_a_server_s_templates_are_registered_beside_its_resources(self) -> None:
+        import asyncio
+        import types
+        from mimir.client.integration import server_manager
+
+        class Session:
+            async def list_resources(self):
+                return types.SimpleNamespace(resources=[])
+
+            async def list_resource_templates(self):
+                return types.SimpleNamespace(resourceTemplates=[types.SimpleNamespace(
+                    uriTemplate="run://{proxy}/{run_id}", name="optimisation run",
+                    description="", mimeType=None)])
+
+        agent = types.SimpleNamespace(resources={})
+        n = asyncio.run(server_manager.register_resources(agent=agent, name="proxy", session=Session()))
+        self.assertEqual(n, 1)
+        self.assertTrue(agent.resources["run://{proxy}/{run_id}"]["template"])

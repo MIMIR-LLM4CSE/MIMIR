@@ -76,11 +76,8 @@ class OllamaBackend(LLMBackend):
 
         # History keeps an assistant step's reasoning under `reasoning`; Ollama's
         # message schema names the same thing `thinking`.
-        messages = [
-            {**{k: v for k, v in m.items() if k != "reasoning"}, "thinking": m["reasoning"]}
-            if m.get("reasoning") else m
-            for m in messages
-        ]
+        # A result's images are Ollama's own `images` field, base64 alone.
+        messages = [_for_ollama(m) for m in messages]
 
         if ollama is None:
             raise RuntimeError("LLM_BACKEND=ollama needs the 'ollama' package installed")
@@ -107,3 +104,13 @@ class OllamaBackend(LLMBackend):
             for key in ("role", "name"):
                 if key in msg:
                     turn.fields[key] = msg[key]
+
+
+def _for_ollama(m: dict) -> dict:
+    """*m* in Ollama's schema: ``reasoning`` as ``thinking``, images as bare base64."""
+    out = {k: v for k, v in m.items() if k not in ("reasoning", "images")}
+    if m.get("reasoning"):
+        out["thinking"] = m["reasoning"]
+    if m.get("images"):
+        out["images"] = [i["data"] for i in m["images"]]
+    return out

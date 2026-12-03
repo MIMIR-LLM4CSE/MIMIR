@@ -670,3 +670,38 @@ def config_get(proxy_name: str = "") -> dict:
                              "proxy_eval(op='init', ...)"))
     return ok(with_next({"config": cfg},
                          "proxy_eval(op='configure', ...) to change it, or op='run' to use it."))
+
+
+# The ledger rows a session's summary carries, the newest.
+_SUMMARY_RUNS = 5
+
+
+def session_summary(name: str) -> dict:
+    """A session as an attachment reads it: what it optimises, its baseline, its best and
+    its latest runs."""
+    cfg = load_opt_config(name)
+    if not cfg:
+        return {"error": f"no optimisation session named {name}"}
+    from .._lib import spec as spec_lib
+    rows = read_ledger(cfg.get("proxy_name", name))
+    keep = ("run_id", "axis", "verdict", "primary_value", "p_value", "near_miss", "regressed")
+    return {
+        "proxy": cfg.get("proxy_name", name), "spec": spec_lib.of(cfg),
+        "optimize_paths": cfg.get("optimize_paths"), "baseline_run_id": cfg.get("baseline_run_id"),
+        "best": load_best(cfg.get("proxy_name", name)), "runs": len(rows),
+        "latest": [{k: r[k] for k in keep if r.get(k) is not None} for r in rows[-_SUMMARY_RUNS:]],
+    }
+
+
+def run_summary(proxy: str, run_id: str) -> dict:
+    """One run as an attachment reads it: its ledger row and what each case measured."""
+    row = next((r for r in read_ledger(proxy) if r.get("run_id") == run_id), None)
+    metrics = read_json(os.path.join(opt_session_runs_dir(proxy), os.path.basename(run_id),
+                                     "metrics.json")) or {}
+    if row is None and not metrics:
+        return {"error": f"no run {run_id} in {proxy}"}
+    cases = [{"case_id": r.get("case_id"), "passed": r.get("passed"),
+              **{k: v for k, v in (r.get("metrics") or {}).items()
+                 if isinstance(v, (int, float, str)) and not isinstance(v, bool)}}
+             for r in metrics.get("results") or []]
+    return {"proxy": proxy, "run_id": run_id, **({"ledger": row} if row else {}), "cases": cases}

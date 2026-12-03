@@ -7,6 +7,7 @@ storage and the ratchet flow are in docs/SERVERS_DETAILED.md, "proxy".
 
 from __future__ import annotations
 
+import json
 import threading
 from typing import Annotated
 
@@ -1471,6 +1472,20 @@ def proxy_code_map_steps(proxy_name: str = "", combined: bool = False,
             conflicts to resolve, and whether two ran together in one tree).
     """
     return ok(code_map_tab.answer(proxy_name, combined, proxies))
+
+
+@mcp.resource("proxy://{name}", name="optimisation session",
+              description="An optimisation session: its spec, baseline, best and latest runs "
+                          "(attach with @proxy:<name>).")
+def _session_resource(name: str) -> str:
+    return json.dumps(eval_observe.session_summary(name), ensure_ascii=False, default=str)
+
+
+@mcp.resource("run://{proxy}/{run_id}", name="optimisation run",
+              description="One run of an optimisation session: its verdict, values, draws and "
+                          "cases (attach with @run:<proxy>/<run id>).")
+def _run_resource(proxy: str, run_id: str) -> str:
+    return json.dumps(eval_observe.run_summary(proxy, run_id), ensure_ascii=False, default=str)
 
 
 # Each tool whose description is sent short, and its reference in full (proxy_get(op='help')).

@@ -16,6 +16,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **An image a tool returns is shown to the model.** Claude reads it in the tool result,
+  a model served elsewhere with `MIMIR_SEES_IMAGES=1`; the result's text keeps a note in
+  its place, never its base64, and an image is counted as a picture.
+- **`@run:<proxy>/<run id>` and `@proxy:<name>` attach a run or a session.** A server's
+  resource templates are read at connection, and a mention of one of their instances is
+  read from that server.
 - **The connect form lists the Claude models your key may use**, from the Models API
   (the key typed, else `ANTHROPIC_API_KEY`); the list in settings is the fallback, and
   its default now names the current models.
@@ -26,6 +32,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   near misses, then the newest.
 
 ### Fixed
+- **An image in a tool's result no longer fills the context with its base64.**
 - **An accepted run hangs under the best it beat** in the attempt graph, the code map
   and `axes_tried` (its independent axes were never found): each read the best after
   the run settled, which for an accepted run is itself.

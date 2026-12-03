@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 from typing import Any, Callable
 
 from ...config.limits import IDENTICAL_REPEAT_THRESHOLD, SOFT_REPEAT_THRESHOLD
@@ -32,6 +33,7 @@ from ...tools.display import (
 from .admission import Call, admit, is_write
 from .execution import run_call
 from .inject import post_dispatch_inject
+from ...protocol.tool_result import PICTURE_NOTE
 
 
 __all__ = ["ToolDispatcher", "dispatch_tool_calls", "post_dispatch_inject"]
@@ -160,11 +162,27 @@ class ToolDispatcher:
                 tool_msg_files[call.call_id] = []
             _pin_loaded_skill(self.agent, call.name, call.args, call.call_id, result, self.ec)
             _pin_checklist(self.agent, call.name, call.call_id, result, self.ec)
-            self.messages.append({"role": "tool", "tool_call_id": call.call_id, "content": result})
+            self.messages.append(_with_images(
+                {"role": "tool", "tool_call_id": call.call_id, "content": result},
+                self.ec.bookkeeping.held_images.pop(call.call_id, None), self.agent))
         for call_id, why in admission.skipped:
             tool_msg_files[call_id] = []
             self.messages.append({"role": "tool", "tool_call_id": call_id,
                                   "content": json.dumps({"status": "skipped", "note": why})})
+
+
+def _with_images(message: dict, images: list | None, agent: DispatchAgent) -> dict:
+    """*message* with the images its result carried, when the model is shown images.
+
+    Claude is; a model served elsewhere only when ``MIMIR_SEES_IMAGES=1`` says it reads
+    them. Otherwise the result's note says the image was not shown.
+    """
+    if not images:
+        return message
+    if agent.backend == "anthropic" or os.environ.get("MIMIR_SEES_IMAGES") == "1":
+        return {**message, "images": images}
+    return {**message, "content": str(message.get("content", "")).replace(
+        f"[{PICTURE_NOTE}", f"[{PICTURE_NOTE}, not shown: this model is not given images")}
 
 
 async def dispatch_tool_calls(tool_calls: list, agent: DispatchAgent, messages: list[dict],

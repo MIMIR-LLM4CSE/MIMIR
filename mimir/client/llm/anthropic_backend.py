@@ -229,10 +229,16 @@ class AnthropicBackend(LLMBackend):
                         content = json.dumps(content)
                     except (TypeError, ValueError):
                         content = str(content)
+                images = msg.get("images") or []
                 pending_tool_results.append({
                     "type": "tool_result",
                     "tool_use_id": msg.get("tool_call_id") or "",
-                    "content": content or "",
+                    # The images the result returned are shown with it.
+                    "content": [{"type": "text", "text": content or ""},
+                                *({"type": "image", "source": {"type": "base64",
+                                                               "media_type": i["media_type"],
+                                                               "data": i["data"]}}
+                                  for i in images)] if images else (content or ""),
                 })
                 continue
 
