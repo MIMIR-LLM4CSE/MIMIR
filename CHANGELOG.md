@@ -16,6 +16,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **The baseline says what an edit will cost to build.** When the build is long, the
+  dependencies the build tools wrote (ninja's log, make-format `.d` files, CMake's
+  `depend.make`) say which files an edit of a file optimised compiles again, and a header
+  everything includes is named before the first variant pays for it (`build_note`).
 - **`proxy_manage(op='fork', name, axis)`** sets an optimisation session up again in a
   sub-agent's copy of the repository, as `<session>-<axis>`: its registration with the
   paths moved to the copy, its suite, references and spec. The copy's brief tells a

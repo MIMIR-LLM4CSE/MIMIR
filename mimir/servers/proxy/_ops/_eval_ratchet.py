@@ -30,6 +30,7 @@ from .._lib.ratchet import (
 )
 from ....shared.atomic import write_json
 from .._lib import metric_catalog, spec as spec_lib
+from .._lib.build_trace import rebuild_note
 from .._lib.profiling import peaks
 from .._lib.requests import is_refactor
 from .._lib.store import (file_lock, load_opt_config, load_ref_metrics, load_registry, load_suite,
@@ -264,6 +265,13 @@ def _ratchet_settle_locked(
                       else _timing_warning(verdict, primary_metric, best, wall_value, measured))
     clock_warning = _clock_warning(final_metrics)
     build_warning = _build_warning(final_metrics)
+    build_note = None
+    if is_baseline:
+        try:
+            build_note = rebuild_note(cfg.get("root") or "", list(cfg.get("optimize_paths") or []),
+                                      float(final_metrics.get("build_s") or 0.0))
+        except Exception:
+            build_note = None
     memory = {k: final_metrics[k] for k in MEMORY_KEYS if final_metrics.get(k) is not None}
     memory_warning = (None if covered & set(MEMORY_KEYS)
                       else _memory_warning(verdict, primary_metric, best, memory))
@@ -362,6 +370,7 @@ def _ratchet_settle_locked(
         **({"memory_warning": memory_warning} if memory_warning else {}),
         **({"clock_warning": clock_warning} if clock_warning else {}),
         **({"build_warning": build_warning} if build_warning else {}),
+        **({"build_note": build_note} if build_note else {}),
     })
 
     outcome = {

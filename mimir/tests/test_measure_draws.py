@@ -337,3 +337,25 @@ class ForkTests(_RatchetFixture):
         said = server_proxy.proxy_manage(op="fork", name="tiny", axis="x", confirm=True)
         self.assertEqual(said["status"], "error")
         self.assertIn("not a copy", said["error"])
+
+
+class BuildTraceTests(unittest.TestCase):
+    def test_an_edit_of_a_header_everything_includes_is_said(self) -> None:
+        import tempfile
+        from mimir.servers.proxy._lib import build_trace
+        root = tempfile.mkdtemp()
+        header = os.path.join(root, "src", "grid.h")
+        os.makedirs(os.path.join(root, "build", "obj"))
+        os.makedirs(os.path.dirname(header))
+        open(header, "w").close()
+        for i in range(8):
+            with open(os.path.join(root, "build", "obj", f"k{i}.d"), "w") as fh:
+                fh.write(f"obj/k{i}.o: ../src/k{i}.c \\\n ../src/grid.h\n../src/grid.h:\n")
+        # One target in CMake's form, its paths absolute.
+        with open(os.path.join(root, "build", "compiler_depend.make"), "w") as fh:
+            fh.write(f"main.o: {root}/src/main.c {header}\n")
+        rules = build_trace.rules_under(root)
+        self.assertEqual(len(build_trace.dependents(rules, header)), 9)
+        note = build_trace.rebuild_note(root, [header, os.path.join(root, "src", "k0.c")], 300.0)
+        self.assertIn("src/grid.h recompiles 9 files", note)
+        self.assertIsNone(build_trace.rebuild_note(root, [header], 10.0))
