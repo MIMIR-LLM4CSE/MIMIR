@@ -26,9 +26,11 @@ COPY_BRIEF = (
     "is yours alone, and nothing you do touches their files. When you finish, your "
     "changes are committed to your branch for you and this directory is later reclaimed "
     "— so leave the work in the files, and say in your answer what you changed and what "
-    "it measured. If this task involves a measurement proxy, register one of your own "
-    "pointing at THIS copy; the sealed reference and the benchmark suite are shared, so "
-    "do not seal them again."
+    "it measured. If this task works an axis of an optimisation session, fork it here "
+    "first — proxy_manage(op='fork', name=<the session>, axis=<your axis>, confirm=True) "
+    "sets its proxy up again for THIS copy, references and suite shared — then measure "
+    "the copy's start and work the axis. A proxy of a new kind you register yourself, "
+    "pointing at this copy, without sealing the shared references again."
 )
 
 # In place of COPY_BRIEF for a child that takes over another's copy: the copy does not
@@ -43,9 +45,8 @@ CONTINUE_BRIEF = (
     "copies at the same time and nothing you do touches their files. When you finish, "
     "your changes are committed to {branch} for you, so leave the work in the files and "
     "say in your answer what you changed and what it measured, its part included. If "
-    "this task involves a measurement proxy, register one of your own pointing at THIS "
-    "copy; the sealed reference and the benchmark suite are shared, so do not seal them "
-    "again.\n\nIts task was:\n{task}\n\nWhat it handed back:\n{answer}"
+    "it forked an optimisation session here (proxy_manage(op='fork')), that fork is "
+    "yours to go on with.\n\nIts task was:\n{task}\n\nWhat it handed back:\n{answer}"
 )
 
 # Added for a child that may submit to the cluster. Its jobs run from its copy, so it

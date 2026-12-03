@@ -305,3 +305,35 @@ class ResourceTemplateTests(_RatchetFixture):
         n = asyncio.run(server_manager.register_resources(agent=agent, name="proxy", session=Session()))
         self.assertEqual(n, 1)
         self.assertTrue(agent.resources["run://{proxy}/{run_id}"]["template"])
+
+
+class ForkTests(_RatchetFixture):
+    """An axis worked in a copy: the parent's session set up again there."""
+
+    def test_a_copy_gets_the_parent_s_session_on_its_own_files(self) -> None:
+        import shutil
+        import tempfile
+        from mimir.servers.proxy import server_proxy
+        self._init()
+        copy = tempfile.mkdtemp()
+        for name in ("harness.py", "optimized.py"):
+            shutil.copy(os.path.join(self.root, name), os.path.join(copy, name))
+        os.environ["MCP_FILES_ROOT"] = copy
+        said = server_proxy.proxy_manage(op="fork", name="tiny", axis="Loop tiling", confirm=True)
+        self.assertEqual(said.get("status"), "ok", said)
+        self.assertEqual(said["forked"], "tiny-loop-tiling")
+        cfg = store.load_opt_config("tiny-loop-tiling")
+        self.assertEqual(cfg["optimize_paths"], [os.path.join(copy, "optimized.py")])
+        self.assertEqual(cfg["proxy_source_path"], os.path.join(copy, "harness.py"))
+        self.assertEqual(cfg["fork"], {"parent": "tiny", "axis": "Loop tiling"})
+        self.assertEqual(cfg["primary_metric"], store.load_opt_config("tiny")["primary_metric"])
+        entry = store.load_registry()["tiny-loop-tiling"]
+        self.assertEqual(entry["forked_from"], "tiny")
+        self.assertNotIn(self.root + os.sep, json.dumps(entry))
+
+    def test_the_parent_s_own_tree_is_no_copy(self) -> None:
+        from mimir.servers.proxy import server_proxy
+        self._init()
+        said = server_proxy.proxy_manage(op="fork", name="tiny", axis="x", confirm=True)
+        self.assertEqual(said["status"], "error")
+        self.assertIn("not a copy", said["error"])

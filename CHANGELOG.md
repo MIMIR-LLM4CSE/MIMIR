@@ -15,6 +15,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **`proxy_manage(op='fork', name, axis)`** sets an optimisation session up again in a
+  sub-agent's copy of the repository, as `<session>-<axis>`: its registration with the
+  paths moved to the copy, its suite, references and spec. The copy's brief tells a
+  sub-agent working an axis to fork rather than register a proxy by hand.
+
 ## [1.25.0] — 2026-12-03
 
 ### Added

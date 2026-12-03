@@ -34,6 +34,7 @@ from ._lib.procs import validate_slurm_args, validate_slurm_comment, validate_sl
 from ...shared.cluster.script import validate_target
 from ._ops import (
     efficiency,
+    fork as fork_ops,
     eval_observe,
     eval_profile,
     eval_runs,
@@ -295,7 +296,7 @@ def proxy_eval_status(
 # ── sensitive tools (confirm=True required) ───────────────────────────────────
 
 _MANAGE_OPS = ("register", "update", "unregister",
-               "suite_define", "suite_update", "suite_delete", "scaffold", "clean")
+               "suite_define", "suite_update", "suite_delete", "scaffold", "clean", "fork")
 
 
 
@@ -327,6 +328,13 @@ Operations (set ``op``; all require confirm=True):
                   generated harness is Python whatever the source language;
                   for a compiled project, write the harness by hand — it
                   only has to run the binary and print a metrics block.
+  fork         -> in a sub-agent's copy of the repository, set proxy `name`'s
+                  optimisation session up again for one axis, as
+                  <name>-<axis> (requires: name, axis): its registration with
+                  every path under the parent's tree moved to the copy, its
+                  suite and references (shared), its spec, margin, stall and
+                  repeat. Its baseline is the copy's start, measured by its
+                  first run; proxy_merge puts the axes back together.
 
 run_cmd_template placeholders: {executable}, {output_file}, {param_file},
 {extra_params}; other placeholders (e.g. {n}) come from param_overrides at
@@ -381,6 +389,7 @@ Parameters in detail:
     component_hint: For 'scaffold': function/subroutine/class name to target.
     harness_type: For 'scaffold': 'kernel' or 'subsystem'.
     output_path: For 'scaffold': output directory (defaults to the scaffolds cache).
+    axis: For 'fork': what the copy tries, in a few words (it names the fork).
     confirm: Must be True to apply any operation.
 """
 
@@ -405,6 +414,7 @@ def proxy_manage(
     component_hint: str = "",
     harness_type: str = "kernel",
     output_path: str = "",
+    axis: str = "",
     confirm: bool = False,
 ) -> dict:
     """Manage proxy registrations and benchmark suite definitions (sensitive).
@@ -425,6 +435,9 @@ def proxy_manage(
       scaffold     -> generate a PYTHON reference + test harness for a source component
                       (requires: proxy_path, component_hint); for a compiled project,
                       write the harness by hand: it runs the binary and prints metrics
+      fork         -> in a sub-agent's copy, set proxy `name`'s session up again for one
+                      axis, as <name>-<axis>: registration, suite, references and spec
+                      (requires: name, axis)
 
     Args:
         name: Proxy name ([A-Za-z0-9_-]) or suite name, depending on op.
@@ -448,6 +461,7 @@ def proxy_manage(
         component_hint: For 'scaffold': function/subroutine/class name to target.
         harness_type: For 'scaffold': 'kernel' or 'subsystem'.
         output_path: For 'scaffold': output directory (defaults to the scaffolds cache).
+        axis: For 'fork': what this copy tries, in a few words.
         confirm: Must be True to apply any operation.
     """
     if op not in _MANAGE_OPS:
@@ -479,6 +493,8 @@ def proxy_manage(
         return _missing_args(op, name=name) or registry.unregister(name)
     if op == "clean":
         return _missing_args(op, name=name) or registry.clean(name)
+    if op == "fork":
+        return _missing_args(op, name=name, axis=axis) or fork_ops.fork(name, axis)
     if op == "suite_define":
         return (_missing_args(op, name=name, cases=cases)
                 or suites.define(name, cases or [], description))
