@@ -16,7 +16,9 @@ from mcp.server.fastmcp import FastMCP
 from ...shared.atomic import write_text
 from ...shared.capabilities import tool_caps, MAIN_ONLY, PLAN_BLOCKED, RECOVERABLE
 from ...shared.responses import err, ok
+from ...shared.paths.extensions import workspace_root
 from ...shared.paths.state import global_state_dir, state_dir
+from ...shared import memory_refs
 from .text_tools import yaml_scalar, yaml_unquote
 from ...shared import embed as _embed
 from ...shared.clock import utc_minute
@@ -159,6 +161,8 @@ def _parse_frontmatter(content: str) -> dict:
         if key == "tags":
             val = val.strip("[]")
             fields["tags"] = [yaml_unquote(t) for t in val.split(",") if t.strip()]
+        elif key == "refs":
+            fields["refs"] = memory_refs.parse_refs(val)
         else:
             fields[key] = yaml_unquote(val)
     fields["text"] = body.strip()
@@ -168,12 +172,15 @@ def _parse_frontmatter(content: str) -> dict:
 def _serialize(entry: dict) -> str:
     tags = entry.get("tags", [])
     tags_line = "[" + ", ".join(yaml_scalar(t) for t in tags) + "]"
+    refs = entry.get("refs") or []
+    refs_line = f"refs: {memory_refs.format_refs(refs)}\n" if refs else ""
     return (
         "---\n"
         f"name: {yaml_scalar(entry['name'])}\n"
         f"description: {yaml_scalar(entry.get('description', ''))}\n"
         f"date: {yaml_scalar(entry.get('date', utc_minute()))}\n"
         f"tags: {tags_line}\n"
+        f"{refs_line}"
         "---\n\n"
         f"{entry.get('text', '').strip()}\n"
     )
@@ -200,6 +207,7 @@ def _load(store: _Store) -> list:
             "description": fields.get("description", ""),
             "date": fields.get("date", ""),
             "tags": fields.get("tags", []),
+            "refs": fields.get("refs", []),
             "text": fields.get("text", ""),
         })
     entries.sort(key=lambda e: (e.get("date", ""), e.get("name", "")))
@@ -224,6 +232,25 @@ def _write_index(store: _Store) -> None:
         date = (e.get("date") or "")[:10]
         lines.append(f"- [{desc}]({e['name']}.md) — {date}")
     write_text(store.index_file, "\n".join(lines) + "\n")
+
+
+def _refs_root(scope: str) -> str | None:
+    """Where a memory's relative paths resolve: the workspace, or nowhere for the global
+    memory, which every workspace reads — only its absolute paths are recorded."""
+    return workspace_root() if scope == WORKSPACE else None
+
+
+def _stamp(entry: dict) -> None:
+    """Record the files *entry*'s text names, as they stand now."""
+    entry["refs"] = memory_refs.stamp_refs(entry.get("text", ""), _refs_root(entry["scope"]))
+
+
+def _with_drift(entries: list) -> list:
+    """*entries*, each that records files carrying which are gone and which changed."""
+    for e in entries:
+        if e.get("refs"):
+            e["drift"] = memory_refs.drift(e["refs"], _refs_root(e["scope"]))
+    return entries
 
 
 def _word_set(text: str) -> set[str]:
@@ -391,6 +418,10 @@ def memory_add(text: str, scope: str = "", description: str | None = None, tags:
     instead of adding one. Keep entries concise (under 2000 characters) — store key
     facts, file paths, and decisions, not raw conversation text.
 
+    The files the text names are recorded as they stand now, so a later read can say
+    which are gone or changed (a workspace memory resolves relative paths against the
+    workspace; a global one records only absolute paths).
+
     Returns {"status": "ok", "name": <slug>, "scope": <scope>, "path": <file>,
     "stored": <text>} — say which memory you wrote to when you report back, since the
     two have different reach. A text that nearly repeats a stored memory is refused
@@ -462,6 +493,7 @@ def memory_add(text: str, scope: str = "", description: str | None = None, tags:
         "tags":        tags or [],
         "text":        text,
     }
+    _stamp(entry)
 
     path = os.path.join(store.dir, f"{name}.md")
     write_text(path, _serialize(entry))
@@ -494,7 +526,8 @@ def memory_search(query: str, tag: str | None = None, limit: int = 5, scope: str
 
     Returns {"status": "ok", "results": [<matching memories>], "count": <n>}.
     Each result carries its "scope" and a "score" (semantic similarity, or None for
-    substring matches). If no results, "count" will be 0 — try a shorter query or
+    substring matches); one that records the files it names carries "drift":
+    {"missing": [...], "changed": [...]} — check those before acting on it. If no results, "count" will be 0 — try a shorter query or
     memory_list_all().
 
     Args:
@@ -526,7 +559,7 @@ def memory_search(query: str, tag: str | None = None, limit: int = 5, scope: str
             for m in candidates
             if q in m["text"].lower() or q in m.get("description", "").lower()
         ][:limit]
-    return ok({"results": results, "count": len(results)})
+    return ok({"results": _with_drift(results), "count": len(results)})
 
 
 @mcp.tool(**tool_caps(kind="memory"))
@@ -534,7 +567,8 @@ def memory_list_all(scope: str = "all") -> dict:
     """Return every stored memory with its name, scope, description, date, tags, and text.
 
     Use this to get full context before deciding what to recall or delete.
-    Returns {"status": "ok", "memory": [<all memories>], "count": <n>}.
+    Returns {"status": "ok", "memory": [<all memories>], "count": <n>}; a memory that
+    records the files it names carries "drift": {"missing": [...], "changed": [...]}.
 
     Args:
         scope: "all" (default) lists both this workspace's memory and the global one;
@@ -547,7 +581,7 @@ def memory_list_all(scope: str = "all") -> dict:
         scopes = (scope,)
     else:
         return _bad_scope(scope, allow_all=True)
-    memory = _load_scopes(scopes)
+    memory = _with_drift(_load_scopes(scopes))
     return ok({"memory": memory, "count": len(memory)})
 
 
@@ -566,8 +600,9 @@ def memory_update(
     """Edit an existing memory in place, keyed by its slug name.
 
     Only the provided fields are changed; omitted fields are preserved. The slug
-    (filename) stays stable so the index link remains valid, and the date is
-    refreshed to now. Call memory_list_all() to see available names and their scopes.
+    (filename) stays stable so the index link remains valid, and the date and the
+    files the text names are recorded afresh — so an update with no field changed
+    marks a memory checked against the files as they stand now. Call memory_list_all() to see available names and their scopes.
 
     Returns {"status": "ok", "name": <slug>, "scope": <scope>, "path": <file>,
     "updated": <memory>} or an error.
@@ -603,6 +638,7 @@ def memory_update(
     if tags is not None:
         entry["tags"] = tags
     entry["date"] = utc_minute()
+    _stamp(entry)
 
     store = _store(entry["scope"])
     path = os.path.join(store.dir, f"{name}.md")

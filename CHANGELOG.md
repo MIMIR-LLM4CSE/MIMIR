@@ -15,6 +15,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **A memory says when the files it names are gone or changed.** A memory records the
+  files its text names, with their digest; `memory_search` and `memory_list_all` give
+  each its `drift` (missing, changed), and the memory index in the prompt marks a memory
+  whose file is gone. `memory_update` records the files afresh.
+
+### Fixed
+- Two prompt bullets (Discovery's last, Thinking's last) ran on the line before them.
+
 ## [1.27.0] — 2026-12-03
 
 ### Added

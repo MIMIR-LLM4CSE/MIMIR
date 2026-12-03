@@ -288,6 +288,16 @@ declare `MAIN_ONLY`: the store is shared by every session of the workspace, and 
 worth keeping is decided in front of the user. `memory_search` and `memory_list_all` stay
 grantable.
 
+**The files a memory names.** A write records each path its text names that exists then,
+with a digest of its content (`refs: [src/solver.py@1a2b3c4d5e, …]` in the frontmatter,
+at most ten; `shared/memory_refs.py`). A workspace memory resolves relative paths
+against the workspace; a global one, read by every workspace, records absolute paths
+only. `memory_search` and `memory_list_all` give each such memory a `drift`
+(`{"missing": […], "changed": […]}`), and the prompt's index marks a memory whose file is
+gone — only gone, since a changed file is ordinary and marking it would rewrite the prompt
+at every edit. `memory_update` records the files afresh, so an update with nothing changed
+says the memory was checked against them. A memory with no `refs` reads as before.
+
 **Semantic search**: `memory_search` ranks memories by embedding similarity to the
 query (so reworded, synonymous, or other-language queries still match), falling back to
 case-insensitive substring matching when no embedding backend is reachable. It spans both
@@ -307,10 +317,10 @@ Tools (`scope` is `"workspace"` or `"global"`; `"all"` where both can be read at
 - `memory_add(text, scope, …)` — store a fact as its own `.md` file (auto-slug, dedup).
   `scope` is **required**; the result carries the scope and path it wrote to
 - `memory_search(query, …, scope="all")` — semantic top-k retrieval (`limit`, `tag`
-  filters; per-result `score` and `scope`), with substring fallback
+  filters; per-result `score`, `scope` and `drift`), with substring fallback
 - `memory_update(name, …, scope=None)` — edit a memory in place by slug (re-embeds on
-  change). Omit `scope` to resolve the name in whichever store holds it
-- `memory_list_all(scope="all")`
+  change, records its files afresh). Omit `scope` to resolve the name in whichever store holds it
+- `memory_list_all(scope="all")` — every memory, with its `drift` when it records files
 - `memory_delete(name, scope=None)` — remove one memory by slug
 - `memory_clear(scope="workspace")` — wipe one scope (irreversible). No `"all"`: clearing
   both is two deliberate decisions, since a global wipe reaches every workspace

@@ -265,7 +265,7 @@ class Bookkeeping:
     # carried, since the pinned message is replayed into the next query
     pinned_call_ids: set[str] = _spec(set, (set,), CARRY)
     # tool_call_id -> the images its result carried, until dispatch attaches them
-    held_images: dict[str, list] = _spec(dict, (dict,))
+    held_images: dict[str, list[dict[str, str]]] = _spec(dict, (dict,))
     # skill -> tool_call_id of its pinned instructions, moved on a reload
     skills_loaded: dict[str, str] = _spec(dict, (dict,), CARRY)
     # the /<skill> blocks folded into the system message, put back on every rebuild

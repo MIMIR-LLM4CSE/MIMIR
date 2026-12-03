@@ -2143,6 +2143,30 @@ class ClientHelperTests(unittest.TestCase):
         finally:
             import os; os.unlink(tmp_path)
 
+    def test_a_memory_whose_file_is_gone_is_marked_in_the_index(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as mem_dir:
+            kept, gone = Path(root, "kept.py"), Path(root, "gone.py")
+            kept.write_text("x = 1\n")
+            gone.write_text("y = 1\n")
+            from mimir.shared import memory_refs
+            for slug, path in (("kept-note", "kept.py"), ("gone-note", "gone.py")):
+                refs = memory_refs.stamp_refs(path, root)
+                Path(mem_dir, f"{slug}.md").write_text(
+                    f"---\nname: {slug}\nrefs: {memory_refs.format_refs(refs)}\n---\n\n{path}\n")
+            index = Path(mem_dir, "MEMORY.md")
+            index.write_text("# Memory Index\n\n- [kept note](kept-note.md) — 2026-12-01\n"
+                             "- [gone note](gone-note.md) — 2026-12-01\n")
+            kept.write_text("x = 2\n")  # changed: not marked
+            gone.unlink()
+            content = context_builder_module.build_system_content(
+                active_mode="agent", tool_owner={}, sensitive_tools=set(),
+                memory_context_file=str(index), workspace_root=root)
+        lines = {ln.split("]", 1)[1].split("(")[0].strip(): ln
+                 for ln in content.splitlines() if ln.startswith("[2026-12-01]")}
+        self.assertIn("names files no longer present: gone.py", lines["gone note"])
+        self.assertNotIn("no longer present", lines["kept note"])
+
     def test_build_system_content_falls_back_when_no_memories(self) -> None:
         import tempfile
         with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:

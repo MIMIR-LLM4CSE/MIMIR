@@ -7,6 +7,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from mimir.tests.support.memory import load_memory_server, point_stores
 
@@ -285,6 +286,68 @@ class MemoryScopedEmbeddingTests(unittest.TestCase):
             self.assertEqual(set(json.load(f)), {"python-version"})
         with open(self.mem.GLOBAL_EMBEDDINGS_FILE, encoding="utf-8") as f:
             self.assertEqual(set(json.load(f)), {"user-writes-french"})
+
+
+class MemoryRefsTests(_MemoryTestCase):
+    """A memory records the files it names; a read says which are gone or changed."""
+
+    def setUp(self):
+        super().setUp()
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = root.name
+        os.makedirs(os.path.join(self.root, "src"))
+        self.solver = os.path.join(self.root, "src", "solver.py")
+        with open(self.solver, "w", encoding="utf-8") as f:
+            f.write("def solve(): pass\n")
+        env = mock.patch.dict(os.environ, {"MCP_FILES_ROOT": self.root})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def _entry(self, name):
+        return next(m for m in self.mem.memory_list_all()["memory"] if m["name"] == name)
+
+    def test_the_files_a_memory_names_are_recorded_with_their_digest(self):
+        res = self.mem.memory_add("The solver lives in `src/solver.py:1`; see also nowhere.py",
+                                  scope="workspace", description="solver location")
+        entry = self._entry(res["name"])
+        self.assertEqual(len(entry["refs"]), 1)
+        self.assertTrue(entry["refs"][0].startswith("src/solver.py@"))
+        self.assertEqual(entry["drift"], {"missing": [], "changed": []})
+
+    def test_a_read_says_which_files_changed_and_which_are_gone(self):
+        name = self.mem.memory_add("The solver lives in src/solver.py",
+                                   scope="workspace", description="solver location")["name"]
+        with open(self.solver, "a", encoding="utf-8") as f:
+            f.write("# tuned\n")
+        self.assertEqual(self._entry(name)["drift"]["changed"], ["src/solver.py"])
+        os.remove(self.solver)
+        found = self.mem.memory_search("solver")["results"][0]
+        self.assertEqual(found["drift"], {"missing": ["src/solver.py"], "changed": []})
+
+    def test_an_update_records_the_files_afresh(self):
+        name = self.mem.memory_add("The solver lives in src/solver.py",
+                                   scope="workspace", description="solver location")["name"]
+        with open(self.solver, "a", encoding="utf-8") as f:
+            f.write("# tuned\n")
+        self.mem.memory_update(name)
+        self.assertEqual(self._entry(name)["drift"], {"missing": [], "changed": []})
+
+    def test_a_global_memory_records_only_absolute_paths(self):
+        name = self.mem.memory_add(f"Shared notes in {self.solver} and src/solver.py",
+                                   scope="global", description="shared notes")["name"]
+        refs = self._entry(name)["refs"]
+        self.assertEqual(len(refs), 1)
+        self.assertTrue(refs[0].startswith(os.path.realpath(self.solver) + "@"))
+
+    def test_a_memory_naming_no_file_records_none(self):
+        name = self.mem.memory_add("The user prefers short answers",
+                                   scope="workspace", description="short answers")["name"]
+        entry = self._entry(name)
+        self.assertEqual(entry["refs"], [])
+        self.assertNotIn("drift", entry)
+        with open(os.path.join(self.ws_dir, f"{name}.md"), encoding="utf-8") as f:
+            self.assertNotIn("refs:", f.read())
 
 
 if __name__ == "__main__":

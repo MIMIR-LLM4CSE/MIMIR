@@ -26,7 +26,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 </style>
 <rect class="bg" width="1155" height="1026"/>
 <text class="head" x="14" y="26">MIMIR dependency map</text>
-<text class="meta" x="14" y="44">62 units · 298 load-time edges · 7 deferred-only · 0 rule breaks · 0 cycles across units</text>
+<text class="meta" x="14" y="44">63 units · 300 load-time edges · 7 deferred-only · 0 rule breaks · 0 cycles across units</text>
 <rect class="band" x="8" y="60" width="966" height="48" rx="4"/>
 <text class="label" x="14" y="82">rank 11</text>
 <text class="label" x="14" y="96">front-ends</text>
@@ -83,10 +83,10 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M562,206 C562,301 562,301 562,396" stroke-width="3"><title>client.agent_core → client.tool_execution · 3 import(s)</title></path>
 <path class="edge" d="M562,206 C562,409 595,409 595,612" stroke-width="2"><title>client.agent_core → client.tools · 1 import(s)</title></path>
 <path class="edge" d="M562,206 C562,568 366,568 366,930" stroke-width="2"><title>client.agent_core → shared.paths · 1 import(s)</title></path>
-<path class="edge" d="M562,206 C562,500 397.5,500 397.5,794" stroke-width="2"><title>client.agent_core → shared.skill_file · 1 import(s)</title></path>
+<path class="edge" d="M562,206 C562,500 491.5,500 491.5,794" stroke-width="2"><title>client.agent_core → shared.skill_file · 1 import(s)</title></path>
 <path class="edge" d="M518.5,692 C518.5,723 180.5,723 180.5,754" stroke-width="2"><title>client.config → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M518.5,692 C518.5,811 366,811 366,930" stroke-width="2.6"><title>client.config → shared.paths · 2 import(s)</title></path>
-<path class="edge" d="M518.5,692 C518.5,743 575.5,743 575.5,794" stroke-width="2"><title>client.config → shared.user_question · 1 import(s)</title></path>
+<path class="edge" d="M518.5,692 C518.5,743 669.5,743 669.5,794" stroke-width="2"><title>client.config → shared.user_question · 1 import(s)</title></path>
 <path class="edge" d="M562,584 C562,625 518.5,625 518.5,666" stroke-width="3.8"><title>client.context → client.config · 6 import(s)</title></path>
 <path class="edge" d="M562,584 C562,598 595,598 595,612" stroke-width="2"><title>client.context → client.tools · 1 import(s)</title></path>
 <path class="edge" d="M562,584 C562,669 180.5,669 180.5,754" stroke-width="2"><title>client.context → shared.atomic · 1 import(s)</title></path>
@@ -150,14 +150,15 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M529,638 C529,652 518.5,652 518.5,666" stroke-width="3.8"><title>client.llm → client.config · 6 import(s)</title></path>
 <path class="edge" d="M529,638 C529,652 598.5,652 598.5,666" stroke-width="3.3"><title>client.llm → client.protocol · 4 import(s)</title></path>
 <path class="edge" d="M529,638 C529,696 180.5,696 180.5,754" stroke-width="2"><title>client.llm → shared.atomic · 1 import(s)</title></path>
-<path class="edge" d="M529,638 C529,716 481,716 481,794" stroke-width="2.6"><title>client.llm → shared.tls · 2 import(s)</title></path>
+<path class="edge" d="M529,638 C529,716 575,716 575,794" stroke-width="2.6"><title>client.llm → shared.tls · 2 import(s)</title></path>
 <path class="edge" d="M562,314 C562,490 518.5,490 518.5,666" stroke-width="3"><title>client.prompt → client.config · 3 import(s)</title></path>
 <path class="edge" d="M562,314 C562,436 562,436 562,558" stroke-width="2"><title>client.prompt → client.context · 1 import(s)</title></path>
 <path class="edge" d="M562,314 C562,328 507.5,328 507.5,342" stroke-width="2"><title>client.prompt → client.extensions · 1 import(s)</title></path>
 <path class="edge" d="M562,314 C562,382 416.5,382 416.5,450" stroke-width="2"><title>client.prompt → client.guardrails.nudges · 1 import(s)</title></path>
 <path class="edge" d="M562,314 C562,534 380,534 380,754" stroke-width="2"><title>client.prompt → shared.checklist · 1 import(s)</title></path>
+<path class="edge" d="M562,314 C562,534 1048.5,534 1048.5,754" stroke-width="2"><title>client.prompt → shared.memory_refs · 1 import(s)</title></path>
 <path class="edge" d="M562,314 C562,622 366,622 366,930" stroke-width="2"><title>client.prompt → shared.paths · 1 import(s)</title></path>
-<path class="edge" d="M598.5,692 C598.5,743 191,743 191,794" stroke-width="2"><title>client.protocol → shared.responses · 1 import(s)</title></path>
+<path class="edge" d="M598.5,692 C598.5,743 285,743 285,794" stroke-width="2"><title>client.protocol → shared.responses · 1 import(s)</title></path>
 <path class="edge" d="M485.5,260 C485.5,463 518.5,463 518.5,666" stroke-width="4.5"><title>client.query_engine → client.config · 12 import(s)</title></path>
 <path class="edge" d="M485.5,260 C485.5,409 562,409 562,558" stroke-width="4.5"><title>client.query_engine → client.context · 11 import(s)</title></path>
 <path class="edge" d="M485.5,260 C485.5,382 562,382 562,504" stroke-width="4.2"><title>client.query_engine → client.core · 8 import(s)</title></path>
@@ -196,7 +197,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M562,152 C562,453 180.5,453 180.5,754" stroke-width="3"><title>client.session → shared.atomic · 3 import(s)</title></path>
 <path class="edge" d="M562,152 C562,453 808,453 808,754" stroke-width="2"><title>client.session → shared.jobs · 1 import(s)</title></path>
 <path class="edge" d="M562,152 C562,541 366,541 366,930" stroke-width="3"><title>client.session → shared.paths · 3 import(s)</title></path>
-<path class="edge" d="M562,152 C562,453 1041,453 1041,754" stroke-width="2"><title>client.session → shared.processes · 1 import(s)</title></path>
+<path class="edge" d="M562,152 C562,473 191,473 191,794" stroke-width="2"><title>client.session → shared.processes · 1 import(s)</title></path>
 <path class="edge" d="M562,422 C562,544 518.5,544 518.5,666" stroke-width="3"><title>client.tool_execution → client.config · 3 import(s)</title></path>
 <path class="edge" d="M562,422 C562,490 562,490 562,558" stroke-width="4.2"><title>client.tool_execution → client.context · 8 import(s)</title></path>
 <path class="edge" d="M562,422 C562,463 562,463 562,504" stroke-width="3.3"><title>client.tool_execution → client.core · 4 import(s)</title></path>
@@ -208,7 +209,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M562,422 C562,588 561,588 561,754" stroke-width="2"><title>client.tool_execution → shared.diff_text · 1 import(s)</title></path>
 <path class="edge" d="M562,422 C562,588 808,588 808,754" stroke-width="2"><title>client.tool_execution → shared.jobs · 1 import(s)</title></path>
 <path class="edge" d="M562,422 C562,676 366,676 366,930" stroke-width="2.6"><title>client.tool_execution → shared.paths · 2 import(s)</title></path>
-<path class="edge" d="M562,422 C562,608 191,608 191,794" stroke-width="2"><title>client.tool_execution → shared.responses · 1 import(s)</title></path>
+<path class="edge" d="M562,422 C562,608 285,608 285,794" stroke-width="2"><title>client.tool_execution → shared.responses · 1 import(s)</title></path>
 <path class="edge" d="M595,638 C595,652 518.5,652 518.5,666" stroke-width="2"><title>client.tools → client.config · 1 import(s)</title></path>
 <path class="edge" d="M595,638 C595,652 598.5,652 598.5,666" stroke-width="3"><title>client.tools → client.protocol · 3 import(s)</title></path>
 <path class="edge" d="M595,638 C595,696 275,696 275,754" stroke-width="2"><title>client.tools → shared.capabilities · 1 import(s)</title></path>
@@ -242,7 +243,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M410.5,72 C410.5,52 602.5,52 602.5,72" stroke-width="2.6"><title>client.ui.ws.connection → client.ui.ws.process · 2 import(s)</title></path>
 <path class="edge" d="M410.5,72 C410.5,52 794,52 794,72" stroke-width="3.3"><title>client.ui.ws.connection → client.ui.ws.worker · 4 import(s)</title></path>
 <path class="edge" d="M410.5,98 C410.5,426 380,426 380,754" stroke-width="2"><title>client.ui.ws.connection → shared.checklist · 1 import(s)</title></path>
-<path class="edge" d="M410.5,98 C410.5,446 292.5,446 292.5,794" stroke-width="2.6"><title>client.ui.ws.connection → shared.run_channel · 2 import(s)</title></path>
+<path class="edge" d="M410.5,98 C410.5,446 386.5,446 386.5,794" stroke-width="2.6"><title>client.ui.ws.connection → shared.run_channel · 2 import(s)</title></path>
 <path class="edge" d="M512,98 C512,328 562,328 562,558" stroke-width="2"><title>client.ui.ws.pool → client.context · 1 import(s)</title></path>
 <path class="edge" d="M512,98 C512,301 562,301 562,504" stroke-width="2"><title>client.ui.ws.pool → client.core · 1 import(s)</title></path>
 <path class="edge" d="M512,98 C512,382 598.5,382 598.5,666" stroke-width="2.6"><title>client.ui.ws.pool → client.protocol · 2 import(s)</title></path>
@@ -255,7 +256,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M602.5,98 C602.5,382 518.5,382 518.5,666" stroke-width="2"><title>client.ui.ws.process → client.config · 1 import(s)</title></path>
 <path class="edge" d="M602.5,98 C602.5,426 180.5,426 180.5,754" stroke-width="2"><title>client.ui.ws.process → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M602.5,98 C602.5,426 961,426 961,754" stroke-width="2"><title>client.ui.ws.process → shared.locks · 1 import(s)</title></path>
-<path class="edge" d="M602.5,98 C602.5,426 1041,426 1041,754" stroke-width="2"><title>client.ui.ws.process → shared.processes · 1 import(s)</title></path>
+<path class="edge" d="M602.5,98 C602.5,446 191,446 191,794" stroke-width="2"><title>client.ui.ws.process → shared.processes · 1 import(s)</title></path>
 <path class="edge" d="M700,98 C700,382 518.5,382 518.5,666" stroke-width="2"><title>client.ui.ws.server → client.config · 1 import(s)</title></path>
 <path class="edge" d="M700,98 C700,355 529,355 529,612" stroke-width="2"><title>client.ui.ws.server → client.llm · 1 import(s)</title></path>
 <path class="edge" d="M700,72 C700,52 316,52 316,72" stroke-width="2"><title>client.ui.ws.server → client.ui.ws · 1 import(s)</title></path>
@@ -277,9 +278,9 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M794,98 C794,426 180.5,426 180.5,754" stroke-width="2"><title>client.ui.ws.worker → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M794,98 C794,426 470.5,426 470.5,754" stroke-width="2"><title>client.ui.ws.worker → shared.code_map · 1 import(s)</title></path>
 <path class="edge" d="M794,98 C794,514 366,514 366,930" stroke-width="2"><title>client.ui.ws.worker → shared.paths · 1 import(s)</title></path>
-<path class="edge" d="M794,98 C794,446 191,446 191,794" stroke-width="2.6"><title>client.ui.ws.worker → shared.responses · 2 import(s)</title></path>
-<path class="edge" d="M794,98 C794,446 292.5,446 292.5,794" stroke-width="2"><title>client.ui.ws.worker → shared.run_channel · 1 import(s)</title></path>
-<path class="edge" d="M794,98 C794,446 481,446 481,794" stroke-width="2"><title>client.ui.ws.worker → shared.tls · 1 import(s)</title></path>
+<path class="edge" d="M794,98 C794,446 285,446 285,794" stroke-width="2.6"><title>client.ui.ws.worker → shared.responses · 2 import(s)</title></path>
+<path class="edge" d="M794,98 C794,446 386.5,446 386.5,794" stroke-width="2"><title>client.ui.ws.worker → shared.run_channel · 1 import(s)</title></path>
+<path class="edge" d="M794,98 C794,446 575,446 575,794" stroke-width="2"><title>client.ui.ws.worker → shared.tls · 1 import(s)</title></path>
 <path class="edge" d="M874,98 C874,193 562,193 562,288" stroke-width="2"><title>evals → client.prompt · 1 import(s)</title></path>
 <path class="edge" d="M874,72 C874,52 943.5,52 943.5,72" stroke-width="3.8"><title>evals → runner · 6 import(s)</title></path>
 <path class="edge" d="M874,98 C874,514 449.5,514 449.5,930" stroke-width="2"><title>evals → shared.secret_env · 1 import(s)</title></path>
@@ -306,14 +307,15 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,98 C1082.5,426 641,426 641,754" stroke-width="2"><title>servers.agent_state → shared.embed · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,98 C1082.5,514 278.5,514 278.5,930" stroke-width="2"><title>servers.agent_state → shared.git_project · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,98 C1082.5,426 808,426 808,754" stroke-width="2.6"><title>servers.agent_state → shared.jobs · 2 import(s)</title></path>
-<path class="edge" d="M1082.5,98 C1082.5,514 366,514 366,930" stroke-width="4.5"><title>servers.agent_state → shared.paths · 15 import(s)</title></path>
-<path class="edge" d="M1082.5,98 C1082.5,446 191,446 191,794" stroke-width="3.6"><title>servers.agent_state → shared.responses · 5 import(s)</title></path>
-<path class="edge" d="M1082.5,98 C1082.5,446 292.5,446 292.5,794" stroke-width="2"><title>servers.agent_state → shared.run_channel · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,98 C1082.5,446 397.5,446 397.5,794" stroke-width="2"><title>servers.agent_state → shared.skill_file · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,98 C1082.5,426 1048.5,426 1048.5,754" stroke-width="2"><title>servers.agent_state → shared.memory_refs · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,98 C1082.5,514 366,514 366,930" stroke-width="4.5"><title>servers.agent_state → shared.paths · 16 import(s)</title></path>
+<path class="edge" d="M1082.5,98 C1082.5,446 285,446 285,794" stroke-width="3.6"><title>servers.agent_state → shared.responses · 5 import(s)</title></path>
+<path class="edge" d="M1082.5,98 C1082.5,446 386.5,446 386.5,794" stroke-width="2"><title>servers.agent_state → shared.run_channel · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,98 C1082.5,446 491.5,446 491.5,794" stroke-width="2"><title>servers.agent_state → shared.skill_file · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,197 C1082.5,475.5 275,475.5 275,754" stroke-width="3"><title>servers.external → shared.capabilities · 3 import(s)</title></path>
 <path class="edge deferred" d="M1082.5,197 C1082.5,475.5 641,475.5 641,754" stroke-width="2"><title>servers.external → shared.embed · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,197 C1082.5,495.5 191,495.5 191,794" stroke-width="3"><title>servers.external → shared.responses · 3 import(s)</title></path>
-<path class="edge" d="M1082.5,197 C1082.5,495.5 481,495.5 481,794" stroke-width="2.6"><title>servers.external → shared.tls · 2 import(s)</title></path>
+<path class="edge" d="M1082.5,197 C1082.5,495.5 285,495.5 285,794" stroke-width="3"><title>servers.external → shared.responses · 3 import(s)</title></path>
+<path class="edge" d="M1082.5,197 C1082.5,495.5 575,495.5 575,794" stroke-width="2.6"><title>servers.external → shared.tls · 2 import(s)</title></path>
 <path class="edge" d="M1082.5,296 C1082.5,525 180.5,525 180.5,754" stroke-width="3"><title>servers.hpc → shared.atomic · 3 import(s)</title></path>
 <path class="edge" d="M1082.5,296 C1082.5,579 209,579 209,862" stroke-width="2"><title>servers.hpc → shared.build_progress · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,296 C1082.5,525 275,525 275,754" stroke-width="3"><title>servers.hpc → shared.capabilities · 3 import(s)</title></path>
@@ -323,12 +325,12 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,296 C1082.5,525 808,525 808,754" stroke-width="2.6"><title>servers.hpc → shared.jobs · 2 import(s)</title></path>
 <path class="edge" d="M1082.5,296 C1082.5,525 884.5,525 884.5,754" stroke-width="2"><title>servers.hpc → shared.launcher · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,296 C1082.5,613 366,613 366,930" stroke-width="3.3"><title>servers.hpc → shared.paths · 4 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,545 191,545 191,794" stroke-width="4"><title>servers.hpc → shared.responses · 7 import(s)</title></path>
+<path class="edge" d="M1082.5,296 C1082.5,545 285,545 285,794" stroke-width="4"><title>servers.hpc → shared.responses · 7 import(s)</title></path>
 <path class="edge" d="M1082.5,296 C1082.5,613 449.5,613 449.5,930" stroke-width="2"><title>servers.hpc → shared.secret_env · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,296 C1082.5,579 405,579 405,862" stroke-width="2"><title>servers.hpc → shared.shell_activity · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,395 C1082.5,574.5 275,574.5 275,754" stroke-width="2"><title>servers.interaction → shared.capabilities · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,395 C1082.5,594.5 191,594.5 191,794" stroke-width="2"><title>servers.interaction → shared.responses · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,395 C1082.5,594.5 575.5,594.5 575.5,794" stroke-width="2"><title>servers.interaction → shared.user_question · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,395 C1082.5,594.5 285,594.5 285,794" stroke-width="2"><title>servers.interaction → shared.responses · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,395 C1082.5,594.5 669.5,594.5 669.5,794" stroke-width="2"><title>servers.interaction → shared.user_question · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,624 180.5,624 180.5,754" stroke-width="4.5"><title>servers.proxy → shared.atomic · 41 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,678 209,678 209,862" stroke-width="3"><title>servers.proxy → shared.build_progress · 3 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,624 275,624 275,754" stroke-width="2"><title>servers.proxy → shared.capabilities · 1 import(s)</title></path>
@@ -340,11 +342,11 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,494 C1082.5,624 884.5,624 884.5,754" stroke-width="3.8"><title>servers.proxy → shared.launcher · 6 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,624 961,624 961,754" stroke-width="2"><title>servers.proxy → shared.locks · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,712 366,712 366,930" stroke-width="4"><title>servers.proxy → shared.paths · 7 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,624 1041,624 1041,754" stroke-width="2"><title>servers.proxy → shared.processes · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,644 191,644 191,794" stroke-width="3.8"><title>servers.proxy → shared.responses · 6 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,644 292.5,644 292.5,794" stroke-width="2"><title>servers.proxy → shared.run_channel · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,494 C1082.5,644 191,644 191,794" stroke-width="2"><title>servers.proxy → shared.processes · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,494 C1082.5,644 285,644 285,794" stroke-width="3.8"><title>servers.proxy → shared.responses · 6 import(s)</title></path>
+<path class="edge" d="M1082.5,494 C1082.5,644 386.5,644 386.5,794" stroke-width="2"><title>servers.proxy → shared.run_channel · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,593 C1082.5,673.5 275,673.5 275,754" stroke-width="3.3"><title>servers.utilities → shared.capabilities · 4 import(s)</title></path>
-<path class="edge" d="M1082.5,593 C1082.5,693.5 191,693.5 191,794" stroke-width="3.3"><title>servers.utilities → shared.responses · 4 import(s)</title></path>
+<path class="edge" d="M1082.5,593 C1082.5,693.5 285,693.5 285,794" stroke-width="3.3"><title>servers.utilities → shared.responses · 4 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,723 180.5,723 180.5,754" stroke-width="2"><title>servers.workspace → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,777 209,777 209,862" stroke-width="2.6"><title>servers.workspace → shared.build_progress · 2 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,723 275,723 275,754" stroke-width="3.3"><title>servers.workspace → shared.capabilities · 4 import(s)</title></path>
@@ -353,8 +355,8 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,692 C1082.5,723 561,723 561,754" stroke-width="2"><title>servers.workspace → shared.diff_text · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,723 808,723 808,754" stroke-width="3.3"><title>servers.workspace → shared.jobs · 4 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,811 366,811 366,930" stroke-width="4.5"><title>servers.workspace → shared.paths · 11 import(s)</title></path>
-<path class="edge" d="M1082.5,692 C1082.5,723 1041,723 1041,754" stroke-width="2.6"><title>servers.workspace → shared.processes · 2 import(s)</title></path>
-<path class="edge" d="M1082.5,692 C1082.5,743 191,743 191,794" stroke-width="4.2"><title>servers.workspace → shared.responses · 8 import(s)</title></path>
+<path class="edge" d="M1082.5,692 C1082.5,743 191,743 191,794" stroke-width="2.6"><title>servers.workspace → shared.processes · 2 import(s)</title></path>
+<path class="edge" d="M1082.5,692 C1082.5,743 285,743 285,794" stroke-width="4.2"><title>servers.workspace → shared.responses · 8 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,811 533,811 533,930" stroke-width="4.2"><title>servers.workspace → shared.shell · 8 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,777 405,777 405,862" stroke-width="2"><title>servers.workspace → shared.shell_activity · 1 import(s)</title></path>
 <path class="edge" d="M209,888 C209,909 533,909 533,930" stroke-width="2"><title>shared.build_progress → shared.shell · 1 import(s)</title></path>
@@ -364,15 +366,15 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M184,930 C184,910 533,910 533,930" stroke-width="2.6"><title>shared.cluster → shared.shell · 2 import(s)</title></path>
 <path class="edge" d="M470.5,754 C470.5,734 180.5,734 180.5,754" stroke-width="2"><title>shared.code_map → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M470.5,780 C470.5,855 366,855 366,930" stroke-width="2.6"><title>shared.code_map → shared.paths · 2 import(s)</title></path>
-<path class="edge" d="M641,780 C641,787 481,787 481,794" stroke-width="2"><title>shared.embed → shared.tls · 1 import(s)</title></path>
+<path class="edge" d="M641,780 C641,787 575,787 575,794" stroke-width="2"><title>shared.embed → shared.tls · 1 import(s)</title></path>
 <path class="edge" d="M724.5,754 C724.5,734 180.5,734 180.5,754" stroke-width="2"><title>shared.exec_seals → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M724.5,780 C724.5,855 366,855 366,930" stroke-width="2"><title>shared.exec_seals → shared.paths · 1 import(s)</title></path>
-<path class="edge" d="M292.5,794 C292.5,787 180.5,787 180.5,780" stroke-width="2"><title>shared.run_channel → shared.atomic · 1 import(s)</title></path>
-<path class="edge" d="M292.5,820 C292.5,875 366,875 366,930" stroke-width="2"><title>shared.run_channel → shared.paths · 1 import(s)</title></path>
-<path class="edge" d="M292.5,794 C292.5,787 1041,787 1041,780" stroke-width="2"><title>shared.run_channel → shared.processes · 1 import(s)</title></path>
+<path class="edge" d="M386.5,794 C386.5,787 180.5,787 180.5,780" stroke-width="2"><title>shared.run_channel → shared.atomic · 1 import(s)</title></path>
+<path class="edge" d="M386.5,820 C386.5,875 366,875 366,930" stroke-width="2"><title>shared.run_channel → shared.paths · 1 import(s)</title></path>
+<path class="edge" d="M386.5,794 C386.5,774 191,774 191,794" stroke-width="2"><title>shared.run_channel → shared.processes · 1 import(s)</title></path>
 <path class="edge" d="M405,862 C405,821 808,821 808,780" stroke-width="2"><title>shared.shell_activity → shared.jobs · 1 import(s)</title></path>
 <path class="edge" d="M405,888 C405,909 366,909 366,930" stroke-width="2"><title>shared.shell_activity → shared.paths · 1 import(s)</title></path>
-<path class="edge" d="M405,862 C405,821 1041,821 1041,780" stroke-width="2"><title>shared.shell_activity → shared.processes · 1 import(s)</title></path>
+<path class="edge" d="M405,862 C405,841 191,841 191,820" stroke-width="2"><title>shared.shell_activity → shared.processes · 1 import(s)</title></path>
 </g>
 <g class="node engine"><title>client.agent_core</title><rect x="517.5" y="180" width="89" height="26" rx="4"/><text x="562" y="197" text-anchor="middle">agent_core</text></g>
 <g class="node found"><title>client.config</title><rect x="488" y="666" width="61" height="26" rx="4"/><text x="518.5" y="683" text-anchor="middle">config</text></g>
@@ -426,16 +428,17 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <g class="node shared"><title>shared.jobs — A detached run as the client and every server see it.</title><rect x="781" y="754" width="54" height="26" rx="4"/><text x="808" y="771" text-anchor="middle">jobs</text></g>
 <g class="node shared"><title>shared.launcher — How a bundled server or helper script is started: through ``servers/_launch.py``.</title><rect x="847" y="754" width="75" height="26" rx="4"/><text x="884.5" y="771" text-anchor="middle">launcher</text></g>
 <g class="node shared"><title>shared.locks — Exclusive locks on a path that hold on every filesystem a cluster mounts.</title><rect x="934" y="754" width="54" height="26" rx="4"/><text x="961" y="771" text-anchor="middle">locks</text></g>
+<g class="node shared"><title>shared.memory_refs — The files a memory names, and whether they still stand as they did when it was written.</title><rect x="1000" y="754" width="97" height="26" rx="4"/><text x="1048.5" y="771" text-anchor="middle">memory_refs</text></g>
 <g class="node shared"><title>shared.paths</title><rect x="339" y="930" width="54" height="26" rx="4"/><text x="366" y="947" text-anchor="middle">paths</text></g>
-<g class="node shared"><title>shared.processes — Whether a recorded pid is still the process that was recorded.</title><rect x="1000" y="754" width="82" height="26" rx="4"/><text x="1041" y="771" text-anchor="middle">processes</text></g>
-<g class="node shared"><title>shared.responses — The shape of every tool answer: ``{&quot;status&quot;: &quot;ok&quot;, ...}`` or ``{&quot;status&quot;: &quot;error&quot;, ...}``.</title><rect x="150" y="794" width="82" height="26" rx="4"/><text x="191" y="811" text-anchor="middle">responses</text></g>
-<g class="node shared"><title>shared.run_channel — The user&#x27;s channel into a blocking run: two files under ``&lt;session_state_dir&gt;/runs/&lt;channel&gt;/``.</title><rect x="244" y="794" width="97" height="26" rx="4"/><text x="292.5" y="811" text-anchor="middle">run_channel</text></g>
+<g class="node shared"><title>shared.processes — Whether a recorded pid is still the process that was recorded.</title><rect x="150" y="794" width="82" height="26" rx="4"/><text x="191" y="811" text-anchor="middle">processes</text></g>
+<g class="node shared"><title>shared.responses — The shape of every tool answer: ``{&quot;status&quot;: &quot;ok&quot;, ...}`` or ``{&quot;status&quot;: &quot;error&quot;, ...}``.</title><rect x="244" y="794" width="82" height="26" rx="4"/><text x="285" y="811" text-anchor="middle">responses</text></g>
+<g class="node shared"><title>shared.run_channel — The user&#x27;s channel into a blocking run: two files under ``&lt;session_state_dir&gt;/runs/&lt;channel&gt;/``.</title><rect x="338" y="794" width="97" height="26" rx="4"/><text x="386.5" y="811" text-anchor="middle">run_channel</text></g>
 <g class="node shared"><title>shared.secret_env — The environment without its secrets: what a child process is given by default.</title><rect x="405" y="930" width="89" height="26" rx="4"/><text x="449.5" y="947" text-anchor="middle">secret_env</text></g>
 <g class="node shared"><title>shared.shell</title><rect x="506" y="930" width="54" height="26" rx="4"/><text x="533" y="947" text-anchor="middle">shell</text></g>
 <g class="node shared"><title>shared.shell_activity — When this session&#x27;s shell commands ran: the evidence that a Slurm job submitted outside</title><rect x="346" y="862" width="118" height="26" rx="4"/><text x="405" y="879" text-anchor="middle">shell_activity</text></g>
-<g class="node shared"><title>shared.skill_file — Reading a skill: ``&lt;skills_dir&gt;/&lt;name&gt;/SKILL.md``, front-matter then body.</title><rect x="353" y="794" width="89" height="26" rx="4"/><text x="397.5" y="811" text-anchor="middle">skill_file</text></g>
-<g class="node shared"><title>shared.tls — How MIMIR verifies the TLS of the servers it talks to: on, against the CA a site names.</title><rect x="454" y="794" width="54" height="26" rx="4"/><text x="481" y="811" text-anchor="middle">tls</text></g>
-<g class="node shared"><title>shared.user_question — How long a question put to the user stays open before the agent is told to decide for</title><rect x="520" y="794" width="111" height="26" rx="4"/><text x="575.5" y="811" text-anchor="middle">user_question</text></g>
+<g class="node shared"><title>shared.skill_file — Reading a skill: ``&lt;skills_dir&gt;/&lt;name&gt;/SKILL.md``, front-matter then body.</title><rect x="447" y="794" width="89" height="26" rx="4"/><text x="491.5" y="811" text-anchor="middle">skill_file</text></g>
+<g class="node shared"><title>shared.tls — How MIMIR verifies the TLS of the servers it talks to: on, against the CA a site names.</title><rect x="548" y="794" width="54" height="26" rx="4"/><text x="575" y="811" text-anchor="middle">tls</text></g>
+<g class="node shared"><title>shared.user_question — How long a question put to the user stays open before the agent is told to decide for</title><rect x="614" y="794" width="111" height="26" rx="4"/><text x="669.5" y="811" text-anchor="middle">user_question</text></g>
 <g class="node front"><rect x="14" y="976" width="14" height="12" rx="3"/></g>
 <text class="label" x="34" y="986">Front-ends and measurement</text>
 <g class="node engine"><rect x="226.2" y="976" width="14" height="12" rx="3"/></g>
