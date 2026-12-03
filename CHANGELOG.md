@@ -19,6 +19,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`proxy_eval(op='profile', tool=...)`** profiles with the sampler named (`py-spy`,
   `perf`, `callgrind`, `cprofile`) in place of the one chosen for what the run loads,
   for when that one missed the code; a profiler that cannot run here says why.
+- **Amdahl's ceiling of an edit.** Before a run is measured, the files it changed since
+  the best run are weighed against that run's profile: when even removing every stack
+  through them (and through the files built with them, what the profile cannot place
+  and its sampling error) could not gain `min_improvement`, `proxy_eval(op='run')`
+  refuses it, unless `beyond_ceiling` says what the edit changes past the profile. A gain
+  past the ceiling is said (`ceiling_note`); `proxy_eval_status(op='ceiling')` gives it
+  for the files as they stand. Profiles keep each file's inclusive share (`reach`).
+
+### Fixed
+- `proxy_cluster(op='eval')` records the run's `axis` in the ledger, as `proxy_eval` does.
+- A baseline's `build_note` reaches the run's results, not only the ledger.
 
 ## [1.26.0] — 2026-12-03
 

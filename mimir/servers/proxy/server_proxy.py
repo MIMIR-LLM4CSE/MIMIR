@@ -34,6 +34,7 @@ from ._lib.procs import validate_slurm_args, validate_slurm_comment, validate_sl
 from ...shared.cluster.script import validate_target
 from ._ops import (
     efficiency,
+    eval_ceiling,
     fork as fork_ops,
     eval_observe,
     eval_profile,
@@ -218,7 +219,7 @@ _RUN_OUTCOME = {
 }
 
 _EVAL_STATUS_OPS = ("status", "results", "log", "runs", "diff", "patch", "config", "graph", "metrics",
-                    "efficiency")
+                    "efficiency", "ceiling")
 
 
 # Polled while a run is going: only reading the results records its verdict.
@@ -252,6 +253,8 @@ def proxy_eval_status(
                  was measured on (or against run_b)
       efficiency -> what the session cost (runs by verdict; time building, measuring
                  and the rest, idle stretches apart) and the gain its best holds, per hour
+      ceiling -> the most the edit on disk can gain by the best run's profile, the
+                 check op='run' makes before measuring it
       config  -> the current session configuration
       graph   -> every axis tried and what it measured, across all sessions:
                  which attempts came from the same incumbent (so are independent
@@ -290,6 +293,8 @@ def proxy_eval_status(
         return eval_observe.metrics_of(proxy_name)
     if op == "efficiency":
         return efficiency.report(proxy_name)
+    if op == "ceiling":
+        return eval_ceiling.report(proxy_name)
     return _unknown_op(op, _EVAL_STATUS_OPS)
 
 
@@ -697,6 +702,15 @@ Operations (set ``op``; all require confirm=True):
                    with the results — end your turn when told to. On a cluster's
                    login node it is refused: proxy_cluster(op='eval') measures on a
                    compute node; on_login=True measures here anyway.
+                   Before it is spent, the edit (the files changed since the best
+                   run) is weighed against the best run's profile: removing every
+                   stack through those files, through the files built with them,
+                   and what the profile cannot place, sampling error added, is the
+                   most it can gain (Amdahl's ceiling). Under min_improvement the
+                   run is refused, unless `beyond_ceiling` says what the edit
+                   changes that the profile cannot see. Only for a single time to
+                   minimise, and only when every changed file is code the profile
+                   places; a run that gains past its ceiling says so.
   profile       -> build the tree as it stands and run one case under a profiler,
                    without measuring it: where the time goes, per workspace file
                    (`where_time_goes`). The baseline and every accepted run are
@@ -810,7 +824,7 @@ Parameters in detail:
         one chosen for what the run loads — 'py-spy', 'perf', 'callgrind' (needs no
         privilege, counts instructions) or 'cprofile' (Python alone). For when the one
         chosen missed the code; refused with why when it cannot run here.
-    measure, on_login: see configure and run above.
+    measure, on_login, beyond_ceiling: see configure and run above.
         With a list of levels, it applies to each that takes one.
     request_id: For op='reset_to_request': the request whose start to restore ("R3").
     run_id: For op='apply_run': the run whose edit to apply.
@@ -861,6 +875,7 @@ async def proxy_eval(
     measure: str = "",
     on_login: bool = False,
     tool: str = "",
+    beyond_ceiling: str = "",
     background: bool = False,
     axis: str = "",
     profile: bool = False,
@@ -887,7 +902,9 @@ async def proxy_eval(
                        max_hours, repeat, min_improvement, measure; spec.reason once
                        the session is measured
       run              build, measure, answer with the verdict (axis: what it tries);
-                       refused on a cluster's login node unless on_login
+                       refused on a cluster's login node unless on_login, and when
+                       the best run's profile caps the edit's gain under the margin
+                       unless beyond_ceiling
       profile          where the time goes in the tree as it stands (level, focus)
       stop             stop the active run
       reset            restore every optimize_paths file to the baseline
@@ -916,6 +933,9 @@ async def proxy_eval(
         measure: For 'configure': 'queue' (default: one timed measure at a time on this
             machine) or 'concurrent'.
         on_login: For 'run': measure on a cluster's login node anyway.
+        beyond_ceiling: For 'run': what the edit changes that the best run's profile
+            cannot see (another algorithm or library, how the code is built), to run an
+            edit whose ceiling is under the margin.
         convergence: {h_param, error_metric}: fits 'convergence_order' across a sweep.
         background: For 'run': detach at once; a watcher resumes you (end your turn).
         axis: For 'run': what this run tries, in a few words; kept in the ledger.
@@ -960,7 +980,8 @@ async def proxy_eval(
                                       min_improvement=min_improvement, measure=measure)
     if op == "run":
         return await eval_runs.run_awaited(proxy_name, background=background,
-                                           axis=axis, profile=profile, on_login=on_login)
+                                           axis=axis, profile=profile, on_login=on_login,
+                                           beyond_ceiling=beyond_ceiling)
     if op == "profile":
         return await eval_profile.profile_now(proxy_name, level=level, focus=focus, tool=tool)
     if op == "stop":
@@ -1086,6 +1107,12 @@ Parameters in detail:
         compiles faster for holding one).
     background: Accepted for symmetry with proxy_eval and ignored — a
         submitted job is detached either way, and is watched either way.
+    axis: For 'eval': what this run tries, in a few words; kept in the
+        session's ledger like proxy_eval(op='run')'s.
+    beyond_ceiling: For 'eval': what the edit changes that the best run's
+        profile cannot see; without it an edit whose ceiling is under the
+        session's margin is refused before the job is submitted (see
+        proxy_eval's).
     constraint: Slurm feature expression selecting the kind of node
         (e.g. 'icelake', 'a100|h100').
     nodelist: Specific node(s), as a Slurm hostlist.
@@ -1129,6 +1156,8 @@ def proxy_cluster(
     build_wall_time: str = "",
     build_gpus: int = 0,
     background: bool = False,
+    axis: str = "",
+    beyond_ceiling: str = "",
     ntasks: int = 1,
     exclusive: bool | None = None,
     scheduler: str = "",
@@ -1178,6 +1207,9 @@ def proxy_cluster(
         build_wall_time: For 'eval': limit for the build job ('' = wall_time).
         build_gpus: For 'eval': GPUs for the build job (default 0).
         background: Accepted for symmetry with proxy_eval and ignored: a job is detached.
+        axis: For 'eval': what this run tries, in a few words; kept in the ledger.
+        beyond_ceiling: For 'eval': as proxy_eval's, what the edit changes past the
+            best run's profile.
         ntasks: Tasks in the job (default 1; more for an MPI proxy).
         exclusive: Reserve the whole node; defaults to True for 'eval' and 'suite',
             False for 'run'.
@@ -1242,7 +1274,8 @@ def proxy_cluster(
                              build_constraint=build_constraint,
                              build_cpus_per_task=build_cpus_per_task,
                              build_mem=build_mem, build_wall_time=build_wall_time,
-                             build_gpus=build_gpus, scheduler=scheduler)
+                             build_gpus=build_gpus, scheduler=scheduler, axis=axis,
+                             beyond_ceiling=beyond_ceiling)
 
 
 @mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CODE_MAP_MOVES],

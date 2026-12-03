@@ -159,12 +159,13 @@ def perf_stacks(text: str) -> list[tuple[list[Frame], int]]:
 
 def attribute(stacks: list[tuple[list[Frame], int]], resolve: Callable[[str], str | None]) -> dict:
     """Shares of the samples per workspace file, function and line (the deepest workspace
-    frame; a function's total counts each stack it is on once), the rest per outside
-    package or library; a native frame lands by its symbol (``resolve.symbol``). A stack
-    through the harness and not the code (``resolve.role``) is counted apart as
-    ``harness``, the other shares being of the rest; one through no workspace file
-    stays outside, as a thread pool may be the code's."""
+    frame; a function's total, and a file's ``reach``, count each stack it is on once),
+    the rest per outside package or library; a native frame lands by its symbol
+    (``resolve.symbol``). A stack through the harness and not the code (``resolve.role``)
+    is counted apart as ``harness``, the other shares being of the rest; one through no
+    workspace file stays outside, as a thread pool may be the code's."""
     files: Counter = Counter()
+    reach: Counter = Counter()
     own: Counter = Counter()
     under: Counter = Counter()
     lines: Counter = Counter()
@@ -197,6 +198,8 @@ def attribute(stacks: list[tuple[list[Frame], int]], resolve: Callable[[str], st
             continue
         home, deepest = homes[-1]
         files[home] += count
+        for h in {h for h, _ in homes}:
+            reach[h] += count
         if deepest.func:
             own[f"{home}::{deepest.func}"] += count
             if deepest.line:
@@ -213,6 +216,7 @@ def attribute(stacks: list[tuple[list[Frame], int]], resolve: Callable[[str], st
         return {"samples": total, "files": {}, "outside": {}, **apart}
     return {"samples": total,
             "files": {f: round(n / left, 4) for f, n in files.most_common()},
+            "reach": {f: round(n / left, 4) for f, n in reach.most_common() if n / left >= 5e-5},
             "functions": _functions(own, under, left, {**defs, **_costliest_lines(at)}),
             "lines": {k: round(n / left, 4) for k, n in lines.most_common(LINES_KEPT)},
             "outside": {k: round(n / left, 4) for k, n in out.most_common(12)}, **apart}
@@ -221,11 +225,13 @@ def attribute(stacks: list[tuple[list[Frame], int]], resolve: Callable[[str], st
 def cprofile_files(path: str, resolve: Callable[[str], str | None]) -> dict:
     """A cProfile dump's self time per workspace file and function (with its cumulative
     time), the rest per outside package; the harness's own self time apart (``harness``),
-    the libraries it calls left outside, which cProfile cannot tell from the code's."""
+    the libraries it calls left outside, which cProfile cannot tell from the code's.
+    ``reach`` bounds a file's share from above: its functions' cumulative times added."""
     stats = pstats.Stats(path).stats  # type: ignore[attr-defined]
     role = getattr(resolve, "role", None)
     harness = 0.0
     files: Counter = Counter()
+    reach: Counter = Counter()
     own: Counter = Counter()
     under: Counter = Counter()
     out: Counter = Counter()
@@ -236,6 +242,7 @@ def cprofile_files(path: str, resolve: Callable[[str], str | None]) -> dict:
             harness += tottime
         elif home:
             files[home] += tottime
+            reach[home] += cumtime
             own[f"{home}::{func}"] += tottime
             under[f"{home}::{func}"] += cumtime
             if line:
@@ -248,6 +255,7 @@ def cprofile_files(path: str, resolve: Callable[[str], str | None]) -> dict:
         return {"samples": 0, "files": {}, "outside": {}, **apart}
     return {"samples": len(stats), **apart,
             "files": {f: round(t / total, 4) for f, t in files.most_common() if t / total >= 5e-5},
+            "reach": {f: round(min(t / total, 1.0), 4) for f, t in reach.most_common() if t / total >= 5e-5},
             "functions": _functions(own, under, total, defs),
             "outside": {k: round(t / total, 4) for k, t in out.most_common(12) if t / total >= 5e-5},
             "note": "cProfile: self time per file and function, without the native code it "

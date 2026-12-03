@@ -301,6 +301,7 @@ def submit_eval(
     build_wall_time: str = "",
     build_gpus: int = 0,
     scheduler: str = "",
+    beyond_ceiling: str = "",
 ) -> dict:
     """Submit an optimization run as one batch job, or two (build, then run) with a build partition.
 
@@ -309,7 +310,7 @@ def submit_eval(
     host, refusal = _resolve_scheduler(scheduler)
     if refusal:
         return refusal
-    cfg, error, run_dir, resume_notice = prepare_run(proxy_name, axis)
+    cfg, error, run_dir, resume_notice = prepare_run(proxy_name, axis, beyond_ceiling=beyond_ceiling)
     if error:
         return error
     name       = cfg["proxy_name"]

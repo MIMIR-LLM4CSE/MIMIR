@@ -339,6 +339,11 @@ the node. A baseline measured on the login node describes the login node.
    edit, or after reverting — `proxy_eval(op='profile', confirm=True)`: one profiled
    execution, never a measurement, so it moves nothing in the ratchet. Never edit the harness at `proxy_source_path` — it is the measuring
    instrument, not the subject.
+   An edit whose files hold too little of the best run's time to gain the margin even
+   removed whole is refused before it is measured (Amdahl's ceiling;
+   `proxy_eval_status(op='ceiling')` says it first): move to where the time is. Pass
+   `beyond_ceiling='<what>'` only when the edit changes more than the profile saw —
+   another algorithm or library, how the code is built.
 4. **Compare runs**: `proxy_eval_status(op='diff')` or `(op='runs')` (note `is_best`).
 
 A request from the code map (an `[R3]` axis, "Request from the code map") is this loop

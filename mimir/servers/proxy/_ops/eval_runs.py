@@ -31,7 +31,7 @@ from .._lib.store import (
 )
 from .._lib.layout import opt_session_runs_dir, resolve_proxy_name
 from ....shared.atomic import read_json
-from . import requests_ops
+from . import eval_ceiling, requests_ops
 from .eval_common import (
     NEXT_DETACHED,
     NEXT_RUN,
@@ -93,11 +93,13 @@ def prepare_run(
     proxy_name: str,
     axis: str = "",
     profile: bool = False,
+    beyond_ceiling: str = "",
 ) -> tuple[dict, dict | None, str, str]:
     """The shared preamble of local and Slurm eval runs: ``(cfg, err, run_dir, notice)``.
 
     On failure only *err* is set. *notice* comes back separately from *cfg*, which is
-    persisted.
+    persisted. An edit whose ceiling is under the margin is refused unless
+    *beyond_ceiling* says what it changes past the profile.
     """
     cfg = load_opt_config(proxy_name)
     if not cfg:
@@ -139,6 +141,19 @@ def prepare_run(
 
     notice = _resume_notice(cfg, name, paths)
 
+    # Freeze what is about to run. The accepted state must be the code that PRODUCED
+    # the run, not whatever the files hold when it settles — the agent may edit while a
+    # run is in flight, and an accepted "best" that never ran would poison every later
+    # comparison. Recorded as a tree snapshot, so a multi-file edit is captured whole.
+    launch_id = tree_snapshot.snapshot(
+        opt_git_dir(), workspace_root(), paths, f"launch: {name}") if paths else None
+    ceiling: dict = {}
+    if launch_id and cfg.get("baseline_run_id"):
+        ceiling = eval_ceiling.of_tree(cfg, launch_id)
+        refused = None if beyond_ceiling.strip() else eval_ceiling.refusal(cfg, ceiling)
+        if refused:
+            return {}, refused, "", ""
+
     run_dir = new_run_dir(opt_session_runs_dir(name))
     write_run_config(run_dir, {
         "proxy_name":        name,
@@ -159,16 +174,11 @@ def prepare_run(
         # always are): where its time went, by workspace file.
         "profile":           bool(profile),
         "started_at":        datetime.now(timezone.utc).isoformat(),
+        # The most its edit could gain by the best run's profile, and what it changes
+        # past it when the caller said: the verdict says when the gain beat the ceiling.
+        **({"ceiling": ceiling["ceiling"]} if ceiling.get("ceiling") is not None else {}),
+        **({"beyond_ceiling": beyond_ceiling.strip()[:200]} if beyond_ceiling.strip() else {}),
     })
-    # Freeze what is about to run. The accepted state must be the code that PRODUCED
-    # the run, not whatever the files hold when it settles — the agent may edit while a
-    # run is in flight, and an accepted "best" that never ran would poison every later
-    # comparison. Recorded as a tree snapshot, so a multi-file edit is captured whole.
-    paths = list(cfg.get("optimize_paths") or [])
-    launch_id = tree_snapshot.snapshot(
-        opt_git_dir(), workspace_root(), paths,
-        f"launch: {name} {os.path.basename(run_dir)}",
-    ) if paths else None
     if launch_id:
         write_json(os.path.join(run_dir, "tree_at_launch.json"), {
             "snapshot_id": launch_id,
@@ -180,7 +190,7 @@ def prepare_run(
 
 
 def run(proxy_name: str = "", background: bool = False, axis: str = "", profile: bool = False,
-        on_login: bool = False) -> dict:
+        on_login: bool = False, beyond_ceiling: str = "") -> dict:
     """Launch an optimization run without waiting; *axis* names the idea it tries (ledger).
 
     ``background=True`` attaches a ``background_job`` descriptor. On a cluster's login node
@@ -193,7 +203,7 @@ def run(proxy_name: str = "", background: bool = False, axis: str = "", profile:
             hint="Measure on a compute node: proxy_cluster(op='eval', ...) submits the run "
                  "there. proxy_eval(op='run', on_login=True) measures here anyway, for a "
                  "check that is not about speed.")
-    cfg, error, run_dir, resume_notice = prepare_run(proxy_name, axis, profile)
+    cfg, error, run_dir, resume_notice = prepare_run(proxy_name, axis, profile, beyond_ceiling)
     if error:
         return error
     name       = cfg["proxy_name"]
@@ -269,14 +279,14 @@ async def await_terminal_state(
 async def run_awaited(
     proxy_name: str = "", background: bool = False,
     wait_s: float = RUN_WAIT_BUDGET_S, axis: str = "", profile: bool = False,
-    on_login: bool = False,
+    on_login: bool = False, beyond_ceiling: str = "",
 ) -> dict:
     """Launch a run and wait for its verdict (op='run'): the results inline.
 
     ``background=True``, or a run outlasting *wait_s*, detaches it to the client watcher.
     """
     launched = run(proxy_name, background=background, axis=axis, profile=profile,
-                   on_login=on_login)
+                   on_login=on_login, beyond_ceiling=beyond_ceiling)
     if background or launched.get("status") != "ok":
         return launched
 

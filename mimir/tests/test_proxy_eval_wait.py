@@ -90,7 +90,7 @@ class RunAwaitedTests(unittest.TestCase):
 
         self.assertEqual(states.calls, 0)  # never even looked
         run.assert_called_once_with("tiny", background=True, axis="", profile=False,
-                                    on_login=False)
+                                    on_login=False, beyond_ceiling="")
         self.assertIn("background_job", res)
 
     def test_a_failed_launch_is_not_waited_on(self) -> None:
@@ -212,7 +212,8 @@ class DivertedWaitTests(unittest.TestCase):
 class ToolDispatchTests(unittest.TestCase):
     def test_the_tool_awaits_the_run(self) -> None:
         """``proxy_eval`` is a coroutine function, and op='run' awaits the wait."""
-        async def _fake(proxy_name="", background=False, axis="", profile=False, on_login=False):
+        async def _fake(proxy_name="", background=False, axis="", profile=False, on_login=False,
+                        beyond_ceiling=""):
             return {"status": "ok", "verdict": "accept"}
 
         with patch.object(eval_runs, "run_awaited", _fake):

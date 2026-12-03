@@ -382,3 +382,85 @@ class ProfilerToolTests(unittest.TestCase):
             missed = profiling.profile([sys.executable, script], out, work, [script], tool="py-spy",
                                        timeout=60)
         self.assertIn("py-spy", missed["unavailable"])
+
+
+class CeilingTests(_RatchetFixture):
+    """The most an edit can gain, read from the best run's profile before it is measured."""
+
+    def test_a_file_reaches_every_stack_it_is_on(self) -> None:
+        from mimir.servers.proxy._lib.profiling.cpu import attribute
+        from mimir.servers.proxy._lib.profiling.frames import Frame
+        found = attribute([([Frame("a.py", "main"), Frame("b.py", "f")], 3),
+                           ([Frame("a.py", "main")], 1)], lambda w: w)
+        self.assertEqual(found["files"], {"b.py": 0.75, "a.py": 0.25})
+        self.assertEqual(found["reach"], {"a.py": 1.0, "b.py": 0.75})
+
+    def test_the_ceiling_adds_what_the_profile_cannot_place_and_its_error(self) -> None:
+        from mimir.servers.proxy._lib import ceiling
+        prof = {"tool": "perf", "samples": 10000, "files": {"a.c": 0.9, "b.c": 0.05},
+                "reach": {"a.c": 0.95, "b.c": 0.05}, "outside": {"libm": 0.05}}
+        found = ceiling.estimate(prof, ["b.c"])
+        self.assertEqual((found["share"], found["files"]), (0.1, {"b.c": 0.05}))
+        self.assertGreater(found["ceiling"], 0.1)
+        self.assertLess(found["ceiling"], 0.11)
+        self.assertIn("unknown", ceiling.estimate({**prof, "samples": 20}, ["b.c"]))
+        self.assertIn("unknown", ceiling.estimate({**prof, "gpu": {"kernels": {}}}, ["b.c"]))
+        self.assertIn("unknown", ceiling.estimate({"files": {"a.c": 1.0}, "samples": 99}, ["a.c"]))
+        # A build file, or a file the best run's tree did not hold, may change everything.
+        self.assertEqual(ceiling.unplaced(["a.c", "CMakeLists.txt", "new.c"], ["a.c", "CMakeLists.txt"]),
+                         ["CMakeLists.txt", "new.c"])
+
+    def test_a_header_reaches_the_files_built_with_it(self) -> None:
+        from mimir.servers.proxy._lib import ceiling
+        root = os.path.realpath(self.root)
+        rules = {"x.o": {f"{root}/x.c", f"{root}/inc/h.h"}, "y.o": {f"{root}/y.c"}}
+        self.assertEqual(ceiling.compiled_with(["inc/h.h"], rules, root), {"x.c"})
+
+    def _profiled_baseline(self, share: float) -> None:
+        from mimir.servers.proxy._lib import layout
+        from mimir.servers.proxy._lib.profiling import profile_path
+        self._init()
+        self._baseline_run()
+        path = profile_path(os.path.join(layout.opt_session_runs_dir("tiny"), "20231231T235959Z"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            json.dump({"tool": "py-spy", "samples": 10000,
+                       "files": {"optimized.py": share, "harness.py": 1 - share},
+                       "reach": {"harness.py": 1.0, "optimized.py": share}, "outside": {}}, fh)
+
+    def test_an_edit_that_cannot_gain_the_margin_is_refused_unless_said_otherwise(self) -> None:
+        from mimir.servers.proxy import server_proxy
+        from mimir.servers.proxy._ops import eval_runs
+        self._profiled_baseline(0.005)
+        self._write_source("v1")
+        said = server_proxy.proxy_eval_status(op="ceiling")
+        self.assertEqual(said.get("status"), "ok", said)
+        self.assertLess(said["ceiling"], 0.02)
+        self.assertEqual(said["changed"], ["optimized.py"])
+        _cfg, refused, _dir, _ = eval_runs.prepare_run("tiny")
+        self.assertIn("gain less than the 2.0%", refused["error"])
+        self.assertIn("beyond_ceiling", refused["hint"])
+        _cfg, refused, run_dir, _ = eval_runs.prepare_run("tiny", beyond_ceiling="a new solver")
+        self.assertIsNone(refused)
+        with open(os.path.join(run_dir, "config.json")) as fh:
+            cfg = json.load(fh)
+        self.assertEqual(cfg["beyond_ceiling"], "a new solver")
+        self.assertLess(cfg["ceiling"], 0.02)
+
+    def test_an_edit_where_the_time_is_runs_and_a_gain_past_the_ceiling_is_said(self) -> None:
+        from mimir.servers.proxy._ops import eval_runs
+        self._profiled_baseline(0.6)
+        self._write_source("v1")
+        _cfg, refused, run_dir, _ = eval_runs.prepare_run("tiny")
+        self.assertIsNone(refused)
+        with open(os.path.join(run_dir, "config.json")) as fh:
+            cfg = json.load(fh)
+        cfg["ceiling"] = 0.1  # as if the profile had seen less of the edit than it acted on
+        with open(os.path.join(run_dir, "config.json"), "w") as fh:
+            json.dump(cfg, fh)
+        self._complete_run(os.path.basename(run_dir), all_passed=True, time_s=4.5)
+        settled = self._results()
+        self.assertEqual(settled["verdict"], "accept")
+        self.assertIn("past the 10.0%", settled.get("ceiling_note", ""))
+        row = ratchet.read_ledger("tiny")[-1]
+        self.assertEqual(row["ceiling"], 0.1)

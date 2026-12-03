@@ -493,6 +493,7 @@ def results(proxy_name: str = "") -> dict:
         **({"clock_warning": r["clock_warning"]} if r.get("clock_warning") else {}),
         **({"build_warning": r["build_warning"]} if r.get("build_warning") else {}),
         **({"build_note": r["build_note"]} if r.get("build_note") else {}),
+        **{k: r[k] for k in ("ceiling", "beyond_ceiling", "ceiling_note") if r.get(k) is not None},
         **({"harness_counted": counted} if counted else {}),
     }, next_step))
 

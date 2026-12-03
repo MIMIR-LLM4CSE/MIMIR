@@ -187,6 +187,22 @@ def _run_axis(run_dir: str) -> str:
     return str((read_json(os.path.join(run_dir, "config.json")) or {}).get("axis") or "")
 
 
+def _ceiling_fields(run_dir: str, verdict: str, value, best_value, goal: str) -> dict:
+    """The run's ceiling for the ledger, and what to say when its gain went past it: the
+    profile missed what the edit changed."""
+    cfg = read_json(os.path.join(run_dir, "config.json")) or {}
+    top = cfg.get("ceiling")
+    out = {**({"ceiling": top} if top is not None else {}),
+           **({"beyond_ceiling": cfg["beyond_ceiling"]} if cfg.get("beyond_ceiling") else {})}
+    rel = relative(value, best_value, goal) if verdict == "accept" else None
+    if top is not None and rel is not None and 1 - rel > top:
+        out["ceiling_note"] = (f"It gained {1 - rel:.1%}, past the {top:.1%} the best run's "
+                               "profile allowed the files it changed: the profile missed where "
+                               "this edit acts. Profile the new best before trusting the next "
+                               "ceiling.")
+    return out
+
+
 def _ratchet_settle_locked(
     name: str, run_dir: str, final_metrics: dict, cfg: dict, outcome_path: str,
 ) -> dict:
@@ -297,6 +313,7 @@ def _ratchet_settle_locked(
             # The median cleared the margin; the draws did not rank apart from the best's.
             missed, rank_refused = round(gain - 1, 4), True
 
+    ceiling = _ceiling_fields(run_dir, verdict, primary_value, best_val, goal)
     stall = int(cfg.get("stall", 0))
     if verdict == "accept":
         # A refactor kept as neutral moves the code, not the value to beat: the faster stays
@@ -371,6 +388,7 @@ def _ratchet_settle_locked(
         **({"clock_warning": clock_warning} if clock_warning else {}),
         **({"build_warning": build_warning} if build_warning else {}),
         **({"build_note": build_note} if build_note else {}),
+        **ceiling,
     })
 
     outcome = {
@@ -402,6 +420,8 @@ def _ratchet_settle_locked(
         "memory_warning": memory_warning,
         **({"clock_warning": clock_warning} if clock_warning else {}),
         **({"build_warning": build_warning} if build_warning else {}),
+        **({"build_note": build_note} if build_note else {}),
+        **ceiling,
     }
     # Frozen to disk so a later results() replays this verdict instead of
     # recomputing one against a tree that has moved on since. Best-effort on
