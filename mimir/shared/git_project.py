@@ -12,4 +12,3 @@ PUT_UNDER_GIT = (
     "its root, `proxy_bench/` and build outputs in `.gitignore`, and a first commit of what "
     "is there (`git add -A && git commit -m 'Initial state'`). Then call this again."
 )
-
