@@ -30,6 +30,14 @@ class TwoTasks:
         return task.id == "a", f"scored {task.id}"
 
 
+class Leveled(TwoTasks):
+    """TwoTasks filed under two levels."""
+
+    def load_tasks(self, limit=None):
+        return [BenchTask(id="a", query="q", servers=(), max_steps=1, level="L1"),
+                BenchTask(id="b", query="q", servers=(), max_steps=1, level="L2")]
+
+
 class Configured(TwoTasks):
     """TwoTasks taking keyword arguments, as ``--adapter-arg`` passes them."""
 
@@ -103,6 +111,20 @@ class RunTests(unittest.TestCase):
         self.assertIn("**terse** against **code**: +0 points", table)
         self.assertIn("no measurable difference", table)
 
+
+    def test_a_task_s_level_reaches_its_runs_and_the_cost_is_tabled_per_level(self) -> None:
+        out = os.path.join(self.dir, "report.json")
+        asyncio.run(_run(_args(out, adapter="mimir.tests.test_evals:Leveled"),
+                         get_backend_override=_scripted))
+        runs = load_runs([out])
+        self.assertEqual({(r["task_id"], r["level"]) for r in runs}, {("a", "L1"), ("b", "L2")})
+        table = compare(runs)
+        self.assertLess(table.index("## Cost per run"), table.index("### L1"))
+        self.assertLess(table.index("### L1"), table.index("### L2"))
+        self.assertLess(table.index("### L2"), table.index("## Verdict"))
+
+    def test_runs_without_a_level_get_no_table_per_level(self) -> None:
+        self.assertNotIn("### ", compare(_runs("code", 1, 2)))
 
     def test_adapter_args_reach_the_adapter_and_the_report(self) -> None:
         out = os.path.join(self.dir, "report.json")

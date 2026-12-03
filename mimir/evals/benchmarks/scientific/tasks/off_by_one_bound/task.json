@@ -1,0 +1,6 @@
+{
+  "query": "`trapezoid` in quadrature.py drops one grid point from the sum. Fix it.",
+  "modules": ["numpy"],
+  "max_steps": 10,
+  "level": "L1"
+}

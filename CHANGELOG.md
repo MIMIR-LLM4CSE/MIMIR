@@ -23,6 +23,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A sub-agent inherits the session's "always".** A grant the user gave for a tool a
   child may be granted holds in the child: an axis worked in a copy no longer asks again
   for `proxy_eval`, and a child that cannot ask is no longer refused it.
+- **The cost of a small change is measured.** Three small-change tasks join the
+  `scientific` benchmark (a docstring, a rename, a loop bound); every task names its
+  `level`, and `python -m mimir.evals compare` tables the cost per level. Two prose
+  variants to measure ship in `mimir/evals/variants/` (`lean_validation`,
+  `lean_doctrine`).
 
 ### Fixed
 - Two prompt bullets (Discovery's last, Thinking's last) ran on the line before them.

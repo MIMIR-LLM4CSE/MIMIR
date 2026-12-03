@@ -90,7 +90,8 @@ async def _run(args: argparse.Namespace, get_backend_override: Any = None) -> No
                 if (task.id, name, repetition) in done:
                     continue
                 result = await run_condition(task, adapter, _tag(name, task.id, repetition))
-                run = {**result.as_dict(), "variant": name, "repetition": repetition}
+                run = {**result.as_dict(), "variant": name, "repetition": repetition,
+                       **({"level": task.level} if task.level else {})}
                 report.add(run)
                 if run["pending"]:
                     batches[(repetition, run["variant"])].append(run)

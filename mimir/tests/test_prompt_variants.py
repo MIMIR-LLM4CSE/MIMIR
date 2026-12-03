@@ -51,6 +51,18 @@ class PromptVariantTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown sections validaton"):
             load_variant(self._file({"sections": {"validaton": "typo"}}))
 
+    def test_the_shipped_variants_load_and_shorten_the_prompt(self) -> None:
+        from pathlib import Path
+        shipped = sorted((Path(system_prompt.__file__).parents[2] / "evals" / "variants")
+                         .glob("*.json"))
+        self.assertTrue(shipped)
+        base = len(system_prompt.build_base_system_content())
+        for path in shipped:
+            with self.subTest(variant=path.stem):
+                with use_variant(load_variant(str(path))) as name:
+                    self.assertEqual(name, path.stem)
+                    self.assertLess(len(system_prompt.build_base_system_content()), base)
+
     def test_no_variant_is_the_code_s_texts(self) -> None:
         with use_variant(None) as name:
             self.assertEqual(name, "")

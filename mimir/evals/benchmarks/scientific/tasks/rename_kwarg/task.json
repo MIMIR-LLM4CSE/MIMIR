@@ -1,0 +1,6 @@
+{
+  "query": "Rename the argument `h` of `laplacian` in stencil.py to `dx`, and update its callers.",
+  "modules": ["numpy"],
+  "max_steps": 10,
+  "level": "L1"
+}

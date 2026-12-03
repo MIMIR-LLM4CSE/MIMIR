@@ -1,0 +1,6 @@
+{
+  "query": "The docstring of `period` in orbit.py gives the wrong units: the code works in SI. Fix the docstring.",
+  "modules": ["numpy"],
+  "max_steps": 10,
+  "level": "L1"
+}

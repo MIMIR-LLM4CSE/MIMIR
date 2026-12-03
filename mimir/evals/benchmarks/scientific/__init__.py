@@ -60,7 +60,7 @@ class Scientific:
             tasks.append(BenchTask(
                 id=task_dir.name, query=spec["query"], max_steps=spec.get("max_steps", 40),
                 setup=_setup, requires=("python3",), modules=tuple(spec.get("modules", ())),
-                meta={"dir": str(task_dir)},
+                level=spec.get("level", ""), meta={"dir": str(task_dir)},
             ))
         return tasks[:limit] if limit is not None else tasks
 

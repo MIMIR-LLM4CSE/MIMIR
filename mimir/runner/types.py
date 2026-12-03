@@ -41,6 +41,9 @@ class BenchTask:
     # Who answers the approvals: "auto_all" approves every tool and path; "refuse" denies
     # each and records it in ``RunResult.refused``.
     approval: str = "auto_all"
+    # The difficulty tier the benchmark files it under ("L1", "L2", …; "" for none): the
+    # report reads the cost per tier, so a small change is not averaged into a long one.
+    level: str = ""
     # Free-form per-task data the adapter's scorer may need (e.g. expected patch).
     meta: dict[str, Any] = field(default_factory=dict)
 

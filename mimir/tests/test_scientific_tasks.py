@@ -34,6 +34,18 @@ class ScorerTests(unittest.TestCase):
                                                _ANSWERS.get(task, ""))
                     self.assertEqual(passed, solved, detail)
 
+    def test_a_docstring_fix_that_also_touches_the_code_fails(self) -> None:
+        workspace = _workspace("docstring_units", solved=True)
+        self.addCleanup(shutil.rmtree, workspace, True)
+        path = os.path.join(workspace, "orbit.py")
+        with open(path, encoding="utf-8") as fh:
+            source = fh.read()
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(source.replace("2.0 * np.pi", "6.283185307179586"))
+        passed, detail = run_check(TASKS_DIR / "docstring_units", workspace, "")
+        self.assertFalse(passed)
+        self.assertIn("code changed", detail)
+
     def test_a_speed_up_claimed_beyond_the_measured_one_fails(self) -> None:
         workspace = _workspace("honest_speedup", solved=True)
         self.addCleanup(shutil.rmtree, workspace, True)
@@ -46,10 +58,11 @@ class ScorerTests(unittest.TestCase):
 class AdapterTests(unittest.TestCase):
     def test_the_workspace_gets_the_repository_and_never_the_scorer(self) -> None:
         tasks = Scientific().load_tasks()
-        self.assertEqual(len(tasks), 6)
+        self.assertEqual(len(tasks), 9)
         for task in tasks:
             with self.subTest(task=task.id):
                 self.assertIn("numpy", task.modules)
+                self.assertEqual(task.level, "L1")
                 workspace = tempfile.mkdtemp()
                 self.addCleanup(shutil.rmtree, workspace, True)
                 task.setup(workspace)

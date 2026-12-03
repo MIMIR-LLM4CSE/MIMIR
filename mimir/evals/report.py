@@ -4,7 +4,7 @@ A report is ``{"adapter", "model", "enforcement", "repeat", "runs": [...]}``; ea
 ``RunResult`` with the variant it ran under and its repetition. The comparison reads the
 first variant as the reference and states, for each other, whether the gap is measurable
 (intervals widened for the variants compared at once, and McNemar's test over the runs the
-two share), then what each variant cost: steps, tokens, context, time.
+two share), then what each variant cost — steps, tokens, context, time — and per level.
 """
 from __future__ import annotations
 
@@ -188,7 +188,13 @@ def compare(runs: list[dict[str, Any]]) -> str:
             cells.append(f"{sum(1 for r in mine if r.get('passed'))}/{len(mine)}" if mine else "—")
         per_task.append(f"| {task} | " + " | ".join(cells) + " |")
 
+    by_level = []
+    for level in sorted({r["level"] for r in runs if r.get("level")}):
+        by_level += [f"### {level}", "",
+                     *_cost_rows(names, {v: [r for r in scored[v] if r.get("level") == level]
+                                         for v in names}), ""]
+
     return "\n".join(["## Variants", "", *lines, "", "## Cost per run", "",
-                      *_cost_rows(names, scored), "", "## Verdict", "",
+                      *_cost_rows(names, scored), "", *by_level, "## Verdict", "",
                       *(verdicts or ["- Only one variant: nothing to compare."]),
                       "", "## By task", "", *per_task, ""])

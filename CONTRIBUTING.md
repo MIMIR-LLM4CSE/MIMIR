@@ -75,9 +75,16 @@ wording. A change to them is measured before it is made:
    compared in one run widen every interval (Bonferroni), so that trying five wordings does
    not crown one by luck: try few at a time.
 
-`mimir/evals/benchmarks/scientific/` holds six local tasks on what a generic coding benchmark does
+`mimir/evals/variants/` holds the variants under study: `lean_validation` (the Validation
+section cut to its rules) and `lean_doctrine` (Discovery, Running, Planning and Thinking cut
+to theirs). They are measurements, not proposals: the code's text changes only on their
+result.
+
+`mimir/evals/benchmarks/scientific/` holds nine local tasks on what a generic coding benchmark does
 not measure — an invariant kept, a tolerance respected, a speed-up claimed no higher than
-measured. Each scorer is itself tested to fail the task as given and pass its reference
+measured — and three small changes (a docstring, a rename, a loop bound) that should cost a
+few steps. Each `task.json` names its `level` (`L1`…), and the comparison tables the cost per
+level as well as overall, so a small change is not averaged into a long one. Each scorer is itself tested to fail the task as given and pass its reference
 solution. Two published benchmarks come with adapters, SWE-bench (`mimir.evals.benchmarks.swebench:SWEBench`)
 and SciCode (`mimir.evals.benchmarks.scicode:SciCode`); the README says how to run them. Another
 benchmark plugs in as a `BenchmarkAdapter` or a `BatchAdapter` (`mimir/runner/types.py`).
