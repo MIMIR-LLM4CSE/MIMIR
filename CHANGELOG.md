@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.25.0] — 2026-12-03
+
 ### Added
 - **An image a tool returns is shown to the model.** Claude reads it in the tool result,
   a model served elsewhere with `MIMIR_SEES_IMAGES=1`; the result's text keeps a note in
