@@ -35,6 +35,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `slurm_node_profile` reports it (`paths_seen`).
 
 ### Changed
+- **The code map's new look.** The MIMIR skin is black, each part keyed to a colour of the
+  logo's ribbon, and each tier's components to one of them; the panels, buttons and chips
+  are rounded, the header stays in view as the page scrolls, and a lit dependency flows
+  from the module that depends to the one it depends on. The session's chart shades the
+  area under its best value. The tab opens light in a light theme until a skin is chosen.
+  Motion stops for whoever asks for reduced motion.
 - A conversation compacted between queries and one compacted inside a query ask for the
   same handoff note, defined once (`shared/handoff.py`), which a `MIMIR.md` written for
   another workspace follows too.

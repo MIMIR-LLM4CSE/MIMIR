@@ -229,7 +229,14 @@ export function strip(session: Session, k: number, scope: Scope, width = 760): s
   let line = "";
   if (!session.combined) {
     const pts = best.map((v, i) => (v === null ? null : [sx(i), sy(v)] as const)).filter((p): p is readonly [number, number] => !!p);
-    line = pts.length > 1 ? '<path class="best" d="M' + pts.map(([x, y], i) => (i ? "H" + f1(x) + " V" + f1(y) : f1(x) + "," + f1(y))).join(" ") + '"/>' : "";
+    if (pts.length > 1) {
+      const d = "M" + pts.map(([x, y], i) => (i ? "H" + f1(x) + " V" + f1(y) : f1(x) + "," + f1(y))).join(" ");
+      // The area under it fades from the line down to the axis.
+      const area = d + " V" + (H - B) + " H" + f1(pts[0][0]) + " Z";
+      line = '<defs><linearGradient id="best-fill" x1="0" y1="0" x2="0" y2="1">'
+        + '<stop class="best-stop" offset="0" stop-opacity=".22"/><stop class="best-stop" offset="1" stop-opacity="0"/></linearGradient></defs>'
+        + '<path class="best-area" d="' + area + '"/><path class="best" d="' + d + '"/>';
+    }
   }
   const showN = (W - L - R) / Math.max(1, n - 1) >= 26;
   const dot = (i: number, n_: number, v: number | null, cls: string, tip: string) => {

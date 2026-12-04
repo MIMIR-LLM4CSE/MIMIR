@@ -30,6 +30,15 @@ const vscode = acquireVsCodeApi();
 // A bar's figure takes PCT_W at the box's right, "<0.1%" included.
 const PCT_W = 46;
 const LANG: Record<string, string> = { python: "py", cython: "pyx", cpp: "c++", c: "c", fortran: "f", pyf: "f2py" };
+// The ribbon's colours, from its cyan foot to its coral one: the tiers are spread along it.
+const RIBBON = ["var(--c-cyan)", "var(--c-blue)", "var(--c-violet)", "var(--c-crimson)", "var(--c-coral)"];
+
+/** Each tier's colour of the ribbon, the highest at its cyan foot. */
+function tierColours(tiers: number[]): Map<number, string> {
+  const all = [...new Set(tiers)].sort((a, b) => b - a);
+  const last = Math.max(1, all.length - 1);
+  return new Map(all.map((t, i) => [t, RIBBON[Math.round((i / last) * (RIBBON.length - 1))]]));
+}
 
 
 let map: CodeMap | null = null;
@@ -39,7 +48,8 @@ let sel: Selection = null;
 let session: Session | null = null;
 let step = 0;
 let scope: Scope = "step";
-let skin = vscode.getState()?.skin === "light" ? "light" : "mimir";
+// The skin chosen, else the editor's: light in a light theme, MIMIR's black otherwise.
+let skin = (vscode.getState()?.skin ?? (document.body.classList.contains("vscode-light") ? "light" : "mimir")) === "light" ? "light" : "mimir";
 // The tests are folded away unless asked for: they depend on everything and would bury
 // the code's own architecture under their edges.
 let showTests = vscode.getState()?.tests === true;
@@ -237,6 +247,8 @@ function renderMap(v: View, ov: Overlay | null, time: TimeView | null): void {
   // Drawn at its own size: the columns follow the tab's width, so nothing is scaled.
   s.setAttribute("width", String(v.width));
   s.setAttribute("height", String(v.height));
+  // The first map fades in; those drawn over it change in place, the tab asking again on its own.
+  if (!drawn) s.classList.add("is-fresh");
   const defs = svg("defs", {}, s);
   for (const [id, cls] of [["hatch", "hatch"], ["hatch-gpu", "hatch gpu"]]) {
     const pat = svg("pattern", { id, width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
@@ -246,8 +258,10 @@ function renderMap(v: View, ov: Overlay | null, time: TimeView | null): void {
   const tables = time ? [time.files, time.before, time.gpuFiles, time.gpuBefore].filter((x): x is Record<string, number> => !!x) : [];
   const scale = Math.max(1e-9, ...[...v.modFiles.keys()].flatMap((id) => tables.map((t) => moduleTime(v, id, t))));
   const bandRects: SVGRectElement[] = [];
+  const colours = tierColours(v.bands.map((b) => b.c.tier));
   for (const b of v.bands) {
-    const band = svg("rect", { class: "band-bg", x: 0, y: b.y, width: v.width, height: b.h, rx: 6 }, s);
+    const band = svg("rect", { class: "band-bg", x: 0, y: b.y, width: v.width, height: b.h, rx: 12,
+      style: "--band:" + colours.get(b.c.tier) }, s);
     band.dataset.comp = b.c.id;
     bandRects.push(band);
     band.addEventListener("click", (ev) => {
@@ -256,7 +270,7 @@ function renderMap(v: View, ov: Overlay | null, time: TimeView | null): void {
       sel = sel?.kind === "comp" && sel.id === b.c.id ? null : { kind: "comp", id: b.c.id };
       render();
     });
-    svg("rect", { class: "band-bar", x: 12, y: b.y + 15, width: 3, height: 11, rx: 1.5 }, s);
+    svg("rect", { class: "band-bar", x: 12, y: b.y + 15, width: 3, height: 12, rx: 1.5, style: "--band:" + colours.get(b.c.tier) }, s);
     svg("text", { class: "band-name", x: 21, y: b.y + 25 }, s).textContent = b.c.name;
     svg("text", { class: "band-sub", x: 12, y: b.y + 42 }, s).textContent = `tier ${b.c.tier}`;
     const dl = b.c.declared.map(basename);
@@ -285,7 +299,7 @@ function renderMap(v: View, ov: Overlay | null, time: TimeView | null): void {
     const p = v.pos.get(id);
     if (!p) continue;
     const g = svg("g", { class: "m", transform: `translate(${p.x},${p.y})`, tabindex: 0, role: "button", "aria-label": id }, gM);
-    svg("rect", { class: "box", width: BW, height: BH, rx: 6 }, g);
+    svg("rect", { class: "box", width: BW, height: BH, rx: 9 }, g);
     const comp = files[0].component;
     const nm = svg("text", { class: "mname", x: 9, y: 18 }, g);
     nm.textContent = fitText(id === comp ? basename(id) : id.slice(comp.length + 1), BW - 30, "mname", (x) => "…" + x.slice(2));
@@ -709,6 +723,7 @@ function renderSide(v: View): void {
     : sel.kind === "comp" ? componentDetail(m, v, sel.id)
     : sel.kind === "module" ? moduleDetail(m, v, sel.id) : fileDetail(m, v, sel.id));
   search.leave();
+  side.classList.toggle("is-turned", sel !== sideOf);
   side.innerHTML = html;
   bindForm(side, v);
   side.querySelectorAll<HTMLElement>("[data-new]").forEach((b) => b.addEventListener("click", () => {
@@ -932,8 +947,8 @@ function mount(): void {
       </div>
       <button class="icon" id="reload" title="Scan the workspace again: its files, the dependencies between them, the optimisation steps (no model call)" aria-label="Map the code again">⟳</button>
       <div class="picker" id="proxy" hidden></div>
+      <div class="ribbon" aria-hidden="true"></div>
     </header>
-    <div class="ribbon" aria-hidden="true"></div>
     <section class="session" id="session" aria-label="Optimisation session" hidden></section>
     <div class="tab"><div class="tab-map"><div class="lmap" id="map"></div><div class="legend" id="legend"></div></div>
       <div class="tab-side" id="side"></div></div>`;
