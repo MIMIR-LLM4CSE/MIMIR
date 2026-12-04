@@ -120,12 +120,8 @@ def _live_mode(agent: AgentPort, active_mode: str, execution_context: ExecutionC
 async def rebuild_system_content(
     agent: AgentPort, active_mode: str, execution_context: ExecutionContext,
 ) -> str:
-    """The system message after any rebuild: the prompt plus the loaded skill's block.
-
-    Every rebuild site goes through here, so none drops the skill.
-    """
-    content = await agent.build_system_content(active_mode=active_mode)
-    return content + (execution_context.bookkeeping.skill_suffix or "")
+    """The system message after any rebuild. Every rebuild site goes through here."""
+    return await agent.build_system_content(active_mode=active_mode)
 
 
 async def _sync_thinking_directive(

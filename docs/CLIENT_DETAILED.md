@@ -553,20 +553,20 @@ paths are already in the transcript, and a bare list of them is a pattern the mo
 **copies** rather than uses.
 
 **`rebuild_system_content(agent, active_mode, execution_context)`** is the single answer to
-"what must `messages[0]` be after a rebuild": the mode's prompt plus the folded skill block.
-Four sites rebuild it — mode switch, thinking-rung change, plan→agent handoff, initial
-build — and before this existed the skill block was silently dropped by
-every one of them but the last.
+"what must `messages[0]` be after a rebuild": the mode's prompt. Four sites rebuild it —
+mode switch, thinking-rung change, plan→agent handoff, initial build. No skill is ever in
+it.
 
-Only the skills the **user** invoked are in that block: every `/<name>` in the query, at
-its start or after whitespace, naming a skill (`query_engine.skill_invocation`), each
-folded in order before the first step and announced as `⊙ Skill invoked`. That is the
+A skill the **user** invokes — every `/<name>` in the query, at its start or after
+whitespace, naming a skill (`query_engine.skill_invocation`) — is joined to the query that
+named it, in order, before the first step, and announced as `⊙ Skill invoked`. That is the
 user's decision, never the model's: the body is there whatever the toggles or
-`disable-model-invocation` say. The block lasts the query; nothing records it as a load.
-One the **model** loads mid-run with `load_skill` deliberately does **not** go into
-`messages[0]`: rewriting the system message mid-query voids the prompt prefix for every
-remaining step, and a pull happens at step 14 as readily as at step 1. So the body stays
-where it landed — the tool result in the tail — and is protected there instead. Nothing
+`disable-model-invocation` say. In the request it came with, it stays in the conversation
+for the follow-ups of the same task, and the query's opening message is never summarised
+within the turn; one copy per conversation, so a skill an earlier query invoked is not
+joined again. `skills_loaded` records it (with no call), so a tool declaring the skill does
+not join it either. One the **model** loads mid-run with `load_skill` stays where it
+landed — the tool result in the tail — and is protected there by a pin. Nothing
 caps how many, and a skill may be loaded again: the reload moves the pin to the new result
 (`skills_loaded` maps each skill to its pinned call), and the earlier copy becomes ordinary
 history.

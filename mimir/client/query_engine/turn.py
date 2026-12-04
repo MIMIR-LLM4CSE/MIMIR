@@ -22,7 +22,7 @@ from .finalize import record_turn
 from ..context.live_turn import LiveTurn, clear_live_turn
 from .loop_base import ModeSwitch, StepLoop, TurnContext
 from .plan_loop import PlanLoop
-from .skill_invocation import invoked_skills, skill_block
+from .skill_invocation import invoked_skills, skill_block, skill_in
 from ..guardrails.verification.ledger import build_ledger
 
 logger = logging.getLogger(__name__)
@@ -100,6 +100,25 @@ def _say_checklist(messages: list[dict], todo_file: str) -> None:
 _NO_CHECKLIST = " None now: the last one was cleared."
 
 
+def _say_invoked_skills(agent: AgentPort, query: str, messages: list[dict],
+                        execution_context: ExecutionContext) -> None:
+    """Join each ``/<skill>`` the query names to the query, once per conversation: it stays
+    for the follow-ups, and ``skills_loaded`` keeps a tool from joining it again."""
+    opening = messages[-1] if messages else None
+    if opening is None or not isinstance(opening.get("content"), str):
+        return
+    # One copy per conversation: a skill a past query invoked is still in it.
+    invoked = [name for name in invoked_skills(query, agent.skills or {})
+               if not skill_in(messages[:-1], name)]
+    if not invoked:
+        return
+    opening["content"] += "".join(
+        skill_block(name, agent.skills[name]["content"]) for name in invoked)
+    for name in invoked:
+        execution_context.bookkeeping.skills_loaded.setdefault(name, "")
+        emit({"type": "status", "text": f"  \u2299 Skill invoked: {name}"})
+
+
 async def run_agent_query(
     *,
     agent: AgentPort,
@@ -172,6 +191,8 @@ async def run_agent_query(
     )
     if resume is None and active_mode == "agent":
         _say_checklist(messages, agent.todo_file())
+    if resume is None:
+        _say_invoked_skills(agent, query, messages, execution_context)
     agent.turn.opening_message = messages[-1] if messages else None
     # This turn owns the transcript slot from here on: an earlier turn's (or an earlier
     # session's) must never be read back as this one's, whatever way this one ends.
@@ -181,19 +202,6 @@ async def run_agent_query(
     # is enough for a front-end to read the in-flight context without polling the agent.
     agent.turn.live_messages = messages
 
-    # -------------------------------------------------------
-    # Skills invoked by the user: every /skill-name in the query
-    # -------------------------------------------------------
-    # The user decided before the first step, so each is folded into messages[0] (never
-    # a second ``system`` message); a skill the model needs is pulled with ``load_skill``.
-    invoked = invoked_skills(query, agent.skills or {})
-    if invoked:
-        suffix = "".join(skill_block(name, agent.skills[name]["content"]) for name in invoked)
-        system_content += suffix
-        messages[0]["content"] = system_content
-        execution_context.bookkeeping.skill_suffix = suffix
-        for name in invoked:
-            emit({"type": "status", "text": f"  \u2299 Skill invoked: {name}"})
 
     turn = TurnContext(
         agent=agent, query=query, messages=messages,

@@ -242,10 +242,9 @@ class Bookkeeping:
     pinned_call_ids: set[str] = _spec(set, (set,), CARRY)
     # tool_call_id -> the images its result carried, until dispatch attaches them
     held_images: dict[str, list[dict[str, str]]] = _spec(dict, (dict,))
-    # skill -> tool_call_id of its pinned instructions, moved on a reload
+    # skill -> tool_call_id of its pinned instructions, moved on a reload; "" for a skill
+    # the user invoked, which sits in the query that named it
     skills_loaded: dict[str, str] = _spec(dict, (dict,), CARRY)
-    # the /<skill> blocks folded into the system message, put back on every rebuild
-    skill_suffix: str = _spec(lambda: "", (str,))
     # the agent's mode as last seen, so only a change reads as a switch; None at start
     observed_agent_mode: str | None = _spec(lambda: None, (str, _NoneType))
     # the tree this agent works in; empty: the workspace the client started in

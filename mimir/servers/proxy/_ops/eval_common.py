@@ -20,6 +20,11 @@ NEXT_STATUS    = "proxy_eval_status() to monitor (state 'done' means finished)"
 NEXT_RESULTS   = "proxy_eval_status(op='results')"
 
 
+NEXT_STILL_RUNNING = ("the run is still going: a watched run resumes you with the results, "
+                      "so end your turn rather than polling; once state is 'done', "
+                      "proxy_eval_status(op='results')")
+
+
 NEXT_RESET_BEST = "proxy_eval(op='reset_to_best', confirm=True)"
 
 

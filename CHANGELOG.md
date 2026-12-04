@@ -71,6 +71,20 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The git and file reads that report a shell command's effect run off the event loop, and
   the repository after the command is read once instead of three times.
 
+- A skill the user invokes with `/<name>` is joined to the query that named it rather than
+  to the system message for that query alone: it stays in the conversation for the
+  follow-ups of the same task.
+- One summariser serves every compaction; the CLI's `/compact` now fits its request to
+  the window as the in-query compaction does, where a long history came back with no
+  summary.
+- What the model reads says what is so: a `key=value` line is no longer said to be
+  "recorded" (it is the output stating the number; `check=fail` or a non-zero `failed=`
+  marks the run failing), "if the same error occurs twice, stop" goes (it contradicted the
+  repair budget), the missing-module reminder names the check that exists rather than a
+  removed one, `proxy_eval_status` no longer asks to be polled while a watched run resumes
+  the turn, and the rule on compute allocations matches the hold: no launch over code a
+  local check rejected.
+
 ### Removed
 - The guidance nudges `doc`, `blast_radius`, `creation` and `todo`, the `denial` nudge,
   the mid-loop "tick the step off" and "moving test" reminders, and the annotations

@@ -238,9 +238,10 @@ def proxy_eval_status(
 ) -> dict:
     """Observe the proxy optimization session (read-only).
 
-    Poll ``proxy_eval_status()`` while a run is active; once state is 'done',
-    read ``proxy_eval_status(op='results')``.  Every response includes a
-    ``next_step`` field naming the exact next call.
+    For looking at a session, not for waiting on a run: op='run' answers with its
+    verdict, and a detached run's watcher resumes you with the results, so do not
+    poll. Once state is 'done', read ``proxy_eval_status(op='results')``. Every
+    response includes a ``next_step`` field naming the exact next call.
 
     Operations (set ``op``):
       status  -> state ('running'|'done'|'crashed'|...), elapsed, last log lines

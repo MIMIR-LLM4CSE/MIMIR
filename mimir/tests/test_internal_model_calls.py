@@ -108,6 +108,20 @@ class CompactHistoryTests(unittest.TestCase):
                 asyncio.run(MimirAgent.compact_history(self._agent(), _HISTORY)), ""
             )
 
+    def test_a_long_history_is_fitted_to_the_window_before_it_is_sent(self) -> None:
+        # The one summariser: the CLI's /compact fits its request as the loop's does,
+        # rather than sending a history over the window and getting nothing back.
+        backend = ScriptedBackend([{"content": "HANDOFF"}])
+        backend.context_window = lambda model: 20_000
+        long = [{"role": "user", "content": "x " * 40_000},
+                {"role": "assistant", "content": "y " * 40_000}]
+        with _BackendPatch(backend):
+            self.assertEqual(asyncio.run(MimirAgent.compact_history(self._agent(), long)),
+                             "HANDOFF")
+        sent = sum(backend.count_text_tokens("some-model", str(m.get("content")))
+                   for m in backend.calls[0]["messages"])
+        self.assertLessEqual(sent, 15_000)
+
     def test_empty_history_asks_nothing(self) -> None:
         backend = ScriptedBackend([{"content": "unused"}])
         with _BackendPatch(backend):

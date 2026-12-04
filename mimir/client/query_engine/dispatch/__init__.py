@@ -18,7 +18,7 @@ from ...config.servers import SKILL_LOAD_TOOL
 from ...tools.capabilities import (
     CHECKLIST_STATE, CODE_EXEC, DIVERTIBLE, has_cap, kind_for, label_for, skill_for,
 )
-from ..skill_invocation import joined_skill_block, skill_folded
+from ..skill_invocation import joined_skill_block
 from ...context.execution_context import ExecutionContext
 from ...core.ports import DispatchAgent
 from ...protocol.event_sink import emit
@@ -248,8 +248,6 @@ def _join_skill(
     skill = skill_for(name, agent.tool_caps)
     if not skill or skill in execution_context.bookkeeping.skills_loaded:
         return result
-    if skill_folded(skill, execution_context.bookkeeping.skill_suffix):
-        return result
     if skill not in dict(agent.model_invocable_skills()):
         return result
     content = str((agent.skills.get(skill) or {}).get("content") or "").strip()
@@ -273,9 +271,9 @@ def _pin_checklist(
 ) -> None:
     """Pin the latest successful reply that carries the whole checklist (``CHECKLIST_STATE``).
 
-    The system message shows the checklist as the turn started and is not rewritten within
-    it, so this reply is where the model reads the list as it stands; it must outlast the
-    history budget. Each new one takes the pin from the last.
+    The note before the query shows the checklist as the turn started, so this reply is
+    where the model reads the list as it stands; it must outlast the history budget. Each
+    new one takes the pin from the last.
     """
     if not has_cap(name, CHECKLIST_STATE, agent.tool_caps):
         return

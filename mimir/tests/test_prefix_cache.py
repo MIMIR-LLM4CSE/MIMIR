@@ -130,9 +130,7 @@ class ChecklistWithinTurnTests(unittest.TestCase):
 
 
 class RebuildRuleTests(unittest.TestCase):
-    """``messages[0]`` is the mode's prompt plus the folded skill block at every rebuild: mode
-    switch, thinking rung, plan→agent handoff.
-    """
+    """``messages[0]`` is the mode's prompt at every rebuild: a skill sits in the conversation."""
 
     def _agent(self):
         d = tempfile.mkdtemp()
@@ -142,38 +140,11 @@ class RebuildRuleTests(unittest.TestCase):
         self.addCleanup(lambda: (os.remove(fp), os.rmdir(d)))
         return _FakeAgent(fp)
 
-    def test_the_helper_reapplies_the_skill_block(self):
-        ctx = build_execution_context(skill_suffix="\n\nSKILL CONTEXT (SUBORDINATE). xyz")
-        out = asyncio.run(loop_base_module.rebuild_system_content(self._agent(), "agent", ctx))
-        self.assertTrue(out.endswith("SKILL CONTEXT (SUBORDINATE). xyz"))
-        self.assertIn("Task checklist", out)
-
     def test_no_skill_block_adds_nothing(self):
         out = asyncio.run(loop_base_module.rebuild_system_content(self._agent(), "agent", build_execution_context()))
         self.assertNotIn("SKILL CONTEXT", out)
 
-    def test_a_mode_switch_keeps_the_skill_block(self):
-        # The site the plan→agent handoff and the /mode toggle both land on.
-        ctx = build_execution_context(skill_suffix="\n\nSKILL CONTEXT (SUBORDINATE). xyz")
-        messages = [{"role": "system", "content": "OLD"}]
-        out = asyncio.run(loop_base_module._apply_mode_switch(
-            self._agent(), messages, new_mode="agent", execution_context=ctx,
-        ))
-        self.assertTrue(messages[0]["content"].endswith("SKILL CONTEXT (SUBORDINATE). xyz"))
-        self.assertEqual(out, messages[0]["content"])
 
-    def test_a_thinking_rung_change_keeps_the_skill_block(self):
-        from mimir.client.config.settings import THINKING_DEPTH_AUTO
-        agent = self._agent()
-        agent.thinking_depth = THINKING_DEPTH_AUTO
-        ctx = build_execution_context(skill_suffix="\n\nSKILL CONTEXT (SUBORDINATE). xyz")
-        messages = [{"role": "system", "content": "OLD"}]
-        auto, out = asyncio.run(loop_base_module._sync_thinking_directive(
-            agent, messages, "agent", False, "OLD", ctx,
-        ))
-        self.assertTrue(auto)
-        self.assertTrue(messages[0]["content"].endswith("SKILL CONTEXT (SUBORDINATE). xyz"))
-        self.assertEqual(out, messages[0]["content"])
 
 
 class PulledSkillLeavesThePrefixAloneTests(unittest.TestCase):
@@ -204,11 +175,10 @@ class PulledSkillLeavesThePrefixAloneTests(unittest.TestCase):
 
         # Not even reassigned: the same string object is still there.
         self.assertIs(messages[0]["content"], before)
-        self.assertFalse(ctx.bookkeeping.skill_suffix)
         self.assertEqual(ctx.bookkeeping.pinned_call_ids, {"call-1"})
 
     def test_a_rebuild_after_a_pull_carries_no_skill_block(self):
-        """Because there is nothing in the suffix to carry: the body is in the tail."""
+        """The body is in the tail."""
         ctx = build_execution_context(skills_loaded={"fix-bug": "call-1"}, pinned_call_ids={"call-1"})
         out = asyncio.run(loop_base_module.rebuild_system_content(self._agent(), "agent", ctx))
         self.assertNotIn("SKILL CONTEXT", out)
@@ -260,8 +230,7 @@ class JoinedSkillTests(unittest.TestCase):
         self.assertEqual(self._join(self._agent(), ctx), self._OK)
 
     def test_a_skill_the_user_invoked_is_not_joined(self):
-        from mimir.client.query_engine.skill_invocation import skill_block
-        ctx = build_execution_context(skill_suffix=skill_block("proxy-optimize", "METHOD BODY"))
+        ctx = build_execution_context(skills_loaded={"proxy-optimize": ""})
         self.assertEqual(self._join(self._agent(), ctx), self._OK)
 
     def test_a_skill_switched_off_or_the_users_alone_is_not_joined(self):

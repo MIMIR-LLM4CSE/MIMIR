@@ -1,7 +1,7 @@
 """The skills a user's query invokes by name: each ``/<skill>`` token, at the start or
-after whitespace, folded into the system message before the first step whatever the
-model would have judged; and the block a skill is joined to a tool's reply with, when
-the tool declares its work follows that skill."""
+after whitespace, joined to the query before the first step whatever the model would
+have judged; and the block a skill is joined to a tool's reply with, when the tool
+declares its work follows that skill."""
 from __future__ import annotations
 
 import re
@@ -26,7 +26,7 @@ def invoked_skills(query: str, skills: Container[str]) -> list[str]:
 
 
 def skill_block(name: str, content: str) -> str:
-    """The block one invoked skill adds to the system message."""
+    """The block one invoked skill adds to the query that invoked it."""
     return _PREAMBLE.format(name=name) + content
 
 
@@ -36,11 +36,12 @@ _JOINED_PREAMBLE = ("\n\nSKILL CONTEXT (SUBORDINATE): {name}, the method this to
                     "relevant. ")
 
 
+def skill_in(messages: list[dict], name: str) -> bool:
+    """Whether a user's ``/<name>`` already joined *name* to a message of *messages*."""
+    head = _PREAMBLE.format(name=name)
+    return any(isinstance(m.get("content"), str) and head in m["content"] for m in messages)
+
+
 def joined_skill_block(name: str, content: str) -> str:
     """The block a skill adds to the first reply of a tool that declares it."""
     return _JOINED_PREAMBLE.format(name=name) + content
-
-
-def skill_folded(name: str, suffix: str) -> bool:
-    """Whether the user's ``/<name>`` already folded *name* into the system message."""
-    return _PREAMBLE.format(name=name) in (suffix or "")

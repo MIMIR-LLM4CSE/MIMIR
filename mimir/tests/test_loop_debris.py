@@ -253,7 +253,7 @@ class InterleavedReasoningTests(unittest.TestCase):
 
 
 class SkillContextTests(unittest.TestCase):
-    """The skill block belongs in the system message, not appended after the query."""
+    """The skill block joins the query that invoked it, once per conversation."""
 
     def _messages_for(self, history):
         agent = RunAgentQueryNonInteractiveTests._query_agent(self)
@@ -271,11 +271,12 @@ class SkillContextTests(unittest.TestCase):
         seen["messages"] = backend.calls[0]["messages"]
         return seen["messages"]
 
-    def test_it_lands_in_the_system_message(self) -> None:
+    def test_it_lands_in_the_query(self) -> None:
         messages = self._messages_for([])
-        self.assertEqual(messages[0]["role"], "system")
-        self.assertIn("SKILL CONTEXT", messages[0]["content"])
-        self.assertIn("METHOD.", messages[0]["content"])
+        self.assertNotIn("SKILL CONTEXT", messages[0]["content"])
+        self.assertEqual(messages[-1]["role"], "user")
+        self.assertIn("SKILL CONTEXT", messages[-1]["content"])
+        self.assertIn("METHOD.", messages[-1]["content"])
 
     def test_it_is_never_a_second_system_message(self) -> None:
         """Nine copies accumulated in one session because it was appended, not folded."""
@@ -287,7 +288,7 @@ class SkillContextTests(unittest.TestCase):
         carried = [m for m in first[1:]]  # what a session hands back, system excluded
         second = self._messages_for(carried)
         self.assertEqual([m for m in second[1:] if m.get("role") == "system"], [])
-        self.assertEqual(second[0]["content"].count("SKILL CONTEXT"), 1)
+        self.assertEqual(sum(str(m.get("content")).count("SKILL CONTEXT") for m in second), 1)
 
 
 class SharedRoleNormalizationTests(unittest.TestCase):

@@ -34,8 +34,9 @@ and nothing more.
   plausibly broken implementation would do: if it passes your test too, the test
   measures something other than the requirement.
 - Print the measured quantity as `key=value` on its own line (`l2_rel=3.2e-4`,
-  `convergence_order=3.98`, `conservation_residual=1.1e-12`) so the result is recorded
-  rather than merely asserted.
+  `convergence_order=3.98`, `conservation_residual=1.1e-12`), so the output states the
+  number rather than prose asserting it. A `check=fail` line, or a non-zero `failed=`,
+  marks the run failing whatever its exit code.
 
 ## Order of work
 

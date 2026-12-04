@@ -26,6 +26,7 @@ from .eval_common import (
     LONG_BUILD_S,
     NEXT_RESET_BEST,
     NEXT_RESULTS,
+    NEXT_STILL_RUNNING,
     NEXT_RUN,
     eval_background_descriptor,
     opt_tail_log,
@@ -216,8 +217,8 @@ def status(proxy_name: str = "") -> dict:
     rs         = run_state(run_dir)
     last_lines = opt_tail_log(run_dir, 3)
     next_step = {
-        "running": "poll proxy_eval_status() again until state is 'done'",
-        "pending": "poll proxy_eval_status() again until state is 'done'",
+        "running": NEXT_STILL_RUNNING,
+        "pending": NEXT_STILL_RUNNING,
         "done":    NEXT_RESULTS,
         "crashed": "proxy_eval_status(op='log', tail=100) to diagnose the failure",
     }.get(rs["state"], NEXT_RESULTS)

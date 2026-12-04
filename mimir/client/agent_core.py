@@ -108,6 +108,31 @@ def _discard_token(_text: str) -> None:
     """Token sink for model calls whose output is not the user's answer (compaction)."""
 
 
+def _summarise(model: str, history: list[dict]) -> str:
+    """The handoff summary of *history*, "" on failure: the one summariser every compaction
+    goes through. The request is fitted to the window first, a quarter kept for the summary."""
+    backend = get_backend()
+    tok = lambda t: backend.count_text_tokens(model, t)  # noqa: E731
+    prompt: list[dict] = [
+        {"role": "system", "content": build_base_system_content()},
+        *[dict(m) for m in history],
+        {"role": "user", "content": served_compaction_instruction()},
+    ]
+    window = backend.context_window(model)
+    if window:
+        force_fit_to_window(prompt, int(window * 0.75), tok)
+    try:
+        with side_call("compaction"):
+            msg = backend.chat(
+                model, prompt, [], False, False, {"temperature": 0.2},
+                token_callback=_discard_token,
+            )
+    except Exception:
+        logger.debug("_summarise: a best-effort step failed and was skipped", exc_info=True)
+        return ""
+    return str((msg or {}).get("content") or "") if isinstance(msg, dict) else ""
+
+
 class MimirAgent:
     """Multi-server MCP agent."""
 
@@ -650,57 +675,19 @@ class MimirAgent:
         )
 
     async def compact_history(self, history: list[dict]) -> str:
-        """Summarize *history* into one message with the configured backend; "" when empty or failed."""
+        """Summarize *history* into one text off the event loop; "" when empty or failed."""
         if not history:
             return ""
-        messages: list[dict] = [
-            {"role": "system", "content": build_base_system_content()},
-            *history,
-            {"role": "user", "content": served_compaction_instruction()},
-        ]
-
-        try:
-            # Off the loop: a summary is a whole model call.
-            with side_call("compaction"):
-                msg = await asyncio.to_thread(
-                    get_backend().chat, self.model, messages, [], False, False,
-                    {"temperature": 0.2}, token_callback=_discard_token,
-                )
-        except Exception:
-            logger.debug("compact_history: a best-effort step failed and was skipped", exc_info=True)
-            return ""
-        return (msg or {}).get("content") or "" if isinstance(msg, dict) else ""
+        return await asyncio.to_thread(_summarise, self.model, history)
 
     def compact_messages(self, middle: list[dict]) -> list[dict]:
         """Summarize *middle* into one message; synchronous, for the loop's in-query compaction.
 
-        The request is force-fit to the window first; on failure *middle* comes back unchanged.
+        On failure *middle* comes back unchanged.
         """
         if not middle:
             return middle
-
-        backend = get_backend()
-        tok = lambda t: backend.count_text_tokens(self.model, t)  # noqa: E731
-        prompt: list[dict] = [
-            {"role": "system", "content": build_base_system_content()},
-            *[dict(m) for m in middle],
-            {"role": "user", "content": served_compaction_instruction()},
-        ]
-        # Keep the summarization call itself within the window. Reserve ~25% for
-        # the summary output; protect the system + instruction messages.
-        window = backend.context_window(self.model)
-        if window:
-            force_fit_to_window(prompt, int(window * 0.75), tok)
-        try:
-            with side_call("compaction"):
-                msg = backend.chat(
-                    self.model, prompt, [], False, False, {"temperature": 0.2},
-                    token_callback=_discard_token,
-                )
-        except Exception:
-            logger.debug("compact_messages: a best-effort step failed and was skipped", exc_info=True)
-            return middle
-        summary = (msg or {}).get("content", "") if isinstance(msg, dict) else ""
+        summary = _summarise(self.model, middle)
         if not summary:
             return middle
         # compacted_exchanges, not len(middle) // 2: on a second pass *middle* opens on
