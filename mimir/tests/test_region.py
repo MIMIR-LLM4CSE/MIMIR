@@ -18,6 +18,7 @@ from mimir.servers.proxy._lib.profiling.target import split
 from mimir.servers.proxy import server_proxy
 from mimir.servers.proxy._ops import _eval_ratchet, eval_observe, eval_runs
 from mimir.servers.proxy._lib import procs
+from mimir.servers.proxy._lib.store import Store
 from mimir.shared.atomic import read_json
 from mimir.tests.support.proxy import _TmpStorageTest, _eval
 
@@ -240,12 +241,12 @@ class HarnessApartTests(unittest.TestCase):
     def test_the_runner_s_harness_is_its_file_and_its_own_folder(self) -> None:
         from mimir.servers.proxy import _proxy_runner
         cfg = {"optimize_paths": ["/ws/src/k.py"], "proxy_source_path": "/ws/proxy_bench/harnesses/h.py"}
-        with mock.patch.object(_proxy_runner.store, "load_opt_config", return_value=cfg):
-            self.assertEqual(_proxy_runner._roles("p", "/ws"),
+        with mock.patch.object(Store, "load_opt_config", return_value=cfg):
+            self.assertEqual(_proxy_runner._roles(Store("/ws", "/ws/proxy_bench"), "p", "/ws"),
                              (["/ws/src/k.py"], ["/ws/proxy_bench/harnesses/h.py", "/ws/proxy_bench/harnesses"]))
         cfg = {"optimize_paths": ["/ws/k.py"], "proxy_source_path": "/ws/h.py"}
-        with mock.patch.object(_proxy_runner.store, "load_opt_config", return_value=cfg):
-            self.assertEqual(_proxy_runner._roles("p", "/ws"), (["/ws/k.py"], ["/ws/h.py"]))
+        with mock.patch.object(Store, "load_opt_config", return_value=cfg):
+            self.assertEqual(_proxy_runner._roles(Store("/ws", "/ws/proxy_bench"), "p", "/ws"), (["/ws/k.py"], ["/ws/h.py"]))
 
 
 class TargetTests(_Tmp):
@@ -586,11 +587,11 @@ class SessionTests(_TmpStorageTest):
         self.assertEqual(res.get("status"), "ok", res)
         real_which = shutil.which
         with mock.patch.object(cpu.shutil, "which", side_effect=lambda t: None if t == "py-spy" else real_which(t)):
-            cfg, error, run_dir, _ = eval_runs.prepare_run("m", "", False)
+            cfg, error, run_dir = eval_runs.prepare_run(self.st, "m", "", False)
             self.assertIsNone(error)
-            procs.update_opt_active_link("m", run_dir)
+            procs.update_opt_active_link(self.st, "m", run_dir)
             from mimir.servers.proxy import _proxy_runner
-            with mock.patch.object(sys, "argv", ["_proxy_runner", "--run-dir", run_dir]):
+            with mock.patch.object(sys, "argv", ["_proxy_runner", "--run-dir", run_dir, *self.st.argv()]):
                 _proxy_runner.main()
         case = read_json(os.path.join(run_dir, "metrics.json"))["results"][0]["metrics"]
         self.assertEqual(case["regions"], 1)

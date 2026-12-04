@@ -8,7 +8,6 @@ in ``store``; this module only adds process semantics on top of it.
 
 from __future__ import annotations
 
-from . import layout
 import json
 import os
 import re
@@ -44,8 +43,8 @@ from ....shared.paths.state import active_session_id, session_owns
 from ....shared.atomic import replace_symlink
 from ....shared.cluster import shared_roots
 from ....shared.processes import is_running, proc_starttime
-from . import store
 from .build_files import build_log_path, read_report
+from .store import Store
 
 _MAX_LOG = 256 * 1024   # bytes
 
@@ -645,17 +644,17 @@ def validate_slurm_comment(value: str, field: str = "comment") -> str | None:
 
 # ── active-run symlinks ───────────────────────────────────────────────────────
 
-def update_active_link(proxy_name: str, run_dir: str) -> None:
-    replace_symlink(store.active_link(proxy_name), run_dir)
+def update_active_link(st: Store, proxy_name: str, run_dir: str) -> None:
+    replace_symlink(st.active_link(proxy_name), run_dir)
 
 
-def update_opt_active_link(proxy_name: str, run_dir: str) -> None:
-    replace_symlink(store.opt_active_link(proxy_name), run_dir)
+def update_opt_active_link(st: Store, proxy_name: str, run_dir: str) -> None:
+    replace_symlink(st.opt_active_link(proxy_name), run_dir)
 
 
-def opt_active_run_dir(proxy_name: str) -> str | None:
-    link = store.opt_active_link(proxy_name)
-    session_dir = layout.opt_session_runs_dir(proxy_name)
+def opt_active_run_dir(st: Store, proxy_name: str) -> str | None:
+    link = st.opt_active_link(proxy_name)
+    session_dir = st.opt_session_runs_dir(proxy_name)
     if os.path.islink(link):
         target = os.readlink(link)
         if not os.path.isabs(target):

@@ -1,58 +1,25 @@
-"""The proxy server's persistence over its ``layout``: the registry,
-suite, reference and optimization-session stores, and their locks.
+"""A proxy's store: the tree it measures and the directory holding its state
+(``<tree>/proxy_bench/``): the registry, suites, references, runs and optimisation
+sessions, and their locks. Every tool call names its store (``Store.at``): the agent's
+workspace, or any directory a proxy lives in.
 """
 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
+import shlex
 import shutil
 import threading
+from dataclasses import dataclass
 
 from ....shared import exec_seals, locks
-from ....shared.atomic import read_json, write_json, write_text
-from .layout import (
-    active_session_file,
-    active_sessions_dir,
-    cache_dir,
-    opt_config_file,
-    opt_runs_dir,
-    opt_session_runs_dir,
-    registry_path,
-    resolve_proxy_name,
-)
+from ....shared.atomic import read_json, write_json
+from ....shared.paths.protected import PROXY_STORE_DIRNAME
 from ....shared.responses import err
 
-# ── storage root ──────────────────────────────────────────────────────────────
-
-def workspace_root() -> str:
-    """The live workspace root, realpath-resolved (``build`` keeps its spelling instead)."""
-    return os.path.realpath(os.path.abspath(
-        os.environ.get("MCP_FILES_ROOT") or os.getcwd()))
-
-
-def registry_lock_path() -> str:
-    return registry_path() + ".lock"
-
-
-def refs_dir() -> str:
-    return os.path.join(cache_dir(), "references")
-
-
-def runs_dir() -> str:
-    return os.path.join(cache_dir(), "runs")
-
-
-def suites_dir() -> str:
-    return os.path.join(cache_dir(), "suites")
-
-
-def scaffolds_dir() -> str:
-    return os.path.join(cache_dir(), "scaffolds")
-
-
-# ── run directories ───────────────────────────────────────────────────────────
 
 def run_dir_names(parent: str) -> list[str]:
     """Run-dir names under *parent*, newest first; the 'active' symlink excluded."""
@@ -65,8 +32,6 @@ def run_dir_names(parent: str) -> list[str]:
     )
 
 
-# ── locking ───────────────────────────────────────────────────────────────────
-
 @contextlib.contextmanager
 def file_lock(lock_path: str):
     """The exclusive lock on *lock_path* (``shared.locks``), its directory made if needed."""
@@ -74,276 +39,312 @@ def file_lock(lock_path: str):
         yield
 
 
-# ── registry ──────────────────────────────────────────────────────────────────
-
+# Re-entrant per registry: the depth of each registry lock this thread holds.
 _REGISTRY_LOCK_LOCAL = threading.local()
 
-
-@contextlib.contextmanager
-def registry_lock(create: bool = False):
-    """A re-entrant (thread-local depth) lock around registry read-modify-write.
-
-    Without a store on disk and without *create*, it does nothing: a read must not create
-    ``proxy_bench/``. Only ``register`` passes ``create=True``.
-    """
-    depth = getattr(_REGISTRY_LOCK_LOCAL, "depth", 0)
-    if depth > 0:
-        _REGISTRY_LOCK_LOCAL.depth = depth + 1
-        try:
-            yield
-        finally:
-            _REGISTRY_LOCK_LOCAL.depth -= 1
-        return
-    if not create and not os.path.isdir(cache_dir()):
-        yield
-        return
-    os.makedirs(cache_dir(), exist_ok=True)
-    with locks.exclusive(registry_lock_path()):
-        _REGISTRY_LOCK_LOCAL.depth = 1
-        try:
-            yield
-        finally:
-            _REGISTRY_LOCK_LOCAL.depth = 0
-
-
-def load_registry() -> dict:
-    # Always acquire the registry lock for all registry reads (even read-only)
-    with registry_lock():
-        path = registry_path()
-        if os.path.isfile(path):
-            try:
-                with open(path) as fh:
-                    return json.load(fh)
-            except json.JSONDecodeError:
-                backup = path + ".corrupt"
-                try:
-                    shutil.copy2(path, backup)
-                except OSError:
-                    pass
-                raise RuntimeError(
-                    f"registry.json is corrupt (invalid JSON). "
-                    f"A backup was saved to {backup}. "
-                    "Delete or fix the backup, then re-register your proxies."
-                )
-            except OSError:
-                pass
-        return {}
-
-
-def load_registry_or_err() -> tuple[dict, str | None]:
-    """Return (registry, None) on success or ({}, error_message) on corruption."""
-    try:
-        return load_registry(), None
-    except RuntimeError as exc:
-        return {}, str(exc)
-
-
-def save_registry(reg: dict) -> None:
-    # Always acquire the registry lock for all registry writes. No ``create``: a save
-    # is always reached either under an outer lock that already took it (register) or
-    # on an entry that was found, which means the store is already there. The atomic
-    # write creates the directory itself in any case.
-    with registry_lock():
-        write_json(registry_path(), reg, indent=2)
-    republish_seals()
-
-
-# ── run / reference layout ────────────────────────────────────────────────────
-
-def proxy_runs_dir(proxy_name: str) -> str:
-    return os.path.join(runs_dir(), proxy_name)
-
-
-def active_link(proxy_name: str) -> str:
-    return os.path.join(proxy_runs_dir(proxy_name), "active")
-
-
-def reference_dir(reference_name: str) -> str:
-    return os.path.join(refs_dir(), reference_name)
-
-
-def load_ref_metrics(reference_name: str) -> dict | None:
-    return read_json(os.path.join(reference_dir(reference_name), "metrics.json"))
-
-
-def ref_output_path(reference_name: str) -> str | None:
-    rd = reference_dir(reference_name)
-    for ext in (".npz", ".dat"):
-        p = os.path.join(rd, f"output{ext}")
-        if os.path.isfile(p):
-            return p
-    return None
-
-
-# ── suites ────────────────────────────────────────────────────────────────────
-
-def suite_path(name: str) -> str:
-    return os.path.join(suites_dir(), name, "suite.json")
-
-
-def load_suite(name: str) -> dict | None:
-    return read_json(suite_path(name))
-
-
-def save_suite(name: str, suite: dict) -> None:
-    write_json(suite_path(name), suite, indent=2)
-
-
-def suite_results_dir(name: str) -> str:
-    return os.path.join(suites_dir(), name, "results")
-
-
-def latest_suite_results(name: str) -> str | None:
-    rd = suite_results_dir(name)
-    if not os.path.isdir(rd):
-        return None
-    entries = sorted(
-        [d for d in os.listdir(rd) if os.path.isdir(os.path.join(rd, d))],
-        reverse=True,
-    )
-    return os.path.join(rd, entries[0]) if entries else None
-
-
-# ── optimization-session layout ───────────────────────────────────────────────
-
-
-def opt_active_link(proxy_name: str) -> str:
-    return os.path.join(opt_session_runs_dir(proxy_name), "active")
-
-
-def opt_ledger_file(proxy_name: str) -> str:
-    """Append-only ledger of every completed run: opt_runs/<proxy>/ledger.jsonl."""
-    return os.path.join(opt_session_runs_dir(proxy_name), "ledger.jsonl")
-
-
-def opt_sessions() -> list[str]:
-    """The proxies with an optimisation session in this workspace: those whose ledger exists."""
-    try:
-        names = sorted(os.listdir(opt_runs_dir()))
-    except OSError:
-        return []
-    return [n for n in names if os.path.isfile(opt_ledger_file(n))]
-
-
-def initialized_sessions() -> list[str]:
-    """The proxies initialised for optimisation in this workspace, a run settled or not."""
-    try:
-        names = sorted(os.listdir(opt_runs_dir()))
-    except OSError:
-        return []
-    return [n for n in names if os.path.isfile(opt_config_file(n))]
-
-
-def opt_best_file(proxy_name: str) -> str:
-    """Best-so-far pointer: opt_runs/<proxy>/best.json."""
-    return os.path.join(opt_session_runs_dir(proxy_name), "best.json")
-
-
-def opt_git_dir() -> str:
-    """Shadow repository for the tracked tree, inside the proxy store."""
-    return os.path.join(cache_dir(), "opt.git")
-
-
-def load_opt_config(proxy_name: str = "") -> dict:
-    name = resolve_proxy_name(proxy_name)
-    if not name:
-        return {}
-    return read_json(opt_config_file(name), {}) or {}
-
-
-def save_opt_config(cfg: dict, proxy_name: str = "") -> None:
-    name = proxy_name or cfg.get("proxy_name", "")
-    if not name:
-        return
-    write_json(opt_config_file(name), cfg, indent=2)
-    republish_seals()
-
-
-def entry_or_err(proxy_name: str) -> tuple[dict, dict | None]:
-    """A registered proxy's entry, or ``{}`` and the ready-to-return error saying why not.
-
-    The same four lines stood in five ops with the same wording; a sixth caller
-    would have copied them again.
-    """
-    reg, reg_err = load_registry_or_err()
-    if reg_err:
-        return {}, err(reg_err)
-    if proxy_name not in reg:
-        return {}, err(f"Proxy '{proxy_name}' not registered.",
-                         hint="Call proxy_manage(op='register', ...) first.")
-    return reg[proxy_name], None
-
-
-def write_active_session(proxy_name: str, session_id: str | None = None) -> None:
-    """Persist *proxy_name* as this MIMIR session's most-recently initialized proxy, and seal it."""
-    write_text(active_session_file(session_id), proxy_name)
-    publish_seal(session_id)
-
-
-def clear_active_session(session_id: str | None = None) -> None:
-    """Drop the active-session pointer (best-effort). Leaves opt_config/runs intact
-    for history; only the "current session" marker is removed, so nameless ops no
-    longer resolve to it and the seal on running the proxy directly lifts."""
-    path = active_session_file(session_id)
-    try:
-        os.remove(path)
-    except OSError:
-        pass
-    # The session's directories, once empty, go too; a sibling's pointer keeps its own.
-    root, d = active_sessions_dir(), os.path.dirname(path)
-    while d != root and d.startswith(root + os.sep):
-        try:
-            os.rmdir(d)
-        except OSError:
-            break
-        d = os.path.dirname(d)
-    exec_seals.unseal(SEAL_OWNER, session_id)
-
-
 # ── the seal on running the proxy directly ────────────────────────────────────
-# During a session the proxy runs through proxy_eval(op='run') only: a direct run skips
-# reference sealing, the invariants and the ratchet. The client's execution gate reads
-# the seal (shared/exec_seals), and its evidence reads the source a run measures.
+# While a proxy's optimisation is open it runs through proxy_eval(op='run') only, from any
+# session: a direct run skips reference sealing, the invariants and the ratchet. The
+# client's execution gate reads the seal (shared/exec_seals), and its evidence reads the
+# source a run measures.
 
 SEAL_OWNER = "proxy"
 SEAL_REFUSAL = "Direct execution of the proxy under optimization is blocked."
 SEAL_HINT = (
-    "A proxy optimization session is active. Run the proxy through "
-    "proxy_eval(op='run') — executing it directly bypasses reference sealing, "
-    "the numerical invariants and the ratchet, so a hand-run cannot be a valid "
-    "result. To run it directly again, end the session with proxy_eval(op='end')."
+    "The optimization of proxy {name!r} is open. Run it through "
+    "proxy_eval(op='run', {args}) — executing it directly bypasses reference "
+    "sealing, the numerical invariants and the ratchet, so a hand-run cannot be a valid "
+    "result. To run it directly again, end its optimization with "
+    "proxy_eval(op='end', {args})."
 )
 
 
-def publish_seal(session_id: str | None = None) -> None:
-    """Seal the session's active proxy, its source and its executable, from the store as it is."""
-    name = resolve_proxy_name("", session_id)
-    cfg = read_json(opt_config_file(name)) if name else None
-    reg = read_json(registry_path()) if name else None
-    src = cfg.get("proxy_source_path") if isinstance(cfg, dict) else None
-    entry = reg.get(name) if isinstance(reg, dict) and name else None
-    exe = entry.get("executable_path") if isinstance(entry, dict) else None
-    paths = [p for p in (src, exe) if isinstance(p, str) and p]
-    if not paths:
-        exec_seals.unseal(SEAL_OWNER, session_id)
-        return
-    exec_seals.seal(SEAL_OWNER, paths, measured=[src] if isinstance(src, str) and src else [],
-                    refusal=SEAL_REFUSAL, hint=SEAL_HINT, session_id=session_id)
+@dataclass(frozen=True)
+class Store:
+    """*root* is the tree the proxy measures, as spelled (a build directory keeps its
+    symlinks); *dir* is where its state lives."""
 
+    root: str
+    dir: str
 
-def sessions_with_an_active_proxy() -> list[str]:
-    """The session ids whose pointer names a proxy ("" for the pointer outside a session)."""
-    root = active_sessions_dir()
-    leaf = os.path.basename(active_session_file(""))
-    out: list[str] = []
-    for dirpath, _dirs, files in os.walk(root):
-        if leaf in files:
-            rel = os.path.relpath(dirpath, root)
-            out.append("" if rel == "." else rel.replace(os.sep, "/"))
-    return out
+    @classmethod
+    def at(cls, root: str = "") -> "Store":
+        """The store of directory *root*: its tree and ``<root>/proxy_bench``. Without
+        *root*, the workspace's: ``MCP_FILES_ROOT`` (else the current directory), and
+        ``MIMIR_PROXY_BENCH_DIR`` when set (a sub-agent shares its caller's state)."""
+        if root:
+            spelled = os.path.abspath(os.path.expanduser(root))
+            return cls(spelled, os.path.join(spelled, PROXY_STORE_DIRNAME))
+        spelled = os.path.abspath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
+        return cls(spelled, os.path.abspath(os.environ.get("MIMIR_PROXY_BENCH_DIR")
+                                            or os.path.join(spelled, PROXY_STORE_DIRNAME)))
 
+    # ── what a process started for this store is given ────────────────────────
 
-def republish_seals() -> None:
-    """Re-seal every session with an active proxy: a store write may change what it covers."""
-    for session_id in sessions_with_an_active_proxy():
-        publish_seal(session_id)
+    def argv(self) -> list[str]:
+        """The arguments naming this store to a runner or worker (``--root``, ``--store``)."""
+        return ["--root", self.root, "--store", self.dir]
+
+    def script_lines(self) -> list[str]:
+        """A batch script's move into the tree, before its work."""
+        return [f"cd {shlex.quote(self.root)} || exit 1"]
+
+    def call_args(self, proxy_name: str) -> dict:
+        """The tool arguments that reach *proxy_name* from any session: its name, and the
+        root when the store is that root's own (``Store.at(root)`` finds it again)."""
+        args = {"proxy_name": proxy_name}
+        if os.path.normpath(self.dir) == os.path.join(os.path.normpath(self.root), PROXY_STORE_DIRNAME):
+            args["root"] = self.root
+        return args
+
+    # ── layout ────────────────────────────────────────────────────────────────
+
+    def workspace_root(self) -> str:
+        """The tree, realpath-resolved: two spellings of one file are one file."""
+        return os.path.realpath(self.root)
+
+    def cache_dir(self) -> str:
+        return self.dir
+
+    def registry_path(self) -> str:
+        return os.path.join(self.dir, "registry.json")
+
+    def registry_lock_path(self) -> str:
+        return self.registry_path() + ".lock"
+
+    def requests_file(self) -> str:
+        """The R&D requests put from the code map, across every proxy: one list."""
+        return os.path.join(self.dir, "requests.json")
+
+    def refs_dir(self) -> str:
+        return os.path.join(self.dir, "references")
+
+    def runs_dir(self) -> str:
+        return os.path.join(self.dir, "runs")
+
+    def suites_dir(self) -> str:
+        return os.path.join(self.dir, "suites")
+
+    def scaffolds_dir(self) -> str:
+        return os.path.join(self.dir, "scaffolds")
+
+    def opt_runs_dir(self) -> str:
+        return os.path.join(self.dir, "opt_runs")
+
+    def history_dir(self) -> str:
+        """The sessions the code map keeps after their state went (a clean, a re-baseline):
+        ``history/<proxy>@<stamp>.json``."""
+        return os.path.join(self.dir, "history")
+
+    def opt_session_runs_dir(self, proxy_name: str) -> str:
+        """Directory that holds timestamped run dirs for one proxy's opt sessions."""
+        return os.path.join(self.opt_runs_dir(), proxy_name)
+
+    def opt_config_file(self, proxy_name: str) -> str:
+        return os.path.join(self.opt_session_runs_dir(proxy_name), "opt_config.json")
+
+    def spec_history_file(self, proxy_name: str) -> str:
+        """How a measured session's spec changed, and why: opt_runs/<proxy>/spec_history.jsonl."""
+        return os.path.join(self.opt_session_runs_dir(proxy_name), "spec_history.jsonl")
+
+    def merge_file(self, proxy_name: str) -> str:
+        """A merge session's state (its sources, its phase, what it kept)."""
+        return os.path.join(self.opt_session_runs_dir(proxy_name), "merge.json")
+
+    def opt_active_link(self, proxy_name: str) -> str:
+        return os.path.join(self.opt_session_runs_dir(proxy_name), "active")
+
+    def opt_ledger_file(self, proxy_name: str) -> str:
+        """Append-only ledger of every completed run: opt_runs/<proxy>/ledger.jsonl."""
+        return os.path.join(self.opt_session_runs_dir(proxy_name), "ledger.jsonl")
+
+    def opt_best_file(self, proxy_name: str) -> str:
+        """Best-so-far pointer: opt_runs/<proxy>/best.json."""
+        return os.path.join(self.opt_session_runs_dir(proxy_name), "best.json")
+
+    def opt_git_dir(self) -> str:
+        """Shadow repository for the tracked tree, inside the store."""
+        return os.path.join(self.dir, "opt.git")
+
+    def proxy_runs_dir(self, proxy_name: str) -> str:
+        return os.path.join(self.runs_dir(), proxy_name)
+
+    def active_link(self, proxy_name: str) -> str:
+        return os.path.join(self.proxy_runs_dir(proxy_name), "active")
+
+    def reference_dir(self, reference_name: str) -> str:
+        return os.path.join(self.refs_dir(), reference_name)
+
+    def suite_path(self, name: str) -> str:
+        return os.path.join(self.suites_dir(), name, "suite.json")
+
+    def suite_results_dir(self, name: str) -> str:
+        return os.path.join(self.suites_dir(), name, "results")
+
+    # ── the seal on running a proxy under optimisation directly ────────────────
+
+    def seal_key(self, proxy_name: str) -> str:
+        """One seal per proxy of a store, for every session: the proxy is anyone's."""
+        digest = hashlib.sha256(f"{os.path.realpath(self.dir)}\0{proxy_name}".encode()).hexdigest()
+        return f"proxy-{digest[:16]}"
+
+    def publish_seal(self, proxy_name: str) -> None:
+        """Seal *proxy_name*'s source and executable while its optimisation is open (an
+        ``opt_config`` not ended); lift it otherwise."""
+        cfg = read_json(self.opt_config_file(proxy_name))
+        reg = read_json(self.registry_path())
+        open_ = isinstance(cfg, dict) and not cfg.get("ended_at")
+        src = cfg.get("proxy_source_path") if open_ else None
+        entry = reg.get(proxy_name) if isinstance(reg, dict) else None
+        exe = entry.get("executable_path") if open_ and isinstance(entry, dict) else None
+        paths = [p for p in (src, exe) if isinstance(p, str) and p]
+        if not paths:
+            exec_seals.unseal(self.seal_key(proxy_name))
+            return
+        exec_seals.seal(SEAL_OWNER, self.seal_key(proxy_name), paths,
+                        measured=[src] if isinstance(src, str) and src else [],
+                        refusal=SEAL_REFUSAL, hint=SEAL_HINT.format(
+                            name=proxy_name, args=", ".join(
+                                f"{k}={v!r}" for k, v in self.call_args(proxy_name).items())))
+
+    def republish_seals(self) -> None:
+        """Re-seal every proxy of the store: a store write may change what a seal covers."""
+        reg = read_json(self.registry_path())
+        for name in set(self.initialized_sessions()) | set(reg if isinstance(reg, dict) else ()):
+            self.publish_seal(name)
+
+    # ── registry ──────────────────────────────────────────────────────────────
+
+    @contextlib.contextmanager
+    def registry_lock(self, create: bool = False):
+        """A re-entrant (per thread) lock around registry read-modify-write.
+
+        Without a store on disk and without *create*, it does nothing: a read must not create
+        ``proxy_bench/``. Only ``register`` passes ``create=True``.
+        """
+        held = getattr(_REGISTRY_LOCK_LOCAL, "held", None)
+        if held is None:
+            held = _REGISTRY_LOCK_LOCAL.held = {}
+        path = self.registry_lock_path()
+        if held.get(path, 0) > 0:
+            held[path] += 1
+            try:
+                yield
+            finally:
+                held[path] -= 1
+            return
+        if not create and not os.path.isdir(self.dir):
+            yield
+            return
+        os.makedirs(self.dir, exist_ok=True)
+        with locks.exclusive(path):
+            held[path] = 1
+            try:
+                yield
+            finally:
+                held[path] = 0
+
+    def load_registry(self) -> dict:
+        with self.registry_lock():
+            path = self.registry_path()
+            if os.path.isfile(path):
+                try:
+                    with open(path) as fh:
+                        return json.load(fh)
+                except json.JSONDecodeError:
+                    backup = path + ".corrupt"
+                    try:
+                        shutil.copy2(path, backup)
+                    except OSError:
+                        pass
+                    raise RuntimeError(
+                        f"registry.json is corrupt (invalid JSON). "
+                        f"A backup was saved to {backup}. "
+                        "Delete or fix the backup, then re-register your proxies."
+                    )
+                except OSError:
+                    pass
+            return {}
+
+    def load_registry_or_err(self) -> tuple[dict, str | None]:
+        """Return (registry, None) on success or ({}, error_message) on corruption."""
+        try:
+            return self.load_registry(), None
+        except RuntimeError as exc:
+            return {}, str(exc)
+
+    def save_registry(self, reg: dict) -> None:
+        # No ``create``: a save is reached either under an outer lock that already took
+        # it (register) or on an entry that was found, so the store is already there.
+        with self.registry_lock():
+            write_json(self.registry_path(), reg, indent=2)
+        self.republish_seals()
+
+    def entry_or_err(self, proxy_name: str) -> tuple[dict, dict | None]:
+        """A registered proxy's entry, or ``{}`` and the ready-to-return error saying why not."""
+        reg, reg_err = self.load_registry_or_err()
+        if reg_err:
+            return {}, err(reg_err)
+        if proxy_name not in reg:
+            return {}, err(f"Proxy '{proxy_name}' not registered.",
+                           hint="Call proxy_manage(op='register', ...) first.")
+        return reg[proxy_name], None
+
+    # ── references and suites ─────────────────────────────────────────────────
+
+    def load_ref_metrics(self, reference_name: str) -> dict | None:
+        return read_json(os.path.join(self.reference_dir(reference_name), "metrics.json"))
+
+    def ref_output_path(self, reference_name: str) -> str | None:
+        rd = self.reference_dir(reference_name)
+        for ext in (".npz", ".dat"):
+            p = os.path.join(rd, f"output{ext}")
+            if os.path.isfile(p):
+                return p
+        return None
+
+    def load_suite(self, name: str) -> dict | None:
+        return read_json(self.suite_path(name))
+
+    def save_suite(self, name: str, suite: dict) -> None:
+        write_json(self.suite_path(name), suite, indent=2)
+
+    def latest_suite_results(self, name: str) -> str | None:
+        rd = self.suite_results_dir(name)
+        if not os.path.isdir(rd):
+            return None
+        entries = sorted(
+            [d for d in os.listdir(rd) if os.path.isdir(os.path.join(rd, d))],
+            reverse=True,
+        )
+        return os.path.join(rd, entries[0]) if entries else None
+
+    # ── optimisation sessions ─────────────────────────────────────────────────
+
+    def opt_sessions(self) -> list[str]:
+        """The proxies with an optimisation session here: those whose ledger exists."""
+        try:
+            names = sorted(os.listdir(self.opt_runs_dir()))
+        except OSError:
+            return []
+        return [n for n in names if os.path.isfile(self.opt_ledger_file(n))]
+
+    def initialized_sessions(self) -> list[str]:
+        """The proxies initialised for optimisation here, a run settled or not."""
+        try:
+            names = sorted(os.listdir(self.opt_runs_dir()))
+        except OSError:
+            return []
+        return [n for n in names if os.path.isfile(self.opt_config_file(n))]
+
+    def load_opt_config(self, proxy_name: str) -> dict:
+        if not proxy_name:
+            return {}
+        return read_json(self.opt_config_file(proxy_name), {}) or {}
+
+    def save_opt_config(self, cfg: dict, proxy_name: str = "") -> None:
+        name = proxy_name or cfg.get("proxy_name", "")
+        if not name:
+            return
+        write_json(self.opt_config_file(name), cfg, indent=2)
+        self.publish_seal(name)

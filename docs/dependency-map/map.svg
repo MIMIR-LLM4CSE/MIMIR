@@ -336,7 +336,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,395 C1082.5,574.5 275,574.5 275,754" stroke-width="2"><title>servers.interaction → shared.capabilities · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,395 C1082.5,594.5 285,594.5 285,794" stroke-width="2"><title>servers.interaction → shared.responses · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,395 C1082.5,594.5 669.5,594.5 669.5,794" stroke-width="2"><title>servers.interaction → shared.user_question · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,624 180.5,624 180.5,754" stroke-width="4.5"><title>servers.proxy → shared.atomic · 40 import(s)</title></path>
+<path class="edge" d="M1082.5,494 C1082.5,624 180.5,624 180.5,754" stroke-width="4.5"><title>servers.proxy → shared.atomic · 39 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,678 209,678 209,862" stroke-width="3"><title>servers.proxy → shared.build_progress · 3 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,624 275,624 275,754" stroke-width="2"><title>servers.proxy → shared.capabilities · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,712 184,712 184,930" stroke-width="4.5"><title>servers.proxy → shared.cluster · 15 import(s)</title></path>
@@ -346,7 +346,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,494 C1082.5,624 808,624 808,754" stroke-width="2.6"><title>servers.proxy → shared.jobs · 2 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,624 884.5,624 884.5,754" stroke-width="3.6"><title>servers.proxy → shared.launcher · 5 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,624 961,624 961,754" stroke-width="2"><title>servers.proxy → shared.locks · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,712 446,712 446,930" stroke-width="4.3"><title>servers.proxy → shared.paths · 9 import(s)</title></path>
+<path class="edge" d="M1082.5,494 C1082.5,712 446,712 446,930" stroke-width="4.2"><title>servers.proxy → shared.paths · 8 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,644 191,644 191,794" stroke-width="2"><title>servers.proxy → shared.processes · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,644 285,644 285,794" stroke-width="3.8"><title>servers.proxy → shared.responses · 6 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,644 386.5,644 386.5,794" stroke-width="2"><title>servers.proxy → shared.run_channel · 1 import(s)</title></path>
@@ -432,7 +432,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <g class="node shared"><title>shared.code_map — A workspace&#x27;s code as a map: its Python, C/C++ and Fortran files, the dependencies between</title><rect x="433" y="754" width="75" height="26" rx="4"/><text x="470.5" y="771" text-anchor="middle">code_map</text></g>
 <g class="node shared"><title>shared.diff_text — A diff bounded for reading: each line cut short, and the whole held to a size.</title><rect x="520" y="754" width="82" height="26" rx="4"/><text x="561" y="771" text-anchor="middle">diff_text</text></g>
 <g class="node shared"><title>shared.embed — Backend-aware text embedding, with ``None`` (lexical fallback) on any failure.</title><rect x="614" y="754" width="54" height="26" rx="4"/><text x="641" y="771" text-anchor="middle">embed</text></g>
-<g class="node shared"><title>shared.exec_seals — Files a server seals for a conversation: not to be run directly, only through its tools.</title><rect x="680" y="754" width="89" height="26" rx="4"/><text x="724.5" y="771" text-anchor="middle">exec_seals</text></g>
+<g class="node shared"><title>shared.exec_seals — Files a server seals: not to be run directly, only through its tools.</title><rect x="680" y="754" width="89" height="26" rx="4"/><text x="724.5" y="771" text-anchor="middle">exec_seals</text></g>
 <g class="node shared"><title>shared.git_project — Running git on the project, and what to say when git does not hold it.</title><rect x="230" y="930" width="97" height="26" rx="4"/><text x="278.5" y="947" text-anchor="middle">git_project</text></g>
 <g class="node shared"><title>shared.handoff — What a note handing work to a new session covers: the compaction summary, and the</title><rect x="339" y="930" width="68" height="26" rx="4"/><text x="373" y="947" text-anchor="middle">handoff</text></g>
 <g class="node shared"><title>shared.jobs — A detached run as the client and every server see it.</title><rect x="781" y="754" width="54" height="26" rx="4"/><text x="808" y="771" text-anchor="middle">jobs</text></g>

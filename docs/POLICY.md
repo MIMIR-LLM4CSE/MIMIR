@@ -985,10 +985,12 @@ a session it improves only by editing the source and going through
 `proxy_eval(op='run')`, and a direct `python proxy.py` would bypass reference sealing,
 the numerical invariants and the ratchet, and let a hand-run be reported as a win.
 
-The seal is a file the server writes, `<session state>/seals/<owner>.json`
-(`shared/exec_seals`): the paths, the files its runs measure, and the refusal and hint
-the client returns. The client knows no domain: `gates.check_sealed_exec` runs right
-after the cluster-submit guard and reads the seals of the calling agent's session; the
+The seal is a file the server writes, `<global state>/seals/<key>.json`
+(`shared/exec_seals`; the proxy's key is its store and its name): the paths, the files its
+runs measure, and the refusal and hint the client returns. A proxy belongs to no
+conversation, so neither does its seal: it holds while the proxy's optimisation is open,
+in every session, and whichever calls `end` lifts it. The client knows no domain:
+`gates.check_sealed_exec` runs right after the cluster-submit guard and reads every seal; the
 evidence reads the measured files (a run the server records raises them to `measured`,
 and the report names one edited and never measured).
 
@@ -996,7 +998,7 @@ and the report names one edited and never measured).
   `CODE_EXEC`, which also marks tools executing through structured arguments. Reading
   those as shell would take the bare `proxy_name` for a program in command position and
   block the sanctioned route. A tool with no such scope abstains without touching disk.
-- With a session initialized, the guard blocks only when a string argument *executes* the
+- With an optimisation open, the guard blocks only when a string argument *executes* the
   proxy **in command position**. The command is parsed the same way `bash_classify`
   segments it. Read-only inspection (`cat`/`grep`/`ls proxy.py`) never matches: the proxy
   is an argument there, not the executed program.

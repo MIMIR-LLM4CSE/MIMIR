@@ -10,22 +10,19 @@ from datetime import datetime, timezone
 
 from . import check_name, with_next, err, ok
 from .._lib.execute import REF_RUN_TIMEOUT, run_benchmark_case, seal_reference
-from .._lib.store import (
-    refs_dir, suites_dir, entry_or_err, load_registry_or_err, suite_path, load_suite,
-    save_suite, suite_results_dir, latest_suite_results,
-)
 from ....shared.atomic import read_json
+from .._lib.store import Store
 
 
 # ── read-only ─────────────────────────────────────────────────────────────────
 
-def list_suites() -> dict:
-    if not os.path.isdir(suites_dir()):
+def list_suites(st: Store) -> dict:
+    if not os.path.isdir(st.suites_dir()):
         return ok(with_next({"suites": [], "count": 0},
                              "proxy_manage(op='suite_define', ...) to define one."))
     suites = []
-    for name in sorted(os.listdir(suites_dir())):
-        suite = load_suite(name)
+    for name in sorted(os.listdir(st.suites_dir())):
+        suite = st.load_suite(name)
         if suite is None:
             continue
         suites.append({
@@ -42,9 +39,9 @@ def list_suites() -> dict:
 SUITE_RUN_TIMEOUT = 7200         # seconds; the dispatch tool's default too
 
 
-def _case_issues(case: dict, reg: dict) -> list[str]:
+def _case_issues(st: Store, case: dict, reg: dict) -> list[str]:
     """Why this case cannot run: unregistered proxy, missing reference, or both."""
-    existing_refs = set(os.listdir(refs_dir())) if os.path.isdir(refs_dir()) else set()
+    existing_refs = set(os.listdir(st.refs_dir())) if os.path.isdir(st.refs_dir()) else set()
     issues: list[str] = []
     if case.get("proxy_name") not in reg:
         issues.append(f"proxy '{case.get('proxy_name')}' not registered — "
@@ -56,25 +53,25 @@ def _case_issues(case: dict, reg: dict) -> list[str]:
     return issues
 
 
-def inspect_suite(name: str) -> dict:
+def inspect_suite(st: Store, name: str) -> dict:
     """Full suite definition + validation status + past result runs."""
-    suite = load_suite(name)
+    suite = st.load_suite(name)
     if suite is None:
         return err(f"Suite '{name}' not found.",
                    hint="Call proxy_get(op='suites') to see defined suites.")
 
-    reg, _reg_err = load_registry_or_err()
+    reg, _reg_err = st.load_registry_or_err()
     if _reg_err:
         return err(_reg_err)
 
     validation = [
         {"case_id": case.get("case_id"),
-         "ok":      not (issues := _case_issues(case, reg or {})),
+         "ok":      not (issues := _case_issues(st, case, reg or {})),
          "issues":  issues}
         for case in suite.get("cases", [])
     ]
 
-    results_dir = suite_results_dir(name)
+    results_dir = st.suite_results_dir(name)
     result_runs = []
     if os.path.isdir(results_dir):
         result_runs = sorted(os.listdir(results_dir), reverse=True)
@@ -84,12 +81,12 @@ def inspect_suite(name: str) -> dict:
         f"proxy_exec(op='suite', suite_name='{name}', confirm=True) to run it."))
 
 
-def report(suite_name: str, run_timestamp: str = "") -> dict:
+def report(st: Store, suite_name: str, run_timestamp: str = "") -> dict:
     results_dir: str | None
     if run_timestamp:
-        results_dir = os.path.join(suite_results_dir(suite_name), run_timestamp)
+        results_dir = os.path.join(st.suite_results_dir(suite_name), run_timestamp)
     else:
-        results_dir = latest_suite_results(suite_name)
+        results_dir = st.latest_suite_results(suite_name)
 
     if not results_dir or not os.path.isdir(results_dir):
         return err(f"No results found for suite '{suite_name}'.",
@@ -135,13 +132,13 @@ def _validate_cases(cases: list[dict], reg: dict, *, require_proxy: bool) -> str
 
 # ── mutations (confirm already checked by the dispatch tool) ──────────────────
 
-def define(name: str, cases: list[dict], description: str = "") -> dict:
+def define(st: Store, name: str, cases: list[dict], description: str = "") -> dict:
     if bad := check_name("name", name):
         return bad
     if not cases:
         return err("cases must be a non-empty list.")
 
-    reg, _reg_err = load_registry_or_err()
+    reg, _reg_err = st.load_registry_or_err()
     if _reg_err:
         return err(_reg_err)
     case_err = _validate_cases(cases, reg, require_proxy=True)
@@ -154,14 +151,14 @@ def define(name: str, cases: list[dict], description: str = "") -> dict:
         "created_at":  datetime.now(timezone.utc).isoformat(),
         "cases":       cases,
     }
-    save_suite(name, suite)
+    st.save_suite(name, suite)
     return ok(with_next(
         {"registered": suite},
         f"proxy_exec(op='suite', suite_name='{name}', confirm=True) to run it."))
 
 
-def update(name: str, cases: list[dict] | None = None, description: str = "") -> dict:
-    suite = load_suite(name)
+def update(st: Store, name: str, cases: list[dict] | None = None, description: str = "") -> dict:
+    suite = st.load_suite(name)
     if suite is None:
         return err(f"Suite '{name}' not found.")
 
@@ -170,7 +167,7 @@ def update(name: str, cases: list[dict] | None = None, description: str = "") ->
     if cases is not None:
         if not cases:
             return err("cases must be a non-empty list.")
-        reg, _reg_err = load_registry_or_err()
+        reg, _reg_err = st.load_registry_or_err()
         if _reg_err:
             return err(_reg_err)
         case_err = _validate_cases(cases, reg, require_proxy=False)
@@ -178,14 +175,14 @@ def update(name: str, cases: list[dict] | None = None, description: str = "") ->
             return err(case_err)
         suite["cases"] = cases
     suite["updated_at"] = datetime.now(timezone.utc).isoformat()
-    save_suite(name, suite)
+    st.save_suite(name, suite)
     return ok(with_next(
         {"updated": suite},
         f"proxy_get(op='suite', name='{name}') to re-validate the cases."))
 
 
-def delete(name: str) -> dict:
-    p = suite_path(name)
+def delete(st: Store, name: str) -> dict:
+    p = st.suite_path(name)
     if not os.path.isfile(p):
         return err(f"Suite '{name}' not found.")
     os.remove(p)
@@ -196,41 +193,42 @@ def delete(name: str) -> dict:
         "proxy_get(op='suites') to see what remains defined."))
 
 
-def prevalidate_suite(suite: dict, reg: dict) -> dict | None:
+def prevalidate_suite(st: Store, suite: dict, reg: dict) -> dict | None:
     """Check every case's proxy and reference exist before starting any run."""
     for case in suite.get("cases", []):
-        if issues := _case_issues(case, reg):
+        if issues := _case_issues(st, case, reg):
             return err(f"Case '{case.get('case_id')}': {issues[0]}",
                        hint="proxy_get(op='suite', name=...) lists every case's issues.")
     return None
 
 
 def run_suite(
+    st: Store,
     suite_name: str,
     extra_metrics: list[str] | None = None,
     timeout_s: int = SUITE_RUN_TIMEOUT,
     per_case_timeout_s: int = 0,
 ) -> dict:
     """Run all cases in a suite locally (blocking); write and return the summary."""
-    suite = load_suite(suite_name)
+    suite = st.load_suite(suite_name)
     if suite is None:
         return err(f"Suite '{suite_name}' not found.",
                    hint="Call proxy_get(op='suites') to see defined suites.")
 
-    reg, _reg_err = load_registry_or_err()
+    reg, _reg_err = st.load_registry_or_err()
     if _reg_err:
         return err(_reg_err)
 
     if extra_metrics is None:
         extra_metrics = []
 
-    invalid = prevalidate_suite(suite, reg)
+    invalid = prevalidate_suite(st, suite, reg)
     if invalid:
         return invalid
 
     deadline = time.monotonic() + max(1, timeout_s)
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    results_dir = os.path.join(suite_results_dir(suite_name), ts)
+    results_dir = os.path.join(st.suite_results_dir(suite_name), ts)
     os.makedirs(results_dir, exist_ok=True)
 
     all_rows: list[dict] = []
@@ -247,7 +245,7 @@ def run_suite(
 
         for idx, sweep_overrides in enumerate(param_sweeps):
             tag_suffix = f"suite_{suite_name}_{case_id}_{idx}"
-            run_dir, row = run_benchmark_case(
+            run_dir, row = run_benchmark_case(st,
                 entry=entry,
                 proxy_name=proxy_name,
                 reference_name=reference_name,
@@ -286,6 +284,7 @@ def run_suite(
 
 
 def benchmark_create(
+    st: Store,
     proxy_name: str,
     benchmark_name: str,
     param_sweeps: list[dict] | None = None,
@@ -298,7 +297,7 @@ def benchmark_create(
     if bad := check_name("benchmark_name", benchmark_name):
         return bad
 
-    entry, error = entry_or_err(proxy_name)
+    entry, error = st.entry_or_err(proxy_name)
     if error:
         return error
 
@@ -307,7 +306,7 @@ def benchmark_create(
     ref_name = benchmark_name + "_ref"
 
     # ── Step A: create reference ──────────────────────────────────────────────
-    ref_result, ref_error = seal_reference(
+    ref_result, ref_error = seal_reference(st,
         entry, ref_name, param_overrides=ref_po, timeout_s=timeout_s,
     )
     if ref_error:
@@ -334,7 +333,7 @@ def benchmark_create(
             }
         ],
     }
-    save_suite(benchmark_name, suite)
+    st.save_suite(benchmark_name, suite)
 
     return ok(with_next({
         "benchmark_name":    benchmark_name,

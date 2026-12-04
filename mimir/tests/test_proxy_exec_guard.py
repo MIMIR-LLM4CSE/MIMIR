@@ -1,6 +1,7 @@
-"""The sealed-execution guard (``gates.check_sealed_exec``) on the proxy's seal: during a
-session, running the proxy's source or executable directly is blocked; reading it is not.
-The seal is what the proxy server's store publishes; the guard knows no proxy.
+"""The sealed-execution guard (``gates.check_sealed_exec``) on the proxy's seal: while its
+optimisation is open, running the proxy's source or executable directly is blocked, from
+any session; reading it is not. The seal is what the proxy's store publishes; the guard
+knows no proxy.
 """
 
 import json
@@ -10,11 +11,9 @@ import unittest
 from unittest import mock
 
 from mimir.tests.support.agents import FakeAgent
-from mimir.servers.proxy._lib import layout
 from mimir.client.guardrails.policy import gates
 from mimir.client.tools.capabilities import ToolCaps, CODE_EXEC, READ
-# The store the server writes; the guard reads it through shared.layout.
-from mimir.servers.proxy._lib import store
+from mimir.servers.proxy._lib.store import Store
 from mimir.shared import exec_seals
 from mimir.tests.support.proxy import _TmpStorageTest, _eval
 from mimir.shared.atomic import write_json  # noqa: E402
@@ -44,9 +43,8 @@ class _FakeAgent(FakeAgent):
 class ProxyExecGuardTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self._saved_root = layout._ROOT
-        layout._ROOT = self._tmp.name
-        # The seals live in the session's state directory: this test's own.
+        self.st = Store(self._tmp.name, self._tmp.name)
+        # The seals live in the global state directory: this test's own.
         state = mock.patch.dict(os.environ, {"MIMIR_STATE_DIR": os.path.join(self._tmp.name, "state")})
         state.start()
         self.addCleanup(state.stop)
@@ -59,19 +57,14 @@ class ProxyExecGuardTests(unittest.TestCase):
             fh.write("print('hi')\n")
 
     def tearDown(self) -> None:
-        layout._ROOT = self._saved_root
         self._tmp.cleanup()
 
     # -- helpers ---------------------------------------------------------------
 
     def _init_session(self, name: str = "tiny") -> None:
-        os.makedirs(layout.opt_session_runs_dir(name), exist_ok=True)
-        write_json(
-            layout.opt_config_file(name),
-            {"proxy_name": name, "proxy_source_path": self.src},
-        )
-        write_json(layout.registry_path(), {name: {"executable_path": self.exe}})
-        store.write_active_session(name)
+        os.makedirs(self.st.opt_session_runs_dir(name), exist_ok=True)
+        write_json(self.st.registry_path(), {name: {"executable_path": self.exe}})
+        self.st.save_opt_config({"proxy_name": name, "proxy_source_path": self.src})
 
     def _check(self, tool: str, **args) -> str | None:
         return gates.check_sealed_exec(self.agent, tool, args, {})
@@ -80,7 +73,7 @@ class ProxyExecGuardTests(unittest.TestCase):
         self.assertIsNotNone(res)
         payload = json.loads(res)
         self.assertEqual(payload["status"], "error")
-        self.assertIn("proxy_eval(op='run')", payload["hint"])
+        self.assertIn("proxy_eval(op='run', proxy_name='tiny'", payload["hint"])
 
     # -- blocked: the proxy is executed in command position --------------------
 
@@ -136,7 +129,7 @@ class ProxyExecGuardTests(unittest.TestCase):
         # 'reset' restores the baseline tree; only 'end' lifts the guard.
         self._init_session()
         hint = json.loads(self._check("bash_run", command=self.exe))["hint"]
-        self.assertIn("proxy_eval(op='end')", hint)
+        self.assertIn("proxy_eval(op='end'", hint)
         self.assertNotIn("op='reset'", hint)
 
     # -- allowed: inspection, unrelated targets, no session, non-exec tool -----
@@ -173,13 +166,14 @@ class ProxyExecGuardTests(unittest.TestCase):
         self.assertIsNone(self._check("proxy_exec", op="run", proxy_name="proxy_src.py"))
 
     def test_no_session_allows_execution(self) -> None:
-        # No active_session written -> guard abstains.
+        # No optimisation open -> nothing sealed.
         self.assertIsNone(self._check("bash_run", command=f"python {self.src}"))
 
     def test_ended_session_allows_execution(self) -> None:
         self._init_session()
         self._assert_blocked(self._check("bash_run", command=f"python {self.src}"))
-        store.clear_active_session()  # what proxy_eval(op='end') does
+        cfg = self.st.load_opt_config("tiny")
+        self.st.save_opt_config({**cfg, "ended_at": "now"})  # what proxy_eval(op='end') does
         self.assertIsNone(self._check("bash_run", command=f"python {self.src}"))
 
     def test_registered_executable_is_read_under_its_real_key(self) -> None:
@@ -195,15 +189,23 @@ class ProxyExecGuardTests(unittest.TestCase):
         """The seal follows the store: it is rewritten when what it covers changes."""
         self._init_session()
         moved = os.path.join(self._tmp.name, "proxy_bin_v2")
-        reg = store.load_registry()
+        reg = self.st.load_registry()
         reg["tiny"]["executable_path"] = moved
-        store.save_registry(reg)
+        self.st.save_registry(reg)
         self._assert_blocked(self._check("bash_run", command=moved))
         self.assertIsNone(self._check("bash_run", command=self.exe))
 
-    def test_another_conversation_is_not_sealed(self) -> None:
+    def test_every_conversation_sees_the_seal(self) -> None:
+        # A proxy belongs to no session: another conversation's agent is refused too.
         self._init_session()
-        self.assertEqual(exec_seals.sealed("another-conversation"), {})
+        with mock.patch.dict(os.environ, {"MIMIR_SESSION_ID": "another-conversation"}):
+            self._assert_blocked(self._check("bash_run", command=self.exe))
+
+    def test_a_namesake_in_another_store_has_its_own_seal(self) -> None:
+        self._init_session()
+        with tempfile.TemporaryDirectory() as other:
+            Store(other, other).save_opt_config({"proxy_name": "tiny", "ended_at": "now"})
+        self._assert_blocked(self._check("bash_run", command=self.exe))
 
     def test_the_source_is_what_its_runs_measure(self) -> None:
         self._init_session()
@@ -219,7 +221,7 @@ class TheServersOwnOpsSealTests(_TmpStorageTest):
     def test_a_session_seals_its_source_until_it_ends(self) -> None:
         res = self._session()
         self.assertEqual(res.get("status"), "ok", res)
-        src = read_json(layout.opt_config_file("tiny"))["proxy_source_path"]
+        src = read_json(self.st.opt_config_file("tiny"))["proxy_source_path"]
         self.assertTrue(self._blocked(f"python {src}"))
         self.assertFalse(self._blocked(f"cat {src}"))
         self.assertEqual(_eval(op="end", proxy_name="tiny", confirm=True).get("status"), "ok")

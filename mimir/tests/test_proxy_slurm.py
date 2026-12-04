@@ -13,7 +13,6 @@ from mimir.tests.support.proxy import (
     build,
     procs,
     server_proxy,
-    store,
 )
 from mimir.shared import jobs as shared_jobs
 from mimir.shared.cluster import site as cluster_site
@@ -150,7 +149,7 @@ class SubmitEvalTests(_FakeSbatchTest):
 
     def test_submitted_run_keeps_the_convergence_config(self) -> None:
         self._session(convergence={"h_param": "n", "error_metric": "l2_rel"})
-        res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)
+        res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="debug", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
 
         cfg = read_json(os.path.join(res["run_dir"], "config.json"))
@@ -163,7 +162,7 @@ class SubmitEvalTests(_FakeSbatchTest):
     def test_without_a_build_partition_it_is_still_one_job(self) -> None:
         """The non-regression that matters: nothing splits unless asked."""
         self._session(metadata={"build_cmd": "make all"})
-        res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)
+        res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="debug", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
 
         scripts = self._submitted_scripts()
@@ -176,7 +175,7 @@ class SubmitEvalTests(_FakeSbatchTest):
 
     def test_build_partition_splits_into_two_chained_jobs(self) -> None:
         self._session(metadata={"build_cmd": "make all"})
-        res = server_proxy.proxy_cluster(
+        res = server_proxy.proxy_cluster(proxy_name="tiny", 
             op="eval", partition="gpu_simu", constraint="a100",
             build_partition="compile", build_cpus_per_task=32, confirm=True,
         )
@@ -213,7 +212,7 @@ class SubmitEvalTests(_FakeSbatchTest):
         """The ratchet submits the same run hundreds of times; it is declared once."""
         self._session(metadata={"build_cmd": "make all", "build_partition": "compile",
                                 "build_mem": "128G"})
-        res = server_proxy.proxy_cluster(op="eval", partition="gpu_simu", confirm=True)
+        res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="gpu_simu", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
         build_script, _run = self._submitted_scripts()
         self.assertIn("#SBATCH --partition=compile", build_script)
@@ -223,7 +222,7 @@ class SubmitEvalTests(_FakeSbatchTest):
     def test_a_proxy_with_no_build_is_never_split(self) -> None:
         """Nothing to build means nothing to place: one job, whatever was asked."""
         self._session()  # no build_cmd
-        res = server_proxy.proxy_cluster(
+        res = server_proxy.proxy_cluster(proxy_name="tiny", 
             op="eval", partition="gpu_simu", build_partition="compile", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
         self.assertEqual(len(self._submitted_scripts()), 1)
@@ -232,7 +231,7 @@ class SubmitEvalTests(_FakeSbatchTest):
     def test_a_failed_build_makes_the_pending_run_read_as_crashed(self) -> None:
         """Otherwise the run sits PENDING until Slurm gets around to it."""
         self._session(metadata={"build_cmd": "make all", "build_partition": "compile"})
-        res = server_proxy.proxy_cluster(op="eval", partition="gpu_simu", confirm=True)
+        res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="gpu_simu", confirm=True)
         run_dir = res["run_dir"]
         # squeue is not on PATH here; force the state the guard is about and assert
         # the build report alone settles it.
@@ -245,7 +244,7 @@ class SubmitEvalTests(_FakeSbatchTest):
     def test_a_live_run_says_where_it_is_and_a_finished_one_does_not(self) -> None:
         """The proxy's status op is what its watcher polls, so its badge can say it."""
         self._session()
-        res = server_proxy.proxy_cluster(op="eval", partition="gpu_simu", confirm=True)
+        res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="gpu_simu", confirm=True)
         run_dir = res["run_dir"]
         running = JobState("running", "RUNNING", ["gpu007"], ["gpu_simu"])
         with mock.patch.object(procs, "_batch_job_state", return_value=running):
@@ -260,7 +259,7 @@ class SubmitEvalTests(_FakeSbatchTest):
     def test_comment_reaches_both_jobs_of_a_split_run(self) -> None:
         """The comment labels the submission, so either job answers 'what was this'."""
         self._session(metadata={"build_cmd": "make all", "build_partition": "compile"})
-        res = server_proxy.proxy_cluster(
+        res = server_proxy.proxy_cluster(proxy_name="tiny", 
             op="eval", partition="gpu_simu", comment="ratchet iter 12", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
         build_script, run_script = self._submitted_scripts()
@@ -272,13 +271,13 @@ class SubmitEvalTests(_FakeSbatchTest):
 
     def test_no_comment_leaves_the_directive_out(self) -> None:
         self._session()
-        res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)
+        res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="debug", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
         self.assertNotIn("--comment", self._submitted_scripts()[0])
 
     def test_a_refused_comment_submits_nothing(self) -> None:
         self._session()
-        res = server_proxy.proxy_cluster(
+        res = server_proxy.proxy_cluster(proxy_name="tiny", 
             op="eval", partition="debug",
             comment="baseline\n#SBATCH --partition=everything", confirm=True)
         self.assertEqual(res.get("status"), "error", msg=res)
@@ -287,7 +286,7 @@ class SubmitEvalTests(_FakeSbatchTest):
     def test_a_refused_argument_submits_nothing(self) -> None:
         """validate_slurm_token covers the refusal; this covers its timing."""
         self._session()
-        res = server_proxy.proxy_cluster(
+        res = server_proxy.proxy_cluster(proxy_name="tiny", 
             op="eval", partition="debug",
             constraint="a100\n#SBATCH --partition=everything", confirm=True)
         self.assertEqual(res.get("status"), "error", msg=res)
@@ -303,7 +302,7 @@ class ARunIsAJobOfTheWorkspaceTests(_FakeSbatchTest):
     """
 
     def _submitted(self, **kwargs) -> tuple[str, int]:
-        run_dir = os.path.join(store.runs_dir(), "run-0001")
+        run_dir = os.path.join(self.st.runs_dir(), "run-0001")
         os.makedirs(run_dir, exist_ok=True)
         job_id, failure = procs.submit_batch(run_dir, "#!/bin/bash\necho hi\n",
                                                **kwargs)
@@ -392,8 +391,8 @@ class WhatTheNodesSeeTests(_FakeSbatchTest):
 
     def test_a_workspace_a_probe_saw_missing_submits_nothing(self) -> None:
         self._session()
-        self.shared_roots.record_view("local", "debug", "n1", {store.workspace_root(): "no"})
-        res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)
+        self.shared_roots.record_view("local", "debug", "n1", {self.st.workspace_root(): "no"})
+        res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="debug", confirm=True)
         self.assertEqual(res.get("status"), "error", msg=res)
         self.assertIn("do not see", res["error"])
         self.assertIn("cluster_workspace", res["hint"])
@@ -402,19 +401,18 @@ class WhatTheNodesSeeTests(_FakeSbatchTest):
     def test_a_workspace_the_nodes_see_submits_as_before(self) -> None:
         self._session()
         self.shared_roots.record_view("local", "debug", "n1", {"/": "rw"})
-        res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)
+        res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="debug", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
         self.assertNotIn("node_view", res)
 
     def test_an_installation_the_nodes_do_not_see_still_submits_and_runs_the_copy(self) -> None:
         from mimir.shared.cluster.node_runtime import RUNTIME_DIRNAME
         from mimir.shared.launcher import PACKAGE_PARENT
-        from mimir.servers.proxy._lib.layout import cache_dir
         self._session(metadata={"build_cmd": "make all"})
         self.shared_roots.record_view("local", "debug", "n1", {PACKAGE_PARENT: "no"})
-        res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)
+        res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="debug", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
-        staged = os.path.join(cache_dir(), RUNTIME_DIRNAME)
+        staged = os.path.join(self.st.cache_dir(), RUNTIME_DIRNAME)
         for script in self._submitted_scripts():
             self.assertIn(staged, script)
             self.assertNotIn(os.path.join(PACKAGE_PARENT, "mimir", "servers"), script)
@@ -422,12 +420,11 @@ class WhatTheNodesSeeTests(_FakeSbatchTest):
     def test_a_single_run_imports_the_copy_too(self) -> None:
         from mimir.shared.cluster.node_runtime import RUNTIME_DIRNAME
         from mimir.shared.launcher import PACKAGE_PARENT
-        from mimir.servers.proxy._lib.layout import cache_dir
         self._session()
         res = server_proxy.proxy_cluster(op="run", partition="debug",
                                          proxy_name="tiny", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
-        staged = os.path.join(cache_dir(), RUNTIME_DIRNAME)
+        staged = os.path.join(self.st.cache_dir(), RUNTIME_DIRNAME)
         with open(os.path.join(res["run_dir"], "postrun.py")) as fh:
             postrun = fh.read()
         self.assertIn(staged, postrun)
@@ -436,7 +433,7 @@ class WhatTheNodesSeeTests(_FakeSbatchTest):
 
     def test_a_job_that_ended_without_its_log_says_why_and_forgets_the_verdict(self) -> None:
         self._session()
-        res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)
+        res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="debug", confirm=True)
         run_dir = res["run_dir"]
         self.shared_roots.record_view("local", "debug", "n1", {run_dir: "rw"})
         with mock.patch.object(procs, "_batch_job_state", return_value=JobState("done")):

@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from mimir.tests.support.proxy import eval_runs, server_proxy
+from mimir.servers.proxy._lib.store import Store
 
 _LAUNCHED = {
     "status":         "ok",
@@ -38,13 +39,15 @@ class _StateSequence:
 
 
 class RunAwaitedTests(unittest.TestCase):
+    st = Store("/nonexistent/workspace", "/nonexistent/workspace/proxy_bench")
+
     def test_waits_then_returns_the_verdict_inline(self) -> None:
         states = _StateSequence(["running", "running", "done"])
         with patch.object(eval_runs, "run", return_value=dict(_LAUNCHED)), \
              patch.object(eval_runs, "run_state", states), \
              patch.object(eval_runs, "results", return_value=dict(_RESULTS)), \
              patch.object(eval_runs, "_RUN_POLL_S", 0.01):
-            res = asyncio.run(eval_runs.run_awaited("tiny"))
+            res = asyncio.run(eval_runs.run_awaited(self.st, "tiny"))
 
         # It kept looking until the run was over, rather than answering on the first read.
         self.assertEqual(states.calls, 3)
@@ -62,7 +65,7 @@ class RunAwaitedTests(unittest.TestCase):
              patch.object(eval_runs, "run_state", states), \
              patch.object(eval_runs, "results", return_value=dict(_RESULTS)) as results, \
              patch.object(eval_runs, "_RUN_POLL_S", 0.01):
-            asyncio.run(eval_runs.run_awaited("tiny"))
+            asyncio.run(eval_runs.run_awaited(self.st, "tiny"))
 
         self.assertEqual(states.calls, 2)
         results.assert_called_once()
@@ -73,7 +76,7 @@ class RunAwaitedTests(unittest.TestCase):
              patch.object(eval_runs, "run_state", _StateSequence(["running"])), \
              patch.object(eval_runs, "results") as results, \
              patch.object(eval_runs, "_RUN_POLL_S", 0.01):
-            res = asyncio.run(eval_runs.run_awaited("tiny", wait_s=0.05))
+            res = asyncio.run(eval_runs.run_awaited(self.st, "tiny", wait_s=0.05))
 
         results.assert_not_called()
         self.assertEqual(res["status"], "ok")
@@ -86,10 +89,10 @@ class RunAwaitedTests(unittest.TestCase):
         states = _StateSequence(["running"])
         with patch.object(eval_runs, "run", return_value=launched) as run, \
              patch.object(eval_runs, "run_state", states):
-            res = asyncio.run(eval_runs.run_awaited("tiny", background=True))
+            res = asyncio.run(eval_runs.run_awaited(self.st, "tiny", background=True))
 
         self.assertEqual(states.calls, 0)  # never even looked
-        run.assert_called_once_with("tiny", background=True, axis="", profile=False,
+        run.assert_called_once_with(self.st, "tiny", background=True, axis="", profile=False,
                                     on_login=False, beyond_ceiling="")
         self.assertIn("background_job", res)
 
@@ -98,7 +101,7 @@ class RunAwaitedTests(unittest.TestCase):
         with patch.object(eval_runs, "run",
                           return_value={"status": "error", "error": "no session"}), \
              patch.object(eval_runs, "run_state", states):
-            res = asyncio.run(eval_runs.run_awaited("tiny"))
+            res = asyncio.run(eval_runs.run_awaited(self.st, "tiny"))
 
         self.assertEqual(states.calls, 0)
         self.assertEqual(res["status"], "error")
@@ -111,6 +114,8 @@ class DivertedWaitTests(unittest.TestCase):
     watcher, one resume. What differs is the note, because "you asked for this" and
     "it outlived the budget" are not the same thing to the person reading it.
     """
+
+    st = RunAwaitedTests.st
 
     def setUp(self) -> None:
         self._state = tempfile.mkdtemp(prefix="mimir-eval-divert-")
@@ -144,7 +149,7 @@ class DivertedWaitTests(unittest.TestCase):
              patch.object(eval_runs, "run_state", _state_then_divert), \
              patch.object(eval_runs, "results") as results, \
              patch.object(eval_runs, "_RUN_POLL_S", 0.01):
-            res = asyncio.run(eval_runs.run_awaited("tiny", wait_s=30.0))
+            res = asyncio.run(eval_runs.run_awaited(self.st, "tiny", wait_s=30.0))
 
         # It stopped waiting long before the budget, and settled nothing: the run is
         # still going, so there is no verdict to read.
@@ -167,7 +172,7 @@ class DivertedWaitTests(unittest.TestCase):
              patch.object(eval_runs, "run_state", _capture), \
              patch.object(eval_runs, "results", return_value=dict(_RESULTS)), \
              patch.object(eval_runs, "_RUN_POLL_S", 0.01):
-            asyncio.run(eval_runs.run_awaited("tiny"))
+            asyncio.run(eval_runs.run_awaited(self.st, "tiny"))
 
         self.assertIsNotNone(seen["run"])
         self.assertEqual(seen["run"]["job_key"], os.path.basename(_LAUNCHED["run_dir"]))
@@ -179,7 +184,7 @@ class DivertedWaitTests(unittest.TestCase):
              patch.object(eval_runs, "run_state", _StateSequence(["done"])), \
              patch.object(eval_runs, "results", return_value=dict(_RESULTS)), \
              patch.object(eval_runs, "_RUN_POLL_S", 0.01):
-            asyncio.run(eval_runs.run_awaited("tiny"))
+            asyncio.run(eval_runs.run_awaited(self.st, "tiny"))
 
         self.assertIsNone(eval_runs.run_channel._read_current(
             eval_runs._DIVERT_CHANNEL))
@@ -202,7 +207,7 @@ class DivertedWaitTests(unittest.TestCase):
              patch.object(eval_runs, "run_state", _next), \
              patch.object(eval_runs, "results", return_value=dict(_RESULTS)), \
              patch.object(eval_runs, "_RUN_POLL_S", 0.01):
-            asyncio.run(eval_runs.run_awaited("tiny"))
+            asyncio.run(eval_runs.run_awaited(self.st, "tiny"))
 
         # The second read happens after the first tick published what it learned.
         self.assertEqual(seen[1]["phase"], "building tiny")
@@ -212,12 +217,12 @@ class DivertedWaitTests(unittest.TestCase):
 class ToolDispatchTests(unittest.TestCase):
     def test_the_tool_awaits_the_run(self) -> None:
         """``proxy_eval`` is a coroutine function, and op='run' awaits the wait."""
-        async def _fake(proxy_name="", background=False, axis="", profile=False, on_login=False,
+        async def _fake(st, proxy_name="", background=False, axis="", profile=False, on_login=False,
                         beyond_ceiling=""):
             return {"status": "ok", "verdict": "accept"}
 
         with patch.object(eval_runs, "run_awaited", _fake):
-            res = asyncio.run(server_proxy.proxy_eval(op="run", confirm=True))
+            res = asyncio.run(server_proxy.proxy_eval(op="run", proxy_name="tiny", confirm=True))
 
         self.assertEqual(res["verdict"], "accept")
 

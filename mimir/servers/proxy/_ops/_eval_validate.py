@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 
 from .._lib.metrics import VALID_OPT_OPERATORS
-from .._lib.store import workspace_root
+from .._lib.store import Store
 
 # Computed server-side from a sealed reference, so a requirement on one of these
 # can never be satisfied when a case has no reference — refuse it up front.
@@ -18,12 +18,12 @@ _REFERENCE_METRICS = ("conservation_residual", "l2_abs", "l2_rel",
                       "linf_abs", "linf_rel")
 
 
-def check_optimize_paths(paths: list[str], proxy_source_path: str) -> str | None:
+def check_optimize_paths(st: Store, paths: list[str], proxy_source_path: str) -> str | None:
     """Why *paths* are not a sound ``optimize_paths`` (not a file, outside, the harness itself), or None.
 
     The harness measures the code; it must not be, or reproduce, the code optimized.
     """
-    root = workspace_root()
+    root = st.workspace_root()
     if not paths:
         return ("optimize_paths is required: name the file(s) the ratchet may edit. "
                 "The proxy at proxy_source_path is a HARNESS — it runs the code and "

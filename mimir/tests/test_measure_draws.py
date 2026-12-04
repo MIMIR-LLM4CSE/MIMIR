@@ -11,7 +11,7 @@ import os
 import statistics
 import unittest
 
-from mimir.servers.proxy._lib import ratchet, store
+from mimir.servers.proxy._lib import ratchet
 from mimir.tests.test_proxy_opt_loop import _RatchetFixture
 
 _MACHINE = {"host": "h", "machine_signature": "sig", "power": {"governors": ["performance"]}}
@@ -56,7 +56,7 @@ class DrawsSettleTests(_RatchetFixture):
 
     def test_a_gain_is_kept_only_when_its_draws_rank_apart(self) -> None:
         self.assertEqual(self._run("r0", [10.0, 10.2, 10.1])["verdict"], "accept")
-        self.assertEqual(ratchet.load_best("tiny")["replicates"], [10.0, 10.2, 10.1])
+        self.assertEqual(ratchet.load_best(self.st, "tiny")["replicates"], [10.0, 10.2, 10.1])
         # The median clears the margin, but one draw sits among the best's.
         mixed = self._run("r1", [9.0, 10.15, 9.2])
         self.assertEqual(mixed["verdict"], "reject")
@@ -64,13 +64,13 @@ class DrawsSettleTests(_RatchetFixture):
         self.assertIn("repeat=9", mixed["recommendation"])
         clear = self._run("r2", [9.0, 9.1, 9.05])
         self.assertEqual((clear["verdict"], clear["p_value"]), ("accept", 0.05))
-        self.assertEqual(ratchet.load_best("tiny")["run_id"], "r2")
+        self.assertEqual(ratchet.load_best(self.st, "tiny")["run_id"], "r2")
 
     def test_a_noisy_baseline_is_no_reference(self) -> None:
         noisy = self._run("r0", [10.0, 22.0, 15.0])
         self.assertEqual(noisy["verdict"], "noisy")
-        self.assertEqual(store.load_opt_config("tiny").get("baseline_run_id", ""), "")
-        self.assertIsNone(ratchet.load_best("tiny"))
+        self.assertEqual(self.st.load_opt_config("tiny").get("baseline_run_id", ""), "")
+        self.assertIsNone(ratchet.load_best(self.st, "tiny"))
         self.assertIn("Quiet the machine", noisy["recommendation"])
 
     def test_a_run_under_other_clock_settings_is_not_judged_and_a_moving_clock_is_said(self) -> None:
@@ -134,7 +134,7 @@ class SessionSettingsTests(_RatchetFixture):
         said = _eval(op="configure", confirm=True, repeat=9, min_improvement=0.05,
                      measure="concurrent")
         self.assertEqual(said.get("status"), "ok", said)
-        cfg = store.load_opt_config("tiny")
+        cfg = self.st.load_opt_config("tiny")
         self.assertEqual((cfg["repeat"], cfg["min_improvement"], cfg["measure"]),
                          (9, 0.05, "concurrent"))
         self.assertEqual(_eval(op="configure", confirm=True, measure="sometimes")["status"], "error")
@@ -144,7 +144,7 @@ class SessionSettingsTests(_RatchetFixture):
         from mimir.servers.proxy._ops import eval_runs
         self._init()
         with mock.patch.object(eval_runs, "execution_context", return_value={"context": "login"}):
-            refused = eval_runs.run("tiny")
+            refused = eval_runs.run(self.st, "tiny")
         self.assertEqual(refused["status"], "error")
         self.assertIn("proxy_cluster(op='eval'", refused["hint"])
 
@@ -228,7 +228,7 @@ class EfficiencyTests(_RatchetFixture):
             write_json(os.path.join(run_dir, "metrics.json"), metrics)
             write_json(os.path.join(run_dir, "config.json"), {"started_at": start, "repeat": 1})
             self._results()
-        said = server_proxy.proxy_eval_status(op="efficiency")
+        said = server_proxy.proxy_eval_status(proxy_name="tiny", op="efficiency")
         self.assertEqual(said["runs"], 3)
         self.assertEqual(said["verdicts"], {"accept": 2, "reject": 1})
         self.assertGreater(said["time_s"]["idle_set_apart"], 20 * 3600)
@@ -248,7 +248,7 @@ class RunsListTests(_RatchetFixture):
             self._write_source(f"v{i}")
             self._complete_run(f"2024010{1 + i // 10}T00{i % 10:02d}00Z", all_passed=True, time_s=t)
             self._results()
-        said = server_proxy.proxy_eval_status(op="runs")
+        said = server_proxy.proxy_eval_status(proxy_name="tiny", op="runs")
         listed = [r["run_id"] for r in said["runs"]]
         self.assertEqual(said["count"], 25)
         self.assertEqual(len(listed), eval_observe.RUNS_SHOWN + 1)
@@ -274,7 +274,7 @@ class ResourceTemplateTests(_RatchetFixture):
         async def read_resource(uri: str) -> str:
             read.append(uri)
             proxy, run_id = uri[len("run://"):].split("/")
-            return json.dumps(eval_observe.run_summary(proxy, run_id))
+            return json.dumps(eval_observe.run_summary(self.st, proxy, run_id))
 
         agent = types.SimpleNamespace(
             resources={"run://{proxy}/{run_id}": {"name": "optimisation run",
@@ -285,7 +285,7 @@ class ResourceTemplateTests(_RatchetFixture):
         self.assertEqual(labels, ["run://tiny/20240101T000000Z"])
         self.assertIn('"verdict": "accept"', text)
         self.assertTrue(text.endswith("why is slow?"))
-        self.assertEqual(eval_observe.session_summary("tiny")["best"]["run_id"], "20240101T000000Z")
+        self.assertEqual(eval_observe.session_summary(self.st, "tiny")["best"]["run_id"], "20240101T000000Z")
 
     def test_a_server_s_templates_are_registered_beside_its_resources(self) -> None:
         import asyncio
@@ -322,12 +322,12 @@ class ForkTests(_RatchetFixture):
         said = server_proxy.proxy_manage(op="fork", name="tiny", axis="Loop tiling", confirm=True)
         self.assertEqual(said.get("status"), "ok", said)
         self.assertEqual(said["forked"], "tiny-loop-tiling")
-        cfg = store.load_opt_config("tiny-loop-tiling")
+        cfg = self.st.load_opt_config("tiny-loop-tiling")
         self.assertEqual(cfg["optimize_paths"], [os.path.join(copy, "optimized.py")])
         self.assertEqual(cfg["proxy_source_path"], os.path.join(copy, "harness.py"))
         self.assertEqual(cfg["fork"], {"parent": "tiny", "axis": "Loop tiling"})
-        self.assertEqual(cfg["primary_metric"], store.load_opt_config("tiny")["primary_metric"])
-        entry = store.load_registry()["tiny-loop-tiling"]
+        self.assertEqual(cfg["primary_metric"], self.st.load_opt_config("tiny")["primary_metric"])
+        entry = self.st.load_registry()["tiny-loop-tiling"]
         self.assertEqual(entry["forked_from"], "tiny")
         self.assertNotIn(self.root + os.sep, json.dumps(entry))
 
@@ -417,11 +417,10 @@ class CeilingTests(_RatchetFixture):
         self.assertEqual(ceiling.compiled_with(["inc/h.h"], rules, root), {"x.c"})
 
     def _profiled_baseline(self, share: float) -> None:
-        from mimir.servers.proxy._lib import layout
         from mimir.servers.proxy._lib.profiling import profile_path
         self._init()
         self._baseline_run()
-        path = profile_path(os.path.join(layout.opt_session_runs_dir("tiny"), "20231231T235959Z"))
+        path = profile_path(os.path.join(self.st.opt_session_runs_dir("tiny"), "20231231T235959Z"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as fh:
             json.dump({"tool": "py-spy", "samples": 10000,
@@ -433,14 +432,14 @@ class CeilingTests(_RatchetFixture):
         from mimir.servers.proxy._ops import eval_runs
         self._profiled_baseline(0.005)
         self._write_source("v1")
-        said = server_proxy.proxy_eval_status(op="ceiling")
+        said = server_proxy.proxy_eval_status(proxy_name="tiny", op="ceiling")
         self.assertEqual(said.get("status"), "ok", said)
         self.assertLess(said["ceiling"], 0.02)
         self.assertEqual(said["changed"], ["optimized.py"])
-        _cfg, refused, _dir, _ = eval_runs.prepare_run("tiny")
+        _cfg, refused, _dir = eval_runs.prepare_run(self.st, "tiny")
         self.assertIn("gain less than the 2.0%", refused["error"])
         self.assertIn("beyond_ceiling", refused["hint"])
-        _cfg, refused, run_dir, _ = eval_runs.prepare_run("tiny", beyond_ceiling="a new solver")
+        _cfg, refused, run_dir = eval_runs.prepare_run(self.st, "tiny", beyond_ceiling="a new solver")
         self.assertIsNone(refused)
         with open(os.path.join(run_dir, "config.json")) as fh:
             cfg = json.load(fh)
@@ -451,7 +450,7 @@ class CeilingTests(_RatchetFixture):
         from mimir.servers.proxy._ops import eval_runs
         self._profiled_baseline(0.6)
         self._write_source("v1")
-        _cfg, refused, run_dir, _ = eval_runs.prepare_run("tiny")
+        _cfg, refused, run_dir = eval_runs.prepare_run(self.st, "tiny")
         self.assertIsNone(refused)
         with open(os.path.join(run_dir, "config.json")) as fh:
             cfg = json.load(fh)
@@ -462,5 +461,5 @@ class CeilingTests(_RatchetFixture):
         settled = self._results()
         self.assertEqual(settled["verdict"], "accept")
         self.assertIn("past the 10.0%", settled.get("ceiling_note", ""))
-        row = ratchet.read_ledger("tiny")[-1]
+        row = ratchet.read_ledger(self.st, "tiny")[-1]
         self.assertEqual(row["ceiling"], 0.1)

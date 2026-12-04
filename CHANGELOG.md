@@ -35,6 +35,25 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `slurm_node_profile` reports it (`paths_seen`).
 
 ### Changed
+- **A proxy lives where its code is, not where the agent is.** Every proxy tool takes
+  `root`, the directory the proxy lives in: its tree, with that directory's own
+  `proxy_bench/` as its store. From any session in any workspace, the agent defines, runs
+  (locally or as a batch job, which works in that directory) and ends a proxy on another
+  tree, a copy on `$SCRATCH` or another project, exactly as an agent opened there would;
+  an agent opened there later finds it as its own. Empty, `root` is the workspace, as
+  before. When the nodes do not see the workspace, the refusal now says to define the
+  proxy in the copy with `root=`.
+- **A proxy belongs to no session.** No pointer says which proxy a conversation drives
+  any more: each call names its proxy (`proxy_name`; an op without it is refused instead
+  of resolved), and the calls a reply proposes are written out with the name, and the root
+  when the proxy lives elsewhere. Any session may use, run or end an existing proxy. Its
+  seal (running its harness or binary by hand is refused while its optimisation is open)
+  holds in every session and is lifted by whichever calls `end`; it was the session's
+  that opened it. The Optimisation panel and the code map show the proxy picked, else the
+  only one, else the one that moved last.
+- The proxy server's store is an explicit object (`_lib/store.Store`) passed to every
+  operation, the runner and the job worker (`--root`, `--store`); `_lib/layout.py` goes.
+  `shared/exec_seals` seals by key in the global state, read by every session.
 - **The code map's new look.** The MIMIR skin is black, each part keyed to a colour of the
   logo's ribbon, and each tier's components to one of them; the panels, buttons and chips
   are rounded, the header stays in view as the page scrolls, and a lit dependency flows
@@ -121,6 +140,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tracker read it; the gates read the agent's.
 
 ### Removed
+- The proxy's resume notice (code changed since a session's last run, when another
+  session or none was driving it): with no session owning a proxy, a resumption cannot
+  be told from the next iteration.
 - The guidance nudges `doc`, `blast_radius`, `creation` and `todo`, the `denial` nudge,
   the mid-loop "tick the step off" and "moving test" reminders, and the annotations
   suggesting a fork or a probe's placement. Their practice stays in the system prompt.

@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 
-from mimir.servers.proxy._lib import layout
+from mimir.servers.proxy._lib.store import Store
 from mimir.client.tools.capabilities import (
     CODE_EXEC,
     PLAN_BLOCKED,
@@ -30,8 +30,6 @@ from mimir.client.guardrails import workflow
 from mimir.client.tools.bash_classify import opaque_command_executes
 from mimir.client.guardrails.verification.verdict import apply_verdict
 from mimir.shared.capabilities import build_descriptor
-from mimir.servers.proxy._lib import store
-from mimir.shared.atomic import write_json
 from mimir.client.guardrails.observations import Call
 from mimir.client.core.turn_state import TurnState
 from mimir.tests.support.agents import fake_agent
@@ -162,19 +160,15 @@ class MeasuredTierTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self._saved_root = layout._ROOT
-        layout._ROOT = self._tmp.name
+        self.st = Store(self._tmp.name, self._tmp.name)
         state = mock.patch.dict(os.environ, {"MIMIR_STATE_DIR": os.path.join(self._tmp.name, "state")})
         state.start()
         self.addCleanup(state.stop)
         self.source = os.path.join(self._tmp.name, "solver.py")
         with open(self.source, "w") as fh:
             fh.write("x = 1\n")
-        os.makedirs(layout.opt_session_runs_dir("p"), exist_ok=True)
-        write_json(
-            layout.opt_config_file("p"),
-            {"proxy_name": "p", "proxy_source_path": self.source})
-        store.write_active_session("p")
+        os.makedirs(self.st.opt_session_runs_dir("p"), exist_ok=True)
+        self.st.save_opt_config({"proxy_name": "p", "proxy_source_path": self.source})
         self.agent = _runner_agent()
         self.agent.tool_caps["bash_run"] = ToolCaps(
             "bash_run", frozenset({PLAN_READONLY, CODE_EXEC}),
@@ -183,7 +177,6 @@ class MeasuredTierTests(unittest.TestCase):
         self.ec.edits.dirty_written_files.add(self.source)
 
     def tearDown(self) -> None:
-        layout._ROOT = self._saved_root
         self._tmp.cleanup()
 
     def _report(self, **fields) -> None:

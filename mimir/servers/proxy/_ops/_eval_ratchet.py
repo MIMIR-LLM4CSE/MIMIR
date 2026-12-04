@@ -33,12 +33,11 @@ from .._lib import metric_catalog, spec as spec_lib
 from .._lib.build_trace import rebuild_note
 from .._lib.profiling import peaks
 from .._lib.requests import is_refactor
-from .._lib.store import (file_lock, load_opt_config, load_ref_metrics, load_registry, load_suite,
-                          opt_best_file, save_opt_config)
-from .._lib.layout import opt_runs_dir, opt_session_runs_dir
+from .._lib.store import (file_lock)
 from ....shared.atomic import read_json
+from .._lib.store import Store
 
-def ratchet_state(proxy_name: str, run_dir: str, final_metrics: dict, cfg: dict) -> dict:
+def ratchet_state(st: Store, proxy_name: str, run_dir: str, final_metrics: dict, cfg: dict) -> dict:
     """Compute the ratchet outcome for a completed run, persisting it once.
 
     Whichever of the runner or ``results`` gets here first wins: the verdict is
@@ -52,18 +51,18 @@ def ratchet_state(proxy_name: str, run_dir: str, final_metrics: dict, cfg: dict)
         frozen = read_json(outcome_path)  # None when missing or unreadable
         if frozen is None:
             return None  # recompute under the lock
-        frozen["best"] = load_best(name)
+        frozen["best"] = load_best(st, name)
         return frozen
 
     out = _frozen()
     if out is not None:
         return out
 
-    with file_lock(os.path.join(opt_session_runs_dir(name), ".ratchet.lock")):
+    with file_lock(os.path.join(st.opt_session_runs_dir(name), ".ratchet.lock")):
         out = _frozen()
         if out is not None:
             return out
-        return _ratchet_settle_locked(name, run_dir, final_metrics, cfg, outcome_path)
+        return _ratchet_settle_locked(st, name, run_dir, final_metrics, cfg, outcome_path)
 
 
 _TRADEOFF_STEP = (
@@ -83,21 +82,21 @@ def _values_of(final_metrics: dict, cfg: dict, primary_value) -> dict:
     return {name: value for name, value in values.items() if value is not None}
 
 
-def _relative_broken(cfg: dict, values: dict) -> list[dict]:
+def _relative_broken(st: Store, cfg: dict, values: dict) -> list[dict]:
     """The constraints relative to the baseline this run breaks: each with its threshold. The
     baseline's own value of an error to its sealed start is its replicates' spread."""
     rel = spec_lib.relative(cfg.get("requirements") or [])
     if not rel:
         return []
     run_id = cfg.get("baseline_run_id")
-    row = next((r for r in read_ledger(cfg.get("proxy_name", "")) if run_id and r.get("run_id") == run_id), {})
+    row = next((r for r in read_ledger(st, cfg.get("proxy_name", "")) if run_id and r.get("run_id") == run_id), {})
     base = {**({cfg.get("primary_metric", "time_s"): row.get("primary_value")}), **(row.get("values") or {})}
     broken = []
     for req in rel:
         metric, operator = req["metric"], req["operator"]
         reference, actual, floor = base.get(metric), values.get(metric), req.get("threshold")
         if req.get("precision_floor"):
-            floor = max(float(floor or 0.0), _precision_floor(cfg)) or None
+            floor = max(float(floor or 0.0), _precision_floor(st, cfg)) or None
         bounds = [float(b) for b in (None if reference is None else float(reference) * float(req["of_baseline"]),
                                      floor) if b is not None]
         if not bounds or actual is None:
@@ -118,10 +117,10 @@ def _relative_broken(cfg: dict, values: dict) -> list[dict]:
 _PRECISION = {"float64": 1e-10, "float32": 1e-5, "float16": 1e-2}
 
 
-def _precision_floor(cfg: dict) -> float:
+def _precision_floor(st: Store, cfg: dict) -> float:
     """The loosest floor the types of the session's sealed starts call for; 0 when none says."""
-    cases = (load_suite(cfg.get("benchmark_name", "")) or {}).get("cases") or []
-    found = [(load_ref_metrics(c["reference_name"]) or {}).get("dtype") for c in cases if c.get("reference_name")]
+    cases = (st.load_suite(cfg.get("benchmark_name", "")) or {}).get("cases") or []
+    found = [(st.load_ref_metrics(c["reference_name"]) or {}).get("dtype") for c in cases if c.get("reference_name")]
     return max((_PRECISION.get(str(d), 0.0) for d in found), default=0.0)
 
 
@@ -167,12 +166,12 @@ def _memory_warning(verdict: str | None, primary_metric: str, best: dict | None,
             "proxy_eval(op='profile', level='memory') shows what allocates it.")
 
 
-def _bound(name: str, cfg: dict, best: dict | None) -> tuple[float | None, str]:
+def _bound(st: Store, name: str, cfg: dict, best: dict | None) -> tuple[float | None, str]:
     """The session's hardware bound for the best run's cases: declared, else its roofline."""
-    best_dir = os.path.join(opt_session_runs_dir(name), str((best or {}).get("run_id") or ""))
+    best_dir = os.path.join(st.opt_session_runs_dir(name), str((best or {}).get("run_id") or ""))
     signature = (cfg.get("machine") or {}).get("machine_signature", "")
     try:
-        gf, bw, basis = peaks.ceiling(load_registry().get(name) or {}, signature)
+        gf, bw, basis = peaks.ceiling(st.load_registry().get(name) or {}, signature)
     except Exception:
         gf, bw, basis = 0.0, 0.0, "registered peaks"
     return bound_of(cfg, read_json(os.path.join(best_dir, "metrics.json")) or {}, (gf, bw), basis)
@@ -204,6 +203,7 @@ def _ceiling_fields(run_dir: str, verdict: str | None, value, best_value, goal: 
 
 
 def _ratchet_settle_locked(
+    st: Store,
     name: str, run_dir: str, final_metrics: dict, cfg: dict, outcome_path: str,
 ) -> dict:
     primary_metric  = cfg.get("primary_metric", "time_s")
@@ -218,7 +218,7 @@ def _ratchet_settle_locked(
     primary_value = run_primary_value(final_metrics, primary_metric)
     wall_value    = run_primary_value(final_metrics, "wall_time_s")
     run_id        = os.path.basename(os.path.normpath(run_dir))
-    best          = load_best(name)
+    best          = load_best(st, name)
     best_before   = best.get("run_id") if best else None
 
     # A timing describes the machine as much as the code. The session is pinned to the
@@ -229,7 +229,7 @@ def _ratchet_settle_locked(
     machine = read_json(os.path.join(run_dir, "machine.json")) or {}
     unjudged = _why_unjudged(cfg, final_metrics, machine, primary_metric)
     if unjudged is not None:
-        return _settle_unjudged(name, run_dir, cfg, outcome_path, *unjudged, machine,
+        return _settle_unjudged(st, name, run_dir, cfg, outcome_path, *unjudged, machine,
                                 feasible, primary_value, wall_value, primary_metric, goal,
                                 max_stall, best)
 
@@ -241,7 +241,7 @@ def _ratchet_settle_locked(
     if (is_baseline and isinstance(spread, (int, float)) and primary_metric in NOISY_METRICS
             and spread > noise_limit(cfg)):
         # A baseline this noisy is no reference: every later comparison would inherit it.
-        return _settle_unjudged(
+        return _settle_unjudged(st,
             name, run_dir, cfg, outcome_path, "noisy",
             f"the baseline's draws spread over {spread:.0%} of their median, past the "
             f"{noise_limit(cfg):.0%} a comparison can stand", machine, feasible,
@@ -260,10 +260,10 @@ def _ratchet_settle_locked(
         min_improvement = float(cfg.get("min_improvement", 0.0) or 0.0)
         margin_source = "rank test"
     # A run tagged with a refactor request's axis is kept when it costs nothing measurable.
-    neutral = is_refactor(_run_axis(run_dir))
+    neutral = is_refactor(st, _run_axis(run_dir))
     objectives = spec_lib.of(cfg)["objectives"]
     values = _values_of(final_metrics, cfg, primary_value)
-    broken = [] if is_baseline else _relative_broken(cfg, values)
+    broken = [] if is_baseline else _relative_broken(st, cfg, values)
     feasible = feasible and not broken
     best_values = None if best is None else (best.get("values") or {primary_metric: best.get("primary_value")})
     # The margin is the noise's: of the primary, and of any objective two runs of one code move.
@@ -318,13 +318,13 @@ def _ratchet_settle_locked(
         # A refactor kept as neutral moves the code, not the value to beat: the faster stays
         # the reference, or neutral runs would let the time drift up a margin at a time.
         if kept_neutral and best is not None:  # kept_neutral holds only against a best
-            save_best(name, run_id, best_val, launch_tree, wall_value=best.get("wall_value"),
+            save_best(st, name, run_id, best_val, launch_tree, wall_value=best.get("wall_value"),
                       memory=memory, measured=primary_value, values=best_values,
                       replicates=best_draws)
         else:
-            save_best(name, run_id, primary_value, launch_tree, wall_value=wall_value, memory=memory,
+            save_best(st, name, run_id, primary_value, launch_tree, wall_value=wall_value, memory=memory,
                       values=values, replicates=draws)
-        best  = load_best(name)
+        best  = load_best(st, name)
         stall = 0
         cfg["stall_reviewed"] = False
     elif verdict != "tradeoff" and feasible and primary_value is not None:
@@ -332,7 +332,7 @@ def _ratchet_settle_locked(
 
     bound = basis = ratio = None
     if feasible and stall >= max_stall:
-        bound, basis = _bound(name, cfg, best)
+        bound, basis = _bound(st, name, cfg, best)
         ratio = bound_ratio(best.get("primary_value") if best else None, bound, goal) if bound else None
         if (ratio is not None and ratio <= NEAR_BOUND) or cfg.get("stall_reviewed"):
             verdict = "converged"
@@ -344,7 +344,7 @@ def _ratchet_settle_locked(
             stall = 0
 
     cfg["stall"] = stall
-    save_opt_config(cfg)
+    st.save_opt_config(cfg)
     bound_fields = ({"bound": bound, "bound_basis": basis, "bound_ratio": ratio}
                     if verdict in ("stalled", "converged") else {})
     judged = {
@@ -357,7 +357,7 @@ def _ratchet_settle_locked(
         **bound_fields,
     }
 
-    append_ledger(name, {
+    append_ledger(st, name, {
         "run_id":        run_id,
         "ts":            datetime.now(timezone.utc).isoformat(),
         # What this run was and where it started. The snapshot is the edge: a run whose
@@ -496,6 +496,7 @@ def _clock_warning(final_metrics: dict) -> str | None:
 
 
 def _settle_unjudged(
+    st: Store,
     name: str, run_dir: str, cfg: dict, outcome_path: str, verdict: str, reason: str,
     machine: dict, feasible: bool, primary_value, wall_value, primary_metric: str, goal: str,
     max_stall: int, best: dict | None,
@@ -508,7 +509,7 @@ def _settle_unjudged(
     """
     pinned = cfg.get("machine") or {}
     run_id = os.path.basename(os.path.normpath(run_dir))
-    append_ledger(name, {
+    append_ledger(st, name, {
         "run_id": run_id, "ts": datetime.now(timezone.utc).isoformat(),
         "axis": _run_axis(run_dir),
         "launch_tree": (read_json(os.path.join(run_dir, "tree_at_launch.json"))
@@ -537,23 +538,23 @@ def _settle_unjudged(
     return outcome
 
 
-def judge_run(run_id: str, decision: str, reason: str) -> dict:
+def judge_run(st: Store, run_id: str, decision: str, reason: str) -> dict:
     """Judge *run_id* in whichever session's ledger holds it (``proxy_judge``)."""
     from . import err
     if decision not in ("accept", "reject"):
         return err("decision is 'accept' or 'reject'.")
     try:
-        sessions = sorted(os.listdir(opt_runs_dir()))
+        sessions = sorted(os.listdir(st.opt_runs_dir()))
     except OSError:
         sessions = []
     for name in sessions:
-        if any(r.get("run_id") == run_id for r in read_ledger(name)):
-            return judge(name, run_id, decision, reason)
+        if any(r.get("run_id") == run_id for r in read_ledger(st, name)):
+            return judge(st, name, run_id, decision, reason)
     return err(f"No settled run {run_id} in any session.",
                hint="proxy_eval_status(op='runs') lists a session's runs.")
 
 
-def judge(proxy_name: str, run_id: str, decision: str, reason: str) -> dict:
+def judge(st: Store, proxy_name: str, run_id: str, decision: str, reason: str) -> dict:
     """The agent's verdict on a run (``proxy_judge``): settle a ``tradeoff`` ("accept" makes it
     the best), or take back the best ("reject" of the best, say for breaking a directive: the best
     before it comes back). The ledger keeps the judgement and why; the user's word reaches it
@@ -563,16 +564,16 @@ def judge(proxy_name: str, run_id: str, decision: str, reason: str) -> dict:
         return err("decision is 'accept' or 'reject'.")
     if not reason.strip():
         return err("A judgement says why: give reason.")
-    cfg = load_opt_config(proxy_name)
+    cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return err("No optimization session found.")
     name = cfg.get("proxy_name") or proxy_name
-    with file_lock(os.path.join(opt_session_runs_dir(name), ".ratchet.lock")):
-        rows = read_ledger(name)
+    with file_lock(os.path.join(st.opt_session_runs_dir(name), ".ratchet.lock")):
+        rows = read_ledger(st, name)
         at = next((i for i, r in enumerate(rows) if r.get("run_id") == run_id), None)
         if at is None:
             return err(f"No settled run {run_id} in {name}.", hint="proxy_eval_status(op='runs') lists them.")
-        row, best = rows[at], load_best(name)
+        row, best = rows[at], load_best(st, name)
         is_best = bool(best and best.get("run_id") == run_id)
         if row.get("verdict") != "tradeoff" and not (decision == "reject" and is_best):
             return err(f"{run_id} is {row.get('verdict') or 'unjudged'}: only a tradeoff is judged, "
@@ -596,17 +597,17 @@ def judge(proxy_name: str, run_id: str, decision: str, reason: str) -> dict:
                 stall += 1
         if best is None:
             try:
-                os.remove(opt_best_file(name))
+                os.remove(st.opt_best_file(name))
             except OSError:
                 pass
         else:
-            write_json(opt_best_file(name), best, indent=2)
+            write_json(st.opt_best_file(name), best, indent=2)
         row.update({"verdict": decision, "judged_by": "agent", "reason": reason.strip()})
         rows[at] = row
-        rewrite_ledger(name, rows)
+        rewrite_ledger(st, name, rows)
         cfg["stall"] = stall
-        save_opt_config(cfg)
-        frozen_path = os.path.join(opt_session_runs_dir(name), run_id, "ratchet.json")
+        st.save_opt_config(cfg)
+        frozen_path = os.path.join(st.opt_session_runs_dir(name), run_id, "ratchet.json")
         frozen = read_json(frozen_path)
         if frozen is not None:
             frozen.update({"verdict": decision, "judged_by": "agent", "reason": reason.strip()})
@@ -622,26 +623,26 @@ def judge(proxy_name: str, run_id: str, decision: str, reason: str) -> dict:
                "note": f"{run_id} judged {decision}.{restore}"})
 
 
-def retire_failing_best(name: str, cfg: dict, reason: str) -> dict | None:
+def retire_failing_best(st: Store, name: str, cfg: dict, reason: str) -> dict | None:
     """Under constraints just changed, retire the best that no longer meets them: the last
     kept run before it that does is the best again, else there is none. Each kept run passed
     over is marked ``retired`` in its ledger row, with why. None when the best still holds.
     """
     from .._lib import metrics as metrics_mod
-    with file_lock(os.path.join(opt_session_runs_dir(name), ".ratchet.lock")):
-        best = load_best(name)
+    with file_lock(os.path.join(st.opt_session_runs_dir(name), ".ratchet.lock")):
+        best = load_best(st, name)
         if not best:
             return None
-        rows = read_ledger(name)
+        rows = read_ledger(st, name)
         absolute = spec_lib.absolute(cfg.get("requirements") or [])
 
         def fails(run_id: str, values: dict) -> list[dict]:
-            met = read_json(os.path.join(opt_session_runs_dir(name), run_id, "metrics.json")) or {}
+            met = read_json(os.path.join(st.opt_session_runs_dir(name), run_id, "metrics.json")) or {}
             out = []
             for r in met.get("results") or []:
                 checked = metrics_mod.evaluate_requirements(r.get("metrics") or {}, absolute)
                 out += [{**x, "case_id": r.get("case_id", "")} for x in checked["results"] if not x["met"]]
-            return out + _relative_broken(cfg, values)
+            return out + _relative_broken(st, cfg, values)
 
         failed = fails(best["run_id"], best.get("values") or {})
         if not failed:
@@ -660,15 +661,15 @@ def retire_failing_best(name: str, cfg: dict, reason: str) -> dict | None:
         for row in rows:
             if row.get("run_id") in retired:
                 row["retired"] = {"reason": reason, "failed": retired[row["run_id"]][:8]}
-        rewrite_ledger(name, rows)
+        rewrite_ledger(st, name, rows)
         if restored is None:
             try:
-                os.remove(opt_best_file(name))
+                os.remove(st.opt_best_file(name))
             except OSError:
                 pass
         else:
-            write_json(opt_best_file(name), restored, indent=2)
+            write_json(st.opt_best_file(name), restored, indent=2)
         cfg["stall"], cfg["stall_reviewed"] = 0, False
-        save_opt_config(cfg)
+        st.save_opt_config(cfg)
     return {"retired": best["run_id"], "also_retired": sorted(set(retired) - {best["run_id"]}),
             "failed": failed[:8], "best": restored}

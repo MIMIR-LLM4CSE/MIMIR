@@ -10,7 +10,7 @@ import os
 import tempfile
 import unittest
 
-from mimir.servers.proxy._lib import layout
+from mimir.servers.proxy._lib.store import Store
 from mimir.servers.proxy import server_proxy
 from mimir.shared.cluster import site as cluster_site  # noqa: F401
 
@@ -26,8 +26,10 @@ def pin_local_scheduler(case: unittest.TestCase) -> None:
 def _eval(*args, **kwargs):
     """Call the async ``proxy_eval`` from a synchronous test.
 
-    ``op='run'`` awaits the run it launches, so the tool is a coroutine function.
+    ``op='run'`` awaits the run it launches, so the tool is a coroutine function. Every op
+    names its proxy: the fixture's, "tiny", unless the test names another (or none).
     """
+    kwargs.setdefault("proxy_name", "tiny")
     return asyncio.run(server_proxy.proxy_eval(*args, **kwargs))
 
 
@@ -50,22 +52,28 @@ def _script(path: str, body: str) -> str:
 
 
 class _TmpStorageTest(unittest.TestCase):
-    """Base: the proxy storage, the workspace (``MCP_FILES_ROOT``) and ``MIMIR_STATE_DIR``
-    all point into a per-test temp dir, so no test sees the real workspace's state.
+    """Base: the workspace (``MCP_FILES_ROOT``), its proxy store (``MIMIR_PROXY_BENCH_DIR``)
+    and ``MIMIR_STATE_DIR`` all point into a per-test temp dir, so no test sees the real
+    workspace's state. ``self.st`` is that workspace's store, as a tool without ``root``
+    takes it.
     """
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self._saved_root = layout._ROOT
-        layout._ROOT = self._tmp.name
         self.root = self._tmp.name
         self._saved_ws = os.environ.get("MCP_FILES_ROOT")
         os.environ["MCP_FILES_ROOT"] = self._tmp.name
+        self._saved_store = os.environ.get("MIMIR_PROXY_BENCH_DIR")
+        os.environ["MIMIR_PROXY_BENCH_DIR"] = self._tmp.name
+        self.st = Store.at()
         self._saved_state = os.environ.get("MIMIR_STATE_DIR")
         os.environ["MIMIR_STATE_DIR"] = os.path.join(self._tmp.name, ".mimir")
 
     def tearDown(self) -> None:
-        layout._ROOT = self._saved_root
+        if self._saved_store is None:
+            os.environ.pop("MIMIR_PROXY_BENCH_DIR", None)
+        else:
+            os.environ["MIMIR_PROXY_BENCH_DIR"] = self._saved_store
         if self._saved_ws is None:
             os.environ.pop("MCP_FILES_ROOT", None)
         else:

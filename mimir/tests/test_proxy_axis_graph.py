@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 from mimir.servers.proxy._ops import _eval_ratchet, eval_observe
+from mimir.servers.proxy._lib.store import Store
 
 
 class _Ledgered(unittest.TestCase):
@@ -19,6 +20,7 @@ class _Ledgered(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmp = tempfile.mkdtemp()
+        self.st = Store.at(self.tmp)
         self.configs: dict[str, dict] = {}
         self.bests: dict[str, dict] = {}
 
@@ -33,15 +35,15 @@ class _Ledgered(unittest.TestCase):
         self.bests[proxy] = best or {}
 
     def _graph(self, proxy_name: str = ""):
-        with mock.patch.object(eval_observe, "load_registry",
+        with mock.patch.object(Store, "load_registry",
                                return_value={k: {} for k in self.configs}), \
-             mock.patch("mimir.servers.proxy._lib.store.opt_ledger_file",
+             mock.patch.object(Store, "opt_ledger_file",
                                side_effect=lambda p: os.path.join(self.tmp, f"{p}.jsonl")), \
-             mock.patch.object(eval_observe, "load_opt_config",
+             mock.patch.object(Store, "load_opt_config",
                                side_effect=lambda p: self.configs.get(p)), \
              mock.patch.object(eval_observe, "load_best",
-                               side_effect=lambda p: self.bests.get(p)):
-            return eval_observe.graph(proxy_name)
+                               side_effect=lambda st, p: self.bests.get(p)):
+            return eval_observe.graph(self.st, proxy_name)
 
 
 class AxisTests(_Ledgered):
@@ -185,11 +187,9 @@ class AttachedToEveryRunTests(_Ledgered):
     """
 
     def _axes(self, proxy: str = "solver"):
-        with mock.patch.object(eval_observe, "resolve_proxy_name",
-                               side_effect=lambda p: p or "solver"), \
-             mock.patch("mimir.servers.proxy._lib.store.opt_ledger_file",
+        with mock.patch.object(Store, "opt_ledger_file",
                                side_effect=lambda p: os.path.join(self.tmp, f"{p}.jsonl")):
-            return eval_observe.axes_tried(proxy)
+            return eval_observe.axes_tried(self.st, proxy)
 
     def test_a_rejection_is_sorted_by_what_its_version_did(self):
         """A rejected run rules out its version, not its idea: a gain under the margin is kept
@@ -222,9 +222,9 @@ class AttachedToEveryRunTests(_Ledgered):
 
     def test_an_unreadable_ledger_costs_the_account_and_not_the_run(self):
         """A run's verdict must never fail over its own bookkeeping."""
-        with mock.patch.object(eval_observe, "resolve_proxy_name",
+        with mock.patch.object(Store, "opt_ledger_file",
                                side_effect=RuntimeError("store is gone")):
-            self.assertEqual(eval_observe.axes_tried("solver"), {})
+            self.assertEqual(eval_observe.axes_tried(self.st, "solver"), {})
 
 
 class PanelLinesTests(unittest.TestCase):
@@ -235,14 +235,17 @@ class PanelLinesTests(unittest.TestCase):
             {"run_id": "r1", "verdict": "accept", "primary_value": 8.0, "axis": "tiling"},
             {"run_id": "r2", "verdict": "reject", "primary_value": 9.0, "axis": "simd"}]
 
+    def setUp(self) -> None:
+        self.st = Store.at(tempfile.mkdtemp())
+
     def _view(self, rows, best, ledger_file=None):
         from mimir.servers.proxy._ops import panel as proxy_panel
         proxy_panel._STEPS.update({"key": None, "value": {}})
         ledger = ledger_file or tempfile.mkstemp()[1]
-        with mock.patch("mimir.servers.proxy._lib.store.opt_ledger_file", return_value=ledger), \
+        with mock.patch.object(Store, "opt_ledger_file", return_value=ledger), \
              mock.patch("mimir.servers.proxy._lib.ratchet.load_best", return_value=best), \
              mock.patch("mimir.servers.proxy._lib.ratchet.read_ledger", return_value=rows):
-            return proxy_panel._session_view("solver", self.CFG)
+            return proxy_panel._session_view(self.st, "solver", self.CFG)
 
     def test_the_curve_carries_every_run_and_the_best_after_it(self):
         chart = self._view(self.ROWS, {"primary_value": 8.0})["chart"]
@@ -265,7 +268,7 @@ class PanelLinesTests(unittest.TestCase):
         os.makedirs(os.path.join(runs, "r1", "profile"))
         with open(os.path.join(runs, "r1", "profile", "profile.json"), "w") as fh:
             json.dump({"tool": "py-spy", "files": {"src/solver/kernel.cpp": 0.41, "src/io.py": 0.1}}, fh)
-        with mock.patch("mimir.servers.proxy._lib.layout.opt_session_runs_dir", return_value=runs):
+        with mock.patch.object(Store, "opt_session_runs_dir", return_value=runs):
             view = self._view(self.ROWS, {"primary_value": 8.0, "run_id": "r1"})
         self.assertEqual(view["lines"], [{"label": "hottest", "value": "kernel.cpp · 41% of the best run"}])
 
@@ -278,13 +281,13 @@ class PanelLinesTests(unittest.TestCase):
         from mimir.servers.proxy._ops import panel as proxy_panel
         ledger = tempfile.mkstemp()[1]
         first = self._view(self.ROWS[:2], {"primary_value": 8.0}, ledger)
-        with mock.patch("mimir.servers.proxy._lib.store.opt_ledger_file", return_value=ledger), \
+        with mock.patch.object(Store, "opt_ledger_file", return_value=ledger), \
              mock.patch("mimir.servers.proxy._lib.ratchet.read_ledger", return_value=self.ROWS):
-            self.assertEqual(proxy_panel._session_view("solver", self.CFG), first)
+            self.assertEqual(proxy_panel._session_view(self.st, "solver", self.CFG), first)
             os.utime(ledger, (0, 0))    # a run settled
             with mock.patch("mimir.servers.proxy._lib.ratchet.load_best",
                             return_value={"primary_value": 8.0}):
-                second = proxy_panel._session_view("solver", self.CFG)
+                second = proxy_panel._session_view(self.st, "solver", self.CFG)
         self.assertEqual(second["chart"]["tried"], 2)
         self.assertNotEqual(second, first)
 
@@ -292,11 +295,11 @@ class PanelLinesTests(unittest.TestCase):
         """One section that cannot answer costs its own lines, never the drawer."""
         from mimir.servers.proxy._ops import panel as proxy_panel
         proxy_panel._STEPS.update({"key": None, "value": {}})
-        with mock.patch("mimir.servers.proxy._lib.store.opt_ledger_file",
+        with mock.patch.object(Store, "opt_ledger_file",
                         return_value=tempfile.mkstemp()[1]), \
              mock.patch("mimir.servers.proxy._lib.ratchet.read_ledger",
                                side_effect=RuntimeError("store is gone")):
-            self.assertEqual(proxy_panel._session_view("solver", self.CFG), {})
+            self.assertEqual(proxy_panel._session_view(self.st, "solver", self.CFG), {})
 
 
 class RecordedAxisTests(unittest.TestCase):

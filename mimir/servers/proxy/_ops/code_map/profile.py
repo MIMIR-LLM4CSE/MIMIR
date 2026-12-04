@@ -5,17 +5,17 @@ from __future__ import annotations
 import os
 
 from ..._lib import profiling
-from ..._lib.layout import opt_session_runs_dir
 from .....shared.atomic import read_json
+from ..._lib.store import Store
 
 _KERNELS_SHOWN = 8
 
 
-def scaled(name: str, run_id: str, value, baseline) -> dict | None:
+def scaled(st: Store, name: str, run_id: str, value, baseline) -> dict | None:
     """*run_id*'s profile scaled by *value* / *baseline*; None when the run was not profiled.
     The sections taken apart (GPU, memory, counters, a kernel's) ride along even when the
     sampled CPU side could not run."""
-    prof = read_json(profiling.profile_path(os.path.join(opt_session_runs_dir(name), run_id))) if run_id else None
+    prof = read_json(profiling.profile_path(os.path.join(st.opt_session_runs_dir(name), run_id))) if run_id else None
     if not prof:
         return None
     numbers = isinstance(value, (int, float)) and isinstance(baseline, (int, float))

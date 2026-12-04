@@ -156,7 +156,7 @@ def unmeasured_source_lines(execution_context: ContextView) -> list[str]:
 
     Reported, never counted: a cluster or a dataset may not be there.
     """
-    sources = exec_seals.measured_sources(execution_context.bookkeeping.session_id or None)
+    sources = exec_seals.measured_sources()
     return [f"{source} — edited, never measured by a run of its server"
             for source in sorted(sources)
             if source in execution_context.edits.dirty_written_files

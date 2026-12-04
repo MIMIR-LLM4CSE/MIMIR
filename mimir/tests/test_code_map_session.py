@@ -8,8 +8,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-from mimir.servers.proxy._lib import history, tree_snapshot
-from mimir.servers.proxy._ops.code_map import profile, session, tab
+from mimir.servers.proxy._lib import tree_snapshot
+from mimir.servers.proxy._ops.code_map import session, tab
+from mimir.servers.proxy._lib.store import Store
 
 
 class _Workspace:
@@ -64,6 +65,7 @@ class SessionTests(unittest.TestCase):
     def setUp(self) -> None:
         ws = self.ws = _Workspace()
         self.addCleanup(ws.tmp.cleanup)
+        self.st = Store.at(ws.tmp.name)
         base = ws.snap("baseline")
         ws.write("a.py", "from . import b\nfrom . import c\n")
         kept = ws.snap("r1")
@@ -95,19 +97,17 @@ class SessionTests(unittest.TestCase):
         session._CACHE.clear()
         self.runs = runs
         patches = [
-            mock.patch.object(session, "resolve_proxy_name", return_value="solver"),
-            mock.patch.object(session, "opt_ledger_file", return_value=ledger),
-            mock.patch.object(session, "load_opt_config", return_value=cfg),
+            mock.patch.object(Store, "opt_ledger_file", return_value=ledger),
+            mock.patch.object(Store, "load_opt_config", return_value=cfg),
             mock.patch.object(session, "read_ledger", return_value=rows),
-            mock.patch.object(session, "workspace_root", return_value=ws.root),
-            mock.patch.object(session, "opt_git_dir", return_value=ws.git),
-            mock.patch.object(session, "opt_session_runs_dir", return_value=runs),
-            mock.patch.object(profile, "opt_session_runs_dir", return_value=runs),
+            mock.patch.object(Store, "workspace_root", return_value=ws.root),
+            mock.patch.object(Store, "opt_git_dir", return_value=ws.git),
+            mock.patch.object(Store, "opt_session_runs_dir", return_value=runs),
         ]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
-        self.session = session.session()
+        self.session = session.session(self.st, "solver")
 
     def test_the_baseline_is_not_a_step(self) -> None:
         self.assertEqual({k: self.session["baseline"][k] for k in ("run_id", "value")},
@@ -153,13 +153,13 @@ class SessionTests(unittest.TestCase):
     def test_a_profile_taken_after_the_verdict_reaches_the_map(self) -> None:
         """op='profile' files its profile with the run and leaves the ledger as it was."""
         self._profile_r2({"tool": "py-spy", "samples": 10, "files": {"pkg/a.py": 1.0}})
-        self.assertEqual(session.session()["steps"][1]["profile"]["files"], {"pkg/a.py": 0.9})
+        self.assertEqual(session.session(self.st, "solver")["steps"][1]["profile"]["files"], {"pkg/a.py": 0.9})
 
     def test_the_gpu_and_the_heap_ride_along_when_the_cpu_was_not_sampled(self) -> None:
         self._profile_r2({"tool": "", "unavailable": "perf is not allowed here",
                           "gpu": {"tool": "nsys", "busy": 0.5, "files": {"pkg/a.py": 0.5}},
                           "memory": {"tool": "heaptrack", "peak_mb": 10.0, "files": {"pkg/a.py": 1.0}}})
-        prof = session.session()["steps"][1]["profile"]
+        prof = session.session(self.st, "solver")["steps"][1]["profile"]
         self.assertEqual(prof["unavailable"], "perf is not allowed here")
         self.assertEqual((prof["gpu"]["busy"], prof["gpu"]["files"]), (0.45, {"pkg/a.py": 0.45}))
         self.assertEqual(prof["memory"]["files"], {"pkg/a.py": 1.0})
@@ -169,7 +169,7 @@ class SessionTests(unittest.TestCase):
         kernel = {"tool": "ncu", "name": "k", "sm_pct": 20.0, "dram_pct": 85.0, "bound": "memory"}
         self._profile_r2({"tool": "perf", "samples": 10, "files": {"pkg/a.py": 1.0},
                           "counters": counters, "kernel_detail": kernel})
-        prof = session.session()["steps"][1]["profile"]
+        prof = session.session(self.st, "solver")["steps"][1]["profile"]
         self.assertEqual((prof["counters"], prof["kernel_detail"]), (counters, kernel))
 
     def test_a_step_carries_its_peak_memory_beside_its_incumbent_s(self) -> None:
@@ -179,20 +179,19 @@ class SessionTests(unittest.TestCase):
         self.assertIsNone(self.session["steps"][1]["peak_rss_mb"])
 
     def test_no_session_is_no_steps(self) -> None:
-        with mock.patch.object(session, "resolve_proxy_name", return_value=""):
-            self.assertEqual(session.session(), {})
+        self.assertEqual(session.session(self.st, ""), {})
 
     def test_a_frozen_session_is_drawn_as_it_was_once_its_state_is_gone(self) -> None:
         """A clean takes the ledger and the snapshots the steps are rebuilt from: what the
         map drew is kept, under its own key, and offered with the live proxies."""
         kept = os.path.join(self.ws.tmp.name, "history")
-        with mock.patch.object(history, "history_dir", return_value=kept):
-            key = session.freeze("solver", "cleaned")
+        with mock.patch.object(Store, "history_dir", return_value=kept):
+            key = session.freeze(self.st, "solver", "cleaned")
             self.assertTrue(key.startswith("solver@"))
             shutil.rmtree(self.ws.git)
-            frozen = session.session(key)
-            with mock.patch.object(tab, "opt_sessions", return_value=[]):
-                self.assertEqual(tab.proxies(), [key])
+            frozen = session.session(self.st, key)
+            with mock.patch.object(Store, "opt_sessions", return_value=[]):
+                self.assertEqual(tab.proxies(self.st), [key])
         self.assertEqual(frozen["proxy"], key)
         self.assertEqual(frozen["frozen"]["proxy"], "solver")
         self.assertEqual(frozen["frozen"]["why"], "cleaned")
@@ -204,19 +203,19 @@ class SessionTests(unittest.TestCase):
     def test_a_request_keeps_the_runs_its_proxy_had_before_a_clean(self) -> None:
         kept = os.path.join(self.ws.tmp.name, "history")
         row = {"id": "R4", "status": "open", "start": {"proxy": "solver", "value": 10.0}, "runs": ["r1"]}
-        with mock.patch.object(history, "history_dir", return_value=kept):
-            session.freeze("solver", "cleaned")
+        with mock.patch.object(Store, "history_dir", return_value=kept):
+            session.freeze(self.st, "solver", "cleaned")
             with mock.patch.object(tab.requests, "load", return_value=[row]), \
-                 mock.patch.object(session, "opt_ledger_file", return_value=os.path.join(kept, "none")):
-                out = tab.requests_view()
+                 mock.patch.object(Store, "opt_ledger_file", return_value=os.path.join(kept, "none")):
+                out = tab.requests_view(self.st)
         self.assertEqual([s["run_id"] for s in out[0]["steps"]], ["r1"])
         self.assertEqual(out[0]["status"], "trying")
 
     def test_nothing_to_keep_is_no_frozen_session(self) -> None:
         kept = os.path.join(self.ws.tmp.name, "history")
-        with mock.patch.object(history, "history_dir", return_value=kept), \
-             mock.patch.object(session, "resolve_proxy_name", return_value=""):
-            self.assertEqual(session.freeze("solver", "cleaned"), "")
+        with mock.patch.object(Store, "history_dir", return_value=kept), \
+             mock.patch.object(Store, "opt_ledger_file", return_value=os.path.join(kept, "none")):
+            self.assertEqual(session.freeze(self.st, "solver", "cleaned"), "")
         self.assertFalse(os.path.exists(kept))
 
 
@@ -224,6 +223,7 @@ class PickTests(unittest.TestCase):
     """The proxies the tab can switch between, and every proxy's steps together."""
 
     def setUp(self) -> None:
+        self.st = Store.at(tempfile.gettempdir())
         def one(name: str, metric: str, goal: str, base: float, values: list[tuple[str, float, str]]) -> dict:
             steps, inc = [], base
             for i, (ts, v, verdict) in enumerate(values):
@@ -237,25 +237,25 @@ class PickTests(unittest.TestCase):
                                                             ("2026-01-03T00:00:00", 9.0, "reject")]),
             "mesh": one("mesh", "gflops", "max", 50.0, [("2026-01-02T00:00:00", 100.0, "accept")]),
         }
-        drawn = mock.Mock(side_effect=lambda n="": self.sessions[n or "solver"])
+        drawn = mock.Mock(side_effect=lambda st, n="": self.sessions[n or "solver"])
         for p in (mock.patch.object(tab, "proxies", return_value=["mesh", "solver"]),
-                  mock.patch.object(tab, "resolve_proxy_name", side_effect=lambda n: n or "solver"),
-                  mock.patch.object(tab, "_line", side_effect=lambda n, active: {"name": n}),
+                  mock.patch.object(tab, "_line", side_effect=lambda st, n: {"name": n}),
                   mock.patch.object(tab, "session", drawn), mock.patch.object(session, "session", drawn)):
             p.start()
             self.addCleanup(p.stop)
 
-    def test_the_tab_is_told_the_proxies_and_the_active_one(self) -> None:
-        out = tab.answer()
-        self.assertEqual((out["proxy"], out["proxies"], out["active"], out["combined"]),
-                         ("solver", ["mesh", "solver"], "solver", False))
+    def test_the_tab_is_told_the_proxies_and_the_one_drawn(self) -> None:
+        out = tab.answer(self.st, "solver")
+        self.assertEqual((out["proxy"], out["proxies"], out["combined"]),
+                         ("solver", ["mesh", "solver"], False))
 
     def test_another_proxy_s_steps_and_never_an_unknown_name(self) -> None:
-        self.assertEqual(tab.answer("mesh")["proxy"], "mesh")
-        self.assertEqual(tab.answer("../elsewhere")["proxy"], "solver")
+        self.assertEqual(tab.answer(self.st, "mesh")["proxy"], "mesh")
+        with mock.patch.object(tab, "_latest", return_value="solver"):
+            self.assertEqual(tab.answer(self.st, "../elsewhere")["proxy"], "solver")
 
     def test_every_proxy_in_the_order_they_settled_against_their_own_baseline(self) -> None:
-        out = tab.answer(combined=True)
+        out = tab.answer(self.st, combined=True)
         self.assertTrue(out["combined"])
         self.assertEqual([(s["n"], s["proxy"]) for s in out["steps"]], [(1, "solver"), (2, "mesh"), (3, "solver")])
         # Lower is better for both: 8 s of 10 is 0.8, 100 GFLOP/s of 50 is 0.5.
@@ -266,29 +266,28 @@ class PickTests(unittest.TestCase):
         # The sessions themselves are left as they were cached.
         self.assertEqual(self.sessions["mesh"]["steps"][0]["n"], 1)
 
-    def test_without_an_active_session_the_latest_is_drawn(self) -> None:
-        """Sub-agents measured, this session did not: the proxy whose ledger moved last."""
+    def test_without_a_name_the_latest_is_drawn(self) -> None:
+        """The proxy whose ledger moved last, whichever session measured it."""
         with tempfile.TemporaryDirectory() as tmp:
             ledgers = {n: os.path.join(tmp, f"{n}.jsonl") for n in ("mesh", "solver")}
             for n, at in (("solver", 1000), ("mesh", 2000)):
                 open(ledgers[n], "w").close()
                 os.utime(ledgers[n], (at, at))
-            with mock.patch.object(tab, "resolve_proxy_name", return_value=None), \
-                 mock.patch.object(tab, "opt_ledger_file", side_effect=ledgers.get):
-                out = tab.answer()
-        self.assertEqual((out["proxy"], out["active"]), ("mesh", ""))
+            with mock.patch.object(Store, "opt_ledger_file", side_effect=ledgers.get):
+                out = tab.answer(self.st)
+        self.assertEqual(out["proxy"], "mesh")
 
     def test_the_warm_up_builds_the_first_answer_only_when_there_is_a_session(self) -> None:
         with mock.patch.object(tab, "answer") as built:
             with mock.patch.object(tab, "proxies", return_value=[]):
-                tab.warm()
+                tab.warm(self.st)
             built.assert_not_called()
-            tab.warm()
-            built.assert_called_once_with()
+            tab.warm(self.st)
+            built.assert_called_once_with(self.st)
 
     def test_no_proxy_is_no_answer(self) -> None:
         with mock.patch.object(tab, "proxies", return_value=[]):
-            self.assertEqual(tab.answer(combined=True), {})
+            self.assertEqual(tab.answer(self.st, combined=True), {})
 
 
 if __name__ == "__main__":

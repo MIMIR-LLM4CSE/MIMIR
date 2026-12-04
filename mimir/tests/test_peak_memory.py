@@ -17,6 +17,7 @@ from mimir.servers.proxy._ops import _eval_ratchet, eval_runs
 from mimir.tests.support.proxy import _TmpStorageTest, _eval
 from mimir.shared.atomic import read_json
 from mimir.shared.launcher import PACKAGE_PARENT
+from mimir.servers.proxy._lib.store import Store
 
 
 class SessionTests(_TmpStorageTest):
@@ -64,11 +65,11 @@ class SessionTests(_TmpStorageTest):
         self.assertEqual(res.get("status"), "ok", res)
 
     def _run(self) -> dict:
-        cfg, error, run_dir, _notice = eval_runs.prepare_run("alloc", "", False)
+        cfg, error, run_dir = eval_runs.prepare_run(self.st, "alloc", "", False)
         self.assertIsNone(error)
-        procs.update_opt_active_link("alloc", run_dir)
+        procs.update_opt_active_link(self.st, "alloc", run_dir)
         from mimir.servers.proxy import _proxy_runner
-        with mock.patch.object(sys, "argv", ["_proxy_runner", "--run-dir", run_dir]):
+        with mock.patch.object(sys, "argv", ["_proxy_runner", "--run-dir", run_dir, *self.st.argv()]):
             _proxy_runner.main()
         return read_json(os.path.join(run_dir, "metrics.json"))
 
@@ -115,6 +116,11 @@ _ALLOC = "import time; b = bytearray(60 * 2**20); b[::4096] = b'x' * len(b[::409
 class SlurmTests(unittest.TestCase):
     """A job measures its solver as a local run does, and says so for the post-run step."""
 
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.st = Store.at(tmp.name)
+
     def test_the_launcher_records_exit_wall_and_peak(self) -> None:
         with tempfile.TemporaryDirectory() as run_dir:
             code = measure.main([run_dir, sys.executable, "-c", _ALLOC + "; raise SystemExit(3)"])
@@ -129,7 +135,7 @@ class SlurmTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as run_dir:
             entry = {"name": "t", "executable_path": "/bin/true", "output_format": "npz",
                      "run_cmd_template": f"{sys.executable} -c \"{_ALLOC}\""}
-            script = command.build_batch_script(entry, run_dir, "", partition="p", gpus=0, cpus_per_task=1,
+            script = command.build_batch_script(self.st, entry, run_dir, "", partition="p", gpus=0, cpus_per_task=1,
                                           mem="1G", wall_time="00:10:00", account="", job_name="j",
                                           compare_to_reference="", python_exe=sys.executable,
                                           mimir_parent=PACKAGE_PARENT)
@@ -144,7 +150,7 @@ class SlurmTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as run_dir:
             entry = {"name": "t", "executable_path": "/bin/true", "output_format": "npz",
                      "run_cmd_template": "true"}
-            script = command.build_batch_script(entry, run_dir, "", partition="p", gpus=0, cpus_per_task=1,
+            script = command.build_batch_script(self.st, entry, run_dir, "", partition="p", gpus=0, cpus_per_task=1,
                                           mem="1G", wall_time="00:10:00", account="", job_name="j",
                                           compare_to_reference="", python_exe="/nonexistent/python",
                                           mimir_parent=PACKAGE_PARENT)

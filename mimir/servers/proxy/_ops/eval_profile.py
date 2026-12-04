@@ -21,14 +21,14 @@ from ....shared import build_progress
 from .._lib import proc_run, tree_snapshot
 from ....shared.atomic import write_json
 from .._lib.store import (
-    workspace_root, load_opt_config, run_dir_names,
+    run_dir_names,
 )
-from .._lib.layout import cache_dir, opt_session_runs_dir
 from ....shared.atomic import read_json
 
 from .eval_runs import OPT_RUNNER, RUN_WAIT_BUDGET_S
+from .._lib.store import Store
 
-async def profile_now(proxy_name: str = "", wait_s: float = RUN_WAIT_BUDGET_S,
+async def profile_now(st: Store, proxy_name: str = "", wait_s: float = RUN_WAIT_BUDGET_S,
                       level: str | list[str] = "file", focus: str = "", tool: str = "") -> dict:
     """Profile the code as it stands, without measuring it (op='profile'), at each *level*:
     read from the profile of a run of this tree when it has that view, else built and run
@@ -40,17 +40,17 @@ async def profile_now(proxy_name: str = "", wait_s: float = RUN_WAIT_BUDGET_S,
         return err(f"Unknown profile level {unknown or levels!r}.", hint=f"One or more of: {', '.join(profiling.LEVELS)}.")
     if tool and tool not in profiling.cpu.TOOLS:
         return err(f"Unknown profiler {tool!r}.", hint=f"One of: {', '.join(profiling.cpu.TOOLS)}.")
-    cfg = load_opt_config(proxy_name)
+    cfg = st.load_opt_config(proxy_name)
     name = cfg.get("proxy_name", "") if cfg else ""
     if not name:
         return err("No optimization session found.", hint="Call proxy_eval(op='init', ...) first.")
-    active = opt_active_run_dir(name)
+    active = opt_active_run_dir(st, name)
     if active and run_state(active)["state"] in ("running", "pending"):
         return err("A run is active; a profile beside it would skew its timing.",
                    hint="Wait for the run to finish, then profile.")
-    root = workspace_root()
+    root = st.workspace_root()
     fp = tree_snapshot.fingerprint(root, list(cfg.get("optimize_paths") or []))
-    runs = opt_session_runs_dir(name)
+    runs = st.opt_session_runs_dir(name)
     match = next((os.path.join(runs, d) for d in run_dir_names(runs)
                   if (read_json(os.path.join(runs, d, "tree_at_launch.json")) or {}).get("fingerprint") == fp), "")
     known = read_json(profiling.profile_path(match)) if match else None
@@ -64,7 +64,7 @@ async def profile_now(proxy_name: str = "", wait_s: float = RUN_WAIT_BUDGET_S,
         if _held(profiling, known, lv) and not (tool and lv in profiling.SAMPLED):
             views[lv] = profiling.top(known, shown, lv, focus)
             continue
-        found, log, failure = await _profile_run(profiling, name, cfg, fp, match, known, lv, focus,
+        found, log, failure = await _profile_run(st, profiling, name, cfg, fp, match, known, lv, focus,
                                                  wait_s, tool)
         logs.append(log)
         ran = True
@@ -95,13 +95,13 @@ def _held(profiling, known: dict | None, level: str) -> bool:
     return level == "memory" and bool(held) and not held.get("unavailable")
 
 
-async def _profile_run(profiling, name: str, cfg: dict, fp: str, match: str, known: dict | None,
+async def _profile_run(st: Store, profiling, name: str, cfg: dict, fp: str, match: str, known: dict | None,
                        level: str, focus: str, wait_s: float,
                        tool: str = "") -> tuple[dict, str, str]:
     """One profiled execution of the tree at *level*: the profile it leaves (filed with
     *match* when there is one, beside what that run's profile already held), its log,
     and why it failed, or ""."""
-    work = os.path.join(cache_dir(), "profiles", name,
+    work = os.path.join(st.cache_dir(), "profiles", name,
                         datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "-" + level)
     os.makedirs(work, exist_ok=True)
     log_path = os.path.join(work, "runner.log")
@@ -117,7 +117,7 @@ async def _profile_run(profiling, name: str, cfg: dict, fp: str, match: str, kno
         # The run's own measurements say which case is the longest: profile that one.
         shutil.copy2(os.path.join(match, "metrics.json"), os.path.join(work, "metrics.json"))
     python_exe = cfg.get("python_executable") or sys.executable
-    argv = [python_exe, *launch_argv(OPT_RUNNER, "--run-dir", work, "--phase", "profile")]
+    argv = [python_exe, *launch_argv(OPT_RUNNER, "--run-dir", work, *st.argv(), "--phase", "profile")]
     try:
         with open(log_path, "w") as log:
             await asyncio.to_thread(proc_run.run, argv, stdout=log, stderr=subprocess.STDOUT, timeout=wait_s)

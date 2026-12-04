@@ -6,7 +6,7 @@ import asyncio
 import os
 import time
 
-from mimir.tests.support.proxy import _TmpStorageTest, _call, server_proxy, store
+from mimir.tests.support.proxy import _TmpStorageTest, _call, server_proxy
 from mimir.servers.proxy._ops import exec_jobs, references, runs  # noqa: E402
 
 
@@ -18,7 +18,7 @@ class ExecJobTests(_TmpStorageTest):
         self.assertEqual(res.get("status"), "ok", res)
         self.assertEqual(res["reference_name"], "r1")
         self.assertTrue(exec_jobs.is_job_dir(res["job_dir"]))
-        self.assertTrue(os.path.isdir(store.reference_dir("r1")))
+        self.assertTrue(os.path.isdir(self.st.reference_dir("r1")))
 
     def test_background_detaches_with_a_watchable_handle(self) -> None:
         self._register()
@@ -31,7 +31,7 @@ class ExecJobTests(_TmpStorageTest):
 
         deadline = time.monotonic() + 60
         while True:
-            st = runs.run_status(run_id)
+            st = runs.run_status(self.st, run_id)
             if st["state"] not in ("running", "pending") or time.monotonic() > deadline:
                 break
             time.sleep(0.2)
@@ -40,7 +40,7 @@ class ExecJobTests(_TmpStorageTest):
 
     def test_budget_exhausted_detaches_instead_of_failing(self) -> None:
         self._register()
-        res = asyncio.run(exec_jobs.run_awaited(
+        res = asyncio.run(exec_jobs.run_awaited(self.st, 
             "reference", {"proxy_name": "tiny", "reference_name": "r2"}, wait_s=0))
         self.assertEqual(res.get("status"), "ok", res)
         self.assertIn("background_job", res)
@@ -77,19 +77,19 @@ class SealFieldTests(_TmpStorageTest):
 
     def test_field_sealed_without_echo(self) -> None:
         self._register_writer(echo=False)
-        res = references.create("w", "ref_noecho")
+        res = references.create(self.st, "w", "ref_noecho")
         self.assertEqual(res.get("status"), "ok", res)
         self.assertTrue(res["output_stored"])
         self.assertTrue(os.path.isfile(res["output_stored"]))
 
     def test_field_sealed_with_echo(self) -> None:
         self._register_writer(echo=True)
-        res = references.create("w", "ref_echo")
+        res = references.create(self.st, "w", "ref_echo")
         self.assertTrue(res["output_stored"])
 
     def test_missing_field_is_reported_not_silent(self) -> None:
         self._register()
-        res = references.create("tiny", "ref_none")
+        res = references.create(self.st, "tiny", "ref_none")
         self.assertIsNone(res["output_stored"])
         self.assertIn("No field output found", res["metrics"]["output_file_warning"])
 

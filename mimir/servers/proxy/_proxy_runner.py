@@ -1,6 +1,6 @@
 """The standalone optimization runner (not an MCP server), launched by the eval ops.
 
-``--run-dir <dir> [--phase all|build|run]``: reads ``config.json``, runs the suite,
+``--run-dir <dir> --root <tree> --store <store> [--phase all|build|run]``: reads ``config.json``, runs the suite,
 evaluates requirements, writes ``metrics.json``; a split submission runs the two phases
 as two jobs. Its config and log lines: docs/SERVERS_DETAILED.md, "proxy".
 """
@@ -20,9 +20,10 @@ from typing import NoReturn
 
 from ._lib import build as build_mod
 from ._lib.build_files import read_report
-from ._lib import command, execute, measure_queue, metrics, proc_run, profiling, ratchet, spec, store, tree_snapshot
+from ._lib import command, execute, measure_queue, metrics, proc_run, profiling, ratchet, spec, tree_snapshot
 from ...shared.atomic import read_json
 from ...shared.cluster.cpu_facts import frequency_sample
+from ._lib.store import Store
 
 
 def _log(msg: str) -> None:
@@ -172,7 +173,7 @@ def _queued(run_dir: str, held: dict | None) -> None:
     _log(f"[proxy_runner] queued behind {other}")
 
 
-def _profile_only(cfg: dict, reg: dict, suite: dict, proxy_name: str, entry: dict,
+def _profile_only(st: Store, cfg: dict, reg: dict, suite: dict, proxy_name: str, entry: dict,
                   run_dir: str, cases: list[dict]) -> None:
     """The 'profile' phase: build the tree as it stands, then profile the longest case a
     run of it measured (its metrics.json, when there is one), else the first case."""
@@ -184,7 +185,7 @@ def _profile_only(cfg: dict, reg: dict, suite: dict, proxy_name: str, entry: dic
     tally = _Tally(results=[r for r in measured if isinstance(r.get("metrics"), dict)] or [
         {"case_id": first.get("case_id", "?"), "sweep": (first.get("param_sweeps") or [{}])[0],
          "metrics": {}}])
-    _profile_phase(plan, reg, entry, run_dir, tally, level=cfg.get("profile_level") or "file",
+    _profile_phase(st, plan, reg, entry, run_dir, tally, level=cfg.get("profile_level") or "file",
                    focus=cfg.get("profile_focus") or "", tool=cfg.get("profile_tool") or "")
 
 
@@ -194,6 +195,8 @@ def _parse_args() -> argparse.Namespace:
         "--run-dir", required=True,
         help="Run directory (must contain config.json; receives metrics.json).",
     )
+    parser.add_argument("--root", required=True, help="The tree the proxy measures.")
+    parser.add_argument("--store", required=True, help="The proxy's store (its proxy_bench/).")
     parser.add_argument(
         "--phase", choices=("all", "build", "run", "profile"), default="all",
         help="Which half of the run to do. 'all' (the default) builds then measures "
@@ -227,15 +230,15 @@ def _record_machine(run_dir: str) -> None:
         _log(f"[proxy_runner] WARNING: could not record the machine: {exc}")
 
 
-def _load_target(proxy_name: str, benchmark_name: str) -> tuple[dict, dict, dict]:
+def _load_target(st: Store, proxy_name: str, benchmark_name: str) -> tuple[dict, dict, dict]:
     """The registry, the proxy's entry and the suite; exits when one is missing."""
     try:
-        reg = store.load_registry()
+        reg = st.load_registry()
     except RuntimeError as exc:
         _fail(f"registry corrupt: {exc}")
     if proxy_name not in reg:
         _fail(f"proxy '{proxy_name}' not in registry")
-    suite = store.load_suite(benchmark_name)
+    suite = st.load_suite(benchmark_name)
     if suite is None:
         _fail(f"suite '{benchmark_name}' not found")
     return reg, reg[proxy_name], suite
@@ -317,7 +320,7 @@ class _Tally:
     total: int = 0
 
 
-def _measure_replicates(plan: _Plan, case: dict, case_entry: dict, idx: int,
+def _measure_replicates(st: Store, plan: _Plan, case: dict, case_entry: dict, idx: int,
                         overrides: dict, label: str, index: int,
                         run_dir: str) -> tuple[str, dict, list[dict], float | None]:
     """Run one sweep *repeat* times; stop at the first error. Returns the last case dir,
@@ -335,7 +338,7 @@ def _measure_replicates(plan: _Plan, case: dict, case_entry: dict, idx: int,
             _write_phase(run_dir, "measure", f"{label} rep {rep + 1}/{plan.repeat}",
                          index=index, total=plan.planned,
                          replicate=rep + 1, replicates=plan.repeat)
-        run_case_dir, row = execute.run_benchmark_case(
+        run_case_dir, row = execute.run_benchmark_case(st,
             entry=case_entry,
             proxy_name=case.get("proxy_name", plan.proxy_name),
             reference_name=case.get("reference_name", ""),
@@ -386,7 +389,7 @@ class _ClockSampler:
 _CLOCK_PERIOD_S = 0.2
 
 
-def _measure_sweep(plan: _Plan, tally: _Tally, case: dict, case_entry: dict, idx: int,
+def _measure_sweep(st: Store, plan: _Plan, tally: _Tally, case: dict, case_entry: dict, idx: int,
                    overrides: dict, run_dir: str) -> None:
     """Measure one sweep of *case* and add its outcome to *tally*."""
     case_id = case.get("case_id", "?")
@@ -396,7 +399,7 @@ def _measure_sweep(plan: _Plan, tally: _Tally, case: dict, case_entry: dict, idx
     _log(f"[proxy_runner] running case={case_id} sweep={idx} "
          f"overrides={overrides} repeat={plan.repeat}")
 
-    run_case_dir, row, replicates, drift = _measure_replicates(
+    run_case_dir, row, replicates, drift = _measure_replicates(st,
         plan, case, case_entry, idx, overrides, label, tally.total, run_dir)
     if "error" in row:
         _log(f"[proxy_runner] case={case_id} sweep={idx} error={row['error']}")
@@ -442,12 +445,12 @@ def _measure_sweep(plan: _Plan, tally: _Tally, case: dict, case_entry: dict, idx
     })
 
 
-def _measure_suite(plan: _Plan, reg: dict, entry: dict, run_dir: str) -> _Tally:
+def _measure_suite(st: Store, plan: _Plan, reg: dict, entry: dict, run_dir: str) -> _Tally:
     tally = _Tally()
     for case in plan.cases:
         case_entry = reg.get(case.get("proxy_name", plan.proxy_name), entry)
         for idx, overrides in enumerate(case.get("param_sweeps") or [{}]):
-            _measure_sweep(plan, tally, case, case_entry, idx, overrides, run_dir)
+            _measure_sweep(st, plan, tally, case, case_entry, idx, overrides, run_dir)
     return tally
 
 
@@ -470,14 +473,14 @@ def _write_metrics(run_dir: str, output: dict) -> None:
         _log(f"[proxy_runner] WARNING: could not write metrics.json: {exc}")
 
 
-def _settle_ratchet(proxy_name: str, run_dir: str, output: dict) -> dict:
+def _settle_ratchet(st: Store, proxy_name: str, run_dir: str, output: dict) -> dict:
     """Settle the ledger and best now, so they never depend on the agent calling
     ``results()`` (which replays the frozen outcome); the outcome, {} if none. Never fatal."""
     try:
         from ._ops._eval_ratchet import ratchet_state
-        opt_cfg = store.load_opt_config(proxy_name)
+        opt_cfg = st.load_opt_config(proxy_name)
         if opt_cfg and opt_cfg.get("proxy_name") == proxy_name:
-            outcome = ratchet_state(proxy_name, run_dir, output, opt_cfg)
+            outcome = ratchet_state(st, proxy_name, run_dir, output, opt_cfg)
             _log(f"[proxy_runner] ratchet verdict={outcome.get('verdict')} "
                  f"feasible={outcome.get('feasible')} stall={outcome.get('stall')}")
             if outcome.get("timing_warning"):
@@ -488,7 +491,7 @@ def _settle_ratchet(proxy_name: str, run_dir: str, output: dict) -> dict:
     return {}
 
 
-def _profile_phase(plan: _Plan, reg: dict, entry: dict, run_dir: str, tally: _Tally,
+def _profile_phase(st: Store, plan: _Plan, reg: dict, entry: dict, run_dir: str, tally: _Tally,
                    level: str = "file", focus: str = "", tool: str = "") -> None:
     """Run the run's longest case once more under a profiler (*tool*, else the one that
     fits), after the verdict: where its time goes at *level* (see ``profiling.LEVELS``).
@@ -506,7 +509,7 @@ def _profile_phase(plan: _Plan, reg: dict, entry: dict, run_dir: str, tally: _Ta
         os.makedirs(out_dir, exist_ok=True)
         argv = command.build_run_cmd(case_entry, out_dir, case.get("extra_params", ""), longest.get("sweep") or {})
         _write_phase(run_dir, "profile", f"profiling case {longest['case_id']} ({level})")
-        root = store.workspace_root()
+        root = st.workspace_root()
         measured = longest["metrics"].get("time_s")
         wall = longest["metrics"].get("wall_time_s") or measured
         spent = float(wall or 600.0)
@@ -517,7 +520,7 @@ def _profile_phase(plan: _Plan, reg: dict, entry: dict, run_dir: str, tally: _Ta
         if level == "scaling":
             # One thread may take every core's share of the time: each of its runs is given it.
             timeout = max(120.0, 5 * spent * (os.cpu_count() or 1))
-        code, harness = _roles(plan.proxy_name, root)
+        code, harness = _roles(st, plan.proxy_name, root)
         fingerprint = read_json(os.path.join(longest.get("run_dir") or "", proc_run.PROCESSES_FILE)) \
             if longest.get("run_dir") else None
         # A profile runs the code and loads the machine like a measure: it waits its turn.
@@ -554,11 +557,11 @@ def _one_region_s(case: dict) -> float | None:
     return float(total) / int(count) if count and isinstance(total, (int, float)) else None
 
 
-def _roles(proxy_name: str, root: str) -> tuple[list[str], list[str]]:
+def _roles(st: Store, proxy_name: str, root: str) -> tuple[list[str], list[str]]:
     """The code optimized and the harness measuring it, as the session names them: the
     harness is its file, and its directory when that holds none of the code and is not
     the workspace itself (``proxy_bench/harnesses``)."""
-    cfg = store.load_opt_config(proxy_name) or {}
+    cfg = st.load_opt_config(proxy_name) or {}
     code = list(cfg.get("optimize_paths") or [])
     source = cfg.get("proxy_source_path") or ""
     harness = [source] if source else []
@@ -571,6 +574,7 @@ def _roles(proxy_name: str, root: str) -> tuple[list[str], list[str]]:
 
 def main() -> None:
     args = _parse_args()
+    st = Store(args.root, args.store)
     run_dir = os.path.abspath(args.run_dir)
     cfg = _load_config(run_dir)
     proxy_name = cfg.get("proxy_name", "")
@@ -580,12 +584,12 @@ def main() -> None:
     _log(f"[proxy_runner] requirements={len(cfg.get('requirements', []))}")
 
     _record_machine(run_dir)
-    reg, entry, suite = _load_target(proxy_name, benchmark_name)
+    reg, entry, suite = _load_target(st, proxy_name, benchmark_name)
     cases = suite.get("cases", [])
     _log(f"[proxy_runner] suite_cases={len(cases)}")
 
     if args.phase == "profile":
-        _profile_only(cfg, reg, suite, proxy_name, entry, run_dir, cases)
+        _profile_only(st, cfg, reg, suite, proxy_name, entry, run_dir, cases)
         return
 
     # Built once per run, before any case.
@@ -604,7 +608,7 @@ def main() -> None:
     plan = _Plan.from_config(cfg, cases)
     with measure_queue.measuring(run_dir, cfg.get("measure") or "",
                                  on_wait=lambda held: _queued(run_dir, held)) as queue_record:
-        tally = _measure_suite(plan, reg, entry, run_dir)
+        tally = _measure_suite(st, plan, reg, entry, run_dir)
     convergence_order, run_level_passed = _run_level(plan, tally)
 
     _write_phase(run_dir, "settle", "settling")
@@ -637,13 +641,13 @@ def main() -> None:
         "completed_at": datetime.now(timezone.utc).isoformat(),
     }
     _write_metrics(run_dir, output)
-    outcome = _settle_ratchet(proxy_name, run_dir, output)
+    outcome = _settle_ratchet(st, proxy_name, run_dir, output)
     # The baseline and every kept run, or a run asked to: the map's time bars stay current
     # where the code moved. A regression too: its profile beside the best's says why.
-    baseline = (store.load_opt_config(proxy_name) or {}).get("baseline_run_id")
+    baseline = (st.load_opt_config(proxy_name) or {}).get("baseline_run_id")
     if (outcome.get("verdict") == "accept" or outcome.get("regressed") is not None
             or cfg.get("profile") or baseline == os.path.basename(run_dir)):
-        _profile_phase(plan, reg, entry, run_dir, tally)
+        _profile_phase(st, plan, reg, entry, run_dir, tally)
 
     if all_passed:
         _log("[proxy_runner] All requirements satisfied.")

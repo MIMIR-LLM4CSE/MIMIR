@@ -13,7 +13,8 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 
 from ....shared.atomic import read_json, write_json
-from . import metric_catalog, store
+from . import metric_catalog
+from .store import Store
 
 
 # ── case selection ────────────────────────────────────────────────────────────
@@ -334,12 +335,12 @@ def run_primary_value(run_metrics: dict, primary_metric: str):
 
 # ── best-so-far persistence + ledger ──────────────────────────────────────────
 
-def load_best(proxy_name: str) -> dict | None:
+def load_best(st: Store, proxy_name: str) -> dict | None:
     """Return the best-so-far record, or ``None`` if none has been recorded yet."""
-    return read_json(store.opt_best_file(proxy_name))
+    return read_json(st.opt_best_file(proxy_name))
 
 
-def save_best(proxy_name: str, run_id: str, primary_value: float | None,
+def save_best(st: Store, proxy_name: str, run_id: str, primary_value: float | None,
                tree_snapshot_id: str, wall_value: float | None = None,
                memory: dict | None = None, measured: float | None = None,
                values: dict | None = None, replicates: list[float] | None = None) -> str | None:
@@ -363,15 +364,15 @@ def save_best(proxy_name: str, run_id: str, primary_value: float | None,
         "updated_at":    datetime.now(timezone.utc).isoformat(),
     }
     try:
-        write_json(store.opt_best_file(proxy_name), record, indent=2)
+        write_json(st.opt_best_file(proxy_name), record, indent=2)
     except OSError:
         pass
     return snapped
 
 
-def append_ledger(proxy_name: str, entry: dict) -> None:
+def append_ledger(st: Store, proxy_name: str, entry: dict) -> None:
     """Append one JSON entry as a line to the session ledger (best-effort)."""
-    path = store.opt_ledger_file(proxy_name)
+    path = st.opt_ledger_file(proxy_name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     try:
         with open(path, "a") as fh:
@@ -380,16 +381,16 @@ def append_ledger(proxy_name: str, entry: dict) -> None:
         pass
 
 
-def rewrite_ledger(proxy_name: str, rows: list[dict]) -> None:
+def rewrite_ledger(st: Store, proxy_name: str, rows: list[dict]) -> None:
     """Write the whole ledger again: a judgement changes a row already settled."""
-    path = store.opt_ledger_file(proxy_name)
+    path = st.opt_ledger_file(proxy_name)
     temp = f"{path}.{os.getpid()}.tmp"
     with open(temp, "w", encoding="utf-8") as fh:
         fh.writelines(json.dumps(row) + "\n" for row in rows)
     os.replace(temp, path)
 
 
-def read_ledger(proxy_name: str) -> list[dict]:
+def read_ledger(st: Store, proxy_name: str) -> list[dict]:
     """Every settled run of *proxy_name*, oldest first.
 
     One JSON object per line, appended as runs settle. A line that does not parse is
@@ -398,7 +399,7 @@ def read_ledger(proxy_name: str) -> list[dict]:
     """
     rows = []
     try:
-        with open(store.opt_ledger_file(proxy_name), encoding="utf-8") as fh:
+        with open(st.opt_ledger_file(proxy_name), encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:

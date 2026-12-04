@@ -10,10 +10,11 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 _PROXY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "servers", "proxy")
 
-from mimir.servers.proxy._lib import layout
+from mimir.servers.proxy._lib.store import Store
 from mimir.servers.proxy._lib import ratchet, store, tree_snapshot
 from mimir.shared.atomic import write_json
 
@@ -26,16 +27,11 @@ class _Workspace(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.wt, True)
         os.environ["MCP_FILES_ROOT"] = self.wt
         self.addCleanup(os.environ.pop, "MCP_FILES_ROOT", None)
-        # `layout._ROOT` is computed once at import, so setting MCP_FILES_ROOT here
-        # moves the workspace without moving the store — every test in this file was
-        # sharing one, and `opt_runs/` accumulated the proxies of whichever tests ran
-        # first. Harmless until something asks "is this the last proxy with state?", and
-        # then answered with another test's leftovers. Repointed the same way
-        # `test_proxy_ops._TmpStorageTest` does, at the path `TreeAtomicityTests` already
-        # spells out by hand.
-        self._saved_cache = layout._ROOT
-        layout._ROOT = os.path.join(self.wt, "proxy_bench")
-        self.addCleanup(setattr, layout, "_ROOT", self._saved_cache)
+        # The workspace's own store, never one another test filled.
+        self.st = Store.at(self.wt)
+        env = mock.patch.dict(os.environ, {"MIMIR_PROXY_BENCH_DIR": self.st.dir})
+        env.start()
+        self.addCleanup(env.stop)
         os.makedirs(os.path.join(self.wt, "pkg"))
         self.harness = os.path.join(self.wt, "harness.py")
         self.a = os.path.join(self.wt, "pkg", "solver.py")
@@ -59,7 +55,7 @@ class HarnessContractTests(_Workspace):
 
     def _check(self, paths, src=None):
         from mimir.servers.proxy._ops import _eval_validate
-        return _eval_validate.check_optimize_paths(paths, src or self.harness)
+        return _eval_validate.check_optimize_paths(self.st, paths, src or self.harness)
 
     def test_no_optimize_paths_is_refused(self) -> None:
         msg = self._check([])
@@ -222,100 +218,100 @@ class RebaselineTests(_Workspace):
             "primary_goal": "min", "min_improvement": 0.02,
             "max_stall": 5, "stall": 3,
         }
-        os.makedirs(layout.opt_session_runs_dir("p"), exist_ok=True)
-        store.save_opt_config(cfg)
-        with open(store.opt_ledger_file("p"), "w", encoding="utf-8") as fh:
+        os.makedirs(self.st.opt_session_runs_dir("p"), exist_ok=True)
+        self.st.save_opt_config(cfg)
+        with open(self.st.opt_ledger_file("p"), "w", encoding="utf-8") as fh:
             fh.write('{"run_id": "r0", "primary_value": 0.0894}\n')
             fh.write('{"run_id": "r1", "primary_value": 0.0538}\n')
-        write_json(store.opt_best_file("p"),
+        write_json(self.st.opt_best_file("p"),
                                  {"run_id": "r1", "primary_value": 0.0538})
         return eval_session, store
 
     def test_a_run_that_measured_this_very_tree_becomes_the_baseline(self) -> None:
         from mimir.servers.proxy._lib import ratchet, tree_snapshot
         eval_session, store = self._session()
-        run_dir = os.path.join(layout.opt_session_runs_dir("p"), "r1")
+        run_dir = os.path.join(self.st.opt_session_runs_dir("p"), "r1")
         os.makedirs(run_dir, exist_ok=True)
         write_json(os.path.join(run_dir, "tree_at_launch.json"), {
-            "fingerprint": tree_snapshot.fingerprint(eval_session.workspace_root(), [self.a, self.b])})
+            "fingerprint": tree_snapshot.fingerprint(self.st.workspace_root(), [self.a, self.b])})
         write_json(os.path.join(run_dir, "machine.json"), {"host": "a-compute-node",
                                                           "machine_signature": "sig"})
-        with open(store.opt_ledger_file("p"), "a", encoding="utf-8") as fh:
+        with open(self.st.opt_ledger_file("p"), "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"run_id": "r1", "primary_value": 0.0538, "feasible": True,
                                  "verdict": "accept", "primary_spread": 0.01,
                                  "primary_replicates": [0.053, 0.0538, 0.054]}) + "\n")
-        out = eval_session.rebaseline("p")
+        out = eval_session.rebaseline(self.st, "p")
         self.assertEqual(out["adopted_run"], "r1")
-        cfg = store.load_opt_config("p")
+        cfg = self.st.load_opt_config("p")
         self.assertEqual((cfg["baseline_run_id"], cfg["machine"]["machine_signature"]), ("r1", "sig"))
-        self.assertEqual(ratchet.load_best("p")["replicates"], [0.053, 0.0538, 0.054])
+        self.assertEqual(ratchet.load_best(self.st, "p")["replicates"], [0.053, 0.0538, 0.054])
         self.assertIn("edit", out["next_step"])
 
     def test_a_run_of_other_code_is_not_adopted(self) -> None:
         eval_session, store = self._session()
-        out = eval_session.rebaseline("p")
+        out = eval_session.rebaseline(self.st, "p")
         self.assertNotIn("adopted_run", out)
-        self.assertEqual(store.load_opt_config("p")["baseline_run_id"], "")
+        self.assertEqual(self.st.load_opt_config("p")["baseline_run_id"], "")
 
     def test_the_ledger_is_archived_not_destroyed(self) -> None:
         eval_session, store = self._session()
-        out = eval_session.rebaseline("p")
+        out = eval_session.rebaseline(self.st, "p")
         self.assertEqual(out["status"], "ok")
-        self.assertFalse(os.path.exists(store.opt_ledger_file("p")))
+        self.assertFalse(os.path.exists(self.st.opt_ledger_file("p")))
         # The result that was lost twice: still readable, under a timestamp. The
         # stamp goes before the extension so the archive is still a .jsonl.
         archived = [n for n in out["archived"] if n.startswith("ledger")]
         self.assertEqual(len(archived), 1)
         self.assertTrue(archived[0].endswith(".jsonl"))
-        with open(os.path.join(layout.opt_session_runs_dir("p"), archived[0])) as fh:
+        with open(os.path.join(self.st.opt_session_runs_dir("p"), archived[0])) as fh:
             self.assertIn("0.0538", fh.read())
         # The best-so-far moves with it: both or neither, never a ledger that
         # disagrees with the best it is supposed to explain.
-        self.assertFalse(os.path.exists(store.opt_best_file("p")))
+        self.assertFalse(os.path.exists(self.st.opt_best_file("p")))
         self.assertEqual(len(out["archived"]), 2)
 
     def test_the_baseline_moves_to_the_tree_as_it_stands(self) -> None:
         eval_session, _ = self._session()
         self._write(self.a, "A_OPTIMISED\n")
-        out = eval_session.rebaseline("p")
+        out = eval_session.rebaseline(self.st, "p")
         self.assertNotEqual(out["baseline_id"], "ORIGINAL")
         self.assertEqual(out["previous_baseline_id"], "ORIGINAL")
-        cfg = store.load_opt_config("p")
+        cfg = self.st.load_opt_config("p")
         self.assertEqual(cfg["baseline_id"], out["baseline_id"])
         self.assertEqual(cfg["stall"], 0)   # a new baseline is not a stalled one
         # And it restores to the tree that was there, not the original.
         self._write(self.a, "SCRATCH\n")
-        tree_snapshot.restore(store.opt_git_dir(), self.wt,
+        tree_snapshot.restore(self.st.opt_git_dir(), self.wt,
                               [self.a, self.b], out["baseline_id"])
         self.assertEqual(self._read(self.a), "A_OPTIMISED")
 
     def test_the_reply_says_comparisons_moved(self) -> None:
         """The honesty the end+clean+init route could not offer."""
         eval_session, _ = self._session()
-        note = eval_session.rebaseline("p")["note"].lower()
+        note = eval_session.rebaseline(self.st, "p")["note"].lower()
         self.assertIn("new baseline", note)
         self.assertIn("not against the original", note)
 
     def test_init_still_refuses_to_move_a_baseline_and_names_the_route(self) -> None:
         """The invariant stays; what changes is that the exit is signposted."""
         eval_session, _ = self._session()
-        cfg = store.load_opt_config("p")
+        cfg = self.st.load_opt_config("p")
         self.assertEqual(cfg["baseline_id"], "ORIGINAL")  # untouched by anything but rebaseline
 
     def test_the_graph_drawn_before_it_stays_on_the_map(self) -> None:
         """The ledger moves aside and the map reads only the live one: what it drew is kept."""
         from mimir.servers.proxy._ops.code_map import session, tab
         eval_session, _ = self._session()
-        out = eval_session.rebaseline("p")
+        out = eval_session.rebaseline(self.st, "p")
         key = out["graph_kept"]
-        self.assertIn(key, tab.proxies())
-        frozen = session.session(key)
+        self.assertIn(key, tab.proxies(self.st))
+        frozen = session.session(self.st, key)
         self.assertEqual(frozen["frozen"]["why"], "rebaselined")
         self.assertEqual([(s["run_id"], s["value"]) for s in frozen["steps"]], [("r1", 0.0538)])
 
     def test_rebaseline_without_a_session_is_a_structured_error(self) -> None:
         from mimir.servers.proxy._ops import eval_session
-        out = eval_session.rebaseline("nope")
+        out = eval_session.rebaseline(self.st, "nope")
         self.assertEqual(out["status"], "error")
 
 
@@ -422,23 +418,23 @@ class CleanKeepsSharedSnapshotsTests(_Workspace):
     """
 
     def _optimisation(self, name: str, marker: str) -> None:
-        os.makedirs(layout.opt_session_runs_dir(name), exist_ok=True)
+        os.makedirs(self.st.opt_session_runs_dir(name), exist_ok=True)
         self._write(self.a, f"{marker}\n")
         snap = tree_snapshot.snapshot(
-            store.opt_git_dir(), self.wt, [self.a, self.b], f"{name} best")
-        store.save_opt_config({
+            self.st.opt_git_dir(), self.wt, [self.a, self.b], f"{name} best")
+        self.st.save_opt_config({
             "proxy_name": name, "benchmark_name": "b", "requirements": [],
             "proxy_source_path": self.harness, "optimize_paths": [self.a, self.b],
             "baseline_id": snap, "baseline_run_id": "r0", "primary_metric": "time_s",
             "primary_goal": "min", "min_improvement": 0.02, "max_stall": 5, "stall": 0})
-        write_json(store.opt_best_file(name),
+        write_json(self.st.opt_best_file(name),
                                  {"run_id": "r1", "primary_value": 0.1,
                                   "tree_snapshot": snap})
 
     def _rollback(self, name: str):
         from mimir.servers.proxy._ops import eval_session
         self._write(self.a, "SCRATCH\n")
-        return eval_session.reset_to_best(name)
+        return eval_session.reset_to_best(self.st, name)
 
     def test_cleaning_one_leaves_the_other_able_to_roll_back(self) -> None:
         from mimir.servers.proxy._ops import registry
@@ -446,7 +442,7 @@ class CleanKeepsSharedSnapshotsTests(_Workspace):
         self._optimisation("abc", "ABC_BEST")
         self.assertEqual(self._rollback("abc")["status"], "ok")  # premise
 
-        registry.clean("bench")
+        registry.clean(self.st, "bench")
 
         out = self._rollback("abc")
         self.assertEqual(out["status"], "ok", out.get("error"))
@@ -456,7 +452,7 @@ class CleanKeepsSharedSnapshotsTests(_Workspace):
         from mimir.servers.proxy._ops import registry
         self._optimisation("bench", "BENCH_BEST")
         self._optimisation("abc", "ABC_BEST")
-        out = registry.clean("bench")
+        out = registry.clean(self.st, "bench")
         kept = " ".join(out["kept"])
         self.assertIn("tree snapshots", kept)
         self.assertIn("abc", kept)                       # names who still needs them
@@ -466,13 +462,13 @@ class CleanKeepsSharedSnapshotsTests(_Workspace):
         """Conservative, not hoarding: with nothing left to point in, they go."""
         from mimir.servers.proxy._ops import registry
         self._optimisation("bench", "BENCH_BEST")
-        registry.clean("bench")
-        self.assertFalse(os.path.isdir(store.opt_git_dir()))
+        registry.clean(self.st, "bench")
+        self.assertFalse(os.path.isdir(self.st.opt_git_dir()))
 
     def test_the_last_one_reports_the_removal(self) -> None:
         from mimir.servers.proxy._ops import registry
         self._optimisation("bench", "BENCH_BEST")
-        out = registry.clean("bench")
+        out = registry.clean(self.st, "bench")
         self.assertIn("tree snapshots", out["removed"])
 
     def test_the_optimisation_graph_outlives_the_clean(self) -> None:
@@ -481,123 +477,27 @@ class CleanKeepsSharedSnapshotsTests(_Workspace):
         from mimir.servers.proxy._ops import registry
         from mimir.servers.proxy._ops.code_map import tab
         self._optimisation("bench", "BENCH_BEST")
-        with open(store.opt_ledger_file("bench"), "w", encoding="utf-8") as fh:
+        with open(self.st.opt_ledger_file("bench"), "w", encoding="utf-8") as fh:
             fh.write('{"run_id": "r0", "primary_value": 0.2}\n')
             fh.write('{"run_id": "r1", "primary_value": 0.1, "verdict": "accept", "axis": "[R4.1] fuse"}\n')
-        out = registry.clean("bench")
-        self.assertFalse(os.path.isdir(layout.opt_session_runs_dir("bench")))
-        self.assertFalse(os.path.isdir(store.opt_git_dir()))
-        [key] = tab.proxies()
+        out = registry.clean(self.st, "bench")
+        self.assertFalse(os.path.isdir(self.st.opt_session_runs_dir("bench")))
+        self.assertFalse(os.path.isdir(self.st.opt_git_dir()))
+        [key] = tab.proxies(self.st)
         self.assertTrue(key.startswith("bench@"))
         self.assertIn(key, " ".join(out["kept"]))
-        steps = tab.answer(key)["steps"]
+        steps = tab.answer(self.st, key)["steps"]
         self.assertEqual([(s["run_id"], s["axis"], s["value"]) for s in steps], [("r1", "[R4.1] fuse", 0.1)])
         # And the environment is clean all the same: no proxy left with state.
-        self.assertEqual(registry._other_proxies_with_state("bench"), [])
+        self.assertEqual(registry._other_proxies_with_state(self.st, "bench"), [])
 
     def test_an_unregistered_proxy_still_counts_as_needing_them(self) -> None:
         """State on disk is what keeps a snapshot store alive, not registration."""
         from mimir.servers.proxy._ops import registry
         self._optimisation("bench", "BENCH_BEST")
         self._optimisation("abc", "ABC_BEST")
-        registry.clean("bench")
-        self.assertTrue(os.path.isdir(store.opt_git_dir()))
-
-
-class ResumeNoticeTests(_Workspace):
-    """Resuming an optimisation whose code moved on says so; ``rebaseline`` stays a manual
-    action.
-    """
-
-    def _session(self, *, measured: bool = True) -> None:
-        from mimir.servers.proxy._lib import procs
-        self._write(self.a, "MEASURED_STATE\n")
-        os.makedirs(layout.opt_session_runs_dir("bench"), exist_ok=True)
-        snap = tree_snapshot.snapshot(
-            store.opt_git_dir(), self.wt, [self.a], "baseline")
-        store.save_opt_config({
-            "proxy_name": "bench", "benchmark_name": "b", "requirements": [],
-            "proxy_source_path": self.harness, "optimize_paths": [self.a],
-            "baseline_id": snap,
-            "baseline_fingerprint": tree_snapshot.fingerprint(self.wt, [self.a]),
-            "baseline_run_id": "r0" if measured else "",
-            "primary_metric": "time_s", "primary_goal": "min",
-            "min_improvement": 0.02, "max_stall": 5, "stall": 0})
-        run_dir = os.path.join(layout.opt_session_runs_dir("bench"), "20240101T000000Z")
-        os.makedirs(run_dir, exist_ok=True)
-        write_json(os.path.join(run_dir, "tree_at_launch.json"), {
-            "snapshot_id": snap, "paths": [self.a],
-            "fingerprint": tree_snapshot.fingerprint(self.wt, [self.a])})
-        procs.update_opt_active_link("bench", run_dir)
-
-    def _notice(self) -> str:
-        from mimir.servers.proxy._ops import eval_runs
-        cfg = store.load_opt_config("bench")
-        return eval_runs._resume_notice(cfg, "bench", [self.a])
-
-    def _activate(self, name: str | None) -> None:
-        if name is None:
-            store.clear_active_session()
-        else:
-            store.write_active_session(name)
-
-    def test_a_resumed_session_on_changed_code_is_flagged(self) -> None:
-        self._session()
-        self._activate(None)                       # the session was ended
-        self._write(self.a, "CHANGED_SINCE\n")     # by a pull, a person, anything
-        notice = self._notice()
-        self.assertTrue(notice)
-        self.assertIn("rebaseline", notice)        # names the supported route
-        self.assertIn("previous best", notice)     # says what it will compare against
-
-    def test_an_ordinary_iteration_is_not(self) -> None:
-        """The false positive that would make the warning unreadable.
-
-        Inside a live session the tree differs from what was last measured on every
-        single iteration — that is the loop working. A check that fired here would fire
-        every time, and a warning that always fires is not read.
-        """
-        self._session()
-        self._activate("bench")
-        self._write(self.a, "CANDIDATE_EDIT\n")
-        self.assertEqual(self._notice(), "")
-
-    def test_a_resumed_session_on_untouched_code_is_not(self) -> None:
-        self._session()
-        self._activate(None)
-        self.assertEqual(self._notice(), "")
-
-    def test_another_proxy_being_active_is_still_a_resumption(self) -> None:
-        self._session()
-        self._activate("some_other_proxy")
-        self._write(self.a, "CHANGED_SINCE\n")
-        self.assertTrue(self._notice())
-
-    def test_a_never_measured_session_is_left_to_the_older_guard(self) -> None:
-        """It is refused outright there; two messages about one thing help nobody."""
-        self._session(measured=False)
-        self._activate(None)
-        self._write(self.a, "CHANGED_SINCE\n")
-        self.assertEqual(self._notice(), "")
-
-    def test_the_notice_survives_the_path_a_caller_reaches(self) -> None:
-        """`run_awaited` rebuilds its answer from `results()` on the completed path.
-
-        Anything set only on the launch payload is dropped there — which is the branch
-        `op='run'` actually takes, so a notice added to `run()` alone would be invisible
-        exactly where it matters.
-        """
-        import asyncio
-        from unittest import mock
-        from mimir.servers.proxy._ops import eval_runs
-        launched = {"status": "ok", "run_dir": "/runs/r1", "proxy_name": "bench",
-                    "pid": 1, "resume_notice": "the code moved on"}
-        with mock.patch.object(eval_runs, "run", return_value=launched), \
-                mock.patch.object(eval_runs, "await_terminal_state",
-                                  mock.AsyncMock(return_value=("done", ""))), \
-                mock.patch.object(eval_runs, "results", return_value={"status": "ok"}):
-            answer = asyncio.run(eval_runs.run_awaited("bench"))
-        self.assertEqual(answer["resume_notice"], "the code moved on")
+        registry.clean(self.st, "bench")
+        self.assertTrue(os.path.isdir(self.st.opt_git_dir()))
 
 
 if __name__ == "__main__":

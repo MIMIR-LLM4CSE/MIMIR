@@ -122,11 +122,11 @@ describe("the merge graph", () => {
 });
 
 const meta: ProxyMeta[] = [
-  { name: "pa", branch: "mimir/sub-1", metric: "time_s", goal: "min", steps: 4, gain: 0.2, active: true, frozen: "", merge: false, sources: [] },
-  { name: "pb", branch: "mimir/sub-2", metric: "time_s", goal: "min", steps: 2, gain: 0.1, active: false, frozen: "", merge: false, sources: [] },
-  { name: "pz", branch: "", metric: "time_s", goal: "min", steps: 3, gain: null, active: false, frozen: "", merge: false, sources: [] },
-  { name: "merge-1", branch: "mimir/sub-3", metric: "time_s", goal: "min", steps: 3, gain: 0.25, active: false, frozen: "", merge: true, sources: ["pa", "pb"] },
-  { name: "pa@20261104-101500", branch: "", metric: "time_s", goal: "min", steps: 6, gain: 0.3, active: false, frozen: "cleaned", merge: false, sources: [] },
+  { name: "pa", branch: "mimir/sub-1", metric: "time_s", goal: "min", steps: 4, gain: 0.2, frozen: "", merge: false, sources: [] },
+  { name: "pb", branch: "mimir/sub-2", metric: "time_s", goal: "min", steps: 2, gain: 0.1, frozen: "", merge: false, sources: [] },
+  { name: "pz", branch: "", metric: "time_s", goal: "min", steps: 3, gain: null, frozen: "", merge: false, sources: [] },
+  { name: "merge-1", branch: "mimir/sub-3", metric: "time_s", goal: "min", steps: 3, gain: 0.25, frozen: "", merge: true, sources: ["pa", "pb"] },
+  { name: "pa@20261104-101500", branch: "", metric: "time_s", goal: "min", steps: 6, gain: 0.3, frozen: "cleaned", merge: false, sources: [] },
 ];
 
 describe("the proxy picker", () => {
@@ -135,9 +135,8 @@ describe("the proxy picker", () => {
     expect(html.indexOf("Running")).toBeLessThan(html.indexOf("Merges"));
     expect(html.indexOf("Merges")).toBeLessThan(html.indexOf("Frozen"));
     expect(html).toContain("20% better");
-    expect(html).toContain('<span class="badge on">active</span>');
     expect(html).toContain('<span class="badge">cleaned</span>');
-    // The active proxy is the empty pick, and is the one shown.
+    // The latest proxy is the empty pick, and is the one shown.
     expect(html).toMatch(/pick-row is-cur"><input type="checkbox" data-tick="pa"/);
     expect(html).toMatch(/data-merge disabled/);
   });
@@ -185,8 +184,8 @@ describe("the pick and the answer", () => {
   it("reads whose steps an answer holds as a pick writes it", () => {
     expect(picked({ selected: ["pa", "pb"] })).toBe("pa,pb");
     expect(picked({ combined: true })).toBe("*");
-    expect(picked({ proxy: "pa", active: "pa" })).toBe("");
-    expect(picked({ proxy: "pb", active: "pa" })).toBe("pb");
+    expect(picked({ proxy: "pa", latest: "pa" })).toBe("");
+    expect(picked({ proxy: "pb", latest: "pa" })).toBe("pb");
   });
 
   it("asks only for what the server still offers", () => {

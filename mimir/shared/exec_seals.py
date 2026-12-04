@@ -1,8 +1,9 @@
-"""Files a server seals for a conversation: not to be run directly, only through its tools.
+"""Files a server seals: not to be run directly, only through its tools.
 
-A server writes one seal per owner under the session's state directory
-(``seals/<owner>.json``): the paths, the files a run it records measures, and what the
-refusal says. The client's execution gate and its evidence read them, never the server.
+A server writes one seal per sealed thing under the global state (``seals/<key>.json``):
+its owner, the paths, the files a run it records measures, and what the refusal says.
+What is sealed belongs to no conversation (a proxy under optimisation is anyone's), so
+every session's execution gate and evidence read every seal, never the server.
 """
 from __future__ import annotations
 
@@ -15,19 +16,18 @@ from .atomic import write_json
 SEALS_DIRNAME = "seals"
 
 
-def _seal_path(owner: str, session_id: str | None) -> str:
-    return os.path.join(state_paths.session_state_dir(session_id=session_id),
-                        SEALS_DIRNAME, f"{owner}.json")
+def _dir() -> str:
+    return os.path.join(state_paths.global_state_dir(), SEALS_DIRNAME)
 
 
-def seal(owner: str, paths: list[str], *, refusal: str, hint: str,
-         measured: list[str] | tuple[str, ...] = (), session_id: str | None = None) -> None:
-    """Seal *paths* for the session: running one directly is refused with *refusal*.
+def seal(owner: str, key: str, paths: list[str], *, refusal: str, hint: str,
+         measured: list[str] | tuple[str, ...] = ()) -> None:
+    """Seal *paths* under *key*: running one directly is refused with *refusal*.
 
     *measured* are the files a run this owner records measures; *hint* says how to run
     them instead, and how to lift the seal.
     """
-    write_json(_seal_path(owner, session_id), {
+    write_json(os.path.join(_dir(), f"{key}.json"), {
         "owner": owner,
         "paths": [os.path.abspath(p) for p in paths if p],
         "measured": [os.path.abspath(p) for p in measured if p],
@@ -36,19 +36,18 @@ def seal(owner: str, paths: list[str], *, refusal: str, hint: str,
     }, indent=2)
 
 
-def unseal(owner: str, session_id: str | None = None) -> None:
-    """Drop *owner*'s seal for the session (nothing to drop is fine)."""
+def unseal(key: str) -> None:
+    """Drop the seal *key* (nothing to drop is fine)."""
     try:
-        os.remove(_seal_path(owner, session_id))
+        os.remove(os.path.join(_dir(), f"{key}.json"))
     except OSError:
         pass
 
 
-def _seals(session_id: str | None) -> list[dict]:
-    """Every readable seal of the session; one that cannot be read gives no opinion."""
-    root = os.path.join(state_paths.session_state_dir(session_id=session_id), SEALS_DIRNAME)
+def _seals() -> list[dict]:
+    """Every readable seal; one that cannot be read gives no opinion."""
     try:
-        names = sorted(os.listdir(root))
+        names = sorted(os.listdir(_dir()))
     except OSError:
         return []
     out = []
@@ -56,7 +55,7 @@ def _seals(session_id: str | None) -> list[dict]:
         if not name.endswith(".json"):
             continue
         try:
-            with open(os.path.join(root, name), encoding="utf-8") as fh:
+            with open(os.path.join(_dir(), name), encoding="utf-8") as fh:
                 record = json.load(fh)
         except (OSError, ValueError):
             continue
@@ -65,17 +64,17 @@ def _seals(session_id: str | None) -> list[dict]:
     return out
 
 
-def sealed(session_id: str | None = None) -> dict[str, dict]:
-    """Real path -> the seal that covers it, for every path sealed in the session."""
+def sealed() -> dict[str, dict]:
+    """Real path -> the seal that covers it, for every sealed path."""
     out: dict[str, dict] = {}
-    for record in _seals(session_id):
+    for record in _seals():
         for path in record.get("paths") or []:
             if isinstance(path, str) and path:
                 out[os.path.realpath(path)] = record
     return out
 
 
-def measured_sources(session_id: str | None = None) -> set[str]:
-    """The files a run recorded by a sealing owner measures, in the session."""
-    return {p for record in _seals(session_id) for p in record.get("measured") or []
+def measured_sources() -> set[str]:
+    """The files a run recorded by a sealing owner measures."""
+    return {p for record in _seals() for p in record.get("measured") or []
             if isinstance(p, str) and p}

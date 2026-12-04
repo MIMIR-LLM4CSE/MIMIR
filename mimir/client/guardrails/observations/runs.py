@@ -124,7 +124,7 @@ def _credit_measured_source(
     if not _matches(payload, spec, "measured"):
         return
 
-    for source in exec_seals.measured_sources(execution_context.bookkeeping.session_id or None):
+    for source in exec_seals.measured_sources():
         if source in execution_context.edits.dirty_written_files:
             mark_file_validated(execution_context, source, "measured")
 

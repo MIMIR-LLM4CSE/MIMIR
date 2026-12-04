@@ -63,8 +63,9 @@ export interface Session {
   proxy: string; metric: string; goal: string;
   baseline: { run_id: string; value: number | null; profile?: Profile | null; peak_rss_mb?: number | null };
   steps: Step[];
-  /** The proxies with a session, the active one, and whether these are all of theirs. */
-  proxies?: string[]; active?: string; combined?: boolean;
+  /** The proxies with a session, the one drawn when none is picked (it moved last), and
+   *  whether these are all of theirs. */
+  proxies?: string[]; latest?: string; combined?: boolean;
   /** The R&D requests put from the map, with the runs that tried them. */
   requests?: Request[];
   /** A line per proxy for the picker; the proxies ticked together and what merging them
@@ -139,8 +140,9 @@ export interface Overlay {
   touchedNow: Set<string>;
   touched: Set<string>;
   steps: Step[];
-  /** The proxies with a session, the active one, and whether these are all of theirs. */
-  proxies?: string[]; active?: string; combined?: boolean;
+  /** The proxies with a session, the one drawn when none is picked (it moved last), and
+   *  whether these are all of theirs. */
+  proxies?: string[]; latest?: string; combined?: boolean;
 }
 
 export const edgeKey = (e: { from: string; to: string; kind: string }) => `${e.from}|${e.to}|${e.kind}`;

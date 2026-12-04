@@ -6,12 +6,13 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SERVERS_DIR = Path(__file__).resolve().parents[1] / "servers"
 
-from mimir.servers.proxy._lib import layout
 from mimir.servers.proxy import server_proxy
+from mimir.servers.proxy._lib.store import Store
 
 
 class StoreCreationTests(unittest.TestCase):
@@ -25,13 +26,13 @@ class StoreCreationTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.workspace = self._tmp.name
         self.cache = os.path.join(self.workspace, "proxy_bench")
-        self._saved_root = layout._ROOT
-        layout._ROOT = self.cache
+        self._saved_store = os.environ.pop("MIMIR_PROXY_BENCH_DIR", None)
         self._saved_ws = os.environ.get("MCP_FILES_ROOT")
         os.environ["MCP_FILES_ROOT"] = self.workspace
 
     def tearDown(self) -> None:
-        layout._ROOT = self._saved_root
+        if self._saved_store is not None:
+            os.environ["MIMIR_PROXY_BENCH_DIR"] = self._saved_store
         if self._saved_ws is None:
             os.environ.pop("MCP_FILES_ROOT", None)
         else:
@@ -80,7 +81,7 @@ class StoreCreationTests(unittest.TestCase):
             op="register", name="tiny", executable_path=exe,
             run_cmd_template="python3 {executable}", confirm=True)
         self.assertEqual(res.get("status"), "ok")
-        self.assertTrue(os.path.isfile(layout.registry_path()))
+        self.assertTrue(os.path.isfile(os.path.join(self.cache, "registry.json")))
         # And the read that used to create it now finds the real entry.
         listed = server_proxy.proxy_get(op="proxies")
         self.assertEqual(listed.get("status"), "ok")
@@ -89,31 +90,33 @@ class StoreCreationTests(unittest.TestCase):
 
 
 class StoreLocationTests(unittest.TestCase):
-    """Where the root lands. Read at import, so each case reloads the module.
+    """Where the store lands: under the root it is asked for, read on every call.
 
     A store outside the workspace outlives the project: deleting a project left the
     registry and an "in progress" optimisation behind, and a fresh start silently
     resumed it.
     """
 
+    def setUp(self) -> None:
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("MIMIR_PROXY_BENCH_DIR", None)
+
     def test_the_default_is_under_the_workspace(self) -> None:
-        import importlib
-        self.addCleanup(importlib.reload, layout)
         wt = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, wt, True)
         os.environ["MCP_FILES_ROOT"] = wt
-        os.environ.pop("MIMIR_PROXY_BENCH_DIR", None)
-        self.addCleanup(os.environ.pop, "MCP_FILES_ROOT", None)
-        importlib.reload(layout)
-        self.assertEqual(layout.cache_dir(), os.path.join(wt, "proxy_bench"))
+        self.assertEqual(Store.at().cache_dir(), os.path.join(wt, "proxy_bench"))
 
-    def test_the_env_override_still_wins(self) -> None:
-        import importlib
-        self.addCleanup(importlib.reload, layout)
+    def test_the_env_override_still_wins_for_the_workspace(self) -> None:
         os.environ["MIMIR_PROXY_BENCH_DIR"] = "/tmp/explicit_store"
-        self.addCleanup(os.environ.pop, "MIMIR_PROXY_BENCH_DIR", None)
-        importlib.reload(layout)
-        self.assertEqual(layout.cache_dir(), "/tmp/explicit_store")
+        self.assertEqual(Store.at().cache_dir(), "/tmp/explicit_store")
+
+    def test_a_root_has_its_own_store_whatever_the_workspace(self) -> None:
+        os.environ["MIMIR_PROXY_BENCH_DIR"] = "/tmp/explicit_store"
+        st = Store.at("/scratch/copy/")
+        self.assertEqual((st.root, st.cache_dir()), ("/scratch/copy", "/scratch/copy/proxy_bench"))
 
 
 if __name__ == "__main__":

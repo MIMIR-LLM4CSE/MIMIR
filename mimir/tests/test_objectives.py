@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import unittest
 
 from mimir.servers.proxy import server_proxy
-from mimir.servers.proxy._lib import layout, ratchet, spec as spec_lib, store
+from mimir.servers.proxy._lib import ratchet, spec as spec_lib
 from mimir.servers.proxy._ops import _eval_ratchet
 from mimir.servers.workspace import server_bash
 from mimir.tests.support.proxy import _eval
 from mimir.tests.test_proxy_opt_loop import _RatchetFixture
+from mimir.servers.proxy._lib.store import Store
 
 TIME_ERR = [{"metric": "time_s", "goal": "min"}, {"metric": "err", "goal": "min"}]
 
@@ -84,21 +86,21 @@ class SettleTests(_RatchetFixture):
         return self._results()
 
     def test_a_tradeoff_waits_for_a_judgement_and_a_relative_constraint_gates(self) -> None:
-        cfg = store.load_opt_config("tiny")
+        cfg = self.st.load_opt_config("tiny")
         self.assertEqual((cfg["primary_metric"], cfg["secondary"][0]["metric"]), ("time_s", "err"))
         self.assertEqual(self._settle("r1", 10.0, 1e-6)["verdict"], "accept")
         traded = self._settle("r2", 8.0, 3e-6)
         self.assertEqual((traded["verdict"], traded["better"], traded["worse"]), ("tradeoff", ["time_s"], ["err"]))
         self.assertIn("A tradeoff: better on time_s, worse on err", traded["recommendation"])
         self.assertIn("proxy_judge(run_id='r2'", traded["next_step"])
-        self.assertEqual(ratchet.load_best("tiny")["run_id"], "r1")
-        self.assertEqual(store.load_opt_config("tiny")["stall"], 0)
+        self.assertEqual(ratchet.load_best(self.st, "tiny")["run_id"], "r1")
+        self.assertEqual(self.st.load_opt_config("tiny")["stall"], 0)
 
         # The agent's verdict on the run is its judgement in the ledger.
         said = server_proxy.proxy_judge(run_id="r2", decision="accept",
                                         reason="20% faster, error far under tolerance")
         self.assertEqual((said["verdict"], said["judged_by"]), ("accept", "agent"), said)
-        self.assertEqual(ratchet.load_best("tiny")["run_id"], "r2")
+        self.assertEqual(ratchet.load_best(self.st, "tiny")["run_id"], "r2")
 
         # Twice the baseline's memory: broken, whatever it gains.
         broken = self._settle("r3", 5.0, 1e-7, peak=250.0)
@@ -122,7 +124,7 @@ class SettleTests(_RatchetFixture):
         self.assertEqual(self._settle("r3", 6.0, 1e-7)["verdict"], "accept")
         # r2 and r3 were wrong at the edge: their error says so once it is bounded.
         for run_id in ("r2", "r3"):
-            path = os.path.join(layout.opt_session_runs_dir("tiny"), run_id, "metrics.json")
+            path = os.path.join(self.st.opt_session_runs_dir("tiny"), run_id, "metrics.json")
             metrics = json.load(open(path))
             metrics["results"][0]["metrics"]["err"] = 1e-3
             json.dump(metrics, open(path, "w"))
@@ -133,14 +135,14 @@ class SettleTests(_RatchetFixture):
         said = _eval(op="configure", spec={**tighten, "reason": "the boundary is fixed"}, confirm=True)
         self.assertEqual(said.get("status"), "ok", said)
         self.assertEqual((said["retired"]["retired"], said["retired"]["also_retired"]), ("r3", ["r2"]))
-        self.assertEqual(ratchet.load_best("tiny")["run_id"], "r1")
+        self.assertEqual(ratchet.load_best(self.st, "tiny")["run_id"], "r1")
         self.assertIn("r1 is the best again", said["note"])
-        rows = {r["run_id"]: r for r in ratchet.read_ledger("tiny")}
+        rows = {r["run_id"]: r for r in ratchet.read_ledger(self.st, "tiny")}
         self.assertEqual(rows["r3"]["retired"]["reason"], "the boundary is fixed")
         self.assertNotIn("retired", rows["r1"])
         # The corrected code, slower than the wrong best, is judged against what met the constraint.
         self.assertEqual(self._settle("r4", 7.0, 1e-7)["verdict"], "accept")
-        history = server_proxy.proxy_eval_status(op="metrics")["history"]
+        history = server_proxy.proxy_eval_status(proxy_name="tiny", op="metrics")["history"]
         self.assertEqual(history[-1]["reason"], "the boundary is fixed")
 
     def test_a_measured_session_s_spec_changes_with_a_reason_kept_in_its_history(self) -> None:
@@ -150,10 +152,10 @@ class SettleTests(_RatchetFixture):
         self.assertIn("reason", refused["error"])
         changed = _eval(op="configure", confirm=True, spec={**change, "reason": "a coarser error for speed"})
         self.assertEqual(changed["status"], "ok", changed)
-        cfg = store.load_opt_config("tiny")
+        cfg = self.st.load_opt_config("tiny")
         self.assertEqual(cfg["secondary"], [{"metric": "err", "goal": "min", "tolerance": 0.5}])
         self.assertEqual(changed["loosened"], [{"metric": "err", "what": "tolerance 0 -> 0.5", "correctness": False}])
-        listed = server_proxy.proxy_eval_status(op="metrics")
+        listed = server_proxy.proxy_eval_status(proxy_name="tiny", op="metrics")
         self.assertEqual((listed["history"][0]["after_run"], listed["history"][0]["reason"]),
                          ("r1", "a coarser error for speed"))
         self.assertIn("err", {m["name"] for m in listed["metrics"]})
@@ -168,6 +170,11 @@ class SettleTests(_RatchetFixture):
 
 
 class PrecisionFloorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.st = Store.at(tmp.name)
+
     def test_an_error_relative_to_the_baseline_may_reach_the_field_s_precision(self) -> None:
         """A reordered sum moves the last bits: bounded by the baseline's own spread alone,
         a float32 field could never be summed in another order."""
@@ -180,8 +187,8 @@ class PrecisionFloorTests(unittest.TestCase):
                 from unittest import mock
                 with mock.patch.object(_eval_ratchet, "read_ledger",
                                        return_value=[{"run_id": "b", "values": {"l2_rel": 1e-12}}]), \
-                     mock.patch.object(_eval_ratchet, "load_suite",
+                     mock.patch.object(Store, "load_suite",
                                        return_value={"cases": [{"reference_name": "ref"}]}), \
-                     mock.patch.object(_eval_ratchet, "load_ref_metrics", return_value={"dtype": dtype}):
-                    found = _eval_ratchet._relative_broken(cfg, {"l2_rel": err})
+                     mock.patch.object(Store, "load_ref_metrics", return_value={"dtype": dtype}):
+                    found = _eval_ratchet._relative_broken(self.st, cfg, {"l2_rel": err})
                 self.assertEqual([b["metric"] for b in found], broken)

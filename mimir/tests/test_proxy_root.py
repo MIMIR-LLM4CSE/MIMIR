@@ -1,0 +1,127 @@
+"""A proxy lives in its root, wherever the agent is, and belongs to no session: every tool
+takes ``root``, the proxy's tree with its ``proxy_bench/`` as its store; any session may
+use, run and end an existing proxy."""
+
+import os
+import sys
+import tempfile
+from unittest import mock
+
+from mimir.client.guardrails.policy import gates
+from mimir.servers.proxy._lib.store import Store
+from mimir.tests.support.agents import FakeAgent
+from mimir.client.tools.capabilities import CODE_EXEC, ToolCaps
+from mimir.tests.support.proxy import _FakeSbatchTest, _TmpStorageTest, _eval, server_proxy
+
+
+class _Elsewhere(_TmpStorageTest):
+    """A workspace (the agent's) and another directory, the proxy's."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        far = tempfile.TemporaryDirectory()
+        self.addCleanup(far.cleanup)
+        self.far = os.path.realpath(far.name)
+        self.harness = os.path.join(self.far, "harness.py")
+        with open(self.harness, "w") as fh:
+            fh.write("print('PROXY_METRICS_BEGIN')\nprint('time_s=0.01')\nprint('PROXY_METRICS_END')\n")
+        self.tracked = os.path.join(self.far, "kernel.py")
+        with open(self.tracked, "w") as fh:
+            fh.write("K = 1\n")
+
+    def _define(self) -> None:
+        """Registered, its suite defined and its session opened, all with root=far."""
+        reg = server_proxy.proxy_manage(op="register", name="far", executable_path=self.harness,
+                                        run_cmd_template=f"{sys.executable} {{executable}}",
+                                        root=self.far, confirm=True)
+        self.assertEqual(reg.get("status"), "ok", reg)
+        server_proxy.proxy_manage(op="suite_define", name="farb", root=self.far, confirm=True,
+                                  cases=[{"case_id": "a", "proxy_name": "far"}])
+        res = _eval(op="init", proxy_name="far", benchmark_name="farb", root=self.far,
+                    requirements=[{"metric": "time_s", "operator": "lt", "threshold": 100.0}],
+                    proxy_source_path=self.harness, optimize_paths=[self.tracked], confirm=True)
+        self.assertEqual(res.get("status"), "ok", res)
+
+
+class RootTests(_Elsewhere):
+    def test_a_proxy_defined_elsewhere_lives_and_runs_there(self) -> None:
+        self._define()
+        res = _eval(op="run", proxy_name="far", root=self.far, confirm=True)
+        self.assertEqual(res.get("verdict"), "accept", res)
+        there = Store.at(self.far)
+        # Its run, its session and its tree are the directory's; the workspace has none.
+        self.assertTrue(res["run_dir"].startswith(there.opt_session_runs_dir("far")))
+        self.assertEqual(there.load_opt_config("far")["root"], self.far)
+        self.assertFalse(os.path.exists(self.st.registry_path()))
+        self.assertNotIn("far", str(server_proxy.proxy_get(op="proxies")))
+
+    def test_an_agent_opened_in_that_directory_finds_it_as_its_own(self) -> None:
+        self._define()
+        with mock.patch.dict(os.environ, {"MCP_FILES_ROOT": self.far}):
+            os.environ.pop("MIMIR_PROXY_BENCH_DIR")
+            self.assertIn("far", str(server_proxy.proxy_get(op="proxies")))
+            res = server_proxy.proxy_eval_status(op="config", proxy_name="far")
+        self.assertEqual(res["config"]["benchmark_name"], "farb")
+
+    def test_what_a_reply_proposes_reaches_the_proxy_where_it_lives(self) -> None:
+        self._define()
+        res = server_proxy.proxy_eval_status(proxy_name="far", root=self.far)
+        self.assertIn(f"proxy_name='far', root='{self.far}'", res["next_step"])
+
+    def test_the_watcher_of_a_detached_run_polls_where_the_proxy_lives(self) -> None:
+        self._define()
+        res = _eval(op="run", proxy_name="far", root=self.far, background=True, confirm=True)
+        self.addCleanup(_eval, op="stop", proxy_name="far", root=self.far, confirm=True)
+        job = res["background_job"]
+        self.assertEqual(job["status_op"]["args"], {"proxy_name": "far", "root": self.far})
+        self.assertEqual(job["cancel_op"]["args"]["root"], self.far)
+
+
+class AnySessionTests(_Elsewhere):
+    """A proxy is anyone's: what one conversation opened, another runs, sees sealed and ends."""
+
+    def _blocked(self) -> bool:
+        agent = FakeAgent()
+        agent.tool_caps = {"bash_run": ToolCaps(
+            "bash_run", frozenset({CODE_EXEC}), scope={"kind": "command_prefix", "args": ["command"]})}
+        command = f"{sys.executable} {self.harness}"
+        return gates.check_sealed_exec(agent, "bash_run", {"command": command}, {}) is not None
+
+    def test_another_session_uses_runs_and_ends_it(self) -> None:
+        with mock.patch.dict(os.environ, {"MIMIR_SESSION_ID": "first"}):
+            self._define()
+        with mock.patch.dict(os.environ, {"MIMIR_SESSION_ID": "second"}):
+            self.assertTrue(self._blocked())
+            res = _eval(op="run", proxy_name="far", root=self.far, confirm=True)
+            self.assertEqual(res.get("verdict"), "accept", res)
+            self.assertEqual(_eval(op="end", proxy_name="far", root=self.far,
+                                   confirm=True).get("status"), "ok")
+        with mock.patch.dict(os.environ, {"MIMIR_SESSION_ID": "first"}):
+            self.assertFalse(self._blocked())
+
+
+class ClusterRootTests(_FakeSbatchTest):
+    def test_the_job_works_in_the_proxy_s_root_and_runs_the_code_staged_there(self) -> None:
+        far = tempfile.TemporaryDirectory()
+        self.addCleanup(far.cleanup)
+        root = os.path.realpath(far.name)
+        harness = os.path.join(root, "harness.py")
+        tracked = os.path.join(root, "kernel.py")
+        for path in (harness, tracked):
+            with open(path, "w") as fh:
+                fh.write("print('PROXY_METRICS_BEGIN')\nprint('time_s=0.01')\nprint('PROXY_METRICS_END')\n")
+        server_proxy.proxy_manage(op="register", name="far", executable_path=harness,
+                                  run_cmd_template="python3 {executable}", root=root, confirm=True)
+        server_proxy.proxy_manage(op="suite_define", name="farb", root=root, confirm=True,
+                                  cases=[{"case_id": "a", "proxy_name": "far"}])
+        _eval(op="init", proxy_name="far", benchmark_name="farb", root=root,
+              requirements=[{"metric": "time_s", "operator": "lt", "threshold": 100.0}],
+              proxy_source_path=harness, optimize_paths=[tracked], confirm=True)
+        res = server_proxy.proxy_cluster(op="eval", partition="p", proxy_name="far", root=root,
+                                         confirm=True)
+        self.assertEqual(res.get("status"), "ok", res)
+        script = self._submitted_scripts()[-1]
+        store = os.path.join(root, "proxy_bench")
+        self.assertIn(f"cd {root} || exit 1", script)
+        self.assertIn(f"--root {root} --store {store}", script)
+        self.assertIn(os.path.join(store, ".mimir-runtime"), script)

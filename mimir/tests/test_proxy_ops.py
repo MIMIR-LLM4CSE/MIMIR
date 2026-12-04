@@ -2,7 +2,6 @@
 ``metadata`` merge, and the ``next_step`` contract of the eval loop.
 """
 
-from mimir.servers.proxy._lib import layout
 import asyncio
 import os
 import unittest
@@ -235,21 +234,18 @@ class EvalLoopTests(_TmpStorageTest):
         self.assertIn("min_improvement", res["error"])
 
     def test_status_next_step_guides_the_loop(self) -> None:
-        # No session at all -> init.
+        # No proxy named -> name it, or init one.
         res = server_proxy.proxy_eval_status()
         self.assertEqual(res["state"], "no_session")
         self.assertIn("init", res["next_step"])
 
         self._init_session()
-        # Session but no runs -> run.
-        res = server_proxy.proxy_eval_status()
-        self.assertEqual(res["state"], "no_runs")
+        # Session but no runs -> run; a terminal word, which ends a watcher's poll.
+        res = server_proxy.proxy_eval_status(proxy_name="tiny")
+        self.assertEqual(res["state"], "unknown")
         self.assertIn("proxy_eval(op='run'", res["next_step"])
 
-        # Asked by name, as a watcher asks, the absence of a run ends the poll.
-        self.assertEqual(server_proxy.proxy_eval_status(proxy_name="tiny")["state"], "unknown")
-
-        res = server_proxy.proxy_eval_status(op="config")
+        res = server_proxy.proxy_eval_status(op="config", proxy_name="tiny")
         self.assertEqual(res["config"]["benchmark_name"], "bench")
 
     def test_configure_patches_without_resnapshot(self) -> None:
@@ -283,17 +279,20 @@ class EvalLoopTests(_TmpStorageTest):
         with open(self.source) as fh:
             self.assertIn("harness tweak", fh.read())
 
-    def test_end_clears_the_active_session(self) -> None:
+    def test_end_closes_the_session_and_keeps_its_history(self) -> None:
         self._init_session()
-        self.assertEqual(layout.resolve_proxy_name(""), "tiny")
         res = _eval(op="end", confirm=True)
         self.assertEqual(res.get("status"), "ok")
         self.assertEqual(res["ended"], "tiny")
         self.assertIn("proxy_eval(op='init'", res["next_step"])
-        self.assertFalse(layout.resolve_proxy_name(""))
-        # History survives; only the pointer is gone.
-        self.assertTrue(os.path.isdir(layout.opt_session_runs_dir("tiny")))
-        self.assertEqual(server_proxy.proxy_eval_status()["state"], "no_session")
+        self.assertTrue(self.st.load_opt_config("tiny").get("ended_at"))
+        self.assertTrue(os.path.isdir(self.st.opt_session_runs_dir("tiny")))
+
+    def test_an_op_without_a_name_is_refused_not_guessed(self) -> None:
+        self._init_session()
+        res = _eval(op="reset", proxy_name="", confirm=True)
+        self.assertEqual(res.get("status"), "error")
+        self.assertIn("proxy_name", res["error"] + res.get("hint", ""))
 
 
 class ReadOnlyOpsTests(_TmpStorageTest):
@@ -371,8 +370,8 @@ class NextStepContractTests(_TmpStorageTest):
         (lambda: server_proxy.proxy_get(op="suites"),                 "get/suites"),
         (lambda: server_proxy.proxy_get(op="suite", name="bench"),    "get/suite"),
         (lambda: server_proxy.proxy_runs(op="list"),                  "runs/list"),
-        (lambda: server_proxy.proxy_eval_status(op="runs"),           "eval/runs"),
-        (lambda: server_proxy.proxy_eval_status(op="config"),         "eval/config"),
+        (lambda: server_proxy.proxy_eval_status(op="runs", proxy_name="tiny"),   "eval/runs"),
+        (lambda: server_proxy.proxy_eval_status(op="config", proxy_name="tiny"), "eval/config"),
     ]
 
     def _populate(self) -> None:

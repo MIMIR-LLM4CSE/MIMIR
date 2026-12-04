@@ -1,5 +1,5 @@
-"""The seal contract on its own: per owner, per conversation, and an unreadable seal is no
-opinion."""
+"""The seal contract on its own: per key, seen by every conversation, and an unreadable seal
+is no opinion."""
 from __future__ import annotations
 
 import os
@@ -22,7 +22,7 @@ class ExecSealsTests(unittest.TestCase):
 
     def _seal(self, owner: str, *names: str, **kw) -> list[str]:
         paths = [os.path.join(self.dir, n) for n in names]
-        exec_seals.seal(owner, paths, refusal=f"{owner} refuses", hint=f"use {owner}", **kw)
+        exec_seals.seal(owner, owner, paths, refusal=f"{owner} refuses", hint=f"use {owner}", **kw)
         return paths
 
     def test_two_owners_seal_side_by_side(self) -> None:
@@ -34,10 +34,10 @@ class ExecSealsTests(unittest.TestCase):
         exec_seals.unseal("bench")
         self.assertEqual(list(exec_seals.sealed()), [os.path.realpath(b[0])])
 
-    def test_a_seal_belongs_to_its_conversation(self) -> None:
+    def test_every_conversation_sees_a_seal(self) -> None:
         self._seal("bench", "a.py")
-        self.assertEqual(exec_seals.sealed("s2"), {})
-        self.assertEqual(len(exec_seals.sealed("s1")), 1)
+        with mock.patch.dict(os.environ, {"MIMIR_SESSION_ID": "s2"}):
+            self.assertEqual(len(exec_seals.sealed()), 1)
 
     def test_the_measured_files_are_named_by_the_seal(self) -> None:
         source = self._seal("bench", "a.py", "a.bin", measured=[os.path.join(self.dir, "a.py")])[0]
@@ -46,7 +46,7 @@ class ExecSealsTests(unittest.TestCase):
     def test_an_unreadable_seal_gives_no_opinion(self) -> None:
         good = self._seal("bench", "a.py")
         self._seal("broken", "b.py")
-        path = os.path.join(os.environ["MIMIR_STATE_DIR"], "sessions", "s1",
+        path = os.path.join(os.environ["MIMIR_STATE_DIR"], "global",
                             exec_seals.SEALS_DIRNAME, "broken.json")
         with open(path, "w") as fh:
             fh.write("{not json")

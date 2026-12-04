@@ -273,7 +273,9 @@ def paths_seen(host_name: str, partition: str = "") -> dict[str, dict[str, str]]
 
 
 _REMEDY = ("The work is still possible: cluster_workspace(op='copy') copies the project "
-           "where the nodes see it ($WORK, $SCRATCH or the site's names for them).")
+           "where the nodes see it ($WORK, $SCRATCH or the site's names for them); a proxy "
+           "defined there (root=<the copy> on every proxy tool) lives and runs there, "
+           "from this session.")
 
 
 def submission_check(host_name: str, partitions: list[str], paths: list[str],

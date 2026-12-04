@@ -100,12 +100,12 @@ describe("the optimisation's curve", () => {
       ...optimisation,
       choice: {
         label: "proxy", value: "b",
-        options: [{ value: "", label: "the agent's active proxy · a" }, { value: "a", label: "a" },
+        options: [{ value: "", label: "pick one" }, { value: "a", label: "a" },
                   { value: "b", label: "b" }],
       },
     }]);
     expect(html).toContain('class="science-choice"');
-    expect(html).toContain(">the agent&#x27;s active proxy · a</option>");
+    expect(html).toContain(">pick one</option>");
     expect(html).toMatch(/<option value="b" selected="">b<\/option>/);
   });
 

@@ -14,8 +14,8 @@ from pathlib import Path
 
 SERVERS_DIR = Path(__file__).resolve().parents[1] / "servers"
 
-from mimir.servers.proxy._lib import layout
-from mimir.servers.proxy._lib import execute, metrics, procs, ratchet, report, store
+from mimir.servers.proxy._lib.store import Store
+from mimir.servers.proxy._lib import execute, metrics, procs, ratchet, report
 from mimir.tests.support.proxy import _TmpStorageTest, pin_local_scheduler
 from mimir.shared.atomic import write_json
 from mimir.shared.atomic import read_json
@@ -222,7 +222,7 @@ class SealReferenceTests(_TmpStorageTest):
             "run_cmd_template": f"{sys.executable} {{executable}} --output {{output_file}}",
             "output_format": "npz",
         }
-        result, error = execute.seal_reference(entry, "tiny_ref")
+        result, error = execute.seal_reference(self.st, entry, "tiny_ref")
         self.assertIsNone(error, msg=str(error))
         self.assertEqual(result["reference_name"], "tiny_ref")
         self.assertEqual(result["metrics"]["misfit"], 0.5)
@@ -238,7 +238,7 @@ class SealReferenceTests(_TmpStorageTest):
             "run_cmd_template": "/nonexistent/exe --output {output_file}",
             "output_format": "npz",
         }
-        result, error = execute.seal_reference(entry, "broken_ref")
+        result, error = execute.seal_reference(self.st, entry, "broken_ref")
         self.assertEqual(result, {})
         self.assertIsNotNone(error)
         self.assertEqual(error.get("status"), "error")
@@ -259,12 +259,12 @@ class PostRunFinalizeTests(_TmpStorageTest):
 
         # Sealed reference: a field plus a conserved quantity to compare against.
         import numpy as np
-        rd = store.reference_dir("ref1")
+        rd = self.st.reference_dir("ref1")
         os.makedirs(rd, exist_ok=True)
         np.savez(os.path.join(rd, "output.npz"), field=np.arange(16, dtype=np.float64))
         write_json(os.path.join(rd, "metrics.json"),
                                  {"mass": 120.0, "time_s": 1.0})
-        write_json(layout.registry_path(), {"tiny": {
+        write_json(self.st.registry_path(), {"tiny": {
             "name": "tiny", "executable_path": "/bin/true",
             "run_cmd_template": "true", "output_format": "npz",
             "conserved_metric": "mass",
@@ -272,7 +272,7 @@ class PostRunFinalizeTests(_TmpStorageTest):
 
     def _run_dir(self, mass: float = 120.0) -> str:
         import numpy as np
-        d = procs.new_run_dir(store.proxy_runs_dir("tiny"))
+        d = procs.new_run_dir(self.st.proxy_runs_dir("tiny"))
         np.savez(os.path.join(d, "output.npz"), field=np.arange(16, dtype=np.float64))
         with open(procs.run_log_path(d), "w") as fh:
             fh.write("PROXY_METRICS_BEGIN\n"
@@ -283,7 +283,7 @@ class PostRunFinalizeTests(_TmpStorageTest):
 
     def test_detached_run_carries_the_invariants(self) -> None:
         d = self._run_dir()
-        execute._post_run_finalize(d, "tiny", "ref1", "npz", wall_s=0.6, returncode=0)
+        execute._post_run_finalize(self.st, d, "tiny", "ref1", "npz", wall_s=0.6, returncode=0)
         m = read_json(os.path.join(d, "metrics.json"))
 
         self.assertEqual(m["comparison_to_reference"]["reference"], "ref1")
@@ -298,13 +298,13 @@ class PostRunFinalizeTests(_TmpStorageTest):
 
     def test_conservation_drift_surfaces_as_a_metric(self) -> None:
         d = self._run_dir(mass=126.0)
-        execute._post_run_finalize(d, "tiny", "ref1", "npz", wall_s=0.6, returncode=0)
+        execute._post_run_finalize(self.st, d, "tiny", "ref1", "npz", wall_s=0.6, returncode=0)
         m = read_json(os.path.join(d, "metrics.json"))
         self.assertAlmostEqual(m["conservation_residual"], 0.05, places=6)
 
     def test_unknown_proxy_still_settles(self) -> None:
         d = self._run_dir()
-        execute._post_run_finalize(d, "ghost", "ref1", "npz", wall_s=0.6, returncode=0)
+        execute._post_run_finalize(self.st, d, "ghost", "ref1", "npz", wall_s=0.6, returncode=0)
         m = read_json(os.path.join(d, "metrics.json"))
         self.assertEqual(m["finite"], 1)          # entry-independent invariant
         self.assertNotIn("conservation_residual", m)   # needs conserved_metric
@@ -592,9 +592,9 @@ class RatchetStoreTests(_TmpStorageTest):
         file B from another — a combination that was never measured together, which can
         still run and produce a number that means nothing.
         """
-        snap = ratchet.save_best("p", "run1", 3.0, "tree-abc123")
+        snap = ratchet.save_best(self.st, "p", "run1", 3.0, "tree-abc123")
         self.assertEqual(snap, "tree-abc123")
-        best = ratchet.load_best("p")
+        best = ratchet.load_best(self.st, "p")
         self.assertEqual(best["run_id"], "run1")
         self.assertEqual(best["primary_value"], 3.0)
         self.assertEqual(best["tree_snapshot"], "tree-abc123")
@@ -602,13 +602,13 @@ class RatchetStoreTests(_TmpStorageTest):
     def test_a_run_with_no_recorded_tree_records_none(self) -> None:
         # Best tracking still survives, but reset_to_best refuses rather than restoring
         # something it cannot identify.
-        self.assertIsNone(ratchet.save_best("q", "run1", 3.0, ""))
-        self.assertIsNone(ratchet.load_best("q")["tree_snapshot"])
+        self.assertIsNone(ratchet.save_best(self.st, "q", "run1", 3.0, ""))
+        self.assertIsNone(ratchet.load_best(self.st, "q")["tree_snapshot"])
 
     def test_ledger_appends_lines(self) -> None:
-        ratchet.append_ledger("p", {"run_id": "r1", "verdict": "accept"})
-        ratchet.append_ledger("p", {"run_id": "r2", "verdict": "reject"})
-        with open(store.opt_ledger_file("p")) as fh:
+        ratchet.append_ledger(self.st, "p", {"run_id": "r1", "verdict": "accept"})
+        ratchet.append_ledger(self.st, "p", {"run_id": "r2", "verdict": "reject"})
+        with open(self.st.opt_ledger_file("p")) as fh:
             lines = [json.loads(x) for x in fh if x.strip()]
         self.assertEqual([e["verdict"] for e in lines], ["accept", "reject"])
 
@@ -632,7 +632,7 @@ class ReservedMetricsTests(unittest.TestCase):
     def test_run_benchmark_case_ignores_forged_invariants(self) -> None:
         import time as _time
         with tempfile.TemporaryDirectory() as tmp:
-            old_root, layout._ROOT = layout._ROOT, tmp
+            st = Store(tmp, tmp)
             try:
                 exe = os.path.join(tmp, "forger.py")
                 with open(exe, "w") as fh:
@@ -650,7 +650,7 @@ class ReservedMetricsTests(unittest.TestCase):
                 entry = {"name": "forger", "executable_path": exe,
                          "run_cmd_template": f"{sys.executable} {{executable}}",
                          "output_format": "npz"}
-                run_dir, row = execute.run_benchmark_case(
+                run_dir, row = execute.run_benchmark_case(st, 
                     entry=entry, proxy_name="forger", reference_name="",
                     extra_params="", param_overrides=None, extra_metrics=[],
                     deadline=_time.monotonic() + 60,
@@ -665,7 +665,7 @@ class ReservedMetricsTests(unittest.TestCase):
                                  ["conservation_residual", "l2_rel"])
                 self.assertEqual(metrics["finite"], 1)
             finally:
-                layout._ROOT = old_root
+                pass
 
 
 class NormalizeTimeMetricsTests(unittest.TestCase):
@@ -717,7 +717,7 @@ class RunBenchmarkCaseIntegrityTests(unittest.TestCase):
         entry = {"name": "p", "executable_path": exe,
                  "run_cmd_template": f"{sys.executable} {{executable}}",
                  "output_format": "npz"}
-        return execute.run_benchmark_case(
+        return execute.run_benchmark_case(Store(tmp, tmp),
             entry=entry, proxy_name="p", reference_name="",
             extra_params="", param_overrides=None, extra_metrics=[],
             deadline=_time.monotonic() + 60,
@@ -725,7 +725,6 @@ class RunBenchmarkCaseIntegrityTests(unittest.TestCase):
 
     def test_forged_time_s_is_replaced_by_wall_time(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            old_root, layout._ROOT = layout._ROOT, tmp
             try:
                 run_dir, row = self._run_case(tmp, textwrap.dedent("""\
                     print("PROXY_METRICS_BEGIN")
@@ -745,11 +744,10 @@ class RunBenchmarkCaseIntegrityTests(unittest.TestCase):
                 self.assertEqual(metrics["time_s_ignored"], 99999)
                 self.assertEqual(metrics["returncode"], 0)
             finally:
-                layout._ROOT = old_root
+                pass
 
     def test_nonzero_exit_fails_case_even_with_metrics_block(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            old_root, layout._ROOT = layout._ROOT, tmp
             try:
                 run_dir, row = self._run_case(tmp, textwrap.dedent("""\
                     import sys
@@ -764,7 +762,7 @@ class RunBenchmarkCaseIntegrityTests(unittest.TestCase):
                 self.assertFalse(os.path.isfile(os.path.join(run_dir, "metrics.json")))
                 self.assertEqual(procs.run_state(run_dir)["state"], "crashed")
             finally:
-                layout._ROOT = old_root
+                pass
 
 
 class RegistryLockThreadingTests(_TmpStorageTest):
@@ -773,8 +771,8 @@ class RegistryLockThreadingTests(_TmpStorageTest):
     (a shared depth counter would let the second thread skip the lock)."""
 
     def test_reentrant_in_one_thread(self) -> None:
-        with store.registry_lock():
-            with store.registry_lock():
+        with self.st.registry_lock():
+            with self.st.registry_lock():
                 pass  # nesting must not deadlock
 
     def test_threads_exclude_each_other(self) -> None:
@@ -786,12 +784,12 @@ class RegistryLockThreadingTests(_TmpStorageTest):
         acquired: list[float] = []
 
         def holder() -> None:
-            with store.registry_lock():
+            with self.st.registry_lock():
                 held.set()
                 release.wait(5)
 
         def contender() -> None:
-            with store.registry_lock():
+            with self.st.registry_lock():
                 acquired.append(_time.monotonic())
 
         t1 = threading.Thread(target=holder)

@@ -13,8 +13,8 @@ from datetime import datetime
 from ....shared.paths.protected import GIT_INERT
 from .._lib import history, tree_snapshot
 from .._lib.ratchet import baseline_value, load_best, read_ledger, relative
-from .._lib.store import load_opt_config, opt_git_dir, opt_sessions, workspace_root
 from ....shared.git_project import PUT_UNDER_GIT
+from .._lib.store import Store
 
 _GIT_TIMEOUT_S = 60
 
@@ -23,26 +23,26 @@ class Conflict(Exception):
     """Both sides changed the same lines of a file."""
 
 
-def source(name: str) -> tuple[dict | None, str]:
+def source(st: Store, name: str) -> tuple[dict | None, str]:
     """What *name* kept: its patch (baseline → best accepted tree), the files it touches and
     its gain alone. (None, why) when it has nothing to bring."""
     if history.is_key(name):
         return None, "a frozen session: its trees are no longer kept"
-    cfg = load_opt_config(name) or {}
+    cfg = st.load_opt_config(name) or {}
     if not cfg.get("baseline_id"):
         return None, "no optimisation session"
-    best = load_best(name) or {}
+    best = load_best(st, name) or {}
     base_run = cfg.get("baseline_run_id", "")
     if not base_run:
         return None, "its baseline was never measured"
     if not best.get("tree_snapshot") or best.get("run_id") == base_run:
         return None, "no run accepted beyond its baseline"
-    base_value = baseline_value(cfg, read_ledger(name))
+    base_value = baseline_value(cfg, read_ledger(st, name))
     goal = cfg.get("primary_goal", "min")
     rel = relative(best.get("primary_value"), base_value, goal)
     if rel is None:
         return None, "its best or its baseline has no value"
-    files = own(cfg, tree_snapshot.changed(opt_git_dir(), workspace_root(), cfg["baseline_id"], best["tree_snapshot"]) or [])
+    files = own(st, cfg, tree_snapshot.changed(st.opt_git_dir(), st.workspace_root(), cfg["baseline_id"], best["tree_snapshot"]) or [])
     if not files:
         return None, "its best tree changes no file"
     return {
@@ -51,7 +51,7 @@ def source(name: str) -> tuple[dict | None, str]:
         "suite": cfg.get("benchmark_name", ""), "requirements": cfg.get("requirements") or [],
         "base_value": base_value, "value": best.get("primary_value"), "run_id": best.get("run_id", ""),
         "relative": rel, "baseline_id": cfg["baseline_id"], "tree": best["tree_snapshot"],
-        "files": files, "root": root_of(cfg), "span": span(read_ledger(name)),
+        "files": files, "root": root_of(st, cfg), "span": span(read_ledger(st, name)),
     }, ""
 
 
@@ -74,12 +74,12 @@ def together(a: dict, b: dict) -> bool:
     return a0 <= b1 and b0 <= a1
 
 
-def root_of(cfg: dict) -> str:
+def root_of(st: Store, cfg: dict) -> str:
     """The tree a session's snapshot paths are relative to: recorded at init, else read
     off a tracked path whose end is one of the baseline's files."""
     if cfg.get("root"):
         return cfg["root"]
-    held = tree_snapshot.listing(opt_git_dir(), workspace_root(), cfg.get("baseline_id", "")) or []
+    held = tree_snapshot.listing(st.opt_git_dir(), st.workspace_root(), cfg.get("baseline_id", "")) or []
     for path in cfg.get("optimize_paths") or []:
         for rel in held:
             if path.endswith(os.sep + rel):
@@ -87,19 +87,19 @@ def root_of(cfg: dict) -> str:
     return ""
 
 
-def own(cfg: dict, files: list[str]) -> list[str]:
+def own(st: Store, cfg: dict, files: list[str]) -> list[str]:
     """Of *files* (snapshot paths), those under the session's own optimize_paths: a
     snapshot taken while copies shared the store's index also holds the paths another
     proxy had staged, which are not its work."""
-    root = root_of(cfg)
+    root = root_of(st, cfg)
     if not root:
         return files
     mine = [os.path.relpath(p, root).replace(os.sep, "/") for p in cfg.get("optimize_paths") or []]
     return [f for f in files if any(f == m or f.startswith(m + "/") for m in mine)]
 
 
-def _read(snapshot_id: str, rel: str) -> str | None:
-    return tree_snapshot.read(opt_git_dir(), workspace_root(), snapshot_id, rel)
+def _read(st: Store, snapshot_id: str, rel: str) -> str | None:
+    return tree_snapshot.read(st.opt_git_dir(), st.workspace_root(), snapshot_id, rel)
 
 
 def merge3(ours: str | None, base: str | None, theirs: str | None) -> str | None:
@@ -130,7 +130,7 @@ def merge3(ours: str | None, base: str | None, theirs: str | None) -> str | None
     return r.stdout
 
 
-def pairs(sources: list[dict]) -> list[dict]:
+def pairs(st: Store, sources: list[dict]) -> list[dict]:
     """For each two sources: the files both touch, those whose two patches conflict, and
     whether they ran at the same time in the same tree (``together``)."""
     out = []
@@ -140,7 +140,7 @@ def pairs(sources: list[dict]) -> list[dict]:
             conflicts = []
             for rel in shared:
                 try:
-                    merge3(_read(a["tree"], rel), _read(b["baseline_id"], rel), _read(b["tree"], rel))
+                    merge3(_read(st, a["tree"], rel), _read(st, b["baseline_id"], rel), _read(st, b["tree"], rel))
                 except Conflict:
                     conflicts.append(rel)
             out.append({"a": a["proxy"], "b": b["proxy"], "shared": shared, "conflicts": conflicts,
@@ -148,16 +148,16 @@ def pairs(sources: list[dict]) -> list[dict]:
     return out
 
 
-def gather(names: list[str]) -> tuple[list[dict], list[dict], str]:
+def gather(st: Store, names: list[str]) -> tuple[list[dict], list[dict], str]:
     """The sources *names* name ("*" for every proxy), those set aside and why, and a
     refusal when fewer than two bring anything. Each is measured on its own suite in the
     merge, so neither their metric nor their suite need agree."""
     if names == ["*"]:
         # Every proxy with a session that is not itself a merge.
-        names = [n for n in opt_sessions() if not (load_opt_config(n) or {}).get("merge")]
+        names = [n for n in st.opt_sessions() if not (st.load_opt_config(n) or {}).get("merge")]
     sources, refused = [], []
     for n in dict.fromkeys(names):
-        src, why = source(n)
+        src, why = source(st, n)
         if src:
             sources.append(src)
         else:
@@ -174,95 +174,95 @@ def public(src: dict) -> dict:
             "gain": round(1 - src["relative"], 6)}
 
 
-def forecast(names: list[str]) -> dict:
+def forecast(st: Store, names: list[str]) -> dict:
     """What the map draws for proxies not merged yet: each one's gain alone, the files
     two of them share and the conflicts to resolve between them."""
-    sources, refused, refusal = gather(names)
+    sources, refused, refusal = gather(st, names)
     if not sources:
         return {}
-    return {"sources": [public(s) for s in sources], "refused": refused, "pairs": pairs(sources),
+    return {"sources": [public(s) for s in sources], "refused": refused, "pairs": pairs(st, sources),
             "refusal": refusal}
 
 
 # ── the patch as a commit, where the merge runs ────────────────────────────────
 
-def git(*args: str, index: str = "", stdin: str | None = None) -> subprocess.CompletedProcess:
+def git(st: Store, *args: str, index: str = "", stdin: str | None = None) -> subprocess.CompletedProcess:
     """git in the workspace's own repository (where the merge runs), *index* as its index
     when given, never a shell."""
     env = {**os.environ, **({"GIT_INDEX_FILE": index} if index else {})}
     return subprocess.run(["git", *GIT_INERT, "-c", "user.name=MIMIR merge", "-c", "user.email=merge@mimir.invalid",
                            "-c", "commit.gpgsign=false", *args],
-                          cwd=workspace_root(), env=env, input=stdin, capture_output=True,
+                          cwd=st.workspace_root(), env=env, input=stdin, capture_output=True,
                           text=True, timeout=_GIT_TIMEOUT_S)
 
 
-def current_ref() -> str:
+def current_ref(st: Store) -> str:
     """The branch the workspace is on, else the commit it is detached at."""
-    on = git("symbolic-ref", "--quiet", "--short", "HEAD")
-    return on.stdout.strip() if on.returncode == 0 else git("rev-parse", "HEAD").stdout.strip()
+    on = git(st, "symbolic-ref", "--quiet", "--short", "HEAD")
+    return on.stdout.strip() if on.returncode == 0 else git(st, "rev-parse", "HEAD").stdout.strip()
 
 
-def dirty() -> list[str]:
+def dirty(st: Store) -> list[str]:
     """The tracked files the workspace has changed, staged or not."""
-    r = git("status", "--porcelain", "--untracked-files=no")
+    r = git(st, "status", "--porcelain", "--untracked-files=no")
     if r.returncode != 0:
         return ["(git status failed)"]
     return [line[3:] for line in r.stdout.splitlines() if line.strip()]
 
 
-def tracked(*paths: str) -> list[str]:
+def tracked(st: Store, *paths: str) -> list[str]:
     """The files git tracks under *paths* (none for a path outside the repository)."""
-    r = git("ls-files", "--", *paths)
+    r = git(st, "ls-files", "--", *paths)
     return [p for p in r.stdout.splitlines() if p] if r.returncode == 0 else []
 
 
-def _put(index: str, path: str, text: str | None) -> bool:
+def _put(st: Store, index: str, path: str, text: str | None) -> bool:
     """*path* in *index* holding *text*, or gone from it for None."""
     if text is None:
-        return git("update-index", "--force-remove", "--", path, index=index).returncode == 0
-    blob = git("hash-object", "-w", "--stdin", stdin=text)
+        return git(st, "update-index", "--force-remove", "--", path, index=index).returncode == 0
+    blob = git(st, "hash-object", "-w", "--stdin", stdin=text)
     if blob.returncode != 0:
         return False
-    staged = git("ls-files", "-s", "--", path, index=index).stdout.split()
+    staged = git(st, "ls-files", "-s", "--", path, index=index).stdout.split()
     mode = staged[0] if staged else "100644"
-    return git("update-index", "--add", "--cacheinfo", f"{mode},{blob.stdout.strip()},{path}",
+    return git(st, "update-index", "--add", "--cacheinfo", f"{mode},{blob.stdout.strip()},{path}",
                index=index).returncode == 0
 
 
-def already_in(src: dict) -> bool:
+def already_in(st: Store, src: dict) -> bool:
     """Whether HEAD already holds *src*'s kept files, as its branch does when
     that work was committed on it."""
-    at = git("rev-parse", "--show-prefix").stdout.strip()
+    at = git(st, "rev-parse", "--show-prefix").stdout.strip()
     for rel in src["files"]:
-        here = git("show", f"HEAD:{at}{rel}")
-        if (here.stdout if here.returncode == 0 else None) != _read(src["tree"], rel):
+        here = git(st, "show", f"HEAD:{at}{rel}")
+        if (here.stdout if here.returncode == 0 else None) != _read(st, src["tree"], rel):
             return False
     return bool(src["files"])
 
 
-def kept_commit(src: dict) -> tuple[str, str]:
+def kept_commit(st: Store, src: dict) -> tuple[str, str]:
     """*src*'s kept patch as a commit over HEAD, with no branch: (sha, "") or
     ("", why). Its parent holds *src*'s files as its baseline had them and the commit as
     its best tree has them, so picking it is a three-way merge whose base is the proxy's
     own baseline, whatever the files hold here now."""
-    head = git("rev-parse", "HEAD")
-    prefix = git("rev-parse", "--show-prefix")
+    head = git(st, "rev-parse", "HEAD")
+    prefix = git(st, "rev-parse", "--show-prefix")
     if head.returncode != 0 or prefix.returncode != 0:
         return "", ("this workspace is not a git repository with a commit, and a merge "
                     "picks commits. " + PUT_UNDER_GIT)
     at = prefix.stdout.strip()
     with tempfile.TemporaryDirectory(prefix="mimir-merge-") as tmp:
         index = os.path.join(tmp, "index")
-        if git("read-tree", "HEAD", index=index).returncode != 0:
+        if git(st, "read-tree", "HEAD", index=index).returncode != 0:
             return "", "HEAD cannot be read"
         parent = head.stdout.strip()
         for snapshot, message in ((src["baseline_id"], f"{src['proxy']}: its baseline"),
                                   (src["tree"], f"kept state of {src['proxy']} (run {src['run_id']}, "
                                                 f"{round((1 - src['relative']) * 100, 1)}% better alone)")):
-            if not all(_put(index, at + rel, _read(snapshot, rel)) for rel in src["files"]):
+            if not all(_put(st, index, at + rel, _read(st, snapshot, rel)) for rel in src["files"]):
                 return "", f"{src['proxy']}'s files cannot be written to the index"
-            tree = git("write-tree", index=index)
-            commit = git("commit-tree", tree.stdout.strip(), "-p", parent, "-m", message)
+            tree = git(st, "write-tree", index=index)
+            commit = git(st, "commit-tree", tree.stdout.strip(), "-p", parent, "-m", message)
             if tree.returncode != 0 or commit.returncode != 0:
                 return "", f"{src['proxy']}'s commit cannot be written"
             parent = commit.stdout.strip()

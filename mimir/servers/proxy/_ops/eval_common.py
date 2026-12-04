@@ -3,6 +3,8 @@ hints, the log tail, the background descriptor of a run."""
 
 from __future__ import annotations
 
+from .._lib.store import Store
+
 
 from .._lib.procs import (
     read_log,
@@ -44,11 +46,12 @@ def opt_tail_log(run_dir: str, n: int) -> list[str]:
     return lines[-n:]
 
 
-def eval_background_descriptor(name: str, run_dir: str) -> dict:
-    """The watcher handle for an optimization run: it polls the session, not the run."""
+def eval_background_descriptor(st: Store, name: str, run_dir: str) -> dict:
+    """The watcher handle for an optimization run: it polls the session, not the run, in the
+    store the proxy lives in."""
+    at = st.call_args(name)
     return background_descriptor(
         run_dir, kind="proxy-optimization",
-        status_op={"tool": "proxy_eval_status", "args": {"proxy_name": name}},
-        summary_op={"tool": "proxy_eval_status",
-                    "args": {"op": "results", "proxy_name": name}},
-        cancel_op={"tool": "proxy_eval", "args": {"op": "stop", "proxy_name": name}})
+        status_op={"tool": "proxy_eval_status", "args": at},
+        summary_op={"tool": "proxy_eval_status", "args": {"op": "results", **at}},
+        cancel_op={"tool": "proxy_eval", "args": {"op": "stop", **at}})

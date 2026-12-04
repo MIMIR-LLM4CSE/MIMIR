@@ -2,7 +2,6 @@
 verdicts, best-so-far, ledger monotonicity, ``reset_to_best`` and ``apply_run``.
 """
 
-from mimir.servers.proxy._lib import layout
 import json
 import os
 
@@ -15,7 +14,6 @@ from mimir.tests.support.proxy import (
     procs,
     ratchet,
     server_proxy,
-    store,
 )
 from mimir.shared.atomic import write_json  # noqa: E402
 from mimir.shared.atomic import read_json
@@ -61,7 +59,7 @@ class _RatchetFixture(_TmpStorageTest):
     def _complete_run(self, run_id: str, all_passed: bool, time_s: float,
                       wall_time_s: float | None = None, extra: dict | None = None) -> str:
         """Fabricate a finished run dir and point the active symlink at it."""
-        session_dir = layout.opt_session_runs_dir("tiny")
+        session_dir = self.st.opt_session_runs_dir("tiny")
         run_dir = os.path.join(session_dir, run_id)
         os.makedirs(run_dir, exist_ok=True)
         case_metrics = {"time_s": time_s, **(extra or {})}
@@ -79,11 +77,10 @@ class _RatchetFixture(_TmpStorageTest):
                      f"cases_total=1 all_passed={all_passed} best_case=a "
                      f"best_time_s={time_s}\n")
         self._record_launch_tree("tiny", run_dir)
-        procs.update_opt_active_link("tiny", run_dir)
+        procs.update_opt_active_link(self.st, "tiny", run_dir)
         return run_dir
 
-    @staticmethod
-    def _record_launch_tree(proxy_name: str, run_dir: str) -> None:
+    def _record_launch_tree(self, proxy_name: str, run_dir: str) -> None:
         """What a real run records in prepare_run: the tree as it stood at launch.
 
         Fabricated run dirs used to skip it, and the ratchet now refuses to accept a run
@@ -91,12 +88,11 @@ class _RatchetFixture(_TmpStorageTest):
         restore. Writing it here keeps the fixture faithful to the path runs take.
         """
         from mimir.servers.proxy._lib import tree_snapshot
-        from mimir.servers.proxy._ops import eval_session as _es
-        cfg = _es.load_opt_config(proxy_name) or {}
+        cfg = self.st.load_opt_config(proxy_name) or {}
         paths = list(cfg.get("optimize_paths") or [])
         if not paths:
             return
-        sid = tree_snapshot.snapshot(_es.opt_git_dir(), _es.workspace_root(),
+        sid = tree_snapshot.snapshot(self.st.opt_git_dir(), self.st.workspace_root(),
                                      paths, f"launch: {os.path.basename(run_dir)}")
         write_json(os.path.join(run_dir, "tree_at_launch.json"), {
             "snapshot_id": sid,
@@ -105,7 +101,7 @@ class _RatchetFixture(_TmpStorageTest):
         })
 
     def _results(self) -> dict:
-        return server_proxy.proxy_eval_status(op="results")
+        return server_proxy.proxy_eval_status(proxy_name="tiny", op="results")
 
 
 class RatchetLoopTests(_RatchetFixture):
@@ -167,7 +163,7 @@ class RatchetLoopTests(_RatchetFixture):
         self.assertIn("reset_to_best", res_g["next_step"])
 
         # Ledger: best primary_value is monotone non-increasing (min goal).
-        with open(store.opt_ledger_file("tiny")) as fh:
+        with open(self.st.opt_ledger_file("tiny")) as fh:
             entries = [json.loads(x) for x in fh if x.strip()]
         self.assertEqual(len(entries), 7)
         # best-so-far as recorded per entry never regresses
@@ -193,9 +189,9 @@ class RatchetLoopTests(_RatchetFixture):
                     said = _eval(op="configure", spec=bound, confirm=True)
                     self.assertEqual(said.get("status"), "ok", said)
                 if counts:
-                    reg = store.load_registry()
+                    reg = self.st.load_registry()
                     reg["tiny"].update(peak_gflops_per_s=1000.0, peak_bandwidth_gbytes_per_s=1000.0)
-                    store.save_registry(reg)
+                    self.st.save_registry(reg)
                 extra = {"flops": counts[0], "bytes_moved": counts[1]} if counts else {}
                 self._write_source("A")
                 self._complete_run("20240101T000000Z", all_passed=True, time_s=3.0, extra=extra)
@@ -212,7 +208,7 @@ class RatchetLoopTests(_RatchetFixture):
         self._write_source("A")
         self._complete_run("20240101T000000Z", all_passed=True, time_s=10.0)
         self.assertEqual(self._results()["verdict"], "accept")
-        best_dir = os.path.join(layout.opt_session_runs_dir("tiny"), "20240101T000000Z")
+        best_dir = os.path.join(self.st.opt_session_runs_dir("tiny"), "20240101T000000Z")
         from mimir.servers.proxy._lib import profiling
         os.makedirs(os.path.dirname(profiling.profile_path(best_dir)))
         write_json(profiling.profile_path(best_dir), {"tool": "perf", "files": {"optimized.py": 0.9}})
@@ -261,10 +257,10 @@ class RatchetLoopTests(_RatchetFixture):
         self._complete_run("20240101T000100Z", all_passed=True, time_s=8.0)
         self.assertEqual(self._results()["verdict"], "accept")
         # What it changed, against the best it was measured on.
-        patch = server_proxy.proxy_eval_status(op="patch", run_a="20240101T000100Z")
+        patch = server_proxy.proxy_eval_status(proxy_name="tiny", op="patch", run_a="20240101T000100Z")
         self.assertEqual(patch["against"], "20240101T000000Z")
         self.assertIn("+FAST = True", patch["patch"])
-        same = server_proxy.proxy_eval_status(op="patch", run_a="20240101T000100Z",
+        same = server_proxy.proxy_eval_status(proxy_name="tiny", op="patch", run_a="20240101T000100Z",
                                                run_b="20240101T000100Z")
         self.assertIn("No change", same["note"])
         # An accepted run's edit is its own change, not nothing: back on the tree it was
@@ -285,7 +281,7 @@ class RatchetLoopTests(_RatchetFixture):
         self.assertEqual(first["verdict"], second["verdict"])
         self.assertEqual(first["stall"], second["stall"])
         # Exactly one ledger entry despite two polls.
-        with open(store.opt_ledger_file("tiny")) as fh:
+        with open(self.st.opt_ledger_file("tiny")) as fh:
             self.assertEqual(sum(1 for x in fh if x.strip()), 1)
 
     def test_reset_to_best_errors_without_a_best(self) -> None:
@@ -312,7 +308,7 @@ class RatchetLoopTests(_RatchetFixture):
         res = self._results()
         self.assertEqual(res["verdict"], "accept")
         self.assertNotIn("timing_warning", res)
-        self.assertEqual(ratchet.load_best("tiny")["wall_value"], 5.0)
+        self.assertEqual(ratchet.load_best(self.st, "tiny")["wall_value"], 5.0)
 
         # Self-reported time_s "improves" while the measured wall time blows
         # up: still accepted (the objective is time_s) but flagged for audit.
@@ -325,8 +321,8 @@ class RatchetLoopTests(_RatchetFixture):
         self.assertIn("WARNING", res["recommendation"])
         self.assertEqual(res["wall_value"], 9.0)
         # The audit values persist in the ledger and the best pointer.
-        self.assertEqual(ratchet.load_best("tiny")["wall_value"], 9.0)
-        with open(store.opt_ledger_file("tiny")) as fh:
+        self.assertEqual(ratchet.load_best(self.st, "tiny")["wall_value"], 9.0)
+        with open(self.st.opt_ledger_file("tiny")) as fh:
             entries = [json.loads(x) for x in fh if x.strip()]
         self.assertIn("timing_warning", entries[-1])
         self.assertEqual(entries[-1]["wall_value"], 9.0)
@@ -389,11 +385,11 @@ class RunnerConvergenceRequirementTests(_TmpStorageTest):
         )
         self.assertEqual(res.get("status"), "ok")
 
-        cfg, err_response, run_dir, _notice = eval_runs.prepare_run("conv")
+        cfg, err_response, run_dir = eval_runs.prepare_run(self.st, "conv")
         self.assertIsNone(err_response)
 
         from mimir.servers.proxy import _proxy_runner
-        with mock.patch.object(sys, "argv", ["_proxy_runner", "--run-dir", run_dir]):
+        with mock.patch.object(sys, "argv", ["_proxy_runner", "--run-dir", run_dir, *self.st.argv()]):
             _proxy_runner.main()
 
         with open(os.path.join(run_dir, "metrics.json")) as fh:
@@ -450,17 +446,17 @@ class RunnerSettlesRatchetTests(_TmpStorageTest):
     def _run_runner(self) -> str:
         import sys
         from unittest import mock
-        cfg, err_response, run_dir, _notice = eval_runs.prepare_run("fast")
+        cfg, err_response, run_dir = eval_runs.prepare_run(self.st, "fast")
         self.assertIsNone(err_response)
-        procs.update_opt_active_link("fast", run_dir)
+        procs.update_opt_active_link(self.st, "fast", run_dir)
         from mimir.servers.proxy import _proxy_runner
         with mock.patch.object(sys, "argv",
-                               ["_proxy_runner", "--run-dir", run_dir]):
+                               ["_proxy_runner", "--run-dir", run_dir, *self.st.argv()]):
             _proxy_runner.main()
         return run_dir
 
     def _ledger_lines(self) -> list[dict]:
-        path = os.path.join(layout.opt_session_runs_dir("fast"), "ledger.jsonl")
+        path = os.path.join(self.st.opt_session_runs_dir("fast"), "ledger.jsonl")
         if not os.path.isfile(path):
             return []
         with open(path) as fh:
@@ -474,7 +470,7 @@ class RunnerSettlesRatchetTests(_TmpStorageTest):
         lines = self._ledger_lines()
         self.assertEqual(len(lines), 1)
         self.assertEqual(lines[0]["verdict"], "accept")
-        best = ratchet.load_best("fast")
+        best = ratchet.load_best(self.st, "fast")
         self.assertIsNotNone(best)
         self.assertEqual(best["run_id"], os.path.basename(run_dir))
         self.assertTrue(os.path.isfile(os.path.join(run_dir, "ratchet.json")))
@@ -482,8 +478,7 @@ class RunnerSettlesRatchetTests(_TmpStorageTest):
         with open(os.path.join(run_dir, "machine.json")) as fh:
             machine = json.load(fh)
         self.assertTrue(machine["machine_signature"])
-        from mimir.servers.proxy._ops import eval_session as _es
-        self.assertEqual(_es.load_opt_config("fast")["machine"]["machine_signature"],
+        self.assertEqual(self.st.load_opt_config("fast")["machine"]["machine_signature"],
                          machine["machine_signature"])
         # The accepted state is the TREE as it stood at launch, recorded for the whole
         # optimize_paths set — not a copy of one source file, which could only ever
@@ -614,7 +609,7 @@ class MachinePinningTests(_RatchetFixture):
         self.assertIn("node07", res["recommendation"])
         self.assertIn("rebaseline", res["next_step"])
         # The 4.5x "speedup" is hardware: it must not become the best.
-        self.assertEqual(ratchet.load_best("tiny")["primary_value"], 9.0)
+        self.assertEqual(ratchet.load_best(self.st, "tiny")["primary_value"], 9.0)
         self.assertEqual(res["stall"], 0)
 
         # Same machine as the baseline: compared as usual.
@@ -641,12 +636,11 @@ class MachinePinningTests(_RatchetFixture):
         self._on(base, "login1", "sig-login")
         self._results()
         _eval(op="rebaseline", confirm=True)
-        from mimir.servers.proxy._ops import eval_session as _es
-        self.assertNotIn("machine", _es.load_opt_config("tiny"))
+        self.assertNotIn("machine", self.st.load_opt_config("tiny"))
         node = self._complete_run("20240101T000100Z", all_passed=True, time_s=3.0)
         self._on(node, "node07", "sig-node")
         self._results()
-        self.assertEqual(_es.load_opt_config("tiny")["machine"]["host"], "node07")
+        self.assertEqual(self.st.load_opt_config("tiny")["machine"]["host"], "node07")
 
 
 class ProxySlurmScriptTests(_RatchetFixture):
@@ -680,7 +674,7 @@ class ProxySlurmScriptTests(_RatchetFixture):
         orig = slurm_ops.submit_batch
         slurm_ops.submit_batch = fake_submit
         try:
-            res = server_proxy.proxy_cluster(op="eval", partition="cpu", constraint="icelake",
+            res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="cpu", constraint="icelake",
                                            confirm=True)
         finally:
             slurm_ops.submit_batch = orig

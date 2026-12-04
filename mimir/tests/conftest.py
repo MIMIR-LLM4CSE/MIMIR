@@ -13,4 +13,7 @@ import tempfile
 
 _STATE = tempfile.mkdtemp(prefix="mimir-test-state-")
 os.environ["MIMIR_STATE_DIR"] = _STATE
+# The global state (seals, the node profiles) falls under it only without these.
+os.environ.pop("MIMIR_STATE_HOME", None)
+os.environ.pop("MIMIR_GLOBAL_STATE_DIR", None)
 atexit.register(shutil.rmtree, _STATE, ignore_errors=True)

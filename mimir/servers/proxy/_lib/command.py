@@ -15,6 +15,7 @@ import shlex
 from . import procs
 from ....shared.cluster.schedulers import SLURM, Scheduler
 from ....shared.cluster.script import node_python_lines
+from .store import Store
 
 PARAM_EXT: dict[str, str] = {
     "text":              "txt",
@@ -148,6 +149,7 @@ def batch_header_lines(
 
 
 def build_batch_script(
+    st: Store,
     entry: dict,
     run_dir: str,
     extra_params: str,
@@ -186,7 +188,7 @@ def build_batch_script(
     wall_path = os.path.join(run_dir, "wall_time_ms")
     # The post-run step runs on the node too, so the Python is chosen there, not here
     # (see job_script.node_python_lines).
-    lines += [""] + node_python_lines(explicit=python_exe)
+    lines += ["", *st.script_lines()] + node_python_lines(explicit=python_exe)
     load = f"import sys; sys.path.insert(0, {mimir_parent!r}); from mimir.servers.proxy._lib.measure import main"
     lines += [
         f'if [ -n "$_MIMIR_PY" ] && "$_MIMIR_PY" -c {shlex.quote(load)} >/dev/null 2>&1; then',
@@ -208,7 +210,9 @@ def build_batch_script(
         "import sys, os\n"
         f"sys.path.insert(0, {mimir_parent!r})\n"
         "from mimir.servers.proxy._lib.execute import _post_run_finalize\n"
+        "from mimir.servers.proxy._lib.store import Store\n"
         "_post_run_finalize(\n"
+        f"    Store({st.root!r}, {st.dir!r}),\n"
         f"    run_dir={run_dir!r},\n"
         f"    proxy_name={proxy_name!r},\n"
         f"    compare_to_reference={ref_arg!r},\n"

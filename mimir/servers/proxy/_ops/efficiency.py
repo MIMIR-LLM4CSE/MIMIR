@@ -10,11 +10,11 @@ from __future__ import annotations
 import os
 from datetime import datetime
 
-from .._lib.layout import opt_session_runs_dir
 from .._lib.ratchet import load_best, read_ledger, relative
-from .._lib.store import load_opt_config, run_dir_names
+from .._lib.store import run_dir_names
 from ....shared.atomic import read_json
 from . import err, ok
+from .._lib.store import Store
 
 # A gap between two runs longer than this is the session left alone, not worked on.
 IDLE_GAP_S = 30 * 60
@@ -39,12 +39,12 @@ def _span(run_dir: str) -> tuple[float | None, float | None, float, float]:
     return _when(cfg.get("started_at")), _when(metrics.get("completed_at")), build_s, measure_s
 
 
-def report(proxy_name: str = "") -> dict:
-    cfg = load_opt_config(proxy_name)
+def report(st: Store, proxy_name: str = "") -> dict:
+    cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return err("No optimization session found.")
     name = cfg.get("proxy_name", "")
-    session_dir = opt_session_runs_dir(name)
+    session_dir = st.opt_session_runs_dir(name)
     spans = sorted(((start, end, build, measure)
                     for start, end, build, measure in
                     (_span(os.path.join(session_dir, d)) for d in run_dir_names(session_dir))
@@ -62,10 +62,10 @@ def report(proxy_name: str = "") -> dict:
             else:
                 worked += gap
     verdicts: dict[str, int] = {}
-    for row in read_ledger(name):
+    for row in read_ledger(st, name):
         verdicts[row.get("verdict") or "unsettled"] = verdicts.get(row.get("verdict") or "unsettled", 0) + 1
-    best = load_best(name) or {}
-    rows = {r.get("run_id"): r for r in read_ledger(name)}
+    best = load_best(st, name) or {}
+    rows = {r.get("run_id"): r for r in read_ledger(st, name)}
     base = rows.get(cfg.get("baseline_run_id") or "") or {}
     goal = cfg.get("primary_goal", "min")
     rel = relative(best.get("primary_value"), base.get("primary_value"), goal)

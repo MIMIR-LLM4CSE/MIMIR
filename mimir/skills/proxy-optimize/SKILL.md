@@ -20,6 +20,16 @@ right idea written the wrong way: 32-bit indexing that still recomputes every ad
 slower, while one base pointer with constant offsets is 14 % faster. A rejected run's
 reply says which kind of rejection it is, and the loop below says what each asks for.
 
+## Where a proxy lives
+
+A proxy lives in a directory, its **root**: the tree it measures, with that directory's
+`proxy_bench/` as its store. It is where its code is, not where you are, and it belongs to
+no conversation: any session may run, judge or end an existing proxy. Every proxy tool
+takes `root` (empty: this workspace); a proxy defined on another tree, a copy on
+`$SCRATCH` or another project, gets `root=<that directory>` on **every** call about it,
+and its runs and batch jobs work there. Every op names its proxy (`proxy_name`); the
+`next_step` of a reply is already written out with both.
+
 ## Setup (first time only)
 
 1. Confirm a proxy is registered: `proxy_get(op='proxies')`.
@@ -249,9 +259,8 @@ the node. A baseline measured on the login node describes the login node.
   the work is still possible, never "impossible": `slurm_node_profile` says what a probe
   saw, a directory they see with room for the project (`$WORK`, `$SCRATCH` or the site's
   names; its quota tool says what is left) takes `cluster_workspace(op='copy')`, and the
-  work is done in the copy. Ask the user where the session lives: a new one opened in the
-  copy (add the work to continue to its `MIMIR.md` first), or this one
-  (`cluster_workspace(op='adopt')`). The result goes back as the copy's branch, pushed to
+  work is done in the copy: define the proxy there with `root=<the copy>`, from this
+  session, and run it as usual. The result goes back as the copy's branch, pushed to
   the original for the user to merge.
 - **Inside an allocation**, MIMIR already runs on the node: `proxy_eval(op='run')` is
   the node run.
@@ -396,10 +405,11 @@ hand: a combination nobody measured can run and mean nothing.
   tool timeout, the detached run may still have completed: check `status`, then
   ALWAYS fetch `results` to ratify the outcome before summarizing.
 - Do NOT use `bash_run` to execute the proxy directly — always go through
-  `proxy_eval(op='run')`. This is **enforced**: while a session is active, a call that runs
+  `proxy_eval(op='run')`. This is **enforced**: while its optimization is open, in any
+  conversation, a call that runs
   the proxy source/executable directly is blocked (read-only inspection like reading the file
   is fine). Executing it by hand bypasses reference sealing, the invariants and the ratchet,
-  so a hand-run can never be a valid result. End the session with `proxy_eval(op='end', confirm=True)`
+  so a hand-run can never be a valid result. End the session with `proxy_eval(op='end', proxy_name=..., confirm=True)`
   to lift the guard and run the proxy directly again.
 - Do NOT modify `_proxy_runner.py` — it is a stable orchestrator. Modify only the files
   listed in `optimize_paths`.

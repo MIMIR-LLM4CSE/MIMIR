@@ -7,7 +7,10 @@ storage and the ratchet flow are in docs/SERVERS_DETAILED.md, "proxy".
 
 from __future__ import annotations
 
+import functools
+import inspect
 import json
+import re
 import threading
 from typing import Annotated
 
@@ -30,6 +33,7 @@ from ...shared.capabilities import (
 )
 from ...shared.responses import err, ok
 from ._lib.execute import DEFAULT_MAX_OUTPUT_MB, REF_RUN_TIMEOUT
+from ._lib.store import Store
 from ._lib.procs import validate_slurm_args, validate_slurm_comment, validate_slurm_token
 from ...shared.cluster.script import validate_target
 from ._ops import (
@@ -59,6 +63,65 @@ mcp = FastMCP(
     debug=False,
     log_level="ERROR",
 )
+
+
+ROOT_DOC = ("The directory the proxy lives in: the tree it measures, with its proxy_bench/ "
+            "as its store. Empty: this workspace. Any directory works, from any session: "
+            "a proxy is where it lives, not where the agent is.")
+
+# A call a reply proposes ("proxy_eval(op='run', confirm=True)"), and what it may lack.
+_PROPOSED = re.compile(r"\b(proxy_[a-z_]+)\((?:op='([a-z_]+)')?")
+_SAID = ("next_step", "hint", "recommendation", "note")
+
+
+def _address(text: str, name: str, root: str) -> str:
+    """*text* with every proxy call it proposes addressed: the session's *name* where the
+    op takes it, *root* where the proxy lives outside this workspace."""
+    def fill(m: re.Match) -> str:
+        tool, op = m.group(1), m.group(2) or ""
+        end = text.find(")", m.end())
+        rest = text[m.end(): end if end >= 0 else len(text)]
+        add = []
+        if (name and "proxy_name=" not in rest and op != "reset_to_request"
+                and (tool in ("proxy_eval", "proxy_eval_status") or (tool, op) == ("proxy_cluster", "eval"))):
+            add.append(f"proxy_name={name!r}")
+        if root and "root=" not in rest:
+            add.append(f"root={root!r}")
+        if not add:
+            return m.group(0)
+        said = ", ".join(add)
+        return m.group(0) + (f", {said}" if op else said + (", " if rest.strip() else ""))
+    return _PROPOSED.sub(fill, text)
+
+
+def _addressed(name_arg: str = "proxy_name"):
+    """A tool whose replies propose calls addressed to the proxy it was asked about (the
+    *name_arg* argument): the model follows them as they are."""
+    def wrap(fn):
+        sig = inspect.signature(fn)
+
+        def address(res, args: tuple, kwargs: dict):
+            if not isinstance(res, dict):
+                return res
+            bound = sig.bind_partial(*args, **kwargs).arguments
+            st = Store.at(bound.get("root") or "")
+            root = st.root if st != Store.at() else ""
+            name = bound.get(name_arg) or "" if name_arg else ""
+            if not (name or root):
+                return res
+            return {k: _address(v, name, root) if k in _SAID and isinstance(v, str) else v
+                    for k, v in res.items()}
+
+        if inspect.iscoroutinefunction(fn):
+            @functools.wraps(fn)
+            async def run(*args, **kwargs):
+                return address(await fn(*args, **kwargs), args, kwargs)
+        else:
+            @functools.wraps(fn)
+            def run(*args, **kwargs):
+                return address(fn(*args, **kwargs), args, kwargs)
+        return run
+    return wrap
 
 
 def _unknown_op(op: str, valid_ops: tuple[str, ...]) -> dict:
@@ -93,12 +156,14 @@ _GET_OPS = ("proxies", "proxy", "references", "suites", "suite", "report", "help
 
 
 @mcp.tool(**tool_caps(kind="proxy", label="Proxy info: {op}"))
+@_addressed(None)
 def proxy_get(
     op: Annotated[str, Field(
         description="Which operation to perform. Required — it selects everything else, and the parameters each one needs.",
         json_schema_extra={"enum": list(_GET_OPS)},
     )],
     name: str = "", run_timestamp: str = "",
+    root: Annotated[str, Field(description=ROOT_DOC)] = "",
 ) -> dict:
     """Inspect registered proxies, references, benchmark suites, and reports.
 
@@ -117,18 +182,19 @@ def proxy_get(
         name: Proxy name (op='proxy'), suite name (op='suite'/'report') or tool name (op='help').
         run_timestamp: For 'report': timestamp tag of the suite run to show.
     """
+    st = Store.at(root)
     if op == "proxies":
-        return registry.list_proxies()
+        return registry.list_proxies(st)
     if op == "proxy":
-        return _missing_args(op, name=name) or registry.inspect_proxy(name)
+        return _missing_args(op, name=name) or registry.inspect_proxy(st, name)
     if op == "references":
-        return references.list_references()
+        return references.list_references(st)
     if op == "suites":
-        return suites.list_suites()
+        return suites.list_suites(st)
     if op == "suite":
-        return _missing_args(op, name=name) or suites.inspect_suite(name)
+        return _missing_args(op, name=name) or suites.inspect_suite(st, name)
     if op == "report":
-        return _missing_args(op, name=name) or suites.report(name, run_timestamp)
+        return _missing_args(op, name=name) or suites.report(st, name, run_timestamp)
     if op == "help":
         return _missing_args(op, name=name) or _manual(name)
     return _unknown_op(op, _GET_OPS)
@@ -148,6 +214,7 @@ _RUNS_OPS = ("list", "status", "logs", "diff", "compare", "aggregate")
 
 
 @mcp.tool(**tool_caps(kind="proxy", label="Proxy runs: {op}"))
+@_addressed()
 def proxy_runs(
     op: Annotated[str, Field(
         description="Which operation to perform (default 'list'). It selects everything else, and the parameters each one needs.",
@@ -161,6 +228,7 @@ def proxy_runs(
     tail: int = 100,
     run_ids: list[str] | None = None,
     metrics: list[str] | None = None,
+    root: Annotated[str, Field(description=ROOT_DOC)] = "",
 ) -> dict:
     """Monitor and analyze proxy run history (read-only).
 
@@ -188,19 +256,20 @@ def proxy_runs(
         run_ids: For 'aggregate': list of run IDs or absolute paths.
         metrics: For 'aggregate': extra scalar metric columns.
     """
+    st = Store.at(root)
     if op == "list":
-        return runs.list_runs(proxy_name)
+        return runs.list_runs(st, proxy_name)
     if op == "status":
-        return _missing_args(op, run_id=run_id) or runs.run_status(run_id)
+        return _missing_args(op, run_id=run_id) or runs.run_status(st, run_id)
     if op == "logs":
-        return _missing_args(op, run_id=run_id) or runs.run_logs(run_id, tail)
+        return _missing_args(op, run_id=run_id) or runs.run_logs(st, run_id, tail)
     if op == "diff":
-        return runs.runs_diff(run_a, run_b)
+        return runs.runs_diff(st, run_a, run_b)
     if op == "compare":
         return (_missing_args(op, run_id=run_id, reference_name=reference_name)
-                or runs.compare(run_id, reference_name))
+                or runs.compare(st, run_id, reference_name))
     if op == "aggregate":
-        return _missing_args(op, run_ids=run_ids) or runs.aggregate(run_ids or [], metrics, reference_name)
+        return _missing_args(op, run_ids=run_ids) or runs.aggregate(st, run_ids or [], metrics, reference_name)
     return _unknown_op(op, _RUNS_OPS)
 
 
@@ -226,6 +295,7 @@ _EVAL_STATUS_OPS = ("status", "results", "log", "runs", "diff", "patch", "config
 @mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy eval", caps=[CODE_MAP_MOVES], label="Proxy eval status: {op}",
                       map_moves_when={"arg": "op", "values": ["results"]},
                       run_outcome=_RUN_OUTCOME))
+@_addressed()
 def proxy_eval_status(
     op: Annotated[str, Field(
         description="Which operation to perform (default 'status'). It selects everything else, and the parameters each one needs.",
@@ -235,6 +305,7 @@ def proxy_eval_status(
     tail: int = 50,
     run_a: str = "",
     run_b: str = "",
+    root: Annotated[str, Field(description=ROOT_DOC)] = "",
 ) -> dict:
     """Observe the proxy optimization session (read-only).
 
@@ -272,30 +343,31 @@ def proxy_eval_status(
         tail: For 'log': number of lines from the end (1-500, default 50).
         run_a, run_b: For 'diff': run IDs or absolute paths.
     """
+    st = Store.at(root)
     if op == "status":
-        return eval_observe.status(proxy_name)
+        return eval_observe.status(st, proxy_name)
     if op == "results":
-        return eval_observe.results(proxy_name)
+        return eval_observe.results(st, proxy_name)
     if op == "log":
-        return eval_observe.log(proxy_name, tail)
+        return eval_observe.log(st, proxy_name, tail)
     if op == "runs":
-        return eval_observe.runs_list(proxy_name)
+        return eval_observe.runs_list(st, proxy_name)
     if op == "diff":
-        return eval_observe.runs_diff(run_a, run_b, proxy_name)
+        return eval_observe.runs_diff(st, run_a, run_b, proxy_name)
     if op == "patch":
-        return _missing_args(op, run_a=run_a) or eval_observe.run_patch(run_a, run_b, proxy_name)
+        return _missing_args(op, run_a=run_a) or eval_observe.run_patch(st, run_a, run_b, proxy_name)
     if op == "config":
-        return eval_observe.config_get(proxy_name)
+        return eval_observe.config_get(st, proxy_name)
     if op == "graph":
         # No proxy_name: every session, because a fan-out of sub-agents is one session
         # per axis and the picture is only worth anything whole.
-        return eval_observe.graph(proxy_name)
+        return eval_observe.graph(st, proxy_name)
     if op == "metrics":
-        return eval_observe.metrics_of(proxy_name)
+        return eval_observe.metrics_of(st, proxy_name)
     if op == "efficiency":
-        return efficiency.report(proxy_name)
+        return efficiency.report(st, proxy_name)
     if op == "ceiling":
-        return eval_ceiling.report(proxy_name)
+        return eval_ceiling.report(st, proxy_name)
     return _unknown_op(op, _EVAL_STATUS_OPS)
 
 
@@ -396,11 +468,16 @@ Parameters in detail:
     harness_type: For 'scaffold': 'kernel' or 'subsystem'.
     output_path: For 'scaffold': output directory (defaults to the scaffolds cache).
     axis: For 'fork': what the copy tries, in a few words (it names the fork).
+    root: The directory the proxy lives in: the tree it measures, with its
+        proxy_bench/ as its store. Empty: this workspace. Any directory works, from
+        any session: a proxy is where it lives, not where the agent is, and every
+        call about it gives the same root.
     confirm: Must be True to apply any operation.
 """
 
 @mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, non_batch=True,
                       label="Proxy manage: {op}"))
+@_addressed(None)
 def proxy_manage(
     op: Annotated[str, Field(
         description="Which operation to perform. Required — it selects everything else, and the parameters each one needs.",
@@ -422,6 +499,7 @@ def proxy_manage(
     output_path: str = "",
     axis: str = "",
     confirm: bool = False,
+    root: Annotated[str, Field(description=ROOT_DOC)] = "",
 ) -> dict:
     """Manage proxy registrations and benchmark suite definitions (sensitive).
 
@@ -470,6 +548,7 @@ def proxy_manage(
         axis: For 'fork': what this copy tries, in a few words.
         confirm: Must be True to apply any operation.
     """
+    st = Store.at(root)
     if op not in _MANAGE_OPS:
         return _unknown_op(op, _MANAGE_OPS)
     if not confirm:
@@ -478,7 +557,7 @@ def proxy_manage(
     if op == "register":
         return (_missing_args(op, name=name, executable_path=executable_path,
                               run_cmd_template=run_cmd_template)
-                or registry.register(
+                or registry.register(st,
                     name, executable_path, run_cmd_template,
                     description=description, output_format=output_format or "npz",
                     param_file_template=param_file_template,
@@ -487,7 +566,7 @@ def proxy_manage(
                     metadata=metadata))
     if op == "update":
         return (_missing_args(op, name=name)
-                or registry.update(
+                or registry.update(st,
                     name, executable_path=executable_path,
                     run_cmd_template=run_cmd_template, description=description,
                     output_format=output_format,
@@ -496,21 +575,21 @@ def proxy_manage(
                     param_file_format=param_file_format,
                     metadata=metadata))
     if op == "unregister":
-        return _missing_args(op, name=name) or registry.unregister(name)
+        return _missing_args(op, name=name) or registry.unregister(st, name)
     if op == "clean":
-        return _missing_args(op, name=name) or registry.clean(name)
+        return _missing_args(op, name=name) or registry.clean(st, name)
     if op == "fork":
-        return _missing_args(op, name=name, axis=axis) or fork_ops.fork(name, axis)
+        return _missing_args(op, name=name, axis=axis) or fork_ops.fork(st, name, axis)
     if op == "suite_define":
         return (_missing_args(op, name=name, cases=cases)
-                or suites.define(name, cases or [], description))
+                or suites.define(st, name, cases or [], description))
     if op == "suite_update":
-        return _missing_args(op, name=name) or suites.update(name, cases, description)
+        return _missing_args(op, name=name) or suites.update(st, name, cases, description)
     if op == "suite_delete":
-        return _missing_args(op, name=name) or suites.delete(name)
+        return _missing_args(op, name=name) or suites.delete(st, name)
     # op == "scaffold"
     return (_missing_args(op, proxy_path=proxy_path, component_hint=component_hint)
-            or scaffold_ops.scaffold(proxy_path, component_hint, harness_type, output_path))
+            or scaffold_ops.scaffold(st, proxy_path, component_hint, harness_type, output_path))
 
 
 _EXEC_OPS = ("run", "reference", "suite", "benchmark_create", "cancel")
@@ -527,6 +606,7 @@ _EXEC_JOB_TIMEOUT = 1200
                                    "rows": {"field": "rows", "id": "run_dir",
                                             "failed_when_present": ["error"]}},
                       timeout_secs=_EXEC_JOB_TIMEOUT))
+@_addressed()
 async def proxy_exec(
     op: Annotated[str, Field(
         description="Which operation to perform. Required — it selects everything else, and the parameters each one needs.",
@@ -549,6 +629,7 @@ async def proxy_exec(
     run_id: str = "",
     background: bool = False,
     confirm: bool = False,
+    root: Annotated[str, Field(description=ROOT_DOC)] = "",
 ) -> dict:
     """Execute proxies locally (sensitive).
 
@@ -600,6 +681,7 @@ async def proxy_exec(
             detach immediately. Use it when the job is known to be long.
         confirm: Must be True to execute.
     """
+    st = Store.at(root)
     if op not in _EXEC_OPS:
         return _unknown_op(op, _EXEC_OPS)
     if not confirm:
@@ -607,11 +689,11 @@ async def proxy_exec(
 
     if op == "run":
         return (_missing_args(op, proxy_name=proxy_name)
-                or runs.launch_run(proxy_name, extra_params, param_overrides,
+                or runs.launch_run(st, proxy_name, extra_params, param_overrides,
                                    compare_to_reference))
     if op == "reference":
         return (_missing_args(op, proxy_name=proxy_name, reference_name=reference_name)
-                or await exec_jobs.run_awaited(op, {
+                or await exec_jobs.run_awaited(st, op, {
                     "proxy_name": proxy_name, "reference_name": reference_name,
                     "extra_params": extra_params, "param_overrides": param_overrides,
                     "max_output_mb": max_output_mb,
@@ -619,21 +701,21 @@ async def proxy_exec(
                 }, background=background))
     if op == "suite":
         return (_missing_args(op, suite_name=suite_name)
-                or await exec_jobs.run_awaited(op, {
+                or await exec_jobs.run_awaited(st, op, {
                     "suite_name": suite_name, "extra_metrics": extra_metrics,
                     "timeout_s": timeout_s or suites.SUITE_RUN_TIMEOUT,
                     "per_case_timeout_s": per_case_timeout_s,
                 }, background=background))
     if op == "benchmark_create":
         return (_missing_args(op, proxy_name=proxy_name, benchmark_name=benchmark_name)
-                or await exec_jobs.run_awaited(op, {
+                or await exec_jobs.run_awaited(st, op, {
                     "proxy_name": proxy_name, "benchmark_name": benchmark_name,
                     "param_sweeps": param_sweeps, "reference_params": reference_params,
                     "extra_metrics": extra_metrics, "description": description,
                     "timeout_s": timeout_s or REF_RUN_TIMEOUT,
                 }, background=background))
     # op == "cancel"
-    return _missing_args(op, run_id=run_id) or runs.cancel(run_id)
+    return _missing_args(op, run_id=run_id) or runs.cancel(st, run_id)
 
 
 _EVAL_OPS = ("init", "configure", "run", "profile", "stop", "reset", "reset_to_best",
@@ -752,14 +834,14 @@ Operations (set ``op``; all require confirm=True):
                    baseline has to be re-measured from here — not for making a
                    regression look like progress: every later comparison then
                    runs against this point, and the reply says so.
-  end           -> end the session: clear the active-session pointer (source,
-                   snapshots and ledger are kept). Lifts the direct-execution
-                   guard so the proxy can be run by hand again; re-init to
-                   optimize further. Refuses while a run is still active.
+  end           -> end the session (source, snapshots and ledger are kept).
+                   Lifts the direct-execution guard so the proxy can be run by
+                   hand again, from any session; re-init to optimize further.
+                   Refuses while a run is still active.
 
 Parameters in detail:
-    proxy_name: Registered proxy to optimize. For ops other than 'init',
-        defaults to the most-recently initialized session.
+    proxy_name: Registered proxy to optimize; every op names it (a proxy is anyone's,
+        so there is no implicit one).
     benchmark_name: Name of a defined benchmark suite.
     requirements: List of {metric, operator, threshold} dicts; operator is
         one of lt, gt, lte, gte, eq. Numerical invariants (l2_rel, linf_rel,
@@ -842,6 +924,10 @@ Parameters in detail:
         hardware allows for the primary, and the calculation behind it), "reason"
         (required once measured)}. In configure, "change": [{"metric", ...}]
         patches one entry, "remove": true drops it.
+    root: The directory the proxy lives in: the tree it measures, with its
+        proxy_bench/ as its store. Empty: this workspace. Any directory works, from
+        any session: a proxy is where it lives, not where the agent is, and every
+        call about it gives the same root.
     confirm: Must be True to apply any operation.
 """
 
@@ -855,6 +941,7 @@ _EVAL_RUN_TIMEOUT = 1800
                       reversibility=RECOVERABLE, non_batch=True,
                       label="Proxy eval: {op}", run_outcome=_RUN_OUTCOME,
                       timeout_secs=_EVAL_RUN_TIMEOUT))
+@_addressed()
 async def proxy_eval(
     op: Annotated[str, Field(
         description="Which operation to perform. Required — it selects everything else, and the parameters each one needs.",
@@ -886,6 +973,7 @@ async def proxy_eval(
     run_id: str = "",
     spec: dict | None = None,
     confirm: bool = False,
+    root: Annotated[str, Field(description=ROOT_DOC)] = "",
 ) -> dict:
     """Drive a proxy-optimisation session: a ratchet that keeps a version only when a measured run beats the best on record and breaks no constraint (sensitive).
 
@@ -916,7 +1004,7 @@ async def proxy_eval(
       end              end the session; snapshots and ledger are kept
 
     Args:
-        proxy_name: Registered proxy; for ops other than 'init', defaults to the latest session.
+        proxy_name: Registered proxy; every op names it.
         benchmark_name: A defined benchmark suite.
         requirements: [{metric, operator (lt|gt|lte|gte|eq), threshold}], each a pass/fail constraint.
         proxy_source_path: Absolute path to the HARNESS the runner executes; never edited.
@@ -953,11 +1041,16 @@ async def proxy_eval(
             bound_basis, reason (see the help).
         confirm: Must be True to apply any operation.
     """
+    st = Store.at(root)
     if op not in _EVAL_OPS:
         return _unknown_op(op, _EVAL_OPS)
     if not confirm:
         return err("Not confirmed.", hint="Set confirm=True to proceed.")
-    held = merge.held_against(proxy_name) if op in _EVAL_ON_FILES else None
+    # A request names the proxy it started from; every other op names its own.
+    missing = None if op == "reset_to_request" else _missing_args(op, proxy_name=proxy_name)
+    if missing:
+        return missing
+    held = merge.held_against(st, proxy_name) if op in _EVAL_ON_FILES else None
     if held:
         return held
 
@@ -969,36 +1062,36 @@ async def proxy_eval(
                                 optimize_paths=optimize_paths)
         if missing:
             return missing
-        return eval_session.init(proxy_name, benchmark_name, requirements or [],
+        return eval_session.init(st, proxy_name, benchmark_name, requirements or [],
                                  proxy_source_path, optimize_paths,
                                  python_executable, max_hours,
                                  primary_metric, primary_goal,
                                  0.02 if min_improvement is None else min_improvement,
                                  max_stall, convergence, repeat or 0, spec)
     if op == "configure":
-        return eval_session.configure(proxy_name, requirements, benchmark_name,
+        return eval_session.configure(st, proxy_name, requirements, benchmark_name,
                                       python_executable, max_hours, spec, repeat=repeat,
                                       min_improvement=min_improvement, measure=measure)
     if op == "run":
-        return await eval_runs.run_awaited(proxy_name, background=background,
+        return await eval_runs.run_awaited(st, proxy_name, background=background,
                                            axis=axis, profile=profile, on_login=on_login,
                                            beyond_ceiling=beyond_ceiling)
     if op == "profile":
-        return await eval_profile.profile_now(proxy_name, level=level, focus=focus, tool=tool)
+        return await eval_profile.profile_now(st, proxy_name, level=level, focus=focus, tool=tool)
     if op == "stop":
-        return eval_runs.stop(proxy_name)
+        return eval_runs.stop(st, proxy_name)
     if op == "reset":
-        return eval_session.reset(proxy_name)
+        return eval_session.reset(st, proxy_name)
     if op == "reset_to_best":
-        return eval_session.reset_to_best(proxy_name)
+        return eval_session.reset_to_best(st, proxy_name)
     if op == "apply_run":
-        return _missing_args(op, run_id=run_id) or eval_session.apply_run(run_id, proxy_name)
+        return _missing_args(op, run_id=run_id) or eval_session.apply_run(st, run_id, proxy_name)
     if op == "reset_to_request":
-        return _missing_args(op, request_id=request_id) or eval_session.reset_to_request(request_id)
+        return _missing_args(op, request_id=request_id) or eval_session.reset_to_request(st, request_id)
     if op == "rebaseline":
-        return eval_session.rebaseline(proxy_name)
+        return eval_session.rebaseline(st, proxy_name)
     # op == "end"
-    return eval_session.end(proxy_name)
+    return eval_session.end(st, proxy_name)
 
 
 # ── cluster tool (confirm=True required; consumes allocation hours) ───────────
@@ -1065,8 +1158,7 @@ aggregate it yourself with proxy_get(op='report', ...) once they are done.)
 
 Parameters in detail:
     partition: Slurm partition or LSF queue (required for every op).
-    proxy_name: For 'run' (required) and 'eval' (defaults to the
-        most-recently initialized session).
+    proxy_name: For 'run' and 'eval' (required).
     suite_name: For 'suite': suite to submit.
     extra_params: For 'run': additional CLI flags forwarded to the proxy.
     param_overrides: For 'run': key/value pairs patching the param file
@@ -1124,12 +1216,17 @@ Parameters in detail:
         a hostname. With more than one reachable this is required: the choice
         follows the job's resources and the filesystem holding the run
         directory. slurm_schedulers() lists them.
+    root: The directory the proxy lives in: the tree it measures, with its
+        proxy_bench/ as its store. Empty: this workspace. Any directory works, from
+        any session: a proxy is where it lives, not where the agent is, and every
+        call about it gives the same root.
     confirm: Must be True to submit.
 """
 
 @mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CLUSTER_SUBMIT, BACKGROUNDABLE], reversibility=IRREVERSIBLE, non_batch=True,
                       label="Proxy cluster: {op}",
                       risk_note="Submits Slurm or LSF batch jobs that consume cluster allocation hours."))
+@_addressed()
 def proxy_cluster(
     op: Annotated[str, Field(
         description="Which operation to perform. Required — it selects everything else, and the parameters each one needs.",
@@ -1163,6 +1260,7 @@ def proxy_cluster(
     exclusive: bool | None = None,
     scheduler: str = "",
     confirm: bool = False,
+    root: Annotated[str, Field(description=ROOT_DOC)] = "",
 ) -> dict:
     """Submit proxy work as batch jobs (sensitive, non-blocking, expensive): Slurm's
     sbatch, or bsub when the scheduler is LSF (``partition`` is the queue, ``constraint``
@@ -1185,7 +1283,7 @@ def proxy_cluster(
 
     Args:
         partition: Slurm partition or LSF queue (required for every op).
-        proxy_name: For 'run' (required) and 'eval' (defaults to the latest session).
+        proxy_name: For 'run' and 'eval' (required).
         suite_name: For 'suite': the suite to submit.
         extra_params: For 'run': CLI flags forwarded to the proxy.
         param_overrides: For 'run': values patching the param file and placeholders.
@@ -1218,6 +1316,7 @@ def proxy_cluster(
             (slurm_schedulers() lists them).
         confirm: Must be True to submit.
     """
+    st = Store.at(root)
     if op not in _SLURM_OPS:
         return _unknown_op(op, _SLURM_OPS)
     if not confirm:
@@ -1254,21 +1353,21 @@ def proxy_cluster(
 
     if op == "run":
         return (_missing_args(op, proxy_name=proxy_name)
-                or slurm.submit_run(proxy_name, partition, extra_params,
+                or slurm.submit_run(st, proxy_name, partition, extra_params,
                                     param_overrides, compare_to_reference,
                                     gpus, cpus_per_task, mem, wall_time,
                                     account, job_name, target=target,
                                     comment=comment, scheduler=scheduler))
     if op == "suite":
         return (_missing_args(op, suite_name=suite_name)
-                or slurm.submit_suite(suite_name, partition, gpus, cpus_per_task,
+                or slurm.submit_suite(st, suite_name, partition, gpus, cpus_per_task,
                                       mem, wall_time, account, target=target,
                                       comment=comment, scheduler=scheduler))
     # op == "eval"
-    held = merge.held_against(proxy_name)
+    held = _missing_args(op, proxy_name=proxy_name) or merge.held_against(st, proxy_name)
     if held:
         return held
-    return slurm.submit_eval(partition, proxy_name, background, gpus, cpus_per_task,
+    return slurm.submit_eval(st, partition, proxy_name, background, gpus, cpus_per_task,
                              mem, wall_time, account, job_name or "proxy_opt",
                              target=target, comment=comment,
                              build_partition=build_partition,
@@ -1281,7 +1380,9 @@ def proxy_cluster(
 
 @mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CODE_MAP_MOVES],
                       reversibility=RECOVERABLE, non_batch=True, label="Proxy judge: {run_id}"))
-def proxy_judge(run_id: str, decision: str, reason: str) -> dict:
+@_addressed(None)
+def proxy_judge(run_id: str, decision: str, reason: str,
+                root: Annotated[str, Field(description=ROOT_DOC)] = "") -> dict:
     """Judge an optimisation run the ratchet left to you, or take back the best.
 
     A ``tradeoff`` (better on one objective, worse on another past its tolerance):
@@ -1294,7 +1395,8 @@ def proxy_judge(run_id: str, decision: str, reason: str) -> dict:
         decision: 'accept' or 'reject'.
         reason: What decides it: the numbers weighed, the directive broken.
     """
-    return judge_run(run_id, decision, reason)
+    st = Store.at(root)
+    return judge_run(st, run_id, decision, reason)
 
 
 @mcp.tool(**tool_caps(kind="proxy",
@@ -1303,9 +1405,10 @@ def proxy_judge(run_id: str, decision: str, reason: str) -> dict:
     panel={"section": "Optimisation", "order": 50, "choice_arg": "proxy_name"},
     label="Optimisation status",
 ))
-def proxy_panel_report(proxy_name: str = "") -> dict:
+def proxy_panel_report(proxy_name: str = "",
+                       root: Annotated[str, Field(description=ROOT_DOC)] = "") -> dict:
     """Where an optimisation stands, in a form a panel can show: *proxy_name*'s, else
-    that of this conversation's active proxy.
+    the only one's, else the choice of which.
 
     Read-only and cheap: the panel calls it on every refresh. It reports in this
     server's own words — the client renders the lines it is given and knows nothing
@@ -1314,13 +1417,15 @@ def proxy_panel_report(proxy_name: str = "") -> dict:
     passes the reader's pick back as *proxy_name*.
 
     Args:
-        proxy_name: The proxy to report on; empty for this conversation's active one.
+        proxy_name: The proxy to report on; empty when there is one only.
     """
-    return panel.report(proxy_name)
+    st = Store.at(root)
+    return panel.report(st, proxy_name)
 
 
 @mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[CODE_MAP_MOVES], label="R&D request: {op}",
                       map_moves_when={"arg": "op", "values": ["open", "update"]}))
+@_addressed()
 def proxy_request(
     op: Annotated[str, Field(
         description="Which operation to perform. Required — it selects everything else, and the parameters each one needs.",
@@ -1340,6 +1445,7 @@ def proxy_request(
     conclusion: str = "",
     run_id: str = "",
     proxy_name: str = "",
+    root: Annotated[str, Field(description=ROOT_DOC)] = "",
 ) -> dict:
     """Record and follow an R&D request put from the code map: a numerical method, an
     algorithm, external code to bring in, parallelism, data layout, precision or a
@@ -1374,21 +1480,21 @@ def proxy_request(
         summary: For update: one line on what was found or done so far.
         conclusion: For update: one line on the outcome, once done.
         run_id: For update: a run of the request launched without its axis tag.
-        proxy_name: For open: the proxy whose session it starts from; the active one's
-            when empty.
+        proxy_name: For open: the proxy whose session it starts from.
     """
+    st = Store.at(root)
     if op not in _REQUEST_OPS:
         return _unknown_op(op, _REQUEST_OPS)
     if op == "open":
         return (_missing_args(op, mode=mode, kind=kind, idea=idea)
-                or requests_ops.open_(proxy_name, token, mode, kind, targets, idea, variants,
+                or requests_ops.open_(st, proxy_name, token, mode, kind, targets, idea, variants,
                                       source, constraints))
     if op == "update":
         return (_missing_args(op, request_id=request_id)
-                or requests_ops.update(request_id, status, summary, conclusion, run_id))
+                or requests_ops.update(st, request_id, status, summary, conclusion, run_id))
     if op == "get":
-        return _missing_args(op, request_id=request_id) or requests_ops.get(request_id)
-    return requests_ops.list_()
+        return _missing_args(op, request_id=request_id) or requests_ops.get(st, request_id)
+    return requests_ops.list_(st)
 
 
 
@@ -1435,15 +1541,20 @@ Parameters in detail:
     proxies: For plan and start: the proxies to merge, ["*"] for every proxy with
         an accepted run; for drop: those to take back out.
     proxy_name: For start: the merge proxy's name (`merge-<stamp>` when empty); for
-        the others: the merge session (the active one's when empty).
+        the others: the merge session (required).
     resolution: For resolved: how the conflict was resolved, and why.
     question: For pause: the question the user is to answer.
+    root: The directory the proxy lives in: the tree it measures, with its
+        proxy_bench/ as its store. Empty: this workspace. Any directory works, from
+        any session: a proxy is where it lives, not where the agent is, and every
+        call about it gives the same root.
     confirm: Must be True for every operation but plan and report.
 """
 
 @mcp.tool(**tool_caps(skill="proxy-merge", kind="proxy", caps=[PLAN_BLOCKED, CODE_MAP_MOVES], reversibility=RECOVERABLE,
                       label="Proxy merge: {op}",
                       map_moves_when={"arg": "op", "values": ["start", "next", "resolved", "pause", "drop"]}))
+@_addressed()
 def proxy_merge(
     op: Annotated[str, Field(
         description="Which operation to perform. Required — it selects everything else, and the parameters each one needs.",
@@ -1454,6 +1565,7 @@ def proxy_merge(
     resolution: str = "",
     question: str = "",
     confirm: bool = False,
+    root: Annotated[str, Field(description=ROOT_DOC)] = "",
 ) -> dict:
     """Merge the kept optimisations of several proxies with git, resolve their conflicts,
     and measure the whole. Each proxy brings its patch from its baseline to its best
@@ -1482,28 +1594,29 @@ def proxy_merge(
         proxies: For plan and start: the proxies to merge, ["*"] for every proxy with
             an accepted run; for drop: those to take back out.
         proxy_name: For start: the merge proxy's name (`merge-<stamp>` when empty); for
-            the others: the merge session (the active one's when empty).
+            the others: the merge session (required).
         resolution: For resolved: how the conflict was resolved, and why.
         question: For pause: the question the user is to answer.
         confirm: Must be True for every operation but plan and report.
     """
+    st = Store.at(root)
     if op not in _MERGE_OPS:
         return _unknown_op(op, _MERGE_OPS)
     if op == "plan":
-        return _missing_args(op, proxies=proxies) or merge.plan(list(proxies or []))
+        return _missing_args(op, proxies=proxies) or merge.plan(st, list(proxies or []))
     if op == "report":
-        return merge.report(proxy_name)
+        return merge.report(st, proxy_name)
     if not confirm:
         return err("Not confirmed.", hint="Set confirm=True to proceed.")
     if op == "start":
-        return _missing_args(op, proxies=proxies) or merge.start(list(proxies or []), proxy_name)
+        return _missing_args(op, proxies=proxies) or merge.start(st, list(proxies or []), proxy_name)
     if op == "resolved":
-        return _missing_args(op, resolution=resolution) or merge.resolved(proxy_name, resolution)
+        return _missing_args(op, resolution=resolution) or merge.resolved(st, proxy_name, resolution)
     if op == "pause":
-        return _missing_args(op, question=question) or merge.pause(proxy_name, question)
+        return _missing_args(op, question=question) or merge.pause(st, proxy_name, question)
     if op == "drop":
-        return _missing_args(op, proxies=proxies) or merge.drop(proxy_name, list(proxies or []))
-    return merge.next_(proxy_name)
+        return _missing_args(op, proxies=proxies) or merge.drop(st, proxy_name, list(proxies or []))
+    return merge.next_(st, proxy_name)
 
 
 @mcp.tool(**tool_caps(kind="proxy",
@@ -1512,38 +1625,42 @@ def proxy_merge(
     label="Optimisation steps on the code map",
 ))
 def proxy_code_map_steps(proxy_name: str = "", combined: bool = False,
-                         proxies: list[str] | None = None) -> dict:
+                         proxies: list[str] | None = None,
+                         root: Annotated[str, Field(description=ROOT_DOC)] = "") -> dict:
     """The optimisation session's runs as the code map draws them.
 
     For each settled run after the baseline: its axis, its verdict, its metric beside the
     incumbent it was measured against, the files it changed, and the dependencies those
-    changes add or drop. Also the proxies with a session (`proxies`) and the active one
-    (`active`). No steps when no session is open in this workspace.
+    changes add or drop. Also the proxies with a session (`proxies`). No steps when no
+    session is open in this store.
 
     Args:
-        proxy_name: A proxy with a session, to draw its steps; empty for the active one's,
-            else the one that ran last.
+        proxy_name: A proxy with a session, to draw its steps; empty for the one that ran
+            last.
         combined: Every proxy's steps together, in the order they settled, each value a
             multiple of its own proxy's baseline (lower is better).
         proxies: Two proxies or more to draw together the same way, with what merging
             them promises (`forecast`: each one's gain alone, the files they share, the
             conflicts to resolve, and whether two ran together in one tree).
     """
-    return ok(code_map_tab.answer(proxy_name, combined, proxies))
+    st = Store.at(root)
+    return ok(code_map_tab.answer(st, proxy_name, combined, proxies))
 
 
 @mcp.resource("proxy://{name}", name="optimisation session",
               description="An optimisation session: its spec, baseline, best and latest runs "
                           "(attach with @proxy:<name>).")
 def _session_resource(name: str) -> str:
-    return json.dumps(eval_observe.session_summary(name), ensure_ascii=False, default=str)
+    st = Store.at()
+    return json.dumps(eval_observe.session_summary(st, name), ensure_ascii=False, default=str)
 
 
 @mcp.resource("run://{proxy}/{run_id}", name="optimisation run",
               description="One run of an optimisation session: its verdict, values, draws and "
                           "cases (attach with @run:<proxy>/<run id>).")
 def _run_resource(proxy: str, run_id: str) -> str:
-    return json.dumps(eval_observe.run_summary(proxy, run_id), ensure_ascii=False, default=str)
+    st = Store.at()
+    return json.dumps(eval_observe.run_summary(st, proxy, run_id), ensure_ascii=False, default=str)
 
 
 # Each tool whose description is sent short, and its reference in full (proxy_get(op='help')).
@@ -1555,5 +1672,5 @@ _MANUALS: dict[str, str] = {
 }
 
 if __name__ == "__main__":
-    threading.Thread(target=code_map_tab.warm, name="code-map-warm", daemon=True).start()
+    threading.Thread(target=code_map_tab.warm, args=(Store.at(),), name="code-map-warm", daemon=True).start()
     mcp.run()

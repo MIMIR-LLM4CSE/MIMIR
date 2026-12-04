@@ -8,7 +8,6 @@ import subprocess
 import unittest
 from unittest import mock
 
-from mimir.servers.proxy._lib import layout, store
 from mimir.servers.proxy._ops import merge, merge_sources
 from mimir.servers.proxy._ops.code_map import session, tab
 from mimir.shared.atomic import write_json
@@ -16,7 +15,6 @@ from mimir.shared.paths.moved import moved
 from mimir.tests.support.proxy import (
     _TmpStorageTest,
     _eval,
-    eval_session,
     procs,
     server_proxy,
     tree_snapshot,
@@ -81,7 +79,7 @@ class _MergeFixture(_TmpStorageTest):
         """A finished run of *name* on the tree as it stands, as the runner leaves it:
         *value* is one case's time, or {case: time}."""
         self.n += 1
-        run_dir = os.path.join(layout.opt_session_runs_dir(name), f"20240101T{self.n:06d}Z")
+        run_dir = os.path.join(self.st.opt_session_runs_dir(name), f"20240101T{self.n:06d}Z")
         os.makedirs(run_dir, exist_ok=True)
         times = value if isinstance(value, dict) else {"a": value}
         total = sum(times.values())
@@ -93,12 +91,12 @@ class _MergeFixture(_TmpStorageTest):
         with open(procs.run_log_path(run_dir), "w") as fh:
             fh.write(f"[proxy_runner] summary cases_passed={len(times)} cases_total={len(times)} "
                      f"all_passed={passed} best_case=a best_time_s={min(times.values())}\n")
-        cfg = eval_session.load_opt_config(name)
+        cfg = self.st.load_opt_config(name)
         paths = cfg["optimize_paths"]
-        sid = tree_snapshot.snapshot(eval_session.opt_git_dir(), eval_session.workspace_root(), paths, "launch")
+        sid = tree_snapshot.snapshot(self.st.opt_git_dir(), self.st.workspace_root(), paths, "launch")
         write_json(os.path.join(run_dir, "tree_at_launch.json"),
                    {"snapshot_id": sid, "paths": paths, "is_baseline": sid == cfg.get("baseline_id")})
-        procs.update_opt_active_link(name, run_dir)
+        procs.update_opt_active_link(self.st, name, run_dir)
 
     def _settle(self, name: str, value) -> dict:
         self._complete(name, value)
@@ -109,14 +107,14 @@ class _MergeFixture(_TmpStorageTest):
         with mock.patch.object(merge, "_in_copy", return_value=True):
             res = server_proxy.proxy_merge(op="start", proxies=["*"], proxy_name="merge-t", confirm=True)
         self.assertEqual(res.get("status"), "ok", res)
-        nxt = server_proxy.proxy_merge(op="next", confirm=True)
+        nxt = server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         self.assertIn("merge: baseline", nxt["next_step"])
         self._complete("merge-t", {"pa/a": 10.0, "pc/a": 10.0, "pb/a": 10.0})
-        return server_proxy.proxy_merge(op="next", confirm=True)
+        return server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
 
     def _resolve_keeping_pa(self) -> dict:
         self._write({"a.py": "A = 2\n\n\n\n\nX = 0\n"})
-        return server_proxy.proxy_merge(op="resolved", resolution="pa's rewrite kept: method choice",
+        return server_proxy.proxy_merge(op="resolved", proxy_name="merge-t", resolution="pa's rewrite kept: method choice",
                                         confirm=True)
 
 
@@ -152,7 +150,7 @@ class PlanTests(_MergeFixture):
         staged files too: the patch keeps those under the proxy's optimize_paths."""
         cfg = {"root": "/w", "optimize_paths": ["/w/src/iso_dir.f90", "/w/lib"]}
         files = ["lib/m.f90", "lib2/x.f90", "src/iso_adj.f90", "src/iso_dir.f90"]
-        self.assertEqual(merge_sources.own(cfg, files), ["lib/m.f90", "src/iso_dir.f90"])
+        self.assertEqual(merge_sources.own(self.st, cfg, files), ["lib/m.f90", "src/iso_dir.f90"])
 
     def test_a_frozen_session_is_left_out_and_says_why(self) -> None:
         res = server_proxy.proxy_merge(op="plan", proxies=["pa", "pb", "pa@20261104-101500"])
@@ -177,8 +175,8 @@ class KeptCommitTests(_MergeFixture):
         self.assertEqual(self._settle("pa", 12.0)["verdict"], "reject")
         self._write(ORIGINAL)
         branches = self._git("branch", "--list")
-        src, _ = merge_sources.source("pa")
-        sha, why = merge_sources.kept_commit(src)
+        src, _ = merge_sources.source(self.st, "pa")
+        sha, why = merge_sources.kept_commit(self.st, src)
         self.assertEqual(why, "")
         self.assertEqual(self._git("show", f"{sha}:a.py"), "A = 2\n\n\n\n\nX = 0\n")
         # Its parent is pa's baseline, so a pick is a three-way merge from there.
@@ -194,9 +192,9 @@ class KeptCommitTests(_MergeFixture):
         self._source("pe", {"a.py": "A = 2\n\n\n\n\nX = 1\n"}, 9.5)
         self._write(ORIGINAL)
         for proxy in ("pa", "pe"):
-            src, _ = merge_sources.source(proxy)
-            sha, _ = merge_sources.kept_commit(src)
-            self.assertEqual(merge_sources.git("cherry-pick", sha).returncode, 0, proxy)
+            src, _ = merge_sources.source(self.st, proxy)
+            sha, _ = merge_sources.kept_commit(self.st, src)
+            self.assertEqual(merge_sources.git(self.st, "cherry-pick", sha).returncode, 0, proxy)
         self.assertEqual(self._read("a.py"), "A = 2\n\n\n\n\nX = 1\n")
 
 
@@ -215,7 +213,7 @@ class MergeRunTests(_MergeFixture):
 
     def test_resolved_is_refused_while_a_marker_is_left(self) -> None:
         self._merge()
-        res = server_proxy.proxy_merge(op="resolved", resolution="kept both", confirm=True)
+        res = server_proxy.proxy_merge(op="resolved", proxy_name="merge-t", resolution="kept both", confirm=True)
         self.assertEqual(res["status"], "error")
         self.assertIn("a.py", res["error"])
 
@@ -230,7 +228,7 @@ class MergeRunTests(_MergeFixture):
         self._merge()
         self._resolve_keeping_pa()
         self._complete("merge-t", {"pa/a": 8.0, "pc/a": 10.0, "pb/a": 9.0})
-        rep = server_proxy.proxy_merge(op="next", confirm=True)
+        rep = server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         self.assertEqual(rep["phase"], "done")
         k = {x["proxy"]: x for x in rep["kernels"]}
         self.assertAlmostEqual(k["pa"]["in_merge"], 0.8, places=5)
@@ -247,47 +245,47 @@ class MergeRunTests(_MergeFixture):
     def test_a_baseline_that_measured_nothing_is_measured_again(self) -> None:
         with mock.patch.object(merge, "_in_copy", return_value=True):
             server_proxy.proxy_merge(op="start", proxies=["*"], proxy_name="merge-t", confirm=True)
-        server_proxy.proxy_merge(op="next", confirm=True)
+        server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         self._complete("merge-t", {"pa/a": 10.0, "pc/a": 10.0, "pb/a": 10.0}, passed=False)
-        res = server_proxy.proxy_merge(op="next", confirm=True)
+        res = server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         self.assertEqual(res["status"], "error", res)
         self.assertIn("did not pass", res["error"])
-        self.assertIn("merge: baseline", server_proxy.proxy_merge(op="next", confirm=True)["next_step"])
+        self.assertIn("merge: baseline", server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)["next_step"])
 
     def test_a_merge_measured_on_another_machine_is_measured_again(self) -> None:
         self._merge()
         self._resolve_keeping_pa()
-        cfg = eval_session.load_opt_config("merge-t")
-        eval_session.save_opt_config({**cfg, "machine": {"machine_signature": "here"}})
+        cfg = self.st.load_opt_config("merge-t")
+        self.st.save_opt_config({**cfg, "machine": {"machine_signature": "here"}})
         self._complete("merge-t", {"pa/a": 8.0, "pc/a": 9.0, "pb/a": 9.5})
-        write_json(os.path.join(procs.opt_active_run_dir("merge-t"), "machine.json"),
+        write_json(os.path.join(procs.opt_active_run_dir(self.st, "merge-t"), "machine.json"),
                    {"machine_signature": "there", "host": "node7"})
-        res = server_proxy.proxy_merge(op="next", confirm=True)
+        res = server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         self.assertEqual(res["status"], "error", res)
         self.assertIn("node7", res["error"])
-        self.assertIsNone(merge._load("merge-t")["whole"])
-        self.assertIn("proxy_eval(op='run'", server_proxy.proxy_merge(op="next", confirm=True)["next_step"])
+        self.assertIsNone(merge._load(self.st, "merge-t")["whole"])
+        self.assertIn("proxy_eval(op='run'", server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)["next_step"])
 
     def test_drop_takes_a_source_back_out_and_measures_again(self) -> None:
         self._merge()
         self._resolve_keeping_pa()
         self._complete("merge-t", {"pa/a": 8.0, "pc/a": 10.0, "pb/a": 9.0})
-        server_proxy.proxy_merge(op="next", confirm=True)
-        res = server_proxy.proxy_merge(op="drop", proxies=["pb"], confirm=True)
+        server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
+        res = server_proxy.proxy_merge(op="drop", proxy_name="merge-t", proxies=["pb"], confirm=True)
         self.assertIn("merge: pa + pc", res["next_step"])
         self.assertEqual(self._read("b.py"), "B = 1\n")
         self._complete("merge-t", {"pa/a": 8.0, "pc/a": 10.0, "pb/a": 10.0})
-        rep = server_proxy.proxy_merge(op="next", confirm=True)
+        rep = server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         self.assertEqual(rep["dropped"], ["pb"])
         self.assertNotIn("pb", {x["proxy"] for x in rep["kernels"]})
 
     def test_pause_undoes_the_pending_pick_and_next_carries_on(self) -> None:
         self._merge()
-        res = server_proxy.proxy_merge(op="pause", question="pa's tiling or pc's?", confirm=True)
+        res = server_proxy.proxy_merge(op="pause", proxy_name="merge-t", question="pa's tiling or pc's?", confirm=True)
         self.assertEqual(res["question"]["proxy"], "pc")
         self.assertEqual(self._read("a.py"), "A = 2\n\n\n\n\nX = 0\n")
         self.assertEqual(self._git("status", "--porcelain", "a.py"), "")
-        again = server_proxy.proxy_merge(op="next", confirm=True)
+        again = server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         self.assertEqual(again["conflict"]["proxy"], "pc")
 
     def test_work_already_committed_on_the_branch_is_measured_out_then_merged_back(self) -> None:
@@ -299,28 +297,28 @@ class MergeRunTests(_MergeFixture):
             res = server_proxy.proxy_merge(op="start", proxies=["*"], proxy_name="merge-t", confirm=True)
         self.assertEqual(res["unapplied"], ["pa"])
         self.assertEqual(self._read("a.py"), ORIGINAL["a.py"])
-        server_proxy.proxy_merge(op="next", confirm=True)
+        server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         self._complete("merge-t", {"pa/a": 10.0, "pc/a": 10.0, "pb/a": 10.0})
-        conflict = server_proxy.proxy_merge(op="next", confirm=True)
+        conflict = server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         self.assertEqual(conflict["conflict"]["proxy"], "pc")
         self._resolve_keeping_pa()
         self._complete("merge-t", {"pa/a": 8.0, "pc/a": 10.0, "pb/a": 9.0})
-        rep = server_proxy.proxy_merge(op="next", confirm=True)
+        rep = server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         pa = next(k for k in rep["kernels"] if k["proxy"] == "pa")
         self.assertAlmostEqual(pa["in_merge"], 0.8, places=5)
         self.assertFalse(pa["flagged"])
 
     def test_a_pick_this_copy_already_holds_is_not_a_failure(self) -> None:
-        src, _ = merge_sources.source("pb")
-        sha, _ = merge_sources.kept_commit(src)
-        self.assertEqual(merge_sources.git("cherry-pick", sha).returncode, 0)
-        again = merge_sources.git("cherry-pick", "--keep-redundant-commits", sha)
+        src, _ = merge_sources.source(self.st, "pb")
+        sha, _ = merge_sources.kept_commit(self.st, src)
+        self.assertEqual(merge_sources.git(self.st, "cherry-pick", sha).returncode, 0)
+        again = merge_sources.git(self.st, "cherry-pick", "--keep-redundant-commits", sha)
         self.assertEqual(again.returncode, 0, again.stderr)
 
     def test_next_waits_for_the_run_it_named(self) -> None:
         self._merge()
         res = self._resolve_keeping_pa()
-        again = server_proxy.proxy_merge(op="next", confirm=True)
+        again = server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         self.assertEqual(again["next_step"], res["next_step"])
 
     def test_a_merge_leaves_only_its_branch_and_clean_takes_the_rest(self) -> None:
@@ -328,31 +326,31 @@ class MergeRunTests(_MergeFixture):
         self._merge()
         self._resolve_keeping_pa()
         self._complete("merge-t", {"pa/a": 8.0, "pc/a": 10.0, "pb/a": 9.0})
-        server_proxy.proxy_merge(op="next", confirm=True)
+        server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
         self.assertEqual(self._git("branch", "--list"), branches)
-        reg = store.load_registry()
+        reg = self.st.load_registry()
         self.assertIn("merge-t--pa", reg)
         server_proxy.proxy_manage(op="clean", name="merge-t", confirm=True)
-        reg = store.load_registry()
+        reg = self.st.load_registry()
         self.assertFalse([e for e in reg if e.startswith("merge-t--")])
-        self.assertFalse(os.path.exists(store.suite_path("merge-t")))
+        self.assertFalse(os.path.exists(self.st.suite_path("merge-t")))
 
     def test_the_map_draws_the_merge_and_keeps_it_frozen(self) -> None:
         self._merge()
         self._resolve_keeping_pa()
         self._complete("merge-t", {"pa/a": 8.0, "pc/a": 10.0, "pb/a": 9.0})
-        server_proxy.proxy_merge(op="next", confirm=True)
-        drawn = tab.answer("merge-t")
+        server_proxy.proxy_merge(op="next", proxy_name="merge-t", confirm=True)
+        drawn = tab.answer(self.st, "merge-t")
         self.assertEqual(drawn["merge"]["phase"], "done")
         meta = {m["name"]: m for m in drawn["proxies_meta"]}
         self.assertTrue(meta["merge-t"]["merge"])
         self.assertEqual(meta["merge-t"]["sources"], ["pa", "pc", "pb"])
         self.assertNotIn("merge-t--pa", meta)
-        key = session.freeze("merge-t", "cleaned")
-        self.assertEqual(session.session(key)["merge"]["phase"], "done")
+        key = session.freeze(self.st, "merge-t", "cleaned")
+        self.assertEqual(session.session(self.st, key)["merge"]["phase"], "done")
 
     def test_ticked_proxies_bring_their_forecast(self) -> None:
-        drawn = tab.answer(selected=["pa", "pb"])
+        drawn = tab.answer(self.st, selected=["pa", "pb"])
         self.assertTrue(drawn["combined"])
         self.assertEqual(drawn["selected"], ["pa", "pb"])
         self.assertEqual([s["proxy"] for s in drawn["forecast"]["sources"]], ["pa", "pb"])
@@ -377,32 +375,30 @@ class WorkspaceTests(_MergeFixture):
 
     def _to_conflict(self) -> dict:
         self._start()
-        server_proxy.proxy_merge(op="next", confirm=True)
+        server_proxy.proxy_merge(op="next", proxy_name="merge-w", confirm=True)
         self._complete("merge-w", {"pa/a": 10.0, "pc/a": 10.0, "pb/a": 10.0})
-        return server_proxy.proxy_merge(op="next", confirm=True)
+        return server_proxy.proxy_merge(op="next", proxy_name="merge-w", confirm=True)
 
     def _measured(self) -> dict:
         self._to_conflict()
         self._write({"a.py": "A = 2\n\n\n\n\nX = 0\n"})
-        server_proxy.proxy_merge(op="resolved", resolution="pa's kept", confirm=True)
+        server_proxy.proxy_merge(op="resolved", proxy_name="merge-w", resolution="pa's kept", confirm=True)
         self._complete("merge-w", {"pa/a": 8.0, "pc/a": 10.0, "pb/a": 9.0})
-        return server_proxy.proxy_merge(op="next", confirm=True)
+        return server_proxy.proxy_merge(op="next", proxy_name="merge-w", confirm=True)
 
     def test_start_puts_the_workspace_on_a_branch_of_its_own(self) -> None:
         res = self._start()
         self.assertEqual(res["branch"], "mimir/merge-w")
         self.assertIn(self.home, res["note"])
         self.assertEqual(self._on(), "mimir/merge-w")
-        self.assertEqual(layout.resolve_proxy_name(""), "merge-w")
-        state = merge._load("merge-w")
-        self.assertEqual((state["in_workspace"], state["return_to"], state["was_active"]), (True, self.home, "pc"))
+        state = merge._load(self.st, "merge-w")
+        self.assertEqual((state["in_workspace"], state["return_to"]), (True, self.home))
 
-    def test_once_measured_the_workspace_and_its_session_are_back(self) -> None:
+    def test_once_measured_the_workspace_is_back(self) -> None:
         rep = self._measured()
         self.assertEqual(rep["phase"], "done")
         self.assertEqual(self._on(), self.home)
         self.assertEqual({f: self._read(f) for f in ORIGINAL}, ORIGINAL)
-        self.assertEqual(layout.resolve_proxy_name(""), "pc")
         self.assertEqual(rep["workspace"]["on"], self.home)
         self.assertEqual(self._git("show", "mimir/merge-w:b.py"), "B = 2\n")
         self.assertIn(f"back on {self.home}", rep["next_step"])
@@ -413,12 +409,12 @@ class WorkspaceTests(_MergeFixture):
         self.assertEqual(self._on(), "mimir/merge-w")
         self.assertIn("merge: pa + pc", res["next_step"])
         self._complete("merge-w", {"pa/a": 8.0, "pc/a": 10.0, "pb/a": 10.0})
-        rep = server_proxy.proxy_merge(op="next", confirm=True)
+        rep = server_proxy.proxy_merge(op="next", proxy_name="merge-w", confirm=True)
         self.assertEqual((rep["dropped"], self._on()), (["pb"], self.home))
 
     def test_pause_goes_home_and_next_comes_back_to_the_conflict(self) -> None:
         self._to_conflict()
-        res = server_proxy.proxy_merge(op="pause", question="pa's or pc's?", confirm=True)
+        res = server_proxy.proxy_merge(op="pause", proxy_name="merge-w", question="pa's or pc's?", confirm=True)
         self.assertEqual(self._on(), self.home)
         self.assertEqual(res["workspace"]["on"], self.home)
         self.assertEqual(self._read("a.py"), ORIGINAL["a.py"])
@@ -440,7 +436,7 @@ class WorkspaceTests(_MergeFixture):
         self.assertIn("under way", res["error"])
 
     def test_start_is_refused_when_git_tracks_the_store(self) -> None:
-        self._git("add", "-f", layout.registry_path())
+        self._git("add", "-f", self.st.registry_path())
         self._git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "store")
         res = server_proxy.proxy_merge(op="start", proxies=["*"], confirm=True)
         self.assertEqual(res["status"], "error")
@@ -458,7 +454,7 @@ class WorkspaceTests(_MergeFixture):
         self.assertEqual(res["status"], "error")
         self.assertEqual(self._on(), self.home)
         self.assertEqual(self._git("branch", "--list", "mimir/merge-w"), "")
-        self.assertNotIn("merge-w", store.load_registry())
+        self.assertNotIn("merge-w", self.st.load_registry())
 
     def test_other_sessions_are_kept_off_the_files_while_a_merge_holds_them(self) -> None:
         self._start()
@@ -468,14 +464,14 @@ class WorkspaceTests(_MergeFixture):
             self.assertIn("mimir/merge-w", res["error"])
         slurm = server_proxy.proxy_cluster(op="eval", partition="cpu", proxy_name="pa", confirm=True)
         self.assertIn("mimir/merge-w", slurm.get("error", ""))
-        self.assertIsNone(merge.held_against("merge-w"))
-        server_proxy.proxy_merge(op="pause", question="later", confirm=True)
-        self.assertIsNone(merge.held_against("pa"))
+        self.assertIsNone(merge.held_against(self.st, "merge-w"))
+        server_proxy.proxy_merge(op="pause", proxy_name="merge-w", question="later", confirm=True)
+        self.assertIsNone(merge.held_against(self.st, "pa"))
 
     def test_the_map_draws_a_source_the_same_on_either_branch(self) -> None:
-        before = session._build("pa")
+        before = session._build(self.st, "pa")
         self._start()
-        self.assertEqual(session._build("pa"), before)
+        self.assertEqual(session._build(self.st, "pa"), before)
 
 
 class TogetherTests(unittest.TestCase):

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from .._lib import layout
 import os
 import shutil
 from datetime import datetime, timezone
@@ -11,10 +10,9 @@ from . import check_name, with_next, err, ok
 from .._lib import build
 from .._lib.command import PARAM_EXT
 from .._lib.procs import run_state
-from .._lib import store
-from .._lib.store import load_registry_or_err, save_registry, registry_lock, proxy_runs_dir
 from ....shared.atomic import read_json
 from .code_map import session as code_map_session
+from .._lib.store import Store
 
 # Registration fields carried by the ``metadata`` dict parameter. Descriptive,
 # except the build triple: ``build_cmd`` is executed by the server before every
@@ -189,8 +187,8 @@ def _proxy_readme(entry: dict) -> str:
 
 # ── read-only ─────────────────────────────────────────────────────────────────
 
-def list_proxies() -> dict:
-    reg, _reg_err = load_registry_or_err()
+def list_proxies(st: Store) -> dict:
+    reg, _reg_err = st.load_registry_or_err()
     if _reg_err:
         return err(_reg_err)
     hint = (f"proxy_get(op='proxy', name='{next(iter(reg))}') to inspect one."
@@ -198,9 +196,9 @@ def list_proxies() -> dict:
     return ok(with_next({"proxies": list(reg.values()), "count": len(reg)}, hint))
 
 
-def inspect_proxy(name: str) -> dict:
+def inspect_proxy(st: Store, name: str) -> dict:
     """Full registration details + readme + last-5-runs summary."""
-    reg, _reg_err = load_registry_or_err()
+    reg, _reg_err = st.load_registry_or_err()
     if _reg_err:
         return err(_reg_err)
     if name not in reg:
@@ -217,7 +215,7 @@ def inspect_proxy(name: str) -> dict:
     readme_text = _proxy_readme(reg[name])
 
     recent_runs: list[dict] = []
-    srd = proxy_runs_dir(name)
+    srd = st.proxy_runs_dir(name)
     if os.path.isdir(srd):
         tags = sorted(
             [d for d in os.listdir(srd) if d != "active" and os.path.isdir(os.path.join(srd, d))],
@@ -243,6 +241,7 @@ def inspect_proxy(name: str) -> dict:
 # ── mutations (confirm already checked by the dispatch tool) ──────────────────
 
 def register(
+    st: Store,
     name: str,
     executable_path: str,
     run_cmd_template: str,
@@ -281,8 +280,8 @@ def register(
     # creates <workspace>/proxy_bench/. Reads (proxy_get) and the other mutations take
     # the lock without create, so none of them leaves a directory behind on a project
     # that has no proxy registered.
-    with registry_lock(create=True):
-        reg, _reg_err = load_registry_or_err()
+    with st.registry_lock(create=True):
+        reg, _reg_err = st.load_registry_or_err()
         if _reg_err:
             return err(_reg_err)
         entry = {
@@ -299,7 +298,7 @@ def register(
             "registered_at":       datetime.now(timezone.utc).isoformat(),
         }
         reg[name] = entry
-        save_registry(reg)
+        st.save_registry(reg)
     payload: dict = {"registered": entry}
     if not os.path.isfile(abs_exe):
         payload["executable_not_yet_built"] = abs_exe
@@ -314,6 +313,7 @@ def register(
 
 
 def update(
+    st: Store,
     name: str,
     executable_path: str = "",
     run_cmd_template: str = "",
@@ -327,8 +327,8 @@ def update(
     meta_err = _check_metadata(metadata)
     if meta_err:
         return err(meta_err)
-    with registry_lock():
-        reg, _reg_err = load_registry_or_err()
+    with st.registry_lock():
+        reg, _reg_err = st.load_registry_or_err()
         if _reg_err:
             return err(_reg_err)
         if name not in reg:
@@ -363,20 +363,20 @@ def update(
             entry[key] = value
         entry["updated_at"] = datetime.now(timezone.utc).isoformat()
         reg[name] = entry
-        save_registry(reg)
+        st.save_registry(reg)
     return ok(with_next({"updated": entry},
                          f"proxy_get(op='proxy', name='{name}') to review the entry."))
 
 
-def unregister(name: str) -> dict:
-    with registry_lock():
-        reg, _reg_err = load_registry_or_err()
+def unregister(st: Store, name: str) -> dict:
+    with st.registry_lock():
+        reg, _reg_err = st.load_registry_or_err()
         if _reg_err:
             return err(_reg_err)
         if name not in reg:
             return err(f"Proxy '{name}' not found in registry.")
         removed = reg.pop(name)
-        save_registry(reg)
+        st.save_registry(reg)
     return ok(with_next(
         {"unregistered": removed,
          "note": "Run history, optimisation state and snapshots for this proxy are "
@@ -385,22 +385,21 @@ def unregister(name: str) -> dict:
         "proxy_get(op='proxies') to see what remains registered."))
 
 
-def _other_proxies_with_state(name: str) -> list[str]:
+def _other_proxies_with_state(st: Store, name: str) -> list[str]:
     """Other proxies that still have runs or a session on disk (after this one's removal)."""
     found: set[str] = set()
-    pointers = os.path.basename(layout.active_sessions_dir())
-    for directory in (store.runs_dir(), layout.opt_runs_dir()):
+    for directory in (st.runs_dir(), st.opt_runs_dir()):
         try:
             entries = os.listdir(directory)
         except OSError:
             continue
         for entry in entries:
-            if entry not in (name, pointers) and os.path.isdir(os.path.join(directory, entry)):
+            if entry != name and os.path.isdir(os.path.join(directory, entry)):
                 found.add(entry)
     return sorted(found)
 
 
-def clean(name: str) -> dict:
+def clean(st: Store, name: str) -> dict:
     """Delete a proxy's runs, optimization state and snapshots; return what survived.
 
     References and suites are shared, so they stay, and the reply names them.
@@ -410,16 +409,16 @@ def clean(name: str) -> dict:
     kept_suites: list[str] = []
     kept_snapshots = ""
     # A merge's suite and its per-source entries are its own: they go with it.
-    merge_state = read_json(layout.merge_file(name), {}) or {}
+    merge_state = read_json(st.merge_file(name), {}) or {}
     # The optimisation graph outlives the state it was drawn from: frozen first, or nothing goes.
     try:
-        frozen = code_map_session.freeze(name, "cleaned")
+        frozen = code_map_session.freeze(st, name, "cleaned")
     except Exception as exc:
         return err(f"Could not keep {name}'s optimisation graph, so nothing was removed: {exc}",
-                   hint=f"Check that {layout.history_dir()} is writable, then clean again.")
+                   hint=f"Check that {st.history_dir()} is writable, then clean again.")
     for path, label in (
-        (os.path.join(store.runs_dir(), name), "runs"),
-        (os.path.join(layout.opt_runs_dir(), name), "optimisation state"),
+        (os.path.join(st.runs_dir(), name), "runs"),
+        (os.path.join(st.opt_runs_dir(), name), "optimisation state"),
     ):
         if os.path.isdir(path):
             try:
@@ -429,9 +428,9 @@ def clean(name: str) -> dict:
                 return err(f"Could not remove {label}: {exc}")
 
     # The snapshot repository is shared by every proxy, so it is never removed for one.
-    snapshot_paths = [os.path.join(layout.cache_dir(), "opt.git"),
-                      os.path.join(layout.cache_dir(), "tree_snapshots")]
-    others = _other_proxies_with_state(name)
+    snapshot_paths = [os.path.join(st.cache_dir(), "opt.git"),
+                      os.path.join(st.cache_dir(), "tree_snapshots")]
+    others = _other_proxies_with_state(st, name)
     if others:
         if any(os.path.isdir(p) for p in snapshot_paths):
             kept_snapshots = ", ".join(others)
@@ -445,46 +444,43 @@ def clean(name: str) -> dict:
                 except OSError:
                     pass
 
-    if layout.resolve_proxy_name("") == name:
-        store.clear_active_session()
-        removed.append("active-session pointer")
 
     owned = [e for e in merge_state.get("entries") or [] if e]
     if owned:
-        with store.registry_lock(create=True):
-            reg = store.load_registry() or {}
+        with st.registry_lock(create=True):
+            reg = st.load_registry() or {}
             for e in owned:
                 reg.pop(e, None)
-            store.save_registry(reg)
+            st.save_registry(reg)
         removed.append("its per-source entries " + ", ".join(owned))
     if merge_state.get("suite"):
         try:
-            os.remove(store.suite_path(merge_state["suite"]))
+            os.remove(st.suite_path(merge_state["suite"]))
             removed.append(f"its suite {merge_state['suite']}")
         except OSError:
             pass
 
-    for d, sink in ((store.refs_dir(), kept_refs), (store.suites_dir(), kept_suites)):
+    for d, sink in ((st.refs_dir(), kept_refs), (st.suites_dir(), kept_suites)):
         try:
             sink.extend(sorted(os.listdir(d)))
         except OSError:
             pass
 
     still_registered = False
-    reg, _e = store.load_registry_or_err()
+    reg, _e = st.load_registry_or_err()
     if not _e:
         still_registered = name in (reg or {})
 
     kept: list[str] = []
     if frozen:
         kept.append(f"its optimisation graph, as the code map draws it ({frozen}) — "
-                    f"{layout.history_dir()}, still shown on the map")
+                    f"{st.history_dir()}, still shown on the map")
     if still_registered:
         kept.append(f"the registry entry — proxy_manage(op='unregister', name='{name}', "
                     "confirm=True)")
     if kept_refs:
         kept.append("sealed references " + ", ".join(kept_refs)
-                    + " — shared with suites; remove by hand from " + store.refs_dir())
+                    + " — shared with suites; remove by hand from " + st.refs_dir())
     if kept_suites:
         kept.append("benchmark suites " + ", ".join(kept_suites)
                     + " — proxy_manage(op='suite_delete', name=..., confirm=True)")
@@ -492,8 +488,9 @@ def clean(name: str) -> dict:
         kept.append(f"tree snapshots — one store shared with {kept_snapshots}, whose "
                     f"reset_to_best still needs it; removing it here would break their "
                     f"rollback. It goes when the last proxy with state is cleaned, or by "
-                    f"hand from {layout.cache_dir()}")
+                    f"hand from {st.cache_dir()}")
 
+    st.publish_seal(name)
     return ok(with_next({
         "cleaned":  name,
         "removed":  removed or ["nothing — no state was found"],

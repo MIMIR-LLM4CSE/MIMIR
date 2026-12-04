@@ -22,32 +22,33 @@ from .._lib.procs import (
 )
 from .._lib.report import diff_run_pair, row_with_extra
 from .._lib.store import (
-    refs_dir, runs_dir, entry_or_err, load_registry_or_err, proxy_runs_dir, run_dir_names,
+    run_dir_names,
 )
 from ....shared.atomic import read_json
+from .._lib.store import Store
 
 
-def _resolve_run_dir(run_id: str) -> str:
-    return run_id if os.path.isabs(run_id) else os.path.join(runs_dir(), run_id)
+def _resolve_run_dir(st: Store, run_id: str) -> str:
+    return run_id if os.path.isabs(run_id) else os.path.join(st.runs_dir(), run_id)
 
 
 # ── read-only ─────────────────────────────────────────────────────────────────
 
-def list_runs(proxy_name: str = "") -> dict:
-    if not os.path.isdir(runs_dir()):
+def list_runs(st: Store, proxy_name: str = "") -> dict:
+    if not os.path.isdir(st.runs_dir()):
         return ok(with_next({"runs": [], "count": 0},
                              "proxy_exec(op='run', ...) to produce a first run."))
 
     proxy_dirs: list[str] = []
     if proxy_name:
-        sd = proxy_runs_dir(proxy_name)
+        sd = st.proxy_runs_dir(proxy_name)
         if os.path.isdir(sd):
             proxy_dirs = [sd]
     else:
         proxy_dirs = [
-            os.path.join(runs_dir(), d)
-            for d in os.listdir(runs_dir())
-            if os.path.isdir(os.path.join(runs_dir(), d))
+            os.path.join(st.runs_dir(), d)
+            for d in os.listdir(st.runs_dir())
+            if os.path.isdir(os.path.join(st.runs_dir(), d))
         ]
 
     runs: list[dict] = []
@@ -76,9 +77,9 @@ def list_runs(proxy_name: str = "") -> dict:
         "proxy_runs(op='logs', run_id=...) to read one, or op='diff' to compare two."))
 
 
-def run_status(run_id: str) -> dict:
+def run_status(st: Store, run_id: str) -> dict:
     """One run's state (pending, running, done, crashed, unknown) and progress: what a watcher polls."""
-    run_dir = _resolve_run_dir(run_id)
+    run_dir = _resolve_run_dir(st, run_id)
     if not os.path.isdir(run_dir):
         return err(f"Run directory not found: {run_dir}")
     if exec_jobs.is_job_dir(run_dir):
@@ -96,8 +97,8 @@ def run_status(run_id: str) -> dict:
         "to score it against a reference."))
 
 
-def run_logs(run_id: str, tail: int = 100) -> dict:
-    run_dir = _resolve_run_dir(run_id)
+def run_logs(st: Store, run_id: str, tail: int = 100) -> dict:
+    run_dir = _resolve_run_dir(st, run_id)
     if not os.path.isdir(run_dir):
         return err(f"Run directory not found: {run_dir}")
     lp = run_log_path(run_dir)
@@ -122,18 +123,18 @@ def run_logs(run_id: str, tail: int = 100) -> dict:
         "to score it against a reference."))
 
 
-def runs_diff(run_a: str = "", run_b: str = "") -> dict:
-    if not os.path.isdir(runs_dir()):
+def runs_diff(st: Store, run_a: str = "", run_b: str = "") -> dict:
+    if not os.path.isdir(st.runs_dir()):
         return err("No runs found.", hint="Launch one with proxy_exec(op='run', ...) first.")
 
     all_runs = [
-        os.path.join(runs_dir(), sname, tag)
-        for sname in sorted(os.listdir(runs_dir()))
-        for tag in run_dir_names(os.path.join(runs_dir(), sname))
+        os.path.join(st.runs_dir(), sname, tag)
+        for sname in sorted(os.listdir(st.runs_dir()))
+        for tag in run_dir_names(os.path.join(st.runs_dir(), sname))
     ]
 
     def _resolve(run_id: str, default_idx: int) -> str:
-        return all_runs[default_idx] if not run_id else _resolve_run_dir(run_id)
+        return all_runs[default_idx] if not run_id else _resolve_run_dir(st, run_id)
 
     payload, error = diff_run_pair(all_runs, run_a, run_b, _resolve)
     if error:
@@ -142,8 +143,8 @@ def runs_diff(run_a: str = "", run_b: str = "") -> dict:
                          "proxy_runs(op='aggregate', ...) for a table across all runs."))
 
 
-def compare(run_id: str, reference_name: str) -> dict:
-    run_dir = _resolve_run_dir(run_id)
+def compare(st: Store, run_id: str, reference_name: str) -> dict:
+    run_dir = _resolve_run_dir(st, run_id)
     if not os.path.isdir(run_dir):
         return err(f"Run directory not found: {run_dir}")
 
@@ -151,13 +152,14 @@ def compare(run_id: str, reference_name: str) -> dict:
     output_format = cfg.get("output_format", "npz")
 
     ext = output_ext(output_format)
-    result = compare_with_reference(os.path.join(run_dir, f"output.{ext}"), reference_name, output_format)
+    result = compare_with_reference(st, os.path.join(run_dir, f"output.{ext}"), reference_name, output_format)
     return ok(with_next(
         {"run_dir": run_dir, "reference": reference_name, "comparison": result},
         "proxy_runs(op='aggregate', ...) to compare this against the other runs."))
 
 
 def aggregate(
+    st: Store,
     run_ids: list[str],
     metrics: list[str] | None = None,
     reference_name: str = "",
@@ -166,7 +168,7 @@ def aggregate(
     if metrics is None:
         metrics = []
 
-    reg, _reg_err = load_registry_or_err()
+    reg, _reg_err = st.load_registry_or_err()
     if _reg_err:
         return err(_reg_err)
 
@@ -174,7 +176,7 @@ def aggregate(
     errors: list[dict] = []
 
     for run_id in run_ids:
-        run_dir = _resolve_run_dir(run_id)
+        run_dir = _resolve_run_dir(st, run_id)
         if not os.path.isdir(run_dir):
             errors.append({"run_id": run_id, "error": "directory not found"})
             continue
@@ -194,7 +196,7 @@ def aggregate(
             output_fmt = cfg.get("output_format", entry.get("output_format", "npz"))
             ext = output_ext(output_fmt)
             run_out = os.path.join(run_dir, f"output.{ext}")
-            comparison = compare_with_reference(run_out, reference_name, output_fmt)
+            comparison = compare_with_reference(st, run_out, reference_name, output_fmt)
 
         row: dict = {
             "run_id":      run_id,
@@ -214,23 +216,24 @@ def aggregate(
 # ── mutations (confirm already checked by the dispatch tool) ──────────────────
 
 def launch_run(
+    st: Store,
     proxy_name: str,
     extra_params: str = "",
     param_overrides: dict | None = None,
     compare_to_reference: str = "",
 ) -> dict:
     """Launch a single proxy run in the background (non-blocking)."""
-    entry, error = entry_or_err(proxy_name)
+    entry, error = st.entry_or_err(proxy_name)
     if error:
         return error
 
     if compare_to_reference and compare_to_reference not in (
-        os.listdir(refs_dir()) if os.path.isdir(refs_dir()) else []
+        os.listdir(st.refs_dir()) if os.path.isdir(st.refs_dir()) else []
     ):
         return err(f"Reference '{compare_to_reference}' not found.",
                    hint="Call proxy_get(op='references') to see available references.")
 
-    run_dir = new_run_dir(proxy_runs_dir(proxy_name))
+    run_dir = new_run_dir(st.proxy_runs_dir(proxy_name))
     write_run_config(run_dir, {
         "proxy_name":           proxy_name,
         "extra_params":         extra_params,
@@ -265,7 +268,9 @@ def launch_run(
         f"    _wall = round(time.time() - _t0, 3)\n"
         f"    sys.path.insert(0, {PACKAGE_PARENT!r})\n"
         f"    from mimir.servers.proxy._lib.execute import _post_run_finalize\n"
+        f"    from mimir.servers.proxy._lib.store import Store\n"
         f"    _post_run_finalize(\n"
+        f"        Store({st.root!r}, {st.dir!r}),\n"
         f"        run_dir={run_dir!r},\n"
         f"        proxy_name={proxy_name!r},\n"
         f"        compare_to_reference={compare_to_reference!r},\n"
@@ -278,7 +283,7 @@ def launch_run(
     )
 
     pid = launch_detached([sys.executable, "-c", wrapper], run_dir)
-    update_active_link(proxy_name, run_dir)
+    update_active_link(st, proxy_name, run_dir)
     return ok(with_next({
         "run_dir":              run_dir,
         "pid":                  pid,
@@ -287,8 +292,8 @@ def launch_run(
     }, "proxy_runs() to monitor completion."))
 
 
-def cancel(run_id: str) -> dict:
-    run_dir = _resolve_run_dir(run_id)
+def cancel(st: Store, run_id: str) -> dict:
+    run_dir = _resolve_run_dir(st, run_id)
     if not os.path.isdir(run_dir):
         return err(f"Run directory not found: {run_dir}")
     result = cancel_run(run_dir)

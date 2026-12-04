@@ -18,8 +18,7 @@ from .._lib.report import diff_run_pair, parse_runner_log
 from ._eval_ratchet import ratchet_state
 from ....shared import build_progress
 from .._lib import build, build_files, profiling, requests
-from .._lib.store import load_registry, load_opt_config, run_dir_names
-from .._lib.layout import opt_session_runs_dir, resolve_proxy_name
+from .._lib.store import run_dir_names
 from ....shared.atomic import read_json
 from ....shared.cluster import work_copy
 from .eval_common import (
@@ -31,6 +30,7 @@ from .eval_common import (
     eval_background_descriptor,
     opt_tail_log,
 )
+from .._lib.store import Store
 
 
 # The edge of the attempt graph is `best_run_id` (the incumbent a run was measured
@@ -57,19 +57,19 @@ def _graph_rows(ledger: list[dict]) -> tuple[list[dict], int]:
     return shown, len(ledger) - len(shown)
 
 
-def graph(proxy_name: str = "") -> dict:
+def graph(st: Store, proxy_name: str = "") -> dict:
     """Every axis tried in every proxy's session, with the incumbent each was measured against.
 
     Structure, never causality: attempts on one incumbent are only candidates to combine.
     """
-    names = [proxy_name] if proxy_name else sorted(load_registry().keys())
+    names = [proxy_name] if proxy_name else sorted(st.load_registry().keys())
     axes, nodes, edges = [], [], []
     for name in names:
-        cfg = load_opt_config(name) or {}
-        ledger = read_ledger(name)
+        cfg = st.load_opt_config(name) or {}
+        ledger = read_ledger(st, name)
         if not cfg and not ledger:
             continue
-        best = load_best(name) or {}
+        best = load_best(st, name) or {}
         accepted = sum(1 for row in ledger if row.get("verdict") == "accept")
         axes.append({
             "proxy":           name,
@@ -136,10 +136,10 @@ def graph(proxy_name: str = "") -> dict:
 _AXES_SHOWN = 8
 
 
-def axes_tried(proxy_name: str = "") -> dict:
+def axes_tried(st: Store, proxy_name: str = "") -> dict:
     """A compact account of this session's attempts, attached to results; {} on any failure."""
     try:
-        rows = read_ledger(resolve_proxy_name(proxy_name) or "")
+        rows = read_ledger(st, proxy_name)
     except Exception:
         return {}
     if not rows:
@@ -197,23 +197,19 @@ def axes_tried(proxy_name: str = "") -> dict:
     return out
 
 
-def status(proxy_name: str = "") -> dict:
-    resolved = resolve_proxy_name(proxy_name)
-    if not resolved:
+def status(st: Store, proxy_name: str = "") -> dict:
+    if not proxy_name:
         return ok(with_next(
-            {"state": "no_session", "note": "No proxy name or active session."},
+            {"state": "no_session", "note": "Name the proxy: proxy_name=<it>."},
             "proxy_eval(op='init', ...)"))
-    run_dir = opt_active_run_dir(resolved)
-    if not run_dir and proxy_name:
-        # Asked about a named proxy, which is how a watcher asks: the run it followed is
-        # gone (cleaned, or the store moved), and only a terminal word ends its poll.
+    run_dir = opt_active_run_dir(st, proxy_name)
+    if not run_dir:
+        # Also how a watcher hears that the run it followed is gone (cleaned, or the
+        # store moved): only a terminal word ends its poll.
         return ok(with_next(
             {"state": "unknown",
-             "note": f"No optimization run of '{proxy_name}' is on record any more."},
+             "note": f"No optimization run of '{proxy_name}' is on record."},
             NEXT_RUN))
-    if not run_dir:
-        return ok(with_next(
-            {"state": "no_runs", "note": "No optimization runs found."}, NEXT_RUN))
     rs         = run_state(run_dir)
     last_lines = opt_tail_log(run_dir, 3)
     next_step = {
@@ -242,7 +238,7 @@ def status(proxy_name: str = "") -> dict:
     # Plural, never ``background_job``: that key says *this call launched it*, and this
     # one only looked.
     if rs["state"] in ("running", "pending"):
-        payload["background_jobs"] = [eval_background_descriptor(resolved, run_dir)]
+        payload["background_jobs"] = [eval_background_descriptor(st, proxy_name, run_dir)]
     return ok(with_next(payload, next_step))
 
 
@@ -408,12 +404,12 @@ def _checkpoint(run_dir: str, best_id: str | None, proxy_name: str) -> str:
     return ""
 
 
-def results(proxy_name: str = "") -> dict:
+def results(st: Store, proxy_name: str = "") -> dict:
     """Per-case benchmark results + requirements check, parsed from the run log."""
-    resolved = resolve_proxy_name(proxy_name)
+    resolved = proxy_name
     if not resolved:
-        return err("No proxy name or active session.")
-    run_dir = opt_active_run_dir(resolved)
+        return err("Name the proxy: proxy_name=<it>.")
+    run_dir = opt_active_run_dir(st, resolved)
     if not run_dir:
         return err("No optimization runs found.")
 
@@ -421,7 +417,7 @@ def results(proxy_name: str = "") -> dict:
 
     final_metrics = read_json(os.path.join(run_dir, "metrics.json"))
 
-    cfg          = load_opt_config(proxy_name)
+    cfg          = st.load_opt_config(proxy_name)
     proxy_source = cfg.get("proxy_source_path", "")
     complete     = isinstance(final_metrics, dict) and "all_passed" in final_metrics
 
@@ -455,7 +451,7 @@ def results(proxy_name: str = "") -> dict:
             "recommendation": "No summary yet — the run may still be in progress.",
         }, "proxy_eval_status() to check the run state"))
 
-    r        = ratchet_state(proxy_name, run_dir, final_metrics, cfg)
+    r        = ratchet_state(st, proxy_name, run_dir, final_metrics, cfg)
     verdict  = r["verdict"]
     best     = r.get("best")
     best_id  = best.get("run_id") if best else None
@@ -481,14 +477,14 @@ def results(proxy_name: str = "") -> dict:
     # A run of an R&D request goes on with the request: its next variant, or its
     # conclusion, which is what moves it off "trying" on the map.
     axis = str((read_json(os.path.join(run_dir, "config.json")) or {}).get("axis") or "")
-    follow = requests.follow_up(axis, read_ledger(resolved))
+    follow = requests.follow_up(st, axis, read_ledger(st, resolved))
     if follow:
         next_step = follow.pop("next_step")
 
-    tried = axes_tried(proxy_name)
+    tried = axes_tried(st, proxy_name)
     prof = read_json(profiling.profile_path(run_dir))
     # A regression's profile beside the best's says what changed.
-    best_prof = (read_json(profiling.profile_path(os.path.join(opt_session_runs_dir(resolved), best_id)))
+    best_prof = (read_json(profiling.profile_path(os.path.join(st.opt_session_runs_dir(resolved), best_id)))
                  if r.get("regressed") is not None and best_id else None)
     counted = harness_counted(final_metrics)
 
@@ -548,12 +544,12 @@ def _long_build_note(build_s: float) -> str:
             "so the wait is not yours to sit through.")
 
 
-def log(proxy_name: str = "", tail: int = 50) -> dict:
+def log(st: Store, proxy_name: str = "", tail: int = 50) -> dict:
     tail = max(1, min(tail, 500))
-    resolved = resolve_proxy_name(proxy_name)
+    resolved = proxy_name
     if not resolved:
-        return err("No proxy name or active session.")
-    run_dir = opt_active_run_dir(resolved)
+        return err("Name the proxy: proxy_name=<it>.")
+    run_dir = opt_active_run_dir(st, resolved)
     if not run_dir:
         return err("No optimization runs found.")
 
@@ -571,19 +567,19 @@ def log(proxy_name: str = "", tail: int = 50) -> dict:
     }, "proxy_eval(op='status') for the ratchet verdict on this run."))
 
 
-def runs_list(proxy_name: str = "") -> dict:
-    resolved = resolve_proxy_name(proxy_name)
+def runs_list(st: Store, proxy_name: str = "") -> dict:
+    resolved = proxy_name
     if not resolved:
         return ok(with_next({"runs": [], "count": 0,
-                              "note": "No proxy name or active session."},
+                              "note": "Name the proxy: proxy_name=<it>."},
                              "proxy_eval(op='init', ...) to start a session."))
-    session_dir = opt_session_runs_dir(resolved)
+    session_dir = st.opt_session_runs_dir(resolved)
     if not os.path.isdir(session_dir):
         return ok(with_next({"runs": [], "count": 0},
                              "proxy_eval(op='run', confirm=True) to produce a first run."))
 
     all_names = run_dir_names(session_dir)
-    best        = load_best(resolved)
+    best        = load_best(st, resolved)
     best_run_id = best.get("run_id") if best else None
     names = sorted(all_names)[-RUNS_SHOWN:]
     if best_run_id in all_names and best_run_id not in names:
@@ -607,11 +603,11 @@ def runs_list(proxy_name: str = "") -> dict:
         "proxy_eval(op='diff') to compare the last two runs."))
 
 
-def runs_diff(run_a: str = "", run_b: str = "", proxy_name: str = "") -> dict:
-    resolved = resolve_proxy_name(proxy_name)
+def runs_diff(st: Store, run_a: str = "", run_b: str = "", proxy_name: str = "") -> dict:
+    resolved = proxy_name
     if not resolved:
-        return err("No proxy name or active session.")
-    session_dir = opt_session_runs_dir(resolved)
+        return err("Name the proxy: proxy_name=<it>.")
+    session_dir = st.opt_session_runs_dir(resolved)
     if not os.path.isdir(session_dir):
         return err("No optimization runs found.")
 
@@ -633,16 +629,15 @@ def runs_diff(run_a: str = "", run_b: str = "", proxy_name: str = "") -> dict:
 PATCH_MAX_CHARS = 200_000
 
 
-def run_patch(run_id: str, against: str = "", proxy_name: str = "") -> dict:
+def run_patch(st: Store, run_id: str, against: str = "", proxy_name: str = "") -> dict:
     """The code run *run_id* changed, as unified diffs: against the run it was measured on,
     or against run *against*. Read from the trees snapshotted at their launches."""
     from .._lib.ratchet import incumbent_tree
-    from .._lib.store import opt_git_dir, workspace_root
     from .._lib import tree_snapshot
-    cfg = load_opt_config(proxy_name)
+    cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return err("No optimization session found.")
-    ledger = read_ledger(cfg.get("proxy_name", ""))
+    ledger = read_ledger(st, cfg.get("proxy_name", ""))
     by_id = {r.get("run_id"): r for r in ledger}
     row = by_id.get(run_id)
     if row is None or not row.get("launch_tree"):
@@ -656,7 +651,7 @@ def run_patch(run_id: str, against: str = "", proxy_name: str = "") -> dict:
         base = incumbent_tree(cfg, ledger, row)
         if not base:
             return err(f"The tree {run_id} was measured against is not on record.")
-    text = tree_snapshot.patch(opt_git_dir(), workspace_root(), base, row["launch_tree"])
+    text = tree_snapshot.patch(st.opt_git_dir(), st.workspace_root(), base, row["launch_tree"])
     cut = len(text) > PATCH_MAX_CHARS
     return ok({
         "run_id": run_id, "against": against or row.get("incumbent_run_id") or "baseline",
@@ -667,21 +662,19 @@ def run_patch(run_id: str, against: str = "", proxy_name: str = "") -> dict:
     })
 
 
-def metrics_of(proxy_name: str = "") -> dict:
+def metrics_of(st: Store, proxy_name: str = "") -> dict:
     """The catalogue as this session can use it, its spec, and how the spec changed."""
     from .._lib import metric_catalog, spec as spec_lib
-    from .._lib.layout import spec_history_file
-    from .._lib.store import load_suite
-    cfg = load_opt_config(proxy_name)
+    cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return ok({"metrics": metric_catalog.of_session({}), "spec": None,
                    "note": "No session: what each metric needs is said against an empty one."})
-    entry = (load_registry() or {}).get(cfg.get("proxy_name", "")) or {}
-    suite = load_suite(cfg.get("benchmark_name", "")) or {}
+    entry = (st.load_registry() or {}).get(cfg.get("proxy_name", "")) or {}
+    suite = st.load_suite(cfg.get("benchmark_name", "")) or {}
     checked = bool(suite.get("cases")) and all(c.get("reference_name") for c in suite["cases"])
     history = []
     try:
-        with open(spec_history_file(cfg.get("proxy_name", "")), encoding="utf-8") as fh:
+        with open(st.spec_history_file(cfg.get("proxy_name", "")), encoding="utf-8") as fh:
             history = [json.loads(line) for line in fh if line.strip()]
     except (OSError, ValueError):
         pass
@@ -694,8 +687,8 @@ def metrics_of(proxy_name: str = "") -> dict:
                         "proxy_eval(op='configure', spec=...) changes what it optimises and under what."))
 
 
-def config_get(proxy_name: str = "") -> dict:
-    cfg = load_opt_config(proxy_name)
+def config_get(st: Store, proxy_name: str = "") -> dict:
+    cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return ok(with_next({"config": None, "note": "No optimization session initialized."},
                              "proxy_eval(op='init', ...)"))
@@ -707,27 +700,27 @@ def config_get(proxy_name: str = "") -> dict:
 _SUMMARY_RUNS = 5
 
 
-def session_summary(name: str) -> dict:
+def session_summary(st: Store, name: str) -> dict:
     """A session as an attachment reads it: what it optimises, its baseline, its best and
     its latest runs."""
-    cfg = load_opt_config(name)
+    cfg = st.load_opt_config(name)
     if not cfg:
         return {"error": f"no optimisation session named {name}"}
     from .._lib import spec as spec_lib
-    rows = read_ledger(cfg.get("proxy_name", name))
+    rows = read_ledger(st, cfg.get("proxy_name", name))
     keep = ("run_id", "axis", "verdict", "primary_value", "p_value", "near_miss", "regressed")
     return {
         "proxy": cfg.get("proxy_name", name), "spec": spec_lib.of(cfg),
         "optimize_paths": cfg.get("optimize_paths"), "baseline_run_id": cfg.get("baseline_run_id"),
-        "best": load_best(cfg.get("proxy_name", name)), "runs": len(rows),
+        "best": load_best(st, cfg.get("proxy_name", name)), "runs": len(rows),
         "latest": [{k: r[k] for k in keep if r.get(k) is not None} for r in rows[-_SUMMARY_RUNS:]],
     }
 
 
-def run_summary(proxy: str, run_id: str) -> dict:
+def run_summary(st: Store, proxy: str, run_id: str) -> dict:
     """One run as an attachment reads it: its ledger row and what each case measured."""
-    row = next((r for r in read_ledger(proxy) if r.get("run_id") == run_id), None)
-    metrics = read_json(os.path.join(opt_session_runs_dir(proxy), os.path.basename(run_id),
+    row = next((r for r in read_ledger(st, proxy) if r.get("run_id") == run_id), None)
+    metrics = read_json(os.path.join(st.opt_session_runs_dir(proxy), os.path.basename(run_id),
                                      "metrics.json")) or {}
     if row is None and not metrics:
         return {"error": f"no run {run_id} in {proxy}"}

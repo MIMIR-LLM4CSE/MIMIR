@@ -19,7 +19,7 @@ from mimir.servers.proxy._lib.profiling import Frame, asm, cpu, frames, gpu, mem
 from mimir.servers.proxy._lib.profiling import describe as T
 from mimir.servers.proxy import server_proxy
 from mimir.servers.proxy._lib import proc_run
-from mimir.servers.proxy._ops import eval_runs, eval_session
+from mimir.servers.proxy._ops import eval_runs
 from mimir.tests.support.proxy import _TmpStorageTest, _eval
 from mimir.servers.proxy._lib.ratchet import load_best
 from mimir.shared.atomic import read_json
@@ -1001,11 +1001,11 @@ class RunnerProfilesTests(_TmpStorageTest):
         self.addCleanup(patcher.stop)
 
     def _run(self, profile: bool = False) -> str:
-        cfg, error, run_dir, _notice = eval_runs.prepare_run("fast", "", profile)
+        cfg, error, run_dir = eval_runs.prepare_run(self.st, "fast", "", profile)
         self.assertIsNone(error)
-        procs.update_opt_active_link("fast", run_dir)
+        procs.update_opt_active_link(self.st, "fast", run_dir)
         from mimir.servers.proxy import _proxy_runner
-        with mock.patch.object(sys, "argv", ["_proxy_runner", "--run-dir", run_dir]):
+        with mock.patch.object(sys, "argv", ["_proxy_runner", "--run-dir", run_dir, *self.st.argv()]):
             _proxy_runner.main()
         return run_dir
 
@@ -1021,26 +1021,26 @@ class RunnerProfilesTests(_TmpStorageTest):
         self.assertIsNotNone(read_json(profiling.profile_path(third)))
 
     def _configure(self, **fields) -> None:
-        cfg = eval_session.load_opt_config("fast")
-        eval_session.save_opt_config({**cfg, **fields})
+        cfg = self.st.load_opt_config("fast")
+        self.st.save_opt_config({**cfg, **fields})
 
     def test_a_baseline_that_fails_its_requirements_is_profiled(self) -> None:
         self._configure(requirements=[{"metric": "time_s", "operator": "lt", "threshold": 1e-9}])
         base = self._run()
-        self.assertEqual(eval_session.load_opt_config("fast")["baseline_run_id"], os.path.basename(base))
+        self.assertEqual(self.st.load_opt_config("fast")["baseline_run_id"], os.path.basename(base))
         self.assertIsNotNone(read_json(profiling.profile_path(base)))
 
     def test_a_run_that_measured_nothing_is_no_baseline(self) -> None:
         self._configure(primary_metric="no_such_metric")
         self._run()
-        cfg = eval_session.load_opt_config("fast")
+        cfg = self.st.load_opt_config("fast")
         self.assertFalse(cfg["baseline_run_id"])
-        self.assertIsNone(load_best("fast"))
+        self.assertIsNone(load_best(self.st, "fast"))
         self.assertEqual(cfg["stall"], 0)
         # The gate stays closed: an edit still has nothing to be compared to.
         with open(cfg["optimize_paths"][0], "a") as fh:
             fh.write("EDITED = 1\n")
-        _cfg, error, _dir, _notice = eval_runs.prepare_run("fast", "", False)
+        _cfg, error, _dir = eval_runs.prepare_run(self.st, "fast", "", False)
         self.assertIn("No baseline run on record", (error or {}).get("error", ""))
 
     def test_a_run_level_time_sets_the_noise_floor(self) -> None:
@@ -1048,7 +1048,7 @@ class RunnerProfilesTests(_TmpStorageTest):
         base = self._run()
         results = read_json(os.path.join(base, "metrics.json"))["results"]
         self.assertTrue(all(isinstance(r["metrics"]["primary_spread"], float) for r in results))
-        self.assertIsInstance(eval_session.load_opt_config("fast")["noise_floor"], float)
+        self.assertIsInstance(self.st.load_opt_config("fast")["noise_floor"], float)
 
     def test_results_say_where_the_time_goes(self) -> None:
         self._run()

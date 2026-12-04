@@ -16,8 +16,9 @@ from datetime import datetime, timezone
 from ....shared.responses import err
 from . import proc_run
 
-from . import command, metrics as metrics_mod, procs, report, store
+from . import command, metrics as metrics_mod, procs, report
 from ....shared.atomic import read_json, write_json
+from .store import Store
 
 DEFAULT_MAX_OUTPUT_MB = 512
 REF_RUN_TIMEOUT       = 3600         # seconds
@@ -81,6 +82,7 @@ def _binary_fingerprint(path: str) -> dict:
 
 
 def _apply_invariants(
+    st: Store,
     run_metrics: dict,
     run_out: str,
     output_format: str,
@@ -95,14 +97,14 @@ def _apply_invariants(
     """
     comparison: dict = {}
     if reference_name:
-        comparison = compare_with_reference(run_out, reference_name, output_format)
+        comparison = compare_with_reference(st, run_out, reference_name, output_format)
         run_metrics["comparison_to_reference"] = {"reference": reference_name, **comparison}
         for k in ("l2_abs", "l2_rel", "linf_abs", "linf_rel"):
             if isinstance(comparison.get(k), (int, float)):
                 run_metrics[k] = comparison[k]
 
     if reference_name:
-        sealed = (read_json(os.path.join(store.reference_dir(reference_name),
+        sealed = (read_json(os.path.join(st.reference_dir(reference_name),
                                                 "config.json"), {}) or {}
                   ).get("executable_fingerprint") or {}
         current = _binary_fingerprint(entry.get("executable_path", ""))
@@ -120,18 +122,19 @@ def _apply_invariants(
     conserved_key = entry.get("conserved_metric")
     if conserved_key and reference_name:
         residual = metrics_mod.conservation_discrepancy(
-            run_metrics, store.load_ref_metrics(reference_name) or {}, conserved_key)
+            run_metrics, st.load_ref_metrics(reference_name) or {}, conserved_key)
         if residual is not None:
             run_metrics["conservation_residual"] = residual
     return comparison
 
 
 def compare_with_reference(
+    st: Store,
     run_output_path: str | None,
     reference_name: str,
     output_format: str,
 ) -> dict:
-    ref_output = store.ref_output_path(reference_name)
+    ref_output = st.ref_output_path(reference_name)
     if not ref_output:
         return {"error": f"Reference '{reference_name}' has no stored output field."}
     if not run_output_path or not os.path.isfile(run_output_path):
@@ -148,6 +151,7 @@ def compare_with_reference(
 # ── synchronous case run (shared by suite runs and the optimization runner) ───
 
 def run_benchmark_case(
+    st: Store,
     entry: dict,
     proxy_name: str,
     reference_name: str,
@@ -162,7 +166,7 @@ def run_benchmark_case(
 
     Capped by *deadline* (monotonic) and *per_case_timeout_s*.
     """
-    srd = store.proxy_runs_dir(proxy_name)
+    srd = st.proxy_runs_dir(proxy_name)
     os.makedirs(srd, exist_ok=True)
     tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + (f"_{tag_suffix}" if tag_suffix else "")
     run_dir = os.path.join(srd, tag)
@@ -227,12 +231,12 @@ def run_benchmark_case(
             pass
 
     output_format = entry.get("output_format", "npz")
-    comparison = _apply_invariants(
+    comparison = _apply_invariants(st,
         run_metrics, run_out, output_format, entry, reference_name)
 
     with open(os.path.join(run_dir, "metrics.json"), "w") as fh:
         json.dump(run_metrics, fh, indent=2)
-    procs.update_active_link(proxy_name, run_dir)
+    procs.update_active_link(st, proxy_name, run_dir)
 
     row = report.row_with_extra(run_metrics, comparison, extra_metrics, entry, run_dir)
     return run_dir, row
@@ -241,6 +245,7 @@ def run_benchmark_case(
 # ── reference sealing ─────────────────────────────────────────────────────────
 
 def seal_reference(
+    st: Store,
     entry: dict,
     reference_name: str,
     *,
@@ -258,12 +263,12 @@ def seal_reference(
     timeout_s = max(10, min(timeout_s, REF_RUN_TIMEOUT))
     max_out_bytes = max_output_mb * 1024 * 1024
 
-    rd = store.reference_dir(reference_name)
+    rd = st.reference_dir(reference_name)
     os.makedirs(rd, exist_ok=True)
 
-    os.makedirs(store.runs_dir(), exist_ok=True)
+    os.makedirs(st.runs_dir(), exist_ok=True)
     tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    tmp_run_dir = os.path.join(store.proxy_runs_dir(proxy_name), f"ref_{tag}")
+    tmp_run_dir = os.path.join(st.proxy_runs_dir(proxy_name), f"ref_{tag}")
     os.makedirs(tmp_run_dir, exist_ok=True)
 
     config = {
@@ -362,6 +367,7 @@ def seal_reference(
 # ── detached-run finalize ─────────────────────────────────────────────────────
 
 def _post_run_finalize(
+    st: Store,
     run_dir: str,
     proxy_name: str,
     compare_to_reference: str,
@@ -389,10 +395,10 @@ def _post_run_finalize(
 
     # The registry entry only carries conserved_metric here; a missing or
     # unreadable registry just means no conservation residual, not a failure.
-    reg, _ = store.load_registry_or_err()
+    reg, _ = st.load_registry_or_err()
     entry  = (reg or {}).get(proxy_name) or {}
     run_out = os.path.join(run_dir, f"output.{command.output_ext(output_format)}")
-    _apply_invariants(run_metrics, run_out, output_format, entry, compare_to_reference)
+    _apply_invariants(st, run_metrics, run_out, output_format, entry, compare_to_reference)
 
     mp = os.path.join(run_dir, "metrics.json")
     try:

@@ -607,9 +607,8 @@ went); otherwise the latest run is read out. The plot takes the drawer's width f
 `ResizeObserver`, so its marks stay round. The client passes `chart` through unread.
 
 **A section may offer a pick.** A section answering a `choice` (`{label, value, options}`,
-`PanelChoice`) gets a selector at its head: the Optimisation section offers *the agent's
-active proxy* (`""`, the conversation's pointer, which no run moves) and every proxy with
-a session, when there are several. The pick is the reader's: `usePanels` keeps it per
+`PanelChoice`) gets a selector at its head: the Optimisation section offers every proxy
+with a session, when there are several (`""` asks for a pick; no run moves it). The pick is the reader's: `usePanels` keeps it per
 section (`choosePanel`, in `localStorage` across reloads) and sends it with every
 `list_panel` as `choices`; the client
 keeps the last one for the reports it serves on its own and passes it to the section's
@@ -729,7 +728,7 @@ header, and the list keeps its scroll as it is rebuilt: a tick moves nothing und
 cursor. Escape and a click outside close the list, the arrows move through it. The pick
 (`""`, a name, `*`, or the ticked names joined by commas) is kept in the tab's state and
 sent with its `refresh` (`proxy`, `combined` or `proxies`), which the host forwards on
-the `code_map` message; it never moves the agent's active session. **Merge** under the
+the `code_map` message; it never moves what the agent works on. **Merge** under the
 list, with two proxies ticked or more, puts `proxy_merge(op='plan', …)` to the chat with
 the proxy-merge skill (`picker.mergePrompt`): the merge runs on a branch of its own in
 the workspace, which comes back to the user's branch once measured; what cannot be merged
@@ -750,7 +749,7 @@ merge (`mergeFiles` in `merge.ts`). Two proxies that ran at the same time in one
 only what the graph draws. A merge frozen before merges were git's is read through
 `tab.merge_view` as done. The tab watches `merge.json` with the ledgers (`BENCH_GLOB`),
 so a conflict, its resolution or a pause in a sub-agent's merge shows at once. An answer
-that holds other steps than the pick (the drawer's **Open map** asks for the active
+that holds other steps than the pick (the drawer's **Open map** asks for the latest
 session's) is asked again once with the pick. Every proxy at once lays the steps out in
 the order they settled, each named with its proxy and valued as a multiple of its
 proxy's baseline: the strip draws the dots without a best-so-far line and sums up each

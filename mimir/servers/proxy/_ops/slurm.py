@@ -25,21 +25,11 @@ from .._lib.procs import (
     update_active_link,
     update_opt_active_link,
 )
-from .._lib.layout import cache_dir, resolve_proxy_name
-from .._lib.store import (
-    load_registry,
-    refs_dir,
-    workspace_root,
-    entry_or_err,
-    load_registry_or_err,
-    load_suite,
-    proxy_runs_dir,
-    suite_results_dir,
-)
 from .eval_common import eval_background_descriptor
 from .eval_runs import prepare_run
 from ....shared.cluster.site import name_of, resolve_host as _slurm_resolve_host, scheduler_for
 from .suites import prevalidate_suite
+from .._lib.store import Store
 
 _OPT_RUNNER = "mimir.servers.proxy._proxy_runner"
 
@@ -50,7 +40,7 @@ def _resolve_scheduler(scheduler: str) -> tuple[str, dict | None]:
     return host, (err(refusal) if refusal else None)
 
 
-def _node_side(host: str, partitions: list[str]) -> tuple[dict | None, str, str]:
+def _node_side(st: Store, host: str, partitions: list[str]) -> tuple[dict | None, str, str]:
     """``(refusal, notice, mimir_parent)``: whether the nodes of *partitions* reach what
     the job reads there, the workspace and the proxy store (``shared_roots``; only for
     this machine's scheduler, one reached over ssh has filesystems of its own), and the
@@ -58,15 +48,15 @@ def _node_side(host: str, partitions: list[str]) -> tuple[dict | None, str, str]
     """
     if not host:
         refusal, hint, notice = shared_roots.submission_check(
-            name_of(host), partitions, [workspace_root(), cache_dir()])
+            name_of(host), partitions, [st.workspace_root(), st.cache_dir()])
         if refusal:
             return err(refusal, hint=hint), "", ""
     else:
         notice = ""
-    parent, why_not = node_runtime.stage(cache_dir())
+    parent, why_not = node_runtime.stage(st.cache_dir())
     if why_not:
         return err(why_not, hint="The job runs this copy on the node; free room in "
-                   "the proxy store, or point MIMIR_PROXY_BENCH_DIR elsewhere."), "", ""
+                   "the proxy store, or define the proxy with root= on a directory that has it."), "", ""
     return None, notice, parent
 
 
@@ -81,6 +71,7 @@ def _run_background_descriptor(run_dir: str) -> dict:
 
 
 def submit_run(
+    st: Store,
     proxy_name: str,
     partition: str,
     extra_params: str = "",
@@ -97,23 +88,23 @@ def submit_run(
     scheduler: str = "",
 ) -> dict:
     """Submit a single proxy run as a batch job (non-blocking)."""
-    entry, error = entry_or_err(proxy_name)
+    entry, error = st.entry_or_err(proxy_name)
     if error:
         return error
     host, refusal = _resolve_scheduler(scheduler)
     if refusal:
         return refusal
-    refusal, notice, mimir_parent = _node_side(host, [partition])
+    refusal, notice, mimir_parent = _node_side(st, host, [partition])
     if refusal:
         return refusal
 
     if compare_to_reference and compare_to_reference not in (
-        os.listdir(refs_dir()) if os.path.isdir(refs_dir()) else []
+        os.listdir(st.refs_dir()) if os.path.isdir(st.refs_dir()) else []
     ):
         return err(f"Reference '{compare_to_reference}' not found.",
                    hint="Call proxy_get(op='references') to see available references.")
 
-    run_dir = new_run_dir(proxy_runs_dir(proxy_name))
+    run_dir = new_run_dir(st.proxy_runs_dir(proxy_name))
     write_run_config(run_dir, {
         "proxy_name":           proxy_name,
         "extra_params":         extra_params,
@@ -127,7 +118,7 @@ def submit_run(
     })
 
     sched = scheduler_for(host)
-    script = build_batch_script(
+    script = build_batch_script(st,
         entry, run_dir, extra_params,
         partition=partition, gpus=gpus, cpus_per_task=cpus_per_task,
         mem=mem, wall_time=wall_time, account=account,
@@ -143,7 +134,7 @@ def submit_run(
     )
     if error:
         return error
-    update_active_link(proxy_name, run_dir)
+    update_active_link(st, proxy_name, run_dir)
 
     return ok(with_next({
         "run_dir":              run_dir,
@@ -160,6 +151,7 @@ def submit_run(
 
 
 def submit_suite(
+    st: Store,
     suite_name: str,
     partition: str,
     gpus: int = 0,
@@ -175,25 +167,25 @@ def submit_suite(
     host, refusal = _resolve_scheduler(scheduler)
     if refusal:
         return refusal
-    refusal, notice, mimir_parent = _node_side(host, [partition])
+    refusal, notice, mimir_parent = _node_side(st, host, [partition])
     if refusal:
         return refusal
     sched = scheduler_for(host)
-    suite = load_suite(suite_name)
+    suite = st.load_suite(suite_name)
     if suite is None:
         return err(f"Suite '{suite_name}' not found.",
                    hint="Call proxy_get(op='suites') to see defined suites.")
 
-    reg, _reg_err = load_registry_or_err()
+    reg, _reg_err = st.load_registry_or_err()
     if _reg_err:
         return err(_reg_err)
 
-    invalid = prevalidate_suite(suite, reg)
+    invalid = prevalidate_suite(st, suite, reg)
     if invalid:
         return invalid
 
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    results_dir = os.path.join(suite_results_dir(suite_name), ts)
+    results_dir = os.path.join(st.suite_results_dir(suite_name), ts)
     os.makedirs(results_dir, exist_ok=True)
 
     submissions: list[dict] = []
@@ -209,7 +201,7 @@ def submit_suite(
 
         for idx, sweep_overrides in enumerate(param_sweeps):
             job_name = f"suite_{suite_name}_{case_id}_{idx}"[:60]
-            run_dir = new_run_dir(proxy_runs_dir(proxy_name),
+            run_dir = new_run_dir(st.proxy_runs_dir(proxy_name),
                                    tag_suffix=f"s{case_id}_{idx}")
             write_run_config(run_dir, {
                 "proxy_name":           proxy_name,
@@ -225,7 +217,7 @@ def submit_suite(
                 "started_at":           datetime.now(timezone.utc).isoformat(),
             })
 
-            script = build_batch_script(
+            script = build_batch_script(st,
                 entry, run_dir, extra_params,
                 partition=partition, gpus=gpus, cpus_per_task=cpus_per_task,
                 mem=mem, wall_time=wall_time, account=account, job_name=job_name,
@@ -246,7 +238,7 @@ def submit_suite(
                 errors.append({"case_id": case_id, "sweep": sweep_overrides,
                                "error": error.get("error", "submission failed")})
                 continue
-            update_active_link(proxy_name, run_dir)
+            update_active_link(st, proxy_name, run_dir)
 
             submissions.append({
                 "case_id": case_id,
@@ -280,7 +272,7 @@ def _build_log_stdout_path(run_dir: str) -> str:
 
 
 def _runner_script(
-    place: dict, *, job_name: str, log_file: str, run_dir: str,
+    st: Store, place: dict, *, job_name: str, log_file: str, run_dir: str,
     python_executable: str, phase: str, host: str, mimir_parent: str, after_ok: str = "",
 ) -> str:
     """One batch script that runs _proxy_runner.py over *run_dir* for one phase, on
@@ -303,13 +295,13 @@ def _runner_script(
         comment=place.get("comment", ""),
         after_ok=after_ok,
     )
-    argv = launch_argv(_OPT_RUNNER, "--run-dir", run_dir, parent=mimir_parent)
+    argv = launch_argv(_OPT_RUNNER, "--run-dir", run_dir, *st.argv(), parent=mimir_parent)
     if phase != "all":
         argv += ["--phase", phase]
     # The runner starts on the node, so the interpreter is chosen there: the server's
     # own may be a venv the node's OS cannot run.
     return "\n".join(
-        lines + [""]
+        lines + ["", *st.script_lines()]
         + node_python_lines(explicit=python_executable)
         + ['[ -n "$_MIMIR_PY" ] || { echo "[proxy] no Python >= 3.10 runs on this node: '
            'load one in the job environment (module load ...) or register the proxy with '
@@ -318,6 +310,7 @@ def _runner_script(
 
 
 def submit_eval(
+    st: Store,
     partition: str,
     proxy_name: str = "",
     background: bool = False,
@@ -348,13 +341,13 @@ def submit_eval(
         return refusal
     # Before the run is prepared, so a refusal leaves no run behind: the build's own
     # partition is the call's or the registration's.
-    named = resolve_proxy_name(proxy_name) or ""
-    registered_build = ((load_registry() or {}).get(named) or {}).get("build_partition", "")
-    refusal, notice, mimir_parent = _node_side(
+    named = proxy_name
+    registered_build = ((st.load_registry() or {}).get(named) or {}).get("build_partition", "")
+    refusal, notice, mimir_parent = _node_side(st,
         host, [partition, build_partition or registered_build])
     if refusal:
         return refusal
-    cfg, error, run_dir, resume_notice = prepare_run(proxy_name, axis, beyond_ceiling=beyond_ceiling)
+    cfg, error, run_dir = prepare_run(st, proxy_name, axis, beyond_ceiling=beyond_ceiling)
     if error:
         return error
     name       = cfg["proxy_name"]
@@ -368,9 +361,9 @@ def submit_eval(
     # build_* metadata) and the suite (whether there is anything to build at all).
     # Neither is fatal if missing — prepare_run has already established the session
     # is sound — so a lookup that comes up empty simply means one job.
-    reg, _reg_err = load_registry_or_err()
+    reg, _reg_err = st.load_registry_or_err()
     entry = (reg or {}).get(name, {}) if not _reg_err else {}
-    suite = load_suite(cfg.get("benchmark_name", "")) or {}
+    suite = st.load_suite(cfg.get("benchmark_name", "")) or {}
     has_build = bool(build_mod.builds_for(reg or {}, suite, name, entry)) if entry else False
     build_place = placement.resolve_build(
         entry, run_place,
@@ -398,7 +391,7 @@ def submit_eval(
     if build_place is not None:
         build_log = _build_log_stdout_path(run_dir)
         build_script = _runner_script(
-            build_place, job_name=f"{job_name}_build"[:60], log_file=build_log,
+            st, build_place, job_name=f"{job_name}_build"[:60], log_file=build_log,
             run_dir=run_dir, phase="build", host=host, mimir_parent=mimir_parent,
             python_executable=cfg.get("python_executable", ""),
         )
@@ -418,7 +411,7 @@ def submit_eval(
         })
 
     script = _runner_script(
-        run_place, job_name=job_name, log_file=log_file, run_dir=run_dir,
+        st, run_place, job_name=job_name, log_file=log_file, run_dir=run_dir,
         python_executable=cfg.get("python_executable", ""),
         phase="run" if build_place is not None else "all", host=host,
         mimir_parent=mimir_parent,
@@ -441,7 +434,7 @@ def submit_eval(
                  f"({cancel_err}) — cancel it by hand." if cancel_err
                  else f"The already-submitted build job {build_job_id} was cancelled.")
         return error
-    update_opt_active_link(name, run_dir)
+    update_opt_active_link(st, name, run_dir)
 
     payload["slurm_job_id"] = job_id
     if build_job_id is not None and build_place is not None:
@@ -452,14 +445,12 @@ def submit_eval(
         )
     else:
         payload["note"] = f"{scheduler_for(host).label} job {job_id} submitted to '{partition}'."
-    if resume_notice:
-        payload["resume_notice"] = resume_notice
     if notice:
         payload["node_view"] = notice
     # Attached whatever *background* said. It distinguishes "wait for it here" from
     # "detach it" for the local run, and a submission has no first option: the call returns
     # with the job still queued either way. Honouring the flag here only decided
     # whether anything was left watching the job — and on the False side, nothing was.
-    payload["background_job"] = eval_background_descriptor(name, run_dir)
+    payload["background_job"] = eval_background_descriptor(st, name, run_dir)
     return ok(with_next(payload,
                          "end your turn — you are resumed when the job finishes"))

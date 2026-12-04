@@ -357,7 +357,7 @@ def check_sealed_exec(
     agent: PolicyAgent, tool_name: str, arguments: dict[str, Any],
     execution_context: ContextView | None,
 ) -> str | None:
-    """Refuse running a file a server sealed for this conversation (fail-open).
+    """Refuse running a file a server sealed (fail-open).
 
     Only for tools with a ``command_prefix`` scope, and only a program in command position;
     reading a sealed file never matches (docs/POLICY.md, "Sealed-execution guard").
@@ -365,7 +365,7 @@ def check_sealed_exec(
     if shell_command_args(tool_name, agent.tool_caps) is None:
         return None
     try:
-        seals = exec_seals.sealed(agent.session_id)
+        seals = exec_seals.sealed()
         if not seals:
             return None
         _root, base = _call_base(agent, tool_name, arguments)

@@ -1,6 +1,6 @@
-"""The Optimisation panel section: where the session the reader pinned, or the agent's
-active one, stands, in this server's own words — the client renders the lines and
-knows nothing about proxies.
+"""The Optimisation panel section: where the session the reader pinned, or the only one,
+stands, in this server's own words — the client renders the lines and knows nothing
+about proxies.
 """
 
 from __future__ import annotations
@@ -8,7 +8,8 @@ from __future__ import annotations
 import os
 import time
 
-from . import eval_observe, eval_session, ok
+from . import eval_observe, ok
+from .._lib.store import Store
 
 
 # A session is pinned to the machine its baseline ran on: a timing describes the
@@ -44,13 +45,12 @@ def _this_machine() -> dict:
 _STEPS: dict = {"key": None, "value": {}}
 
 
-def _hottest(proxy_name: str, run_id: str) -> dict | None:
+def _hottest(st: Store, proxy_name: str, run_id: str) -> dict | None:
     """The costliest workspace file of the best run's profile, and its costliest GPU
     kernel when it ran any, when it was profiled."""
     from .._lib import profiling
-    from .._lib.layout import opt_session_runs_dir
     from ....shared.atomic import read_json
-    prof = read_json(profiling.profile_path(os.path.join(opt_session_runs_dir(proxy_name), run_id))) if run_id else None
+    prof = read_json(profiling.profile_path(os.path.join(st.opt_session_runs_dir(proxy_name), run_id))) if run_id else None
     files = (prof or {}).get("files") or {}
     kernels = ((prof or {}).get("gpu") or {}).get("kernels") or {}
     parts = []
@@ -109,21 +109,20 @@ def _curve(rows: list[dict], cfg: dict, base, best) -> dict | None:
     }
 
 
-def _session_view(proxy_name: str, cfg: dict) -> dict:
+def _session_view(st: Store, proxy_name: str, cfg: dict) -> dict:
     """The session's curve, and the line naming where the best run spends its time; what
     each step changed is the code map's to show, so the section opens it."""
-    from .._lib.store import opt_ledger_file
     from .._lib.ratchet import baseline_value, load_best, read_ledger
     try:
-        key = (proxy_name, os.path.getmtime(opt_ledger_file(proxy_name)))
+        key = (proxy_name, os.path.getmtime(st.opt_ledger_file(proxy_name)))
     except OSError:
         return {}                       # no ledger yet: nothing tried
     if key == _STEPS["key"]:
         return _STEPS["value"]
     baseline_run = cfg.get("baseline_run_id", "")
     try:
-        ledger = read_ledger(proxy_name)
-        best_rec = load_best(proxy_name) or {}
+        ledger = read_ledger(st, proxy_name)
+        best_rec = load_best(st, proxy_name) or {}
     except Exception:
         return {}                       # one section's store costs its lines, never the drawer
     rows = [r for r in ledger if r.get("run_id") != baseline_run]
@@ -132,7 +131,7 @@ def _session_view(proxy_name: str, cfg: dict) -> dict:
     chart = _curve(rows, cfg, base, best_rec.get("primary_value"))
     if chart:
         view["chart"] = chart
-    hottest = _hottest(proxy_name, best_rec.get("run_id") or baseline_run)
+    hottest = _hottest(st, proxy_name, best_rec.get("run_id") or baseline_run)
     if hottest:
         view["lines"] = [hottest]
     _STEPS.update({"key": key, "value": view})
@@ -165,35 +164,30 @@ def comparability_lines(cfg: dict, metric: str) -> list[dict]:
     ]
 
 
-def _choice(names: list[str], picked: str, active: str | None) -> dict:
-    """The proxies the reader may pin: any by name, or the agent's active one."""
-    default = "the agent's active proxy" + (f" · {active}" if active else "")
+def _choice(names: list[str], picked: str) -> dict:
+    """The proxies the reader may pin."""
     return {"label": "proxy", "value": picked,
-            "options": [{"value": "", "label": default}, *({"value": n, "label": n} for n in names)]}
+            "options": [{"value": "", "label": "pick one"}, *({"value": n, "label": n} for n in names)]}
 
 
-def report(proxy_name: str = "") -> dict:
-    """The section for the proxy the reader pinned (*proxy_name*), else for this
-    conversation's active one; with several sessions, the choice of which to pin."""
-    from .._lib.layout import resolve_proxy_name
-    from .._lib.store import initialized_sessions
+def report(st: Store, proxy_name: str = "") -> dict:
+    """The section for the proxy the reader pinned (*proxy_name*), else for the only one;
+    with several sessions, the choice of which to pin."""
     from .._lib.ratchet import load_best
 
-    names = initialized_sessions()
-    active = resolve_proxy_name("")
-    active = active if active in names else None
+    names = st.initialized_sessions()
     picked = proxy_name if proxy_name in names else ""
-    name = picked or active or (names[0] if len(names) == 1 else None)
-    choice = {"choice": _choice(names, picked, active)} if len(names) > 1 else {}
+    name = picked or (names[0] if len(names) == 1 else None)
+    choice = {"choice": _choice(names, picked)} if len(names) > 1 else {}
     if not name:
         return ok({"title": "Optimisation", "lines": [], **choice,
                    "detail": "Pick the proxy to follow." if names
                    else "No optimisation session in this workspace."})
 
-    cfg = eval_session.load_opt_config(name) or {}
-    state = eval_observe.status(name).get("state", "unknown")
+    cfg = st.load_opt_config(name) or {}
+    state = eval_observe.status(st, name).get("state", "unknown")
     metric = cfg.get("primary_metric", "time_s")
-    view = _session_view(name, cfg)
+    view = _session_view(st, name, cfg)
     # The choice names the proxy shown when there is one to make.
     lines = [] if choice else [{"label": "proxy", "value": name}]
     lines.append({"label": "state", "value": state,
@@ -201,7 +195,7 @@ def report(proxy_name: str = "") -> dict:
     if "chart" not in view:
         # Before a step has settled the curve has nothing to draw: the metric and the
         # baseline's value say where it will start.
-        best = load_best(name) or {}
+        best = load_best(st, name) or {}
         lines.append({"label": "metric", "value": metric})
         if best:
             lines.append({"label": "best so far",

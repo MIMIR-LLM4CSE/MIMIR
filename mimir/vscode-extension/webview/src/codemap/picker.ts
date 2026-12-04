@@ -11,13 +11,12 @@ export interface ProxyMeta {
   name: string; branch: string; metric: string; goal: string; steps: number;
   /** 1 − best/baseline whatever the goal: 0.2 is a fifth better. */
   gain: number | null;
-  active: boolean;
   /** Why it was frozen (cleaned, rebaselined), empty while it runs. */
   frozen: string;
   merge: boolean; sources: string[];
 }
 
-/** Whose steps the map shows: "" the active session's, a proxy's name, ALL for every
+/** Whose steps the map shows: "" the latest session's, a proxy's name, ALL for every
  *  proxy, or the ticked ones joined by commas. */
 export const ALL = "*";
 
@@ -32,11 +31,11 @@ export function mergeOf(m: ProxyMeta | undefined): string {
 }
 
 /** What the picker's button says for *pick*: a merge says what it merges. */
-export function pickLabel(pick: string, active: string, meta: ProxyMeta[] = []): string {
+export function pickLabel(pick: string, latest: string, meta: ProxyMeta[] = []): string {
   if (pick === ALL) return "Every proxy";
   const t = ticked(pick);
   if (t.length) return t.length > 3 ? t.length + " proxies" : t.join(" + ");
-  const name = pick || active || "active session";
+  const name = pick || latest || "latest session";
   const of = mergeOf(meta.find((m) => m.name === name));
   return of ? name + " · merge of " + of : name;
 }
@@ -63,11 +62,10 @@ function tickAll(names: string[], ticks: Set<string>, attr: string, label: strin
     + (n && n < names.length ? " data-some" : "") + ' aria-label="' + esc(label) + '">';
 }
 
-function row(m: ProxyMeta, pick: string, ticks: Set<string>): string {
-  const value = m.active ? "" : m.name;
+function row(m: ProxyMeta, pick: string, ticks: Set<string>, latest: string): string {
+  const value = m.name === latest ? "" : m.name;
   const cur = pick === value;
-  const badges = (m.active ? '<span class="badge on">active</span>' : "")
-    + (m.merge ? '<span class="badge merge" title="Merges ' + esc(m.sources.join(", ")) + '">merge</span>' : "")
+  const badges = (m.merge ? '<span class="badge merge" title="Merges ' + esc(m.sources.join(", ")) + '">merge</span>' : "")
     + (m.frozen ? '<span class="badge">' + esc(m.frozen) + "</span>" : "");
   const g = m.gain;
   return '<div class="pick-row' + (cur ? " is-cur" : "") + '">'
@@ -94,13 +92,13 @@ function groups(meta: ProxyMeta[]): [string, ProxyMeta[]][] {
 
 /** The picker: its button and, when *open*, the list, whose Merge button takes the ticks:
  *  what cannot be merged is the agent's to say. */
-export function pickerHtml(meta: ProxyMeta[], pick: string, active: string, open: boolean, ticks: Set<string>): string {
+export function pickerHtml(meta: ProxyMeta[], pick: string, latest: string, open: boolean, ticks: Set<string>): string {
   const n = ticks.size;
   const list = groups(meta).filter(([, ms]) => ms.length).map(([title, ms]) =>
     '<label class="pick-group">' + tickAll(ms.map((m) => m.name), ticks, 'data-tick-group="' + esc(title) + '"', "Tick every " + title.toLowerCase() + " proxy")
-    + esc(title) + "</label>" + ms.map((m) => row(m, pick, ticks)).join("")).join("");
+    + esc(title) + "</label>" + ms.map((m) => row(m, pick, ticks, latest)).join("")).join("");
   return '<button class="pick-btn" aria-haspopup="true" aria-expanded="' + open + '" title="Whose optimisation steps the map shows">'
-    + '<span class="pick-label" title="' + esc(pickLabel(pick, active, meta)) + '">' + esc(pickLabel(pick, active, meta)) + '</span><span class="caret">▾</span></button>'
+    + '<span class="pick-label" title="' + esc(pickLabel(pick, latest, meta)) + '">' + esc(pickLabel(pick, latest, meta)) + '</span><span class="caret">▾</span></button>'
     + '<div class="pick-panel" role="group" aria-label="Proxies"' + (open ? "" : " hidden") + ">"
     + '<div class="pick-row pick-every' + (pick === ALL ? " is-cur" : "") + '">'
     + tickAll(meta.map((m) => m.name), ticks, "data-tick-all", "Tick every proxy")
@@ -115,25 +113,25 @@ export function pickerHtml(meta: ProxyMeta[], pick: string, active: string, open
 }
 
 /** What the picker reads of an answer. */
-export type Answer = Pick<Session, "proxy" | "active" | "combined" | "selected" | "proxies" | "proxies_meta">;
+export type Answer = Pick<Session, "proxy" | "latest" | "combined" | "selected" | "proxies" | "proxies_meta">;
 
 /** Whose steps an answer holds, written as a pick writes it. */
 export function picked(s: Partial<Answer> | undefined): string {
   if (s?.selected && s.selected.length > 1) return s.selected.join(",");
   if (s?.combined) return ALL;
-  return !s?.proxy || s.proxy === s.active ? "" : s.proxy;
+  return !s?.proxy || s.proxy === s.latest ? "" : s.proxy;
 }
 
-/** *p* as the server can answer it, offering *proxies*: the active proxy named is the
- *  active session, a proxy it no longer has is dropped. */
-export function reachable(p: string, proxies: string[], active: string): string {
+/** *p* as the server can answer it, offering *proxies*: the latest proxy named is the
+ *  empty pick, a proxy it no longer has is dropped. */
+export function reachable(p: string, proxies: string[], latest: string): string {
   if (p === ALL) return proxies.length > 1 ? ALL : "";
   const t = ticked(p);
   if (t.length) {
     const there = t.filter((x) => proxies.includes(x));
-    return there.length > 1 ? there.join(",") : reachable(there[0] ?? "", proxies, active);
+    return there.length > 1 ? there.join(",") : reachable(there[0] ?? "", proxies, latest);
   }
-  return p && p !== active && proxies.includes(p) ? p : "";
+  return p && p !== latest && proxies.includes(p) ? p : "";
 }
 
 /** What the tab is told when the pick moves (to ask the server for it) or Merge is pressed. */
@@ -147,7 +145,7 @@ export class Picker {
   private ticks: Set<string>;
   private proxies: string[] = [];
   private meta: ProxyMeta[] = [];
-  private active = "";
+  private latest = "";
   /** The pick last asked again for an answer that did not hold it, until one does. */
   private reasked: string | null = null;
 
@@ -162,13 +160,13 @@ export class Picker {
   }
 
   /** Takes an answer: "again" when it holds other steps than the ones picked (the drawer
-   *  opens the active session's) and they are to be asked again, once; "moved" when the
+   *  opens the latest session's) and they are to be asked again, once; "moved" when the
    *  pick follows what it holds. */
   answer(s: Answer | undefined): "again" | "moved" | "same" {
     this.proxies = s?.proxies ?? [];
     this.meta = s?.proxies_meta ?? [];
-    this.active = s?.active ?? "";
-    const want = reachable(this.pick, this.proxies, this.active), got = picked(s);
+    this.latest = s?.latest ?? "";
+    const want = reachable(this.pick, this.proxies, this.latest), got = picked(s);
     // Once: an answer that still differs is what the server can give, and is drawn.
     if (want !== got && this.reasked !== want) { this.pick = this.reasked = want; return "again"; }
     this.reasked = null;
@@ -206,7 +204,7 @@ export class Picker {
       : had?.dataset.pick !== undefined ? '[data-pick="' + had.dataset.pick + '"]' : had ? ".pick-btn" : "";
     // The list stays where it was scrolled: a tick must not move the line under the cursor.
     const top = el.querySelector(".pick-panel")?.scrollTop ?? 0;
-    el.innerHTML = pickerHtml(this.meta, reachable(this.pick, this.proxies, this.active), this.active, this.open, this.ticks);
+    el.innerHTML = pickerHtml(this.meta, reachable(this.pick, this.proxies, this.latest), this.latest, this.open, this.ticks);
     el.querySelectorAll<HTMLInputElement>("[data-some]").forEach((b) => { b.indeterminate = true; });
     const panel = el.querySelector(".pick-panel");
     if (panel) panel.scrollTop = top;
@@ -257,8 +255,8 @@ export class Picker {
     // Two or more are drawn together; one alone is that proxy's steps.
     const t = [...this.ticks];
     if (t.length > 1) this.choose(t.join(","), false);
-    else if (t.length === 1) this.choose(this.meta.find((m) => m.name === t[0])?.active ? "" : t[0], false);
-    // Every tick taken off at once: back to the active session.
+    else if (t.length === 1) this.choose(t[0] === this.latest ? "" : t[0], false);
+    // Every tick taken off at once: back to the latest session.
     else if (ticked(this.pick).length) this.choose("", false);
     // At once, without waiting for the answer: the button and the Merge count follow the ticks.
     this.render();

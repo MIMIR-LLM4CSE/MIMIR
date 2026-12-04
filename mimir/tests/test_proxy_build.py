@@ -4,7 +4,7 @@ It happens once per run before any case; a failed build gives no verdict and no 
 entry; a restore leaves sources the build system notices.
 """
 
-from mimir.servers.proxy._lib import build_files, layout
+from mimir.servers.proxy._lib import build_files
 from mimir.shared.launcher import launch_argv
 import json
 import os
@@ -22,7 +22,6 @@ from mimir.tests.support.proxy import (
     ratchet,
     registry,
     server_proxy,
-    store,
     tree_snapshot,
 )
 
@@ -285,19 +284,19 @@ class FailedBuildTests(_TmpStorageTest):
 
     def _session_with_failed_build(self) -> str:
         self._register("tiny")
-        store.save_opt_config({
+        self.st.save_opt_config({
             "proxy_name": "tiny", "benchmark_name": "suite",
             "proxy_source_path": self._make_exe("harness.py"),
             "optimize_paths": [self._tracked()],
             "requirements": [], "primary_metric": "time_s", "primary_goal": "min",
         }, "tiny")
-        run_dir = procs.new_run_dir(layout.opt_session_runs_dir("tiny"), "failed")
+        run_dir = procs.new_run_dir(self.st.opt_session_runs_dir("tiny"), "failed")
         build.write_report(run_dir, [{"proxy": "tiny", "status": "failed",
                                       "returncode": 2, "duration_s": 4.0,
                                       "error": "build exited 2"}])
         with open(build_files.build_log_path(run_dir), "w") as fh:
             fh.write("solver.cpp:12:5: error: expected ';'\n")
-        procs.update_opt_active_link("tiny", run_dir)
+        procs.update_opt_active_link(self.st, "tiny", run_dir)
         return run_dir
 
     def test_results_reports_the_build_failure_with_its_log(self) -> None:
@@ -318,9 +317,9 @@ class FailedBuildTests(_TmpStorageTest):
     def test_a_failed_build_leaves_no_verdict_and_no_ledger(self) -> None:
         self._session_with_failed_build()
         server_proxy.proxy_eval_status(op="results", proxy_name="tiny")
-        self.assertIsNone(ratchet.load_best("tiny"))
-        self.assertFalse(os.path.exists(store.opt_ledger_file("tiny")))
-        cfg = store.load_opt_config("tiny")
+        self.assertIsNone(ratchet.load_best(self.st, "tiny"))
+        self.assertFalse(os.path.exists(self.st.opt_ledger_file("tiny")))
+        cfg = self.st.load_opt_config("tiny")
         self.assertEqual(cfg.get("stall", 0), 0)
         self.assertFalse(cfg.get("baseline_run_id"))
 
@@ -506,7 +505,7 @@ class RunnerPhaseTests(_TmpStorageTest):
         exe = self._make_exe()
         reg = {"tiny": {"build_cmd": sh, "executable_path": exe}}
         suite = {"cases": [{"case_id": "c0", "proxy_name": "tiny"}]}
-        run_dir = procs.new_run_dir(layout.opt_session_runs_dir("tiny"), "g")
+        run_dir = procs.new_run_dir(self.st.opt_session_runs_dir("tiny"), "g")
         with open(os.path.join(run_dir, "tree_at_launch.json"), "w") as fh:
             json.dump({"paths": [tracked],
                        "fingerprint": tree_snapshot.fingerprint(self.root, [tracked])},
@@ -535,12 +534,10 @@ class SplitPhaseTests(_TmpStorageTest):
 
     def _run_phase(self, run_dir: str, phase: str):
         import subprocess
-        env = {**os.environ,
-               "MIMIR_PROXY_BENCH_DIR": layout._ROOT,
-               "MCP_FILES_ROOT": self.root}
         return subprocess.run(
-            [sys.executable, *launch_argv("mimir.servers.proxy._proxy_runner", "--run-dir", run_dir, "--phase", phase)],
-            capture_output=True, text=True, env=env, timeout=120)
+            [sys.executable, *launch_argv("mimir.servers.proxy._proxy_runner", "--run-dir", run_dir,
+                                          "--phase", phase, *self.st.argv())],
+            capture_output=True, text=True, timeout=120)
 
     def _session(self, build_body: str = "echo built\n"):
         """A registered proxy whose build appends a line to a witness file."""
@@ -554,7 +551,7 @@ class SplitPhaseTests(_TmpStorageTest):
         server_proxy.proxy_manage(
             op="suite_define", name="bench",
             cases=[{"case_id": "c0", "proxy_name": "tiny"}], confirm=True)
-        run_dir = procs.new_run_dir(layout.opt_session_runs_dir("tiny"))
+        run_dir = procs.new_run_dir(self.st.opt_session_runs_dir("tiny"))
         procs.write_run_config(run_dir, {
             "proxy_name": "tiny", "benchmark_name": "bench", "requirements": [],
         })

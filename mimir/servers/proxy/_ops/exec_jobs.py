@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-from .._lib import layout
 import os
 import sys
 
@@ -22,6 +21,7 @@ from .._lib.procs import (
 )
 from ....shared.atomic import read_json
 from ....shared.atomic import write_json
+from .._lib.store import Store
 
 _JOB_WORKER = "mimir.servers.proxy._proxy_job"
 JOB_FILE = "job.json"
@@ -30,8 +30,8 @@ RESULT_FILE = "result.json"
 _DIVERT_CHANNEL = "proxy_exec"
 
 
-def jobs_dir() -> str:
-    return os.path.join(layout.cache_dir(), "exec_jobs")
+def jobs_dir(st: Store) -> str:
+    return os.path.join(st.cache_dir(), "exec_jobs")
 
 
 def is_job_dir(path: str) -> bool:
@@ -83,15 +83,13 @@ def _descriptor(job_dir: str, op: str) -> dict:
                                             "args": {"op": "cancel", "run_id": job_dir}})
 
 
-async def run_awaited(op: str, args: dict, background: bool = False,
+async def run_awaited(st: Store, op: str, args: dict, background: bool = False,
                       wait_s: float = RUN_WAIT_BUDGET_S) -> dict:
     """Launch *op* with *args* in a worker; answer with its reply, or detach."""
-    job_dir = new_run_dir(jobs_dir(), tag_suffix=op)
+    job_dir = new_run_dir(jobs_dir(st), tag_suffix=op)
     write_json(os.path.join(job_dir, JOB_FILE), {"op": op, "args": args}, indent=2)
-    # The tests (and any embedder) repoint the store in-process; the worker must follow.
-    env = {**os.environ, "MIMIR_PROXY_BENCH_DIR": layout.cache_dir()}
-    pid = launch_detached([sys.executable, *launch_argv(_JOB_WORKER, "--job-dir", job_dir)],
-                           job_dir, log_file=run_log_path(job_dir), env=env)
+    pid = launch_detached([sys.executable, *launch_argv(_JOB_WORKER, "--job-dir", job_dir, *st.argv())],
+                           job_dir, log_file=run_log_path(job_dir))
 
     if background:
         note = f"proxy_exec(op='{op}') detached; this call returns before it ends."

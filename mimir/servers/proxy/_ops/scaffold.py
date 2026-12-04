@@ -7,11 +7,12 @@ import os
 import re
 
 from . import with_next, err, ok
-from .._lib.store import scaffolds_dir
 from .. import region
+from .._lib.store import Store
 
 
 def scaffold(
+    st: Store,
     proxy_path: str,
     component_hint: str,
     harness_type: str = "kernel",
@@ -76,7 +77,7 @@ def scaffold(
         found_signature = f"{component_hint}(...)"
 
     # Determine output directory
-    out_dir = output_path if output_path else os.path.join(scaffolds_dir(), found_name)
+    out_dir = output_path if output_path else os.path.join(st.scaffolds_dir(), found_name)
     os.makedirs(out_dir, exist_ok=True)
 
     ref_path  = os.path.join(out_dir, f"{found_name}_ref_harness.py")

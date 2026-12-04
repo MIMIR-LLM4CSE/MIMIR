@@ -25,11 +25,6 @@ from ._eval_validate import (
     check_requirements,
 )
 from .._lib import requests, spec as spec_lib, tree_snapshot
-from .._lib.store import (
-    opt_git_dir, workspace_root, entry_or_err, load_suite, load_opt_config, save_opt_config,
-    opt_ledger_file, opt_best_file, write_active_session, clear_active_session,
-)
-from .._lib.layout import cache_dir, opt_session_runs_dir, resolve_proxy_name, spec_history_file
 from . import requests_ops
 from ._eval_ratchet import retire_failing_best
 from .code_map import session as code_map_session
@@ -37,16 +32,17 @@ from .eval_common import (
     NEXT_RUN,
 )
 from ....shared.atomic import read_json
+from .._lib.store import Store
 
 
 _METRICS_HINT = "proxy_eval_status(op='metrics') lists the metrics and what each needs."
 
 
-def _workspace_branch() -> str:
+def _workspace_branch(st: Store) -> str:
     """The workspace's git branch, or "": what tells parallel axes' ledgers apart."""
     try:
         done = subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=workspace_root(),
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=st.workspace_root(),
             capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -110,6 +106,7 @@ def _init_payload(*, proxy_name, benchmark_name, abs_src, abs_paths, baseline_id
 
 
 def init(
+    st: Store,
     proxy_name: str,
     benchmark_name: str,
     requirements: list[dict],
@@ -125,18 +122,18 @@ def init(
     repeat: int = 0,
     spec: dict | None = None,
 ) -> dict:
-    entry, error = entry_or_err(proxy_name)
+    entry, error = st.entry_or_err(proxy_name)
     if error:
         return error
 
-    suite = load_suite(benchmark_name)
+    suite = st.load_suite(benchmark_name)
     if suite is None:
         return err(f"Benchmark suite '{benchmark_name}' not found.",
                    hint="Create one with proxy_exec(op='benchmark_create', ...) "
                         "or proxy_manage(op='suite_define', ...) first.")
 
     if spec:
-        spec_err = spec_lib.check(spec, load_opt_config(proxy_name) or {}, suite, entry)
+        spec_err = spec_lib.check(spec, st.load_opt_config(proxy_name) or {}, suite, entry)
         if spec_err:
             return err(spec_err, hint=_METRICS_HINT)
         held = spec_lib.apply({}, spec)
@@ -162,7 +159,7 @@ def init(
     if not os.path.isfile(abs_src):
         return err(f"proxy_source_path not found: {abs_src}")
 
-    paths_err = check_optimize_paths(list(optimize_paths or []), abs_src)
+    paths_err = check_optimize_paths(st, list(optimize_paths or []), abs_src)
     if paths_err:
         return err(paths_err)
     abs_paths = [os.path.abspath(p) for p in (optimize_paths or [])]
@@ -171,8 +168,8 @@ def init(
 
     # The baseline snapshots the whole tracked tree, and a re-init never moves it: comparisons
     # stay against the original.
-    os.makedirs(cache_dir(), exist_ok=True)
-    prior = load_opt_config(proxy_name) or {}
+    os.makedirs(st.cache_dir(), exist_ok=True)
+    prior = st.load_opt_config(proxy_name) or {}
     baseline_existed = bool(prior.get("baseline_id"))
     if baseline_existed:
         baseline_id  = prior["baseline_id"]
@@ -180,14 +177,14 @@ def init(
         baseline_run = prior.get("baseline_run_id", "")
     else:
         baseline_id = tree_snapshot.snapshot(
-            opt_git_dir(), workspace_root(), abs_paths,
+            st.opt_git_dir(), st.workspace_root(), abs_paths,
             f"baseline: {proxy_name} before optimisation",
         )
         if not baseline_id:
             return err("Could not snapshot the baseline tree.",
                        hint="Check that optimize_paths are readable and the proxy store "
                             "is writable.")
-        baseline_fp  = tree_snapshot.fingerprint(workspace_root(), abs_paths)
+        baseline_fp  = tree_snapshot.fingerprint(st.workspace_root(), abs_paths)
         baseline_run = ""
 
     cfg = {
@@ -213,16 +210,15 @@ def init(
         # Where this axis is being worked. Empty outside a git repository, and equal to
         # the main branch for an ordinary session — it earns its keep when several
         # sub-agents each optimise a copy of their own.
-        "branch":            _workspace_branch(),
+        "branch":            _workspace_branch(st),
         # The tree the snapshots' paths are relative to: a merge rewrites this session's
         # paths from here to its own copy.
-        "root":              workspace_root(),
+        "root":              st.workspace_root(),
         "initialized_at":    datetime.now(timezone.utc).isoformat(),
     }
     if spec:
         spec_lib.apply(cfg, spec)
-    save_opt_config(cfg)
-    write_active_session(proxy_name)
+    st.save_opt_config(cfg)
 
     return ok(with_next(_init_payload(
         proxy_name=proxy_name, benchmark_name=benchmark_name, abs_src=abs_src,
@@ -233,6 +229,7 @@ def init(
 
 
 def configure(
+    st: Store,
     proxy_name: str = "",
     requirements: list[dict] | None = None,
     benchmark_name: str = "",
@@ -244,7 +241,7 @@ def configure(
     min_improvement: float | None = None,
     measure: str = "",
 ) -> dict:
-    cfg = load_opt_config(proxy_name)
+    cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return err("No optimization session found.",
                    hint="Call proxy_eval(op='init', ...) first.")
@@ -257,8 +254,8 @@ def configure(
     if spec:
         # What is not said again is kept: a configure names only what changes.
         whole = spec_lib.merged(before, spec)
-        spec_err = spec_lib.check(whole, cfg, load_suite(cfg.get("benchmark_name", "")) or {},
-                                  entry_or_err(cfg.get("proxy_name", ""))[0] or {})
+        spec_err = spec_lib.check(whole, cfg, st.load_suite(cfg.get("benchmark_name", "")) or {},
+                                  st.entry_or_err(cfg.get("proxy_name", ""))[0] or {})
         if spec_err:
             return err(spec_err, hint=_METRICS_HINT)
         req_err = check_requirements(whole.get("constraints") or [])
@@ -271,7 +268,7 @@ def configure(
         loosened = spec_lib.loosened(before, spec_lib.of(cfg), cfg)
 
     if benchmark_name:
-        if load_suite(benchmark_name) is None:
+        if st.load_suite(benchmark_name) is None:
             return err(f"Benchmark suite '{benchmark_name}' not found.")
         cfg["benchmark_name"] = benchmark_name
 
@@ -298,8 +295,8 @@ def configure(
 
     # Re-check reference-dependent requirements against the (possibly new)
     # suite and registration — same dead-end guard as init.
-    final_suite = load_suite(cfg.get("benchmark_name", "")) or {}
-    entry, error = entry_or_err(cfg.get("proxy_name", ""))
+    final_suite = st.load_suite(cfg.get("benchmark_name", "")) or {}
+    entry, error = st.entry_or_err(cfg.get("proxy_name", ""))
     if error:
         return error
     ref_err = check_reference_requirements(
@@ -308,12 +305,12 @@ def configure(
         return err(ref_err)
 
     cfg["updated_at"] = datetime.now(timezone.utc).isoformat()
-    save_opt_config(cfg)
+    st.save_opt_config(cfg)
     answer: dict = {"config": cfg, **({"loosened": loosened} if loosened else {})}
     if spec and cfg.get("baseline_run_id"):
-        _journal_spec(cfg, before, str(spec.get("reason")).strip(), loosened)
+        _journal_spec(st, cfg, before, str(spec.get("reason")).strip(), loosened)
         # A best measured under looser constraints may not meet these: it is no value to beat.
-        retired = retire_failing_best(cfg.get("proxy_name", ""), cfg, str(spec.get("reason")).strip())
+        retired = retire_failing_best(st, cfg.get("proxy_name", ""), cfg, str(spec.get("reason")).strip())
         if retired:
             answer["retired"] = retired
             back = retired["best"]
@@ -332,15 +329,15 @@ def configure(
     return ok(with_next(answer, NEXT_RUN))
 
 
-def _journal_spec(cfg: dict, before: dict, reason: str, loosened: list[dict]) -> None:
+def _journal_spec(st: Store, cfg: dict, before: dict, reason: str, loosened: list[dict]) -> None:
     """A spec changed mid-session, in its history: when (after which run), why, from what to what."""
     name = cfg.get("proxy_name", "")
-    rows = read_ledger(name)
+    rows = read_ledger(st, name)
     entry = {"ts": datetime.now(timezone.utc).isoformat(), "after_run": rows[-1].get("run_id") if rows else "",
              "reason": reason, "before": before, "after": spec_lib.of(cfg),
              **({"loosened": loosened} if loosened else {})}
     try:
-        with open(spec_history_file(name), "a", encoding="utf-8") as fh:
+        with open(st.spec_history_file(name), "a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry) + "\n")
     except OSError:
         pass
@@ -362,9 +359,9 @@ def _rebuild_note(rewritten: list[str]) -> str:
             "recompile those and what depends on them, not the whole set.")
 
 
-def reset(proxy_name: str = "") -> dict:
+def reset(st: Store, proxy_name: str = "") -> dict:
     """Restore every tracked file to the baseline tree taken at init."""
-    cfg = load_opt_config(proxy_name)
+    cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return err("No optimization session found.",
                    hint="Call proxy_eval(op='init', ...) first.")
@@ -376,7 +373,7 @@ def reset(proxy_name: str = "") -> dict:
                    hint="Call proxy_eval(op='init', ...) again.")
 
     rewritten = tree_snapshot.restore(
-        opt_git_dir(), workspace_root(), paths, baseline_id)
+        st.opt_git_dir(), st.workspace_root(), paths, baseline_id)
     if rewritten is None:
         return err("Could not restore the baseline tree.",
                    hint="The snapshot store may be missing or unwritable.")
@@ -390,19 +387,19 @@ def reset(proxy_name: str = "") -> dict:
     }, NEXT_RUN + " to verify the baseline"))
 
 
-def reset_to_best(proxy_name: str = "") -> dict:
+def reset_to_best(st: Store, proxy_name: str = "") -> dict:
     """Restore the proxy source file from the best-so-far snapshot.
 
     Unlike ``reset`` (which restores the original canonical baseline), this reverts
     to the source of the best *accepted* run — the way to undo a regression without
     discarding the improvements found so far.
     """
-    cfg = load_opt_config(proxy_name)
+    cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return err("No optimization session found.",
                    hint="Call proxy_eval(op='init', ...) first.")
     name = cfg.get("proxy_name", "")
-    best = load_best(name)
+    best = load_best(st, name)
     if not best:
         return err("No best-so-far recorded yet — no feasible run has been accepted.",
                    hint="Run at least once until requirements pass, or use "
@@ -420,7 +417,7 @@ def reset_to_best(proxy_name: str = "") -> dict:
     # All of them or none: restoring a per-file best would assemble a combination that
     # was never measured together.
     rewritten = tree_snapshot.restore(
-        opt_git_dir(), workspace_root(), paths, snapshot)
+        st.opt_git_dir(), st.workspace_root(), paths, snapshot)
     if rewritten is None:
         return err("Could not restore the best tree.",
                    hint="Use proxy_eval(op='reset', confirm=True) to restore the baseline.")
@@ -435,28 +432,28 @@ def reset_to_best(proxy_name: str = "") -> dict:
     }, NEXT_RUN + " to verify, or summarize if converged"))
 
 
-def reset_to_request(request_id: str) -> dict:
+def reset_to_request(st: Store, request_id: str) -> dict:
     """Restore every tracked file to the tree a request started from, so each of its
     variants is measured from the same code and none carries another's edit. A request
     opened before any session pins its start at the first restore: the session as it
     stands then."""
-    row = requests.get(request_id)
+    row = requests.get(st, request_id)
     if row is None:
         return err(f"No request {requests.normalise(request_id)}.",
                    hint="proxy_request(op='list') names them.")
     start = row.get("start") or {}
     if not start.get("tree"):
-        start = requests_ops.start_of(start.get("proxy", ""))
+        start = requests_ops.start_of(st, start.get("proxy", ""))
         if not start.get("tree"):
             return err("No optimization session to start the request from.",
                        hint="Set one up with proxy_eval(op='init', ...) first.")
-        requests.update(row["id"], {"start": start})
-    cfg = load_opt_config(start.get("proxy", ""))
+        requests.update(st, row["id"], {"start": start})
+    cfg = st.load_opt_config(start.get("proxy", ""))
     paths = list(cfg.get("optimize_paths") or [])
     if not paths:
         return err("optimize_paths not set in config.",
                    hint="Call proxy_eval(op='init', ...) again.")
-    rewritten = tree_snapshot.restore(opt_git_dir(), workspace_root(), paths, start["tree"])
+    rewritten = tree_snapshot.restore(st.opt_git_dir(), st.workspace_root(), paths, start["tree"])
     if rewritten is None:
         return err("Could not restore the request's starting tree.",
                    hint="The snapshot store may be missing or unwritable.")
@@ -470,15 +467,15 @@ def reset_to_request(request_id: str) -> dict:
     }, f"implement the variant, then proxy_eval(op='run', axis='[{row['id']}.k] <variant>', confirm=True)"))
 
 
-def apply_run(run_id: str, proxy_name: str = "") -> dict:
+def apply_run(st: Store, run_id: str, proxy_name: str = "") -> dict:
     """Put a settled run's own edit onto the files as they stand: the change from the tree it
     was measured against to the tree it ran. Small gains on independent axes are combined
     this way, then measured together."""
-    cfg = load_opt_config(proxy_name)
+    cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return err("No optimization session found.", hint="Call proxy_eval(op='init', ...) first.")
     name = cfg.get("proxy_name", "")
-    ledger = read_ledger(name)
+    ledger = read_ledger(st, name)
     row = next((r for r in ledger if r.get("run_id") == run_id), None)
     if row is None or not row.get("launch_tree"):
         return err(f"No settled run {run_id} with a launch tree in {name}.",
@@ -487,7 +484,7 @@ def apply_run(run_id: str, proxy_name: str = "") -> dict:
     if not base:
         return err(f"The tree {run_id} was measured against is not on record.")
     paths = list(cfg.get("optimize_paths") or [])
-    changed, why = tree_snapshot.apply_patch(opt_git_dir(), workspace_root(), paths, base, row["launch_tree"])
+    changed, why = tree_snapshot.apply_patch(st.opt_git_dir(), st.workspace_root(), paths, base, row["launch_tree"])
     if not changed:
         return err(f"{run_id}'s edit does not apply to the files as they stand: {why}",
                    hint="Nothing was written. Apply it by hand from proxy_eval_status(op='diff'), "
@@ -499,37 +496,37 @@ def apply_run(run_id: str, proxy_name: str = "") -> dict:
     }, "proxy_eval(op='run', axis='combine: ...', confirm=True)"))
 
 
-def rebaseline(proxy_name: str = "") -> dict:
+def rebaseline(st: Store, proxy_name: str = "") -> dict:
     """Take a new baseline from the current tree, archiving the ledger and best (never deleting)."""
-    cfg = load_opt_config(proxy_name)
+    cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return err("No optimization session found.",
                    hint="Call proxy_eval(op='init', ...) first.")
 
-    name = cfg.get("proxy_name", "") or resolve_proxy_name(proxy_name) or ""
+    name = cfg.get("proxy_name", "") or proxy_name
     paths = [os.path.abspath(p) for p in (cfg.get("optimize_paths") or [])]
     if not paths:
         return err("optimize_paths not set in config.",
                    hint="Call proxy_eval(op='init', ...) again.")
 
-    active = opt_active_run_dir(name)
+    active = opt_active_run_dir(st, name)
     if active and run_state(active).get("state") in ("running", "pending"):
         return err("A run is still active — stop it before re-baselining.",
                    hint="proxy_eval(op='stop', confirm=True), then retry.")
 
-    current = tree_snapshot.fingerprint(workspace_root(), paths)
-    adopted = _run_of_this_tree(name, current)
+    current = tree_snapshot.fingerprint(st.workspace_root(), paths)
+    adopted = _run_of_this_tree(st, name, current)
     # The map is drawn from the ledger, which moves aside: what it drew is kept first.
     try:
-        frozen = code_map_session.freeze(name, "rebaselined")
+        frozen = code_map_session.freeze(st, name, "rebaselined")
     except Exception as exc:
         return err(f"Could not keep the optimisation graph, so nothing was re-baselined: {exc}",
                    hint="Check that proxy_bench/history is writable, then retry.")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    archived = _archive_session_history(name, stamp)
+    archived = _archive_session_history(st, name, stamp)
 
     baseline_id = tree_snapshot.snapshot(
-        opt_git_dir(), workspace_root(), paths,
+        st.opt_git_dir(), st.workspace_root(), paths,
         f"rebaseline: {name} at {stamp}",
     )
     if not baseline_id:
@@ -539,7 +536,7 @@ def rebaseline(proxy_name: str = "") -> dict:
 
     previous = cfg.get("baseline_id", "")
     cfg["baseline_id"] = baseline_id
-    cfg["baseline_fingerprint"] = tree_snapshot.fingerprint(workspace_root(), paths)
+    cfg["baseline_fingerprint"] = tree_snapshot.fingerprint(st.workspace_root(), paths)
     cfg["baseline_run_id"] = ""
     # The next baseline run pins the session to wherever it executes.
     cfg.pop("machine", None)
@@ -554,13 +551,13 @@ def rebaseline(proxy_name: str = "") -> dict:
             cfg["machine"] = machine
         if isinstance(row.get("primary_spread"), (int, float)):
             cfg["noise_floor"] = float(row["primary_spread"])
-        append_ledger(name, {**row, "verdict": "accept", "stall": 0, "adopted": True,
+        append_ledger(st, name, {**row, "verdict": "accept", "stall": 0, "adopted": True,
                              "best_run_id": row["run_id"]})
-        save_best(name, row["run_id"], row.get("primary_value"), baseline_id,
+        save_best(st, name, row["run_id"], row.get("primary_value"), baseline_id,
                   wall_value=row.get("wall_value"), values=row.get("values"),
                   replicates=row.get("primary_replicates"))
-    save_opt_config(cfg)
-    write_active_session(name)
+    cfg.pop("ended_at", None)
+    st.save_opt_config(cfg)
 
     if adopted is not None:
         return ok(with_next({
@@ -587,15 +584,15 @@ def rebaseline(proxy_name: str = "") -> dict:
     }, NEXT_RUN + " to measure the new baseline"))
 
 
-def _run_of_this_tree(name: str, fingerprint: str) -> tuple[dict, dict] | None:
+def _run_of_this_tree(st: Store, name: str, fingerprint: str) -> tuple[dict, dict] | None:
     """The latest judged run that measured exactly *fingerprint*, feasibly and quietly, and
     its machine. One taken here counts only under this machine's clock settings now; one
     taken elsewhere (a compute node, from the login node) counts, compared to there.
     """
     from .._lib.ratchet import noise_limit
     from ....shared.cluster.cpu_facts import power_state
-    cfg = load_opt_config(name) or {}
-    for row in reversed(read_ledger(name)):
+    cfg = st.load_opt_config(name) or {}
+    for row in reversed(read_ledger(st, name)):
         if row.get("verdict") in ("noisy", "incomparable", None) or not row.get("feasible"):
             continue
         if row.get("primary_value") is None:
@@ -603,7 +600,7 @@ def _run_of_this_tree(name: str, fingerprint: str) -> tuple[dict, dict] | None:
         spread = row.get("primary_spread")
         if isinstance(spread, (int, float)) and spread > noise_limit(cfg):
             continue
-        run_dir = os.path.join(opt_session_runs_dir(name), row.get("run_id", ""))
+        run_dir = os.path.join(st.opt_session_runs_dir(name), row.get("run_id", ""))
         launch = read_json(os.path.join(run_dir, "tree_at_launch.json")) or {}
         if launch.get("fingerprint") != fingerprint:
             continue
@@ -615,14 +612,14 @@ def _run_of_this_tree(name: str, fingerprint: str) -> tuple[dict, dict] | None:
     return None
 
 
-def _archive_session_history(proxy_name: str, stamp: str) -> list[str]:
+def _archive_session_history(st: Store, proxy_name: str, stamp: str) -> list[str]:
     """Move the ledger and best-so-far aside under *stamp*; return what moved.
 
     Renamed rather than removed. A ledger is the only record that a run happened at
     all, and the reason to re-baseline is never "that history was wrong".
     """
     moved: list[str] = []
-    for path in (opt_ledger_file(proxy_name), opt_best_file(proxy_name)):
+    for path in (st.opt_ledger_file(proxy_name), st.opt_best_file(proxy_name)):
         if not os.path.isfile(path):
             continue
         base, ext = os.path.splitext(path)
@@ -635,20 +632,21 @@ def _archive_session_history(proxy_name: str, stamp: str) -> list[str]:
     return moved
 
 
-def end(proxy_name: str = "") -> dict:
-    """End the session: clear the active pointer (files stay); refused while a run is in flight."""
-    cfg = load_opt_config(proxy_name)
+def end(st: Store, proxy_name: str = "") -> dict:
+    """End the proxy's optimisation: its seal lifts (files stay); refused while a run is in flight."""
+    cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return err("No optimization session found.",
                    hint="Nothing to end. Call proxy_eval(op='init', ...) to start one.")
-    name = cfg.get("proxy_name", "") or resolve_proxy_name(proxy_name) or ""
+    name = cfg.get("proxy_name", "") or proxy_name
 
-    active = opt_active_run_dir(name)
+    active = opt_active_run_dir(st, name)
     if active and run_state(active).get("state") in ("running", "pending"):
         return err("A run is still active — stop it before ending the session.",
                    hint="proxy_eval(op='stop', confirm=True), then proxy_eval(op='end', confirm=True).")
 
-    clear_active_session()
+    cfg["ended_at"] = datetime.now(timezone.utc).isoformat()
+    st.save_opt_config(cfg, name)
     return ok(with_next({
         "ended":  name,
         "note": "Optimization session ended; source/snapshots/ledger kept for history. "

@@ -6,25 +6,24 @@ from __future__ import annotations
 from . import err, ok, with_next
 from ....shared.paths.state import active_session_id
 from .._lib import requests
-from .._lib.layout import resolve_proxy_name
 from .._lib.ratchet import load_best
-from .._lib.store import load_opt_config
 from .._lib.ratchet import read_ledger
+from .._lib.store import Store
 
 
-def start_of(proxy_name: str) -> dict:
+def start_of(st: Store, proxy_name: str) -> dict:
     """Where the session stands: its best accepted run's tree, else its baseline's; {}
     without a session."""
-    cfg = load_opt_config(proxy_name)
+    cfg = st.load_opt_config(proxy_name)
     name = cfg.get("proxy_name", "") if cfg else ""
     if not name:
         return {}
-    best = load_best(name) or {}
+    best = load_best(st, name) or {}
     if best.get("tree_snapshot"):
         run_id, tree = best.get("run_id", ""), best["tree_snapshot"]
     else:
         run_id, tree = cfg.get("baseline_run_id", ""), cfg.get("baseline_id", "")
-    value = next((r.get("primary_value") for r in read_ledger(name) if r.get("run_id") == run_id), None)
+    value = next((r.get("primary_value") for r in read_ledger(st, name) if r.get("run_id") == run_id), None)
     return {"proxy": name, "run_id": run_id, "tree": tree, "value": value,
             "metric": cfg.get("primary_metric", "time_s"), "goal": cfg.get("primary_goal", "min")}
 
@@ -52,7 +51,7 @@ def _try_steps(rid: str, variants: list[str]) -> str:
             "status='done', conclusion=...)")
 
 
-def open_(proxy_name: str, token: str, mode: str, kind: str, targets: list | None, idea: str,
+def open_(st: Store, proxy_name: str, token: str, mode: str, kind: str, targets: list | None, idea: str,
           variants: list[str] | None, source: str, constraints: str) -> dict:
     if mode not in requests.MODES:
         return err(f"mode must be one of {', '.join(requests.MODES)}.")
@@ -60,13 +59,13 @@ def open_(proxy_name: str, token: str, mode: str, kind: str, targets: list | Non
         return err(f"kind must be one of {', '.join(requests.KINDS)}.")
     if not idea.strip():
         return err("A request needs its idea: what to study or try.")
-    if token and any(r.get("token") == token for r in requests.load()):
-        found = next(r for r in requests.load() if r.get("token") == token)
+    if token and any(r.get("token") == token for r in requests.load(st)):
+        found = next(r for r in requests.load(st) if r.get("token") == token)
         return ok(with_next({"request": found, "note": "Already opened from this message."},
                             "carry on with " + found["id"]))
-    start = start_of(resolve_proxy_name(proxy_name) or "")
+    start = start_of(st, proxy_name)
     kept = [v.strip() for v in variants or [] if v and v.strip()]
-    row = requests.add({
+    row = requests.add(st, {
         "token": token, "mode": mode, "kind": kind, "targets": _clean_targets(targets),
         "idea": idea.strip(), "variants": kept, "source": source.strip(),
         "constraints": constraints.strip(), "start": start,
@@ -94,30 +93,30 @@ def open_(proxy_name: str, token: str, mode: str, kind: str, targets: list | Non
                         nxt))
 
 
-def update(request_id: str, status: str, summary: str, conclusion: str, run_id: str = "") -> dict:
+def update(st: Store, request_id: str, status: str, summary: str, conclusion: str, run_id: str = "") -> dict:
     if status and status not in requests.STATUSES:
         return err(f"status must be one of {', '.join(requests.STATUSES)}.")
     changes: dict = {k: v.strip() for k, v in (("status", status), ("summary", summary), ("conclusion", conclusion)) if v}
     if run_id.strip():
         # A run launched without the request's axis tag, attached after the fact.
-        known = (requests.get(request_id) or {}).get("runs") or []
+        known = (requests.get(st, request_id) or {}).get("runs") or []
         changes["runs"] = known + [run_id.strip()] if run_id.strip() not in known else known
     if not changes:
         return err("Nothing to update: give status, summary, conclusion or run_id.")
-    row = requests.update(request_id, changes)
+    row = requests.update(st, request_id, changes)
     if row is None:
         return err(f"No request {requests.normalise(request_id)}.",
                    hint="proxy_request(op='list') names them.")
     return ok({"request": row})
 
 
-def untagged_hint(proxy_name: str, axis: str, run_id: str) -> dict:
+def untagged_hint(st: Store, proxy_name: str, axis: str, run_id: str) -> dict:
     """For a run whose axis names no request while some are still open on this proxy: the
     open ones and the call that attaches the run, so a request continued from the chat
     rather than from the map still shows its runs. {} otherwise."""
     if requests.axis_of(axis):
         return {}
-    open_ = [r for r in requests.load()
+    open_ = [r for r in requests.load(st)
              if r.get("status") not in ("done", "dropped")
              and (r.get("start") or {}).get("proxy", proxy_name) in (proxy_name, "")]
     if not open_:
@@ -131,13 +130,13 @@ def untagged_hint(proxy_name: str, axis: str, run_id: str) -> dict:
     }
 
 
-def list_() -> dict:
+def list_(st: Store) -> dict:
     return ok({"requests": [{k: r.get(k) for k in ("id", "mode", "kind", "status", "idea", "targets")}
-                            for r in requests.load()]})
+                            for r in requests.load(st)]})
 
 
-def get(request_id: str) -> dict:
-    row = requests.get(request_id)
+def get(st: Store, request_id: str) -> dict:
+    row = requests.get(st, request_id)
     if row is None:
         return err(f"No request {requests.normalise(request_id)}.",
                    hint="proxy_request(op='list') names them.")
