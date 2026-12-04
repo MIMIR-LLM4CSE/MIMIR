@@ -105,22 +105,10 @@ def check_cmd(cmd: str) -> str | None:
     return None
 
 
-def _declared_root() -> str:
-    """The workspace root as the user spelled it, symlinks intact.
-
-    ``store.workspace_root`` resolves them, which is right for fingerprinting — two
-    spellings of one file must not read as two files. It is wrong for a build
-    directory: see ``_resolve_cwd``.
-    """
-    return os.path.abspath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
-
-
-def _resolve_cwd(raw: str) -> tuple[str, str | None]:
-    """``(cwd, error)``: the build directory as declared, normalised but not symlink-resolved.
-
-    CMake compares against the logical path it was configured with.
-    """
-    root = _declared_root()
+def _resolve_cwd(raw: str, root: str) -> tuple[str, str | None]:
+    """``(cwd, error)``: the build directory as declared, against the proxy's *root* as
+    spelled (``Store.root``), symlinks intact: CMake compares against the logical path
+    it was configured with."""
     if not raw:
         return root, None
     path = raw if os.path.isabs(raw) else os.path.join(root, raw)
@@ -158,8 +146,9 @@ def _record(proxy: str, status: str, **extra) -> dict:
     return rec
 
 
-def run_build(entry: dict, run_dir: str, proxy: str = "") -> dict:
-    """Build one registered proxy, appending its output to ``<run_dir>/build.log``.
+def run_build(root: str, entry: dict, run_dir: str, proxy: str = "") -> dict:
+    """Build one registered proxy, from *root* (its tree, as spelled), appending its output
+    to ``<run_dir>/build.log``.
 
     Never raises: every failure mode comes back as a record whose ``status`` says
     which one. ``skipped`` means the registration declares no build.
@@ -172,7 +161,7 @@ def run_build(entry: dict, run_dir: str, proxy: str = "") -> dict:
     if bad:
         return _record(proxy, "invalid", cmd=sp["cmd"], error=bad, duration_s=0.0)
 
-    cwd, cwd_err = _resolve_cwd(sp["cwd"])
+    cwd, cwd_err = _resolve_cwd(sp["cwd"], root)
     if cwd_err:
         return _record(proxy, "invalid", cmd=sp["cmd"], error=cwd_err, duration_s=0.0)
 

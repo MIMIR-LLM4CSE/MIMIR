@@ -100,7 +100,7 @@ def _fail(msg: str, code: int = 1) -> NoReturn:
     sys.exit(code)
 
 
-def _build_phase(reg: dict, suite: dict, proxy_name: str, entry: dict, run_dir: str,
+def _build_phase(st: Store, reg: dict, suite: dict, proxy_name: str, entry: dict, run_dir: str,
                  cfg: dict) -> bool:
     """Build every proxy this suite measures. False means the run must stop.
 
@@ -119,7 +119,7 @@ def _build_phase(reg: dict, suite: dict, proxy_name: str, entry: dict, run_dir: 
                      f"building {name}" + (f" ({i}/{total})" if total > 1 else ""),
                      index=i, total=total)
         _log(f"[proxy_runner] build proxy={name} cmd={ent.get('build_cmd')}")
-        rec = build_mod.run_build(ent, run_dir, proxy=name)
+        rec = build_mod.run_build(st.root, ent, run_dir, proxy=name)
         records.append(rec)
         _log(f"[proxy_runner] build proxy={name} status={rec['status']} "
              f"returncode={rec.get('returncode')} duration_s={rec.get('duration_s')}")
@@ -148,8 +148,7 @@ def _build_phase(reg: dict, suite: dict, proxy_name: str, entry: dict, run_dir: 
     opt_paths = (cfg.get("optimize_paths") or launch.get("paths") or [])
     expected = launch.get("fingerprint", "")
     if expected and opt_paths:
-        root = os.environ.get("MCP_FILES_ROOT") or os.getcwd()
-        current = tree_snapshot.fingerprint(os.path.realpath(root), opt_paths)
+        current = tree_snapshot.fingerprint(st.workspace_root(), opt_paths)
         if current != expected:
             msg = ("the build modified a file listed in optimize_paths, so the tree "
                    "measured would not be the tree snapshotted at launch. Keep "
@@ -177,7 +176,7 @@ def _profile_only(st: Store, cfg: dict, reg: dict, suite: dict, proxy_name: str,
                   run_dir: str, cases: list[dict]) -> None:
     """The 'profile' phase: build the tree as it stands, then profile the longest case a
     run of it measured (its metrics.json, when there is one), else the first case."""
-    if not _build_phase(reg, suite, proxy_name, entry, run_dir, cfg):
+    if not _build_phase(st, reg, suite, proxy_name, entry, run_dir, cfg):
         sys.exit(2)
     plan = _Plan.from_config(cfg, cases)
     measured = (read_json(os.path.join(run_dir, "metrics.json"), {}) or {}).get("results") or []
@@ -594,7 +593,7 @@ def main() -> None:
 
     # Built once per run, before any case.
     if args.phase in ("all", "build"):
-        if not _build_phase(reg, suite, proxy_name, entry, run_dir, cfg):
+        if not _build_phase(st, reg, suite, proxy_name, entry, run_dir, cfg):
             sys.exit(2)
         if args.phase == "build":
             # No metrics.json: it is what makes a run read as finished.

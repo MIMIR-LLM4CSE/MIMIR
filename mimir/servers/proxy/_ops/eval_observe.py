@@ -384,13 +384,13 @@ def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
 _CHECKPOINTED = "checkpointed"
 
 
-def _checkpoint(run_dir: str, best_id: str | None, proxy_name: str) -> str:
+def _checkpoint(st: Store, run_dir: str, best_id: str | None, proxy_name: str) -> str:
     """Push a new best made in a work copy the site purges to the original: a warning
     when the push failed, else "". Here, on the host that sees the original — the run
     settled on the node, which does not."""
     run_id = os.path.basename(os.path.normpath(run_dir))
     flag = os.path.join(run_dir, _CHECKPOINTED)
-    root = os.path.realpath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
+    root = st.workspace_root()
     if (best_id != run_id or os.path.exists(flag)
             or not (work_copy.marker(root) or {}).get("purged")):
         return ""
@@ -459,7 +459,7 @@ def results(st: Store, proxy_name: str = "") -> dict:
     pm, pv   = r["primary_metric"], r["primary_value"]
 
     recommendation, next_step = _recommend(r, summary, proxy_source)
-    checkpoint_warning = _checkpoint(run_dir, best_id, proxy_name)
+    checkpoint_warning = _checkpoint(st, run_dir, best_id, proxy_name)
     if checkpoint_warning:
         recommendation += " WARNING: " + checkpoint_warning
 

@@ -29,11 +29,11 @@ class _Elsewhere(_TmpStorageTest):
         with open(self.tracked, "w") as fh:
             fh.write("K = 1\n")
 
-    def _define(self) -> None:
+    def _define(self, metadata: dict | None = None) -> None:
         """Registered, its suite defined and its session opened, all with root=far."""
         reg = server_proxy.proxy_manage(op="register", name="far", executable_path=self.harness,
                                         run_cmd_template=f"{sys.executable} {{executable}}",
-                                        root=self.far, confirm=True)
+                                        metadata=metadata, root=self.far, confirm=True)
         self.assertEqual(reg.get("status"), "ok", reg)
         server_proxy.proxy_manage(op="suite_define", name="farb", root=self.far, confirm=True,
                                   cases=[{"case_id": "a", "proxy_name": "far"}])
@@ -54,6 +54,15 @@ class RootTests(_Elsewhere):
         self.assertEqual(there.load_opt_config("far")["root"], self.far)
         self.assertFalse(os.path.exists(self.st.registry_path()))
         self.assertNotIn("far", str(server_proxy.proxy_get(op="proxies")))
+
+    def test_its_build_runs_in_its_root(self) -> None:
+        """The build starts in the proxy's tree, and the check that it left the measured
+        files alone reads them there."""
+        self._define({"build_cmd": f"{sys.executable} -c \"open('built', 'w').write('x')\""})
+        res = _eval(op="run", proxy_name="far", root=self.far, confirm=True)
+        self.assertEqual(res.get("verdict"), "accept", res)
+        self.assertTrue(os.path.isfile(os.path.join(self.far, "built")))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "built")))
 
     def test_an_agent_opened_in_that_directory_finds_it_as_its_own(self) -> None:
         self._define()

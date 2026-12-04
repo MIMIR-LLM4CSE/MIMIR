@@ -29,7 +29,7 @@ class SpecTests(_TmpStorageTest):
     def test_no_build_cmd_is_no_build(self) -> None:
         self.assertIsNone(build.spec({}))
         self.assertIsNone(build.spec({"build_cmd": "   "}))
-        rec = build.run_build({}, self.root, proxy="tiny")
+        rec = build.run_build(self.root, {}, self.root, proxy="tiny")
         self.assertEqual(rec["status"], "skipped")
         self.assertFalse(os.path.exists(build_files.build_log_path(self.root)))
         self.assertFalse(os.path.exists(build_files.report_path(self.root)))
@@ -57,7 +57,7 @@ class BuildCwdSpellingTests(_TmpStorageTest):
 
     def test_a_symlinked_build_cwd_is_not_resolved(self) -> None:
         real, link = self._linked_tree()
-        cwd, error = build._resolve_cwd(link)
+        cwd, error = build._resolve_cwd(link, self.root)
         self.assertIsNone(error)
         self.assertEqual(cwd, link)
         self.assertNotEqual(cwd, real)
@@ -66,7 +66,7 @@ class BuildCwdSpellingTests(_TmpStorageTest):
         """The child sees the declared spelling through ``PWD`` (``getcwd()`` comes back resolved)."""
         real, link = self._linked_tree()
         sh = _script(os.path.join(self.root, "b.sh"), 'echo "at=$(pwd)"\n')
-        rec = build.run_build({"build_cmd": sh, "build_cwd": link},
+        rec = build.run_build(self.root, {"build_cmd": sh, "build_cwd": link},
                               self.root, proxy="tiny")
         self.assertEqual(rec["status"], "ok")
         self.assertEqual(rec["cwd"], link)
@@ -76,12 +76,12 @@ class BuildCwdSpellingTests(_TmpStorageTest):
 
     def test_a_relative_build_cwd_still_resolves_under_the_workspace(self) -> None:
         os.makedirs(os.path.join(self.root, "sub", "build"), exist_ok=True)
-        cwd, error = build._resolve_cwd("sub/build")
+        cwd, error = build._resolve_cwd("sub/build", self.root)
         self.assertIsNone(error)
         self.assertEqual(cwd, os.path.join(self.root, "sub", "build"))
 
     def test_a_missing_directory_is_still_refused(self) -> None:
-        _cwd, error = build._resolve_cwd(os.path.join(self.root, "nope"))
+        _cwd, error = build._resolve_cwd(os.path.join(self.root, "nope"), self.root)
         self.assertIn("not a directory", error)
 
 
@@ -90,7 +90,7 @@ class BuildEnvTests(_TmpStorageTest):
 
     def test_pinned_variables_reach_the_build(self) -> None:
         sh = _script(os.path.join(self.root, "b.sh"), 'echo "CC=$CC"\n')
-        rec = build.run_build(
+        rec = build.run_build(self.root, 
             {"build_cmd": sh, "build_env": {"CC": "my-special-gcc"}},
             self.root, proxy="tiny")
         self.assertEqual(rec["status"], "ok")
@@ -99,14 +99,14 @@ class BuildEnvTests(_TmpStorageTest):
 
     def test_nothing_pinned_means_the_process_is_launched_as_before(self) -> None:
         sh = _script(os.path.join(self.root, "b.sh"), "true\n")
-        rec = build.run_build({"build_cmd": sh}, self.root, proxy="tiny")
+        rec = build.run_build(self.root, {"build_cmd": sh}, self.root, proxy="tiny")
         self.assertEqual(rec["status"], "ok")
         self.assertEqual(rec["env_declared"], {})
 
     def test_the_log_says_whether_ccache_was_reachable(self) -> None:
         """A ccache miss looked exactly like "it rebuilt everything" and left no trace."""
         sh = _script(os.path.join(self.root, "b.sh"), "true\n")
-        build.run_build({"build_cmd": sh, "build_env": {"PATH": "/nonexistent"}},
+        build.run_build(self.root, {"build_cmd": sh, "build_env": {"PATH": "/nonexistent"}},
                         self.root, proxy="tiny")
         log = open(build_files.build_log_path(self.root)).read()
         self.assertIn("ccache: not on PATH", log)
@@ -121,7 +121,7 @@ class BuildEnvTests(_TmpStorageTest):
         self.assertIn("build_env", res["error"])
 
     def test_a_malformed_environment_is_refused_at_build_time_too(self) -> None:
-        rec = build.run_build({"build_cmd": "make", "build_env": {"2BAD": "x"}},
+        rec = build.run_build(self.root, {"build_cmd": "make", "build_env": {"2BAD": "x"}},
                               self.root, proxy="tiny")
         self.assertEqual(rec["status"], "invalid")
         self.assertIn("build_env", rec["error"])
@@ -142,7 +142,7 @@ class ShellShapeTests(_TmpStorageTest):
     def test_a_shell_operator_is_refused_at_build_time_too(self) -> None:
         # A registry written before the check, or edited by hand, still must not
         # hand execvp() a literal "&&" and fail half an hour later.
-        rec = build.run_build({"build_cmd": "make && ./y"}, self.root, proxy="tiny")
+        rec = build.run_build(self.root, {"build_cmd": "make && ./y"}, self.root, proxy="tiny")
         self.assertEqual(rec["status"], "invalid")
         self.assertIn("wrapper script", rec["error"])
 
@@ -154,7 +154,7 @@ class RunBuildTests(_TmpStorageTest):
     def test_output_is_captured_and_the_code_is_reported(self) -> None:
         sh = _script(os.path.join(self.root, "b.sh"),
                      "echo out; echo err 1>&2; exit 3\n")
-        rec = build.run_build({"build_cmd": sh}, self.root, proxy="tiny")
+        rec = build.run_build(self.root, {"build_cmd": sh}, self.root, proxy="tiny")
         self.assertEqual(rec["status"], "failed")
         self.assertEqual(rec["returncode"], 3)
         self.assertIsInstance(rec["duration_s"], float)
@@ -164,12 +164,12 @@ class RunBuildTests(_TmpStorageTest):
 
     def test_a_successful_build_reports_ok(self) -> None:
         sh = _script(os.path.join(self.root, "b.sh"), "echo building\n")
-        rec = build.run_build({"build_cmd": sh}, self.root, proxy="tiny")
+        rec = build.run_build(self.root, {"build_cmd": sh}, self.root, proxy="tiny")
         self.assertEqual(rec["status"], "ok")
         self.assertEqual(rec["returncode"], 0)
 
     def test_a_missing_build_program_is_a_launch_error_not_a_crash(self) -> None:
-        rec = build.run_build(
+        rec = build.run_build(self.root, 
             {"build_cmd": os.path.join(self.root, "does-not-exist")},
             self.root, proxy="tiny")
         self.assertEqual(rec["status"], "launch_error")
@@ -180,7 +180,7 @@ class RunBuildTests(_TmpStorageTest):
         sh = _script(os.path.join(self.root, "b.sh"),
                      f"sh -c 'echo $$ > {marker}; sleep 30' &\n"
                      "sleep 30\n")
-        rec = build.run_build({"build_cmd": sh, "build_timeout_s": 1},
+        rec = build.run_build(self.root, {"build_cmd": sh, "build_timeout_s": 1},
                               self.root, proxy="tiny")
         self.assertEqual(rec["status"], "timeout")
         time.sleep(0.5)
@@ -189,7 +189,7 @@ class RunBuildTests(_TmpStorageTest):
             os.kill(pid, 0)
 
     def test_a_bad_build_cwd_is_named_rather_than_guessed(self) -> None:
-        rec = build.run_build(
+        rec = build.run_build(self.root, 
             {"build_cmd": "make", "build_cwd": os.path.join(self.root, "nope")},
             self.root, proxy="tiny")
         self.assertEqual(rec["status"], "invalid")
@@ -482,7 +482,7 @@ class RunnerPhaseTests(_TmpStorageTest):
         sh = _script(os.path.join(self.root, "b.sh"), "exit 1\n")
         reg = {"tiny": {"build_cmd": sh, "executable_path": self._make_exe()}}
         suite = {"cases": [{"case_id": "c0", "proxy_name": "tiny"}]}
-        ok = runner._build_phase(reg, suite, "tiny", reg["tiny"], self.root, {})
+        ok = runner._build_phase(self.st, reg, suite, "tiny", reg["tiny"], self.root, {})
         self.assertFalse(ok)
         self.assertEqual(build_files.read_report(self.root)["status"], "failed")
 
@@ -492,7 +492,7 @@ class RunnerPhaseTests(_TmpStorageTest):
         reg = {"tiny": {"build_cmd": sh,
                         "executable_path": os.path.join(self.root, "never-made")}}
         suite = {"cases": [{"case_id": "c0", "proxy_name": "tiny"}]}
-        ok = runner._build_phase(reg, suite, "tiny", reg["tiny"], self.root, {})
+        ok = runner._build_phase(self.st, reg, suite, "tiny", reg["tiny"], self.root, {})
         self.assertFalse(ok)
         rec = build_files.read_report(self.root)["builds"][-1]
         self.assertIn("still missing", rec["error"])
@@ -510,7 +510,7 @@ class RunnerPhaseTests(_TmpStorageTest):
             json.dump({"paths": [tracked],
                        "fingerprint": tree_snapshot.fingerprint(self.root, [tracked])},
                       fh)
-        ok = runner._build_phase(reg, suite, "tiny",
+        ok = runner._build_phase(self.st, reg, suite, "tiny",
                                  reg["tiny"], run_dir, {"optimize_paths": [tracked]})
         self.assertFalse(ok)
         self.assertIn("optimize_paths",
@@ -522,7 +522,7 @@ class RunnerPhaseTests(_TmpStorageTest):
         sh = _script(os.path.join(self.root, "b.sh"), "echo ok\n")
         reg = {"tiny": {"build_cmd": sh, "executable_path": exe}}
         suite = {"cases": [{"case_id": "c0", "proxy_name": "tiny"}]}
-        ok = runner._build_phase(reg, suite, "tiny", reg["tiny"], self.root, {})
+        ok = runner._build_phase(self.st, reg, suite, "tiny", reg["tiny"], self.root, {})
         self.assertTrue(ok)
         self.assertEqual(build_files.read_report(self.root)["status"], "ok")
 

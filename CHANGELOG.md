@@ -40,7 +40,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `proxy_bench/` as its store. From any session in any workspace, the agent defines, runs
   (locally or as a batch job, which works in that directory) and ends a proxy on another
   tree, a copy on `$SCRATCH` or another project, exactly as an agent opened there would;
-  an agent opened there later finds it as its own. Empty, `root` is the workspace, as
+  an agent opened there later finds it as its own; its build starts in that tree, and a
+  new best made in a scratch copy is pushed to the original from there too. Empty, `root` is the workspace, as
   before. When the nodes do not see the workspace, the refusal now says to define the
   proxy in the copy with `root=`.
 - **A proxy belongs to no session.** No pointer says which proxy a conversation drives
