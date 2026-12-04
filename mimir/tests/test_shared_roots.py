@@ -53,30 +53,6 @@ class MountTests(unittest.TestCase):
         table = shared_roots.mounts(_MOUNTINFO)
         self.assertEqual(shared_roots.under_autofs("/appli_RD/MOR-TL/src", table), "/appli_RD")
         self.assertEqual(shared_roots.under_autofs("/lustre/work/u", table), "")
-        self.assertEqual(shared_roots.mount_of("/lustre/work/u", table)["fstype"], "lustre")
-
-
-class RoomTests(_Isolated):
-    def test_a_missing_or_read_only_directory_is_not_usable(self) -> None:
-        self.assertEqual(shared_roots.room(os.path.join(self.tmp, "none"))["usable"], False)
-        ro = self.dir("ro")
-        os.chmod(ro, 0o500)
-        self.addCleanup(os.chmod, ro, 0o700)
-        if not os.access(ro, os.W_OK):
-            self.assertEqual(shared_roots.room(ro)["why"], "not writable")
-
-    def test_the_quota_tools_are_reported_as_they_print(self) -> None:
-        printed = "Disk quotas for usr u: /lustre/work 1.2T 0k 2T - 9k 0 1M -"
-        with mock.patch.object(shared_roots.shutil, "which", lambda name: name == "lfs"), \
-                mock.patch.object(shared_roots, "_run", return_value=printed):
-            reports = shared_roots.quota_reports("/lustre/work/u",
-                                                 {"fstype": "lustre", "point": "/lustre/work"})
-        self.assertEqual(reports, [{"tool": f"lfs quota -h -u {os.environ.get('USER') or os.environ.get('LOGNAME') or os.getuid()} /lustre/work",
-                                    "output": printed}])
-
-    def test_a_tree_du_cannot_measure_has_no_size(self) -> None:
-        with mock.patch.object(shared_roots, "_run", return_value=None):
-            self.assertEqual(shared_roots.tree_size(self.tmp), {"bytes": None, "files": None})
 
 
 class NodeViewTests(_Isolated):
@@ -113,7 +89,7 @@ class SubmissionCheckTests(_Isolated):
         refusal, hint, _ = shared_roots.submission_check(
             "local", ["cpu"], ["/appli_RD/w"], self.table)
         self.assertIn("do not see /appli_RD/w", refusal)
-        self.assertIn("cluster_workspace", hint)
+        self.assertIn("run-on-cluster", hint)
 
     def test_an_unprobed_automount_is_a_notice_not_a_refusal(self) -> None:
         refusal, _, notice = shared_roots.submission_check(

@@ -545,12 +545,12 @@ The intent is not pure restriction. Prevent blind overwrite and deletion, block 
 retries, and still let the model finish a legitimate multi-file change before validation
 interrupts it.
 
-A work copy (`cluster_workspace`) writes outside the workspace, always behind the
-approval its `RECOVERABLE` declaration asks for: `copy` creates the copy under the
-directory the call names; from a copy on a purged filesystem, each new best of an
-optimisation is pushed as a branch to the original repository, whose working tree is
-never written. The session's workspace stays where it was opened: the gates above judge
-"inside the workspace" against it, and a proxy in the copy is reached through its `root`.
+A copy of the project made where the compute nodes see it (the `run-on-cluster` skill)
+is made with the shell, under the same gates as any command that writes outside the
+workspace; the work comes back as a branch pushed to the original repository, whose
+working tree is never written. The session's workspace stays where it was opened: the
+gates above judge "inside the workspace" against it, and a proxy in the copy is reached
+through its `root`.
 
 ---
 

@@ -16,7 +16,6 @@ from mcp.server.fastmcp import FastMCP
 from ...shared.capabilities import (
     tool_caps,
     PLAN_BLOCKED,
-    RECOVERABLE,
     CLUSTER_SUBMIT,
     BACKGROUNDABLE,
     IRREVERSIBLE,
@@ -45,7 +44,7 @@ from .jobs import (
     LOG_NAME,
     salloc_argv,
 )
-from . import node_profiles, panel, work_copy_ops
+from . import node_profiles, panel
 from .node_profiles import (
     FULL_PROFILE_TYPES,
     hardware_of,
@@ -835,36 +834,6 @@ def slurm_node_profile(partition: str = "", node: str = "",
 
 
 # ── where the work lives, for the compute nodes to see it ─────────────────────
-
-
-@mcp.tool(**tool_caps(skill="run-on-cluster", kind="slurm",
-    caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, non_batch=True,
-    label="Cluster workspace: copy under {root}",
-    risk_note="Copies the project outside the workspace.",
-))
-def cluster_workspace(root: str, confirm: bool = False) -> dict:
-    """Copy the project where the compute nodes see it, when they do not see this workspace.
-
-    A job reads its inputs and writes its log on the node, so a workspace the nodes do not
-    mount (an automount only the login nodes have) is one no job can run from; a probe
-    job (slurm_probe_node) checks it, and slurm_node_profile says what it saw.
-
-    The copy goes under *root*: a directory the nodes see with room for it ($WORK, $SCRATCH
-    or the site's names for them; mimir.hpc.sharedDir when set). Refused only when it
-    cannot be made: no such directory, not writable, less room than the project. A git
-    project is cloned on a branch of its own, the original as its remote, with its
-    uncommitted changes and untracked files, its proxy store copied with the paths moved;
-    without git installed, the files are copied. The copy's MIMIR.md says what it is. The
-    work goes back as its branch, pushed to the original for the user to merge; the reply
-    says how to work there.
-
-    Args:
-        root: The directory to copy under.
-        confirm: Must be True.
-    """
-    if not confirm:
-        return err("Not confirmed.", hint="Set confirm=True once the user agreed.")
-    return work_copy_ops.copy(root)
 
 
 @mcp.tool(**tool_caps(kind="slurm",

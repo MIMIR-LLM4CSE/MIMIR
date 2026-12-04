@@ -17,17 +17,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **Work where the compute nodes see it.** When the nodes do not mount the workspace
-  (an automount only the login nodes have), the work is still possible.
-  `cluster_workspace(root=...)` copies the project where they see it (`$WORK`,
-  `$SCRATCH`, the new `mimir.hpc.sharedDir`), refused only when it would not fit: a git
-  clone on a branch of
-  its own, with its uncommitted changes, untracked files and proxy store (paths moved);
-  without git installed, its files. The copy's `MIMIR.md` says what the copy is and
-  never goes back with the work. The work is done in the copy: an optimisation from
-  this session, its proxy defined there (`root=`), other work in a new session opened
-  there. The work goes back
-  as the copy's branch, pushed to the original for the user to merge; from a scratch
-  copy each new best of an optimisation is pushed as it is found.
+  (an automount only the login nodes have), the work is still possible, and the
+  `run-on-cluster` skill says how: where the nodes see it (`paths_seen`, `$WORK`,
+  `$SCRATCH`, the new `mimir.hpc.sharedDir`) and with what room, a git clone on a branch
+  of its own carrying the uncommitted changes and untracked files, the proxy defined in
+  the copy with `root=` from the same session, other work in a new session opened there
+  with a `MIMIR.md` saying what it continues, and the branch pushed back to the original
+  for the user to merge, after each kept best on a directory the site purges. The
+  refusals that say the nodes do not see the workspace point to it.
 - **`MIMIR.md`.** A workspace's `MIMIR.md` is read into the prompt at start: what the
   project, or a session that worked on it elsewhere, wants whoever works there to know.
 - **What the nodes see.** `slurm_probe_node` also records whether the workspace, the
@@ -40,10 +37,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `proxy_bench/` as its store. From any session in any workspace, the agent defines, runs
   (locally or as a batch job, which works in that directory) and ends a proxy on another
   tree, a copy on `$SCRATCH` or another project, exactly as an agent opened there would;
-  an agent opened there later finds it as its own; its build starts in that tree, and a
-  new best made in a scratch copy is pushed to the original from there too. Empty, `root` is the workspace, as
-  before. When the nodes do not see the workspace, the refusal now says to define the
-  proxy in the copy with `root=`.
+  an agent opened there later finds it as its own; its build starts in that tree. Empty,
+  `root` is the workspace, as before. When the nodes do not see the workspace, the
+  refusal now says to define the proxy in a copy with `root=`.
 - **A proxy belongs to no session.** No pointer says which proxy a conversation drives
   any more: each call names its proxy (`proxy_name`; an op without it is refused instead
   of resolved), and the calls a reply proposes are written out with the name, and the root
@@ -62,8 +58,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   area under its best value. The tab opens light in a light theme until a skin is chosen.
   Motion stops for whoever asks for reduced motion.
 - A conversation compacted between queries and one compacted inside a query ask for the
-  same handoff note, defined once (`shared/handoff.py`), which a `MIMIR.md` written for
-  another workspace follows too.
+  same handoff note, defined once (`served_compaction_instruction`).
 - A batch submission whose directory a probe saw missing on the node is refused before
   it spends a queue wait; one under an automount nobody probed says so. A proxy run that
   ended without writing its log says the nodes most likely do not see its directory.

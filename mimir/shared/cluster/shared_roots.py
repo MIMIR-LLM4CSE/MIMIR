@@ -1,5 +1,5 @@
-"""Where on a cluster work could live so the compute nodes see it, and what is known of
-each place: its room, and what a probe saw of it from a node.
+"""Where on a cluster work could live so the compute nodes see it, and what a probe saw
+of each place from a node.
 
 A job reads its inputs and writes its log on the node, so a workspace the nodes do not
 mount is one no job can run from. This gathers the facts and leaves the choice to the
@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
-import subprocess
 import time
 
 from ..atomic import read_json, write_json
@@ -22,9 +20,6 @@ SHARED_DIR_ENV = "MIMIR_CLUSTER_SHARED_DIR"
 _DURABLE_VARS = ("WORK", "WORKDIR", "CCCWORKDIR", "ALL_CCFRWORK", "STORE", "CCCSTOREDIR",
                  "PROJECT")
 _PURGED_VARS = ("SCRATCH", "CCCSCRATCHDIR", "ALL_CCFRSCRATCH", "SCRATCHDIR")
-
-_DU_TIMEOUT = 60
-_QUOTA_TIMEOUT = 15
 
 VISIBLE, READ_ONLY, ABSENT = "rw", "ro", "no"
 
@@ -90,16 +85,6 @@ def _within(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 
-def mount_of(path: str, table: list[dict] | None = None) -> dict:
-    """The mount *path* is on: the longest mount point above it."""
-    real = os.path.realpath(path)
-    best: dict = {}
-    for row in table if table is not None else mounts():
-        if _within(real, row["point"]) and len(row["point"]) >= len(best.get("point", "")):
-            best = row
-    return best
-
-
 def under_autofs(path: str, table: list[dict] | None = None) -> str:
     """The autofs mount point *path* lies under, or "": a map the nodes may not have."""
     real = os.path.realpath(path)
@@ -107,70 +92,6 @@ def under_autofs(path: str, table: list[dict] | None = None) -> str:
         if row["fstype"] == "autofs" and _within(real, row["point"]):
             return row["point"]
     return ""
-
-
-# ── room ──────────────────────────────────────────────────────────────────────
-
-def _run(argv: list[str], timeout: float) -> str | None:
-    try:
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return done.stdout if done.returncode == 0 else None
-
-
-def tree_size(root: str) -> dict:
-    """How big *root* is: ``{bytes, files}``, each None when ``du`` could not say in time."""
-    size = _run(["du", "-sk", root], _DU_TIMEOUT)
-    files = _run(["du", "-s", "--inodes", root], _DU_TIMEOUT)
-
-    def first_int(text: str | None) -> int | None:
-        try:
-            return int(text.split()[0]) if text else None
-        except (ValueError, IndexError):
-            return None
-
-    kib = first_int(size)
-    return {"bytes": kib * 1024 if kib is not None else None, "files": first_int(files)}
-
-
-def quota_reports(path: str, mount: dict) -> list[dict]:
-    """What the site's quota tools print for *path*'s filesystem, as they print it:
-    ``[{tool, output}]``. Their formats are the site's; reading them is the reader's."""
-    user = os.environ.get("USER") or os.environ.get("LOGNAME") or str(os.getuid())
-    tools = []
-    if mount.get("fstype") == "lustre":
-        tools.append(["lfs", "quota", "-h", "-u", user, mount.get("point") or path])
-    tools += [["quota", "-s", "-w"], ["ccc_quota"], ["idrquota", "-w"], ["idrquota", "-s"]]
-    out = []
-    for argv in tools:
-        if shutil.which(argv[0]):
-            text = _run(argv, _QUOTA_TIMEOUT)
-            if text and text.strip():
-                out.append({"tool": " ".join(argv), "output": text.strip()[:1500]})
-    return out
-
-
-def room(path: str, table: list[dict] | None = None) -> dict:
-    """What *path* offers: whether it is there and writable, its free space and inodes,
-    its filesystem, and the quota tools' reports."""
-    if not os.path.isdir(path):
-        return {"usable": False, "why": "does not exist here"}
-    if not os.access(path, os.W_OK):
-        return {"usable": False, "why": "not writable"}
-    mount = mount_of(path, table)
-    out: dict = {"usable": True, "free_bytes": shutil.disk_usage(path).free,
-                 "fstype": mount.get("fstype", "")}
-    try:
-        st = os.statvfs(path)
-        if st.f_files:
-            out["free_inodes"] = st.f_favail
-    except OSError:
-        pass
-    reports = quota_reports(path, mount)
-    if reports:
-        out["quota"] = reports
-    return out
 
 
 # ── what the nodes see ────────────────────────────────────────────────────────
@@ -272,10 +193,11 @@ def paths_seen(host_name: str, partition: str = "") -> dict[str, dict[str, str]]
             if seen and (not partition or part in (partition, "*"))}
 
 
-_REMEDY = ("The work is still possible: cluster_workspace(root=...) copies the project "
-           "where the nodes see it ($WORK, $SCRATCH or the site's names for them); a proxy "
-           "defined there (root=<the copy> on every proxy tool) lives and runs there, "
-           "from this session.")
+_REMEDY = ("The work is still possible: copy the project where the nodes see it ($WORK, "
+           "$SCRATCH or the site's names for them) and work in the copy; a proxy defined "
+           "there (root=<the copy> on every proxy tool) runs there from this session. "
+           "load_skill('run-on-cluster') says how, under \"When the compute nodes do not "
+           "see the workspace\".")
 
 
 def submission_check(host_name: str, partitions: list[str], paths: list[str],

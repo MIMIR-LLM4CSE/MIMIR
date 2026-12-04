@@ -346,7 +346,8 @@ def run_state(run_dir: str) -> dict:
         out["log_missing"] = True
         out["hint"] = (f"The job ended without writing its log: the compute nodes most "
                        f"likely do not see {run_dir}. slurm_probe_node checks it; "
-                       "cluster_workspace(root=...) moves the work where they do.")
+                       "load_skill('run-on-cluster') says how to move the work where "
+                       "they do (\"When the compute nodes do not see the workspace\").")
         shared_roots.forget_view(run_dir)
     return out
 

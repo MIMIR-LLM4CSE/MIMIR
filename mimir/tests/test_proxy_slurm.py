@@ -395,7 +395,7 @@ class WhatTheNodesSeeTests(_FakeSbatchTest):
         res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="debug", confirm=True)
         self.assertEqual(res.get("status"), "error", msg=res)
         self.assertIn("do not see", res["error"])
-        self.assertIn("cluster_workspace", res["hint"])
+        self.assertIn("run-on-cluster", res["hint"])
         self.assertEqual(self._submitted_scripts(), [])
 
     def test_a_workspace_the_nodes_see_submits_as_before(self) -> None:

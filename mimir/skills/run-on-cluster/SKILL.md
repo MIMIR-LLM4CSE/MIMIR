@@ -128,6 +128,56 @@ Do this in the same turn as the submission, before you report anything. A job su
 and not adopted is a job whose result reaches nobody — and if the user detaches on the
 turn you were about to adopt it in, their night goes to a run nothing is watching.
 
+## When the compute nodes do not see the workspace
+
+A job reads its inputs and writes its log on the node. A workspace on an automount only
+the login nodes have is one no job can start from: the submission is refused once a
+probe saw it missing there, and a job sent anyway ends with no log at all. The work is
+still possible — never report it as impossible. It moves to where the nodes see it.
+
+1. **Where.** `slurm_node_profile(partition=...)` lists under `paths_seen` what a probe
+   found on the nodes: the workspace and the usual shared directories, `rw`, `ro` or
+   `no`. No probe yet: `slurm_probe_node(partition=...)`. Take a directory the nodes
+   write to: `mimir.hpc.sharedDir` when the user set it, else `$WORK` (or the site's
+   durable name for it) before `$SCRATCH`, which the site purges. Check it has room:
+   `du -sh` the project, `df -h` the directory, and the site's quota tool (`lfs quota
+   -h -u $USER <dir>` on Lustre, `quota -s`, or the site's own such as `ccc_quota` or
+   `idrquota`). The copy is written outside the workspace: say where to the user.
+2. **The copy.** Clone the project onto a branch of its own, the original as its remote,
+   and carry what is not committed yet:
+
+   ```bash
+   top=$(git -C <workspace> rev-parse --show-toplevel)
+   git clone --no-hardlinks "$top" <dir>/<project>
+   git -C <dir>/<project> checkout -b mimir/<what-the-work-is>
+   git -C "$top" diff --quiet HEAD \
+      || git -C "$top" diff HEAD --binary | git -C <dir>/<project> apply --binary
+   (cd "$top" && git ls-files --others --exclude-standard -z \
+      | xargs -0 -r cp --parents -t <dir>/<project>)
+   ```
+
+   A workspace below the repository's top is the same path below the clone's: that is
+   the copy. Leave `proxy_bench/` behind: its runs and baselines were measured elsewhere, on paths
+   that are not the copy's. A project not under git: ask the user before putting it
+   under git; else copy its files (`rsync -a --exclude proxy_bench`), and the work goes
+   back as the files changed.
+3. **The work there.**
+   - An optimisation runs from this session: define the proxy in the copy with
+     `root='<the copy>'` on every proxy tool — register, suite, `init`, then each run,
+     locally or with `proxy_cluster`. It lives in the copy's own `proxy_bench/`, and a
+     session opened there later finds it as its own.
+   - Other work in the copy (editing, building, any job) is a new MIMIR session's,
+     opened there: ask the user. Write it a `MIMIR.md` at the copy's top — it reads it
+     at start — saying what the copy is (the original, the branch, how the work goes
+     back) and what it needs about the work so as not to start from zero: the task,
+     what is done, what was decided and why, what is left. Keep that file out of the
+     branch: `.git/info/exclude`, or `git update-index --skip-worktree MIMIR.md` when
+     the project tracks one.
+4. **Back.** The work goes back as the branch: commit in the copy and
+   `git push origin <branch>`, for the user to merge. On a directory the site purges,
+   push after every kept best, not only at the end — a copy left there is lost with
+   whatever was not pushed.
+
 ## When the work belongs to a registered proxy
 
 A proxy under measurement does not go through `sbatch_submit`. `proxy_cluster` submits it
