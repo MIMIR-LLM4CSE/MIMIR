@@ -130,21 +130,9 @@ def _render_blocks(blocks: list[tuple[str, str]]) -> str:
     return "\n---\n".join(rendered)
 
 
-def build_attachment_block(items: list[tuple[str, str, str]]) -> str:
-    """Format read resources into a single labelled context preamble.
-
-    ``items`` is a list of ``(uri, name, content)``.
-    """
-    blocks = [
-        (
-            f"[Attached resource: {uri}"
-            + (f" ({name})" if name and name != uri else "")
-            + "]",
-            content,
-        )
-        for uri, name, content in items
-    ]
-    return _render_blocks(blocks)
+def _resource_header(uri: str, name: str) -> str:
+    """The label an attached resource is shown under."""
+    return f"[Attached resource: {uri}" + (f" ({name})" if name and name != uri else "") + "]"
 
 
 @dataclass
@@ -269,13 +257,7 @@ async def augment_query_with_resources(
 
     for uri in uris:
         content = await agent.read_resource(uri)
-        name = registry.get(uri, {}).get("name", uri)
-        header = (
-            f"[Attached resource: {uri}"
-            + (f" ({name})" if name and name != uri else "")
-            + "]"
-        )
-        blocks.append((header, content))
+        blocks.append((_resource_header(uri, registry.get(uri, {}).get("name", uri)), content))
         labels.append(uri)
 
     for spec in file_specs:
@@ -290,7 +272,6 @@ async def augment_query_with_resources(
 __all__ = [
     "parse_resource_mentions",
     "parse_file_mentions",
-    "build_attachment_block",
     "read_file_slice",
     "augment_query_with_resources",
 ]

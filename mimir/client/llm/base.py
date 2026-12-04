@@ -189,6 +189,29 @@ def tools_fingerprint(tools: list[dict] | None) -> str:
     return hashlib.sha1(rendered.encode("utf-8", "replace")).hexdigest()[:8]
 
 
+def log_cache_hits(
+    log: logging.Logger, label: str, usage: Any,
+    counts: Callable[[Any], tuple[int, int, int]], tools: list[dict] | None = None,
+) -> None:
+    """Log the prompt-cache hit rate of one response (best-effort, never raises).
+
+    *counts* reads the backend's *usage* block as ``(cached, prompt_total, output)``. A rate
+    near zero across steps means something varies the prefix, or the server caches none.
+    """
+    if usage is None or not log.isEnabledFor(logging.INFO):
+        return
+    try:
+        cached, prompt_total, output = counts(usage)
+    except Exception:
+        log.debug("log_cache_hits: an unreadable usage block was skipped", exc_info=True)
+        return
+    if prompt_total <= 0:
+        return
+    log.info("%s: cached=%d prompt_total=%d hit_rate=%.2f output=%d tools=%s",
+             label, cached, prompt_total, cached / prompt_total, output,
+             tools_fingerprint(tools))
+
+
 def normalize_finish_reason(raw: Any) -> str | None:
     """Map a provider's stop signal onto one vocabulary, or None when absent.
 
@@ -339,8 +362,8 @@ class LLMBackend(ABC):
         self._token_cache: OrderedDict[tuple, int] = OrderedDict()
         # Counts run on the loop's worker threads: the LRU order is kept under a lock.
         self._token_lock = threading.Lock()
-        # Maps model -> context window (tokens), populated lazily by subclasses.
-        self._ctx_window_cache: dict[str, int | None] = {}
+        # Maps (endpoint, model) -> context window (tokens), populated lazily by subclasses.
+        self._ctx_window_cache: dict[tuple[str, str], int | None] = {}
         # Maps model -> the per-call prompt overhead the server actually charged,
         # derived from a reported prompt_tokens (see :meth:`note_prompt_usage`).
         self._prompt_overhead: dict[str, int] = {}
@@ -408,14 +431,19 @@ class LLMBackend(ABC):
 
     def context_window(self, model: str) -> int | None:
         """The model's context window in tokens, cached, or None (see :meth:`_fetch_context_window`)."""
-        if model in self._ctx_window_cache:
-            return self._ctx_window_cache[model]
+        key = (self._window_endpoint(), model)
+        if key in self._ctx_window_cache:
+            return self._ctx_window_cache[key]
         try:
             win = self._fetch_context_window(model)
         except Exception:
             win = None
-        self._ctx_window_cache[model] = win
+        self._ctx_window_cache[key] = win
         return win
+
+    def _window_endpoint(self) -> str:
+        """The endpoint a window is cached for: two servers may give one model two windows."""
+        return ""
 
     def _fetch_context_window(self, model: str) -> int | None:
         """Backend-specific context-window lookup. Default: unknown."""

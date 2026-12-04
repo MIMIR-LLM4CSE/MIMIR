@@ -7,7 +7,6 @@ from declared capabilities. Nothing is pruned by the query's wording.
 
 from __future__ import annotations
 
-from ...context.context_view import ContextView
 import logging
 from typing import Any
 
@@ -26,38 +25,6 @@ from ...tools.capabilities import (
 from ...core.ports import PolicyAgent
 
 logger = logging.getLogger(__name__)
-
-
-def blocked_tools_for_context(
-    query: str, execution_context: ContextView | None, tool_caps: Any = None,
-) -> set[str]:
-
-    if execution_context is None:
-        return set()
-
-    # Nothing is blocked here: a tool hidden for the whole query on a guess about the
-    # request has no way back. Rewriting an unread file is refused at call time.
-    return set()
-
-
-def tools_for_context(
-    *,
-    query: str,
-    execution_context: ContextView | None,
-    tools: list[dict[str, Any]],
-    tool_caps: Any = None,
-) -> list[dict[str, Any]]:
-    """The advertised tools minus :func:`blocked_tools_for_context` (empty today).
-
-    The seam for a query-stable block; state-dependent checks belong at call time.
-    """
-    blocked = blocked_tools_for_context(query, execution_context, tool_caps)
-    if not blocked:
-        return tools
-    return [
-        tool for tool in tools
-        if (tool.get("function") or {}).get("name", "") not in blocked
-    ]
 
 
 def hidden_planning_tools(mode: str, tool_caps: Any = None) -> set[str]:

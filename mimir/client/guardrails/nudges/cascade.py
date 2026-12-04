@@ -22,10 +22,10 @@ from ...config.limits import (
     EXERCISE_BUDGET,
 )
 from ...core.ports import NudgeAgent
-from .exercise import exercise_hint, should_nudge_regression, should_nudge_unexercised_code
+from ..workflow import required_unchecked_steps
+from .exercise import exercise_route, should_nudge_regression, should_nudge_unexercised_code
 from .predicates import (
     first_failing_edit_path,
-    required_unchecked_steps,
     should_nudge_env_cleanup,
     should_nudge_env_resolution,
     should_nudge_error_recovery,
@@ -223,7 +223,7 @@ CORE_NUDGES: tuple[CoreNudge, ...] = (
     CoreNudge(
         "validation", "verification",
         lambda agent, query, mode, ec, level: should_nudge_validation(ec),
-        lambda agent, ec: validation_nudge_message(agent, ec),
+        lambda agent, ec: validation_nudge_message(ec),
     ),
     CoreNudge(
         "regression", "verification",
@@ -237,7 +237,7 @@ CORE_NUDGES: tuple[CoreNudge, ...] = (
         "unexercised", "verification",
         lambda agent, query, mode, ec, level: should_nudge_unexercised_code(agent, ec),
         lambda agent, ec: unexercised_code_nudge_message(
-            sorted(ec.edits.dirty_written_files or ()), exercise_hint(agent, ec)),
+            sorted(ec.edits.dirty_written_files or ()), exercise_route(agent, ec)[0]),
         budget_key=EXERCISE_BUDGET,
     ),
     CoreNudge(

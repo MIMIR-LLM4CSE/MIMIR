@@ -8,10 +8,11 @@ import types
 from unittest.mock import patch
 
 import mimir.client.llm.anthropic_backend as anthropic_backend
+from mimir.client.llm.base import log_cache_hits
 
 from mimir.client.llm.anthropic_backend import (
     AnthropicBackend,
-    _log_cache_usage,
+    _cache_counts,
     _mark_last_block_cacheable,
     _tools_to_anthropic,
 )
@@ -153,6 +154,11 @@ class CacheBreakpointTests(unittest.TestCase):
         _mark_last_block_cacheable([])  # must not raise
 
 
+def _report(final):
+    log_cache_hits(anthropic_backend.logger, "anthropic cache", getattr(final, "usage", None),
+                   _cache_counts)
+
+
 class CacheUsageLogTests(unittest.TestCase):
     @staticmethod
     def _msg(**usage):
@@ -164,10 +170,10 @@ class CacheUsageLogTests(unittest.TestCase):
         with self.assertLogs(
             "mimir.client.llm.anthropic_backend", level="INFO"
         ) as cm:
-            _log_cache_usage(msg)
+            _report(msg)
         line = "\n".join(cm.output)
         self.assertIn("hit_rate=0.90", line)
-        self.assertIn("read=90", line)
+        self.assertIn("cached=90", line)
 
     def test_no_log_when_prompt_total_zero(self) -> None:
         # An empty usage block must not emit a divide-by-zero or a bogus line.
@@ -175,12 +181,12 @@ class CacheUsageLogTests(unittest.TestCase):
             "mimir.client.llm.anthropic_backend")
         with self.assertRaises(AssertionError):
             with self.assertLogs(logger, level="INFO"):
-                _log_cache_usage(self._msg(
+                _report(self._msg(
                     cache_read_input_tokens=0, cache_creation_input_tokens=0,
                     input_tokens=0, output_tokens=0))
 
     def test_missing_usage_is_safe(self) -> None:
-        _log_cache_usage(types.SimpleNamespace())  # must not raise
+        _report(types.SimpleNamespace())  # must not raise
 
 
 class StopReasonTests(unittest.TestCase):
@@ -201,7 +207,7 @@ class StopReasonTests(unittest.TestCase):
         backend._get_client = lambda: created
         backend._build_kwargs = lambda *a, **k: {}
         backend._cache_blocks = lambda raw: None
-        with patch.object(anthropic_backend, "_log_cache_usage", lambda *a: None):
+        with patch.object(anthropic_backend, "log_cache_hits", lambda *a: None):
             return backend.chat("m", [{"role": "user", "content": "q"}], [], False,
                                 streaming, {}, token_callback=lambda t: None)
 

@@ -707,7 +707,6 @@ class ClientHelperTests(unittest.TestCase):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: []), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False), \
              patch.object(loop_base_module, "finalize_answer", _fake_finalize):
             asyncio.run(run_agent(
@@ -1227,11 +1226,6 @@ class ClientHelperTests(unittest.TestCase):
         class _WriteAgent(FakeAgent):
             tool_caps = {"write_file": ToolCaps(name="write_file", capabilities=frozenset({EDIT}))}
 
-
-            @staticmethod
-            def is_write_tool(name):
-                return True
-
             @staticmethod
             def rewrite_tool_for_context(name, args):
                 return name, args
@@ -1335,12 +1329,7 @@ class ClientHelperTests(unittest.TestCase):
         state = {"active_w": 0, "max_w": 0, "active_r": 0, "max_r": 0}
 
         class _DispatchAgent(FakeAgent):
-            tool_caps = {}
-
-
-            @staticmethod
-            def is_write_tool(name):
-                return name == "write_file"
+            tool_caps = {"write_file": ToolCaps(name="write_file", capabilities=frozenset({EDIT}))}
 
             @staticmethod
             def rewrite_tool_for_context(name, args):
@@ -1431,9 +1420,6 @@ class ClientHelperTests(unittest.TestCase):
             approvals = types.SimpleNamespace(batch=types.SimpleNamespace(
             record_snapshot=lambda path: None, snapshots={}))
 
-
-            @staticmethod
-            def is_write_tool(name): return False
 
             @staticmethod
             def rewrite_tool_for_context(name, args): return name, args

@@ -705,7 +705,10 @@ is why it sits at the root. `state`, `denials`, `commitments` and `completion`; 
 the loop sends live in `nudges/messages.py`.
 
 - `WORKFLOW_STATES`, `set_workflow_state()`,
-  `pending_validation_paths()`, `has_pending_validation()`, `has_blocking_denials()`.
+  `pending_validation_paths()`, `has_pending_validation()`; against the retry budget,
+  `check_budget_spent()`, `repairable_pending_paths()` and `every_pending_check_spent()`,
+  the one reading of "nothing left to repair" the ladder, the nudges and the completion
+  gate share. `commitments` gives `required_unchecked_steps()` the same way.
 - **The denial ladder**: `denial_stage(ctx, scope)` / `worst_denial_stage(ctx)` /
   `handback_required(ctx)` / `handback_scopes(ctx)` / `approval_is_settled(ctx, scope)`.
   Counted from `denial_history`, which is append-only *precisely because*
@@ -1183,7 +1186,7 @@ optimization server's record, not the command's effect. See
 - `normalizer.py` — `normalize_tool_arguments()` and
   `rewrite_tool_for_context()`, which heals the `read_file` alias to `read_file_lines` and
   fills in the line range a bare read left out, so every read says what it asks for.
-- `protocol/tool_result.py` — `normalize_tool_content()`, `truncate_text()`,
+- `protocol/tool_result.py` — `normalize_tool_content()`,
   `json_error_payload()`, `parse_tool_payload()`. The path rules
   (`normalize_workspace_path()` and its kin) are `context/paths.py`.
 - `tools/display.py` — `tool_status_message()` derives a human-readable status from

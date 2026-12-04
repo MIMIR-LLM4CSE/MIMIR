@@ -14,7 +14,7 @@ from typing import Any
 
 from .base import (
     ChatTurn, LLMBackend, PromptTooLongError, client_timeout, env_positive_int,
-    tools_fingerprint,
+    log_cache_hits,
 )
 from ..protocol.tool_call import normalize_arguments
 # The assistant↔tool pairing invariant belongs to the history, not to this provider:
@@ -92,51 +92,20 @@ def probe_models(config: tuple[str, str]) -> tuple[list[dict], str]:
     return [m for m in data.get("data", []) if isinstance(m, dict)], ""
 
 
-def _fetch_models(config: tuple[str, str]) -> list[dict]:
-    """Return the raw model objects from GET <base_url>/v1/models, or [] on error."""
-    return probe_models(config)[0]
-
-
-def list_served_models(config: tuple[str, str]) -> list[str]:
-    """Return the model IDs currently served by the endpoint in *config*.
-
-    Used to auto-resolve the model when the agent connects to an already-running
-    server and the user did not pick one. Returns [] on any failure.
-    """
-    return [m["id"] for m in _fetch_models(config) if m.get("id")]
-
-
-# Cache of served context window (max_model_len) per (endpoint, model id) — avoids
-# re-hitting /v1/models on every chat() call. The served window is fixed for a given
-# vLLM process, so a process-lifetime cache is safe. Keyed by endpoint too: a vLLM
-# server and a Ray Serve router can serve the same model name with different windows,
-# and a cache keyed on the name alone would hand one endpoint's window to the other.
-_MODEL_LEN_CACHE: dict[tuple[str, str], int] = {}
-
-
 def served_model_len(model: str, config: tuple[str, str]) -> int | None:
-    """Return the served context window (max_model_len) for *model*, or None.
+    """The served context window (``max_model_len``) of *model* at *config*'s endpoint, or None.
 
-    vLLM reports max_model_len in each /v1/models entry. We use it to send an
-    explicit, in-bounds max_tokens so vLLM never auto-computes a negative default
-    (which surfaces as "max_tokens must be at least 1, got -N").
+    vLLM reports it in each /v1/models entry; with it an explicit, in-bounds ``max_tokens``
+    is sent, so vLLM never computes a negative default ("max_tokens must be at least 1").
+    The backend caches the answer per endpoint (``LLMBackend.context_window``).
     """
-    cfg = config
-    endpoint = cfg[0]
-    if (endpoint, model) in _MODEL_LEN_CACHE:
-        return _MODEL_LEN_CACHE[(endpoint, model)]
-    discovered: dict[str, Any] = {}
-    for m in _fetch_models(cfg):
-        mml = m.get("max_model_len")
-        if m.get("id"):
-            discovered[m["id"]] = mml
-        if isinstance(mml, int) and m.get("id"):
-            _MODEL_LEN_CACHE[(endpoint, m["id"])] = mml
-    result = _MODEL_LEN_CACHE.get((endpoint, model))
-    if result is None:
-        logger.warning("served_model_len: no window for requested model %r; "
-                       "/v1/models reported %r", model, discovered)
-    return result
+    served = {m["id"]: m.get("max_model_len") for m in probe_models(config)[0] if m.get("id")}
+    window = served.get(model)
+    if isinstance(window, int):
+        return window
+    logger.warning("served_model_len: no window for requested model %r; "
+                   "/v1/models reported %r", model, served)
+    return None
 
 
 def _answer_max_tokens(mml: int, prompt_tokens: int) -> int:
@@ -183,27 +152,15 @@ def _drop_thinking_kwargs(create_kwargs: dict) -> bool:
     return bool(dropped)
 
 
-def _log_cache_usage(usage: Any, tools: list[dict] | None = None) -> None:
-    """Log prefix-cache hits from ``usage.prompt_tokens_details.cached_tokens`` (best-effort).
+def _cache_counts(usage: Any) -> tuple[int, int, int]:
+    """``(cached, prompt_total, output)`` from ``usage.prompt_tokens_details.cached_tokens``.
 
-    A rate near zero across steps means a varying prefix or prefix caching not enabled
-    (``--enable-prefix-caching``).
+    vLLM reports hits only with ``--enable-prefix-caching``.
     """
-    if usage is None or not logger.isEnabledFor(logging.INFO):
-        return
-    try:
-        prompt_total = getattr(usage, "prompt_tokens", 0) or 0
-        details = getattr(usage, "prompt_tokens_details", None)
-        cached = (getattr(details, "cached_tokens", 0) or 0) if details is not None else 0
-        if prompt_total <= 0:
-            return
-        logger.info(
-            "vllm prefix cache: cached=%d prompt_total=%d hit_rate=%.2f completion=%d tools=%s",
-            cached, prompt_total, cached / prompt_total,
-            getattr(usage, "completion_tokens", 0) or 0, tools_fingerprint(tools),
-        )
-    except Exception:
-        logger.debug("_log_cache_usage: a best-effort step failed and was skipped", exc_info=True)
+    details = getattr(usage, "prompt_tokens_details", None)
+    cached = (getattr(details, "cached_tokens", 0) or 0) if details is not None else 0
+    return (cached, getattr(usage, "prompt_tokens", 0) or 0,
+            getattr(usage, "completion_tokens", 0) or 0)
 
 
 # Servers that 400 on `stream_options`. Like `_NO_TEMPLATE_KWARGS`: absorb the one
@@ -476,10 +433,11 @@ class OpenAICompatBackend(LLMBackend):
         return probe_models(self._config())
 
     def served_models(self) -> list[str]:
-        return list_served_models(self._config())
+        """The model ids this endpoint serves, [] when it does not answer."""
+        return [m["id"] for m in self.served_model_info()]
 
     def served_model_info(self) -> list[dict]:
-        return [m for m in _fetch_models(self._config()) if m.get("id")]
+        return [m for m in probe_models(self._config())[0] if m.get("id")]
 
     def _client_for(self, base_url: str, api_key: str) -> Any:
         key = (base_url, api_key)
@@ -501,6 +459,9 @@ class OpenAICompatBackend(LLMBackend):
                 )
                 self._clients[key] = client
             return client
+
+    def _window_endpoint(self) -> str:
+        return self._config()[0]
 
     def _fetch_context_window(self, model: str) -> int | None:
         """The served window: the endpoint's published ``max_model_len``, else its ``window_env``.
@@ -656,7 +617,7 @@ class OpenAICompatBackend(LLMBackend):
                 turn.content(msg.content or "")
                 if getattr(msg, "tool_calls", None):
                     turn.tool_calls.extend(_normalize_tool_calls(msg.tool_calls))
-        _log_cache_usage(usage, tools)
+        log_cache_hits(logger, "vllm prefix cache", usage, _cache_counts, tools)
         _record_usage(turn, usage)
 
 

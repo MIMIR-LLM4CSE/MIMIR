@@ -86,12 +86,6 @@ def normalize_tool_content(result: Any, images: list[dict] | None = None) -> str
     return "\n".join(parts)
 
 
-def truncate_text(text: str, limit: int = 20000) -> str:
-    if len(text) <= limit:
-        return text
-    return text[:limit] + "\n... (truncated)"
-
-
 def json_error_payload(message: str, hint: str = "", **extra: Any) -> str:
     """An error answer as the model reads it, with *message* kept verbatim."""
     return payload_json(err(message, hint, tidy=False, **extra))

@@ -17,7 +17,7 @@ from typing import Any
 from ...config.limits import HARD_REPEAT_LIMIT
 from ....shared.jobs import job_key_of
 from ...tools.bash_classify import bash_command_is_readonly, segment_program, shell_segments
-from ...tools.capabilities import EDIT, has_cap, shell_command_args
+from ...tools.capabilities import is_write, shell_command_args
 from ...context.execution_context import ExecutionContext
 from ...core.ports import DispatchAgent
 from ...protocol.event_sink import emit
@@ -55,10 +55,6 @@ class Admission:
 
     calls: list[Call] = field(default_factory=list)
     skipped: list[tuple[str, str]] = field(default_factory=list)
-
-
-def is_write(agent: DispatchAgent, name: str) -> bool:
-    return agent.is_write_tool(name) or has_cap(name, EDIT, agent.tool_caps)
 
 
 def _read_call(agent: DispatchAgent, idx: int, tc: Any) -> Call:
@@ -106,7 +102,7 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
                                                     "in this step; its result answers both."))
             continue
         seen[key] = call.call_id
-        if is_write(agent, call.name):
+        if is_write(call.name, agent.tool_caps):
             # A write already dispatched earlier in this query (after a nudge, say).
             if key in lc.write_calls:
                 admission.skipped.append((call.call_id, "Not run: this exact write was "

@@ -1139,7 +1139,6 @@ class RunAgentQueryNonInteractiveTests(unittest.TestCase):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: []), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             result = asyncio.run(
                 turn_module.run_agent_query(agent=agent, query="do a thing", max_steps=5)
@@ -1184,7 +1183,6 @@ class ModelCallOffTheLoopTests(RunAgentQueryNonInteractiveTests):
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: []), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             result = asyncio.run(_both())
 
@@ -1220,7 +1218,6 @@ class SkillResolutionTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: []), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             result = asyncio.run(
                 turn_module.run_agent_query(agent=agent, query=query, max_steps=5)
@@ -1303,7 +1300,6 @@ class LiveMessagesExposureTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _snapshot), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: []), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             asyncio.run(turn_module.run_agent_query(agent=agent, query="do a thing", max_steps=5))
 
@@ -1355,7 +1351,6 @@ class ChecklistTickHoldsThePrefixTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: []), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             asyncio.run(turn_module.run_agent_query(agent=agent, query="do a thing", max_steps=8))
 
@@ -1431,7 +1426,6 @@ class SteerInjectionInLoopTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: []), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             result = asyncio.run(
                 turn_module.run_agent_query(agent=agent, query="do a thing", max_steps=5)
@@ -1493,7 +1487,6 @@ class SteerInjectionInLoopTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: []), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             asyncio.run(turn_module.run_agent_query(agent=agent, query="do a thing", max_steps=5))
 
@@ -1531,7 +1524,6 @@ class EvidenceHandbackTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: []), \
              patch.object(m, "maybe_append_nudge", lambda **k: False), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: ec_holder.append(ec) or True):
             result = asyncio.run(
@@ -1609,7 +1601,6 @@ class AskModeInLoopTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: k["tools"]), \
              capture_events(lambda ev: None), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             result = asyncio.run(turn_module.run_agent_query(agent=agent, query="how does X work?", mode="ask"))
@@ -1690,7 +1681,6 @@ class MidQueryModeSwitchTests(RunAgentQueryNonInteractiveTests):
             patch.object(loop_base_module, "post_dispatch_inject", _noop_async),
             patch.object(history_module, "_trim_tool_history", lambda *a, **k: None),
             patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None),
-            patch.object(m, "tools_for_context", lambda **k: k["tools"]),
             capture_events(lambda ev: emitted.append(ev)),
             patch.object(m, "needs_incomplete_finalization", lambda ec: False),
             *extra_patches,
@@ -1783,7 +1773,6 @@ class MidQueryModeSwitchTests(RunAgentQueryNonInteractiveTests):
 
         m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
-             patch.object(m, "tools_for_context", lambda **k: k["tools"]), \
              capture_events(lambda ev: emitted.append(ev)), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             result = asyncio.run(
@@ -1810,7 +1799,6 @@ class EmptyTurnTests(unittest.TestCase):
 
         m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
-             patch.object(m, "tools_for_context", lambda **k: k["tools"]), \
              capture_events(lambda ev: emitted.append(ev)), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             result = asyncio.run(turn_module.run_agent_query(agent=agent, query="q", max_steps=8))
@@ -1844,7 +1832,6 @@ class ProviderStopTests(unittest.TestCase):
         emitted: list[dict] = []
         m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
-             patch.object(m, "tools_for_context", lambda **k: k["tools"]), \
              capture_events(lambda ev: emitted.append(ev)), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             result = asyncio.run(turn_module.run_agent_query(agent=agent, query="q", max_steps=8))
@@ -2001,7 +1988,6 @@ class RepeatedFailingCallGuardTests(unittest.TestCase):
         approvals = types.SimpleNamespace(batch=types.SimpleNamespace(
             record_snapshot=lambda p: None, snapshots={}))
         return fake_agent(
-            is_write_tool=lambda n: False,
             tool_caps={"code_check_file": ToolCaps(name="code_check_file")},
             get_tool_file_targets=lambda n, a: [],
             approvals=approvals,
@@ -2133,7 +2119,6 @@ class WriteDiffEmitTests(unittest.TestCase):
         approvals = types.SimpleNamespace(batch=types.SimpleNamespace(
             record_snapshot=record_snapshot, snapshots=snapshots))
         return fake_agent(
-            is_write_tool=lambda n: n == "replace_in_file",
             tool_caps={"replace_in_file": ToolCaps(name="replace_in_file",
                                                    capabilities=frozenset({EDIT}))},
             get_tool_file_targets=lambda n, a: [a["path"]],
@@ -2278,7 +2263,6 @@ class HeldDraftTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: []), \
              patch.object(m, "nudge_pending", lambda **k: pending), \
              patch.object(m, "maybe_append_nudge", _nudge), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
@@ -2339,7 +2323,6 @@ class IdenticalSuccessRepeatTests(unittest.TestCase):
             approvals=types.SimpleNamespace(batch=types.SimpleNamespace(
             record_snapshot=lambda p: None, snapshots={})),
             get_tool_file_targets=lambda name, args: [],
-            is_write_tool=lambda name: False,
             rewrite_tool_for_context=lambda name, args: (name, args),
             run_tool=run_tool,turn=TurnState())
         return agent, calls

@@ -46,7 +46,6 @@ from .tools.capabilities import (
     ToolCaps,
     fallbacks,
     shell_tool,
-    is_write,
     names_with_cap,
     path_args,
     target_path_arg,
@@ -330,11 +329,6 @@ class MimirAgent:
         )
 
     # Canonical argument key names that carry a target file path.
-
-    def is_write_tool(self, tool_name: str) -> bool:
-        """Kept for backward compatibility; prefer get_tool_file_targets."""
-        return is_write(tool_name, self.tool_caps)
-
 
     def get_tool_file_targets(self, tool_name: str, arguments: dict) -> list[str]:
             """

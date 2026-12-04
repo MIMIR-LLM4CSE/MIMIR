@@ -16,7 +16,7 @@ from typing import Any, Callable
 from ...config.limits import IDENTICAL_REPEAT_THRESHOLD, SOFT_REPEAT_THRESHOLD
 from ...config.servers import SKILL_LOAD_TOOL
 from ...tools.capabilities import (
-    CHECKLIST_STATE, CODE_EXEC, DIVERTIBLE, has_cap, kind_for, label_for, skill_for,
+    CHECKLIST_STATE, CODE_EXEC, DIVERTIBLE, has_cap, is_write, kind_for, label_for, skill_for,
 )
 from ..skill_invocation import joined_skill_block
 from ...context.execution_context import ExecutionContext
@@ -31,7 +31,7 @@ from ...tools.display import (
     tool_arg_preview,
     tool_status_message,
 )
-from .admission import Call, admit, is_write
+from .admission import Call, admit
 from .execution import run_call
 from .inject import post_dispatch_inject
 from ...protocol.tool_result import PICTURE_NOTE
@@ -100,13 +100,13 @@ class ToolDispatcher:
         """Every call's result, in call order: reads concurrently, then writes one at a time."""
         results = [call.refused or "" for call in calls]
         runnable = [i for i, call in enumerate(calls) if call.refused is None]
-        reads = [i for i in runnable if not is_write(self.agent, calls[i].name)]
+        reads = [i for i in runnable if not is_write(calls[i].name, self.agent.tool_caps)]
         if reads:
             done = await asyncio.gather(*(run_call(self.agent, calls[i], self.ec) for i in reads))
             for i, result in zip(reads, done):
                 results[i] = result
         for i in runnable:
-            if is_write(self.agent, calls[i].name):
+            if is_write(calls[i].name, self.agent.tool_caps):
                 results[i] = await run_call(self.agent, calls[i], self.ec)
         return results
 
@@ -127,7 +127,7 @@ class ToolDispatcher:
                 lc.repeat_warned.clear()
                 lc.call_results.clear()
                 lc.write_calls.intersection_update({key})
-            if is_write(self.agent, call.name):
+            if is_write(call.name, self.agent.tool_caps):
                 if not ok:
                     lc.write_calls.discard(key)  # not applied: the write policy judges a retry
                 continue

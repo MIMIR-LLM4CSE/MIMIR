@@ -9,12 +9,12 @@ from ...context.context_view import ContextView
 import os
 from collections.abc import Mapping
 from typing import Any
-from ...config.limits import VALIDATION_RETRY_BUDGET
 from ..workflow import (
+    every_pending_check_spent,
     handback_required,
     has_pending_validation,
-    turn_made_commitments,
-    unchecked_checklist_items,
+    repairable_pending_paths,
+    unhonoured_commitments,
 )
 from ...context.execution_context import (
     failed_runs,
@@ -32,32 +32,6 @@ from ...config.limits import (
     STUCK_REPAIR_AFTER,
 )
 from .tiers import guidance_enabled
-
-
-def _all_pending_budget_exhausted(execution_context: ContextView) -> bool:
-    """True when every dirty file is validated, budget-exhausted, or not checkable at all."""
-    dirty = execution_context.edits.dirty_written_files
-    if not dirty:
-        return False
-    validated = execution_context.checks.validated_files
-    unverifiable = execution_context.checks.unverifiable_files or set()
-    fail_counts = execution_context.checks.validation_fail_count_by_file
-    return all(
-        f in validated or f in unverifiable
-        or int(fail_counts.get(f, 0)) >= VALIDATION_RETRY_BUDGET
-        for f in dirty
-    )
-
-
-def _retryable_pending_validation_exists(execution_context: ContextView) -> bool:
-    """Return True if there is at least one pending file that still has retry budget."""
-    dirty = execution_context.edits.dirty_written_files or set()
-    validated = execution_context.checks.validated_files or set()
-    fail_counts = execution_context.checks.validation_fail_count_by_file
-    pending = set(dirty) - set(validated)
-    if not pending:
-        return False
-    return any(int(fail_counts.get(p, 0)) < VALIDATION_RETRY_BUDGET for p in pending)
 
 
 def untested_edited_sources(execution_context: ContextView) -> list[tuple[str, str]]:
@@ -88,12 +62,9 @@ def untested_edited_sources(execution_context: ContextView) -> list[tuple[str, s
 
 def needs_incomplete_finalization(execution_context: ContextView) -> bool:
 
-    # Open steps on the model's own checklist first: validation alone says nothing about
-    # steps never started. `turn_made_commitments`, so a turn that declared files and wrote
-    # none is not exempt.
-    if turn_made_commitments(execution_context) and required_unchecked_steps(
-        execution_context
-    ):
+    # Open steps on the model's own checklist first, once the turn has started on it:
+    # validation alone says nothing about steps never started.
+    if unhonoured_commitments(execution_context):
         return True
 
     # The user's refusals reached the hand-back: the work they block is left undone.
@@ -102,7 +73,7 @@ def needs_incomplete_finalization(execution_context: ContextView) -> bool:
 
     # When the auto-escape fired (all files validated or budget-exhausted),
     # finalize_incomplete_answer will already describe residual risk clearly.
-    if _all_pending_budget_exhausted(execution_context):
+    if every_pending_check_spent(execution_context):
         return False
 
     # Only the check axis blocks. `workflow_state` is steering, not evidence: reading it
@@ -130,8 +101,7 @@ def should_nudge_validation(execution_context: ContextView) -> bool:
     return (
         bool(builtin_check_failures(execution_context))
         and nudge_count(execution_context, "validation") < NUDGE_MAX_VALIDATION
-        and _retryable_pending_validation_exists(execution_context)
-        and not _all_pending_budget_exhausted(execution_context)
+        and bool(repairable_pending_paths(execution_context))
     )
 
 
@@ -162,14 +132,6 @@ def should_nudge_stuck_repair(execution_context: ContextView) -> bool:
     )
 
 
-def required_unchecked_steps(execution_context: ContextView) -> list[dict]:
-    """Unticked checklist steps the plan did not mark optional."""
-    return [
-        it for it in unchecked_checklist_items(execution_context)
-        if not it.get("optional")
-    ]
-
-
 def should_nudge_unfinished_plan(execution_context: ContextView) -> bool:
     """Budget left, the turn committed to something, and its checklist has open steps.
 
@@ -178,8 +140,7 @@ def should_nudge_unfinished_plan(execution_context: ContextView) -> bool:
     """
     return (
         nudge_count(execution_context, "unfinished_plan") < NUDGE_MAX_UNFINISHED_PLAN
-        and turn_made_commitments(execution_context)
-        and bool(required_unchecked_steps(execution_context))
+        and unhonoured_commitments(execution_context)
     )
 
 

@@ -15,7 +15,7 @@ from ...context.execution_context import (
     weakest_validation_tier,
 )
 from ...config.limits import VALIDATION_RETRY_BUDGET
-from .commitments import turn_made_commitments, unchecked_checklist_items
+from .commitments import required_unchecked_steps, turn_made_commitments
 from .denials import handback_required
 from .state import pending_validation_paths
 
@@ -99,8 +99,7 @@ def _run_findings(execution_context: ContextView) -> tuple[list[str], list[str]]
 
 
 def _checklist_findings(execution_context: ContextView) -> list[str]:
-    unchecked = [it for it in unchecked_checklist_items(execution_context)
-                 if not it.get("optional")]
+    unchecked = required_unchecked_steps(execution_context)
     if not unchecked or not turn_made_commitments(execution_context):
         return []
     return [f"Checklist incomplete: {len(unchecked)} step(s) unchecked — "

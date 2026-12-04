@@ -185,7 +185,7 @@ class DefaultBaseShapeTests(unittest.TestCase):
         # outcomes, new_text rules, sub-agent signature, todo call order, shell
         # gating) to the tool descriptions that receive those calls. The dividing
         # line is reach, not repetition — a tool description is only in context when
-        # its tool is advertised, and `tools_for_context` prunes by domain, so the
+        # its tool is advertised, so the
         # prompt keeps every *when/whether* rule and the tools keep the *how*.
         # Raised 12900 → 13000 for the latitude rebalance: the prompt sat at 12780.
         # Net cost is 53 chars, because the additions — the workflow modes being

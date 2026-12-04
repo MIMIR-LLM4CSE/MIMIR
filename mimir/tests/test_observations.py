@@ -162,7 +162,6 @@ class EditFailureStreakTests(unittest.TestCase):
             caps.update(extra_caps)
         return types.SimpleNamespace(
             normalize_workspace_path=lambda p: p or "",
-            is_write_tool=lambda n: n == "replace_in_file",
             is_code_filepath=lambda p: str(p).endswith(".py"),
             tool_caps=caps,turn=TurnState())
 

@@ -44,7 +44,6 @@ class _LoopRunner(unittest.TestCase):
 
         m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
-             patch.object(m, "tools_for_context", lambda **k: k["tools"]), \
              capture_events(lambda ev: emitted.append(ev)), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             result = asyncio.run(turn_module.run_agent_query(agent=agent, query="q", max_steps=max_steps))
@@ -185,10 +184,8 @@ class InterruptedTurnRecordTests(unittest.TestCase):
         async def _dispatch(tool_calls, agent, messages, execution_context, *, bound):
             messages.append({"role": "tool", "tool_call_id": "1", "content": "{}"})
 
-        m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              patch.object(loop_base_module, "dispatch_tool_calls", _dispatch), \
-             patch.object(m, "tools_for_context", lambda **k: k["tools"]), \
              capture_events(lambda ev: None):
             with self.assertRaises(asyncio.CancelledError):
                 asyncio.run(turn_module.run_agent_query(
@@ -228,7 +225,6 @@ class InterleavedReasoningTests(unittest.TestCase):
         m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              patch.object(loop_base_module, "dispatch_tool_calls", _dispatch), \
-             patch.object(m, "tools_for_context", lambda **k: k["tools"]), \
              capture_events(lambda ev: None), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             asyncio.run(turn_module.run_agent_query(agent=agent, query="q", history=history or []))
@@ -263,7 +259,6 @@ class SkillContextTests(unittest.TestCase):
 
         m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
-             patch.object(m, "tools_for_context", lambda **k: k["tools"]), \
              capture_events(lambda ev: None), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             asyncio.run(turn_module.run_agent_query(agent=agent, query="/refactor it",

@@ -11,7 +11,6 @@ import unittest
 
 from mimir.client.context.resource_context import (
     augment_query_with_resources,
-    build_attachment_block,
     parse_file_mentions,
     parse_resource_mentions,
     read_file_slice,
@@ -116,20 +115,31 @@ class ParseMentionTests(unittest.TestCase):
 # ── Attachment block ────────────────────────────────────────────────────────────
 
 class AttachmentBlockTests(unittest.TestCase):
+    """How attached resources are labelled and delimited in the query."""
+
+    def _attach(self, query: str) -> str:
+        session = _FakeSession(contents_by_uri={
+            "memory://all": [_FakeContent("hello world")],
+            "files://list": [_FakeContent("   ")],
+        })
+        stub = types.SimpleNamespace(
+            sessions={"s": session},
+            resources={"memory://all": {"name": "memory", "session": "s"},
+                       "files://list": {"name": "files", "session": "s"}},
+        )
+        stub.read_resource = types.MethodType(MimirAgent.read_resource, stub)
+        return _run(augment_query_with_resources(stub, query))[0]
+
     def test_formatting(self):
-        block = build_attachment_block([("memory://all", "memory", "hello world")])
+        block = self._attach("see @memory://all")
         self.assertIn("[Attached resource: memory://all (memory)]", block)
         self.assertIn("hello world", block)
 
     def test_empty_content_labelled(self):
-        block = build_attachment_block([("files://list", "files", "   ")])
-        self.assertIn("(empty)", block)
+        self.assertIn("(empty)", self._attach("see @files://list"))
 
     def test_multiple_delimited(self):
-        block = build_attachment_block([
-            ("memory://all", "memory", "a"),
-            ("files://list", "files", "b"),
-        ])
+        block = self._attach("see @memory://all and @files://list")
         self.assertEqual(block.count("[Attached resource:"), 2)
         self.assertIn("\n---\n", block)
 

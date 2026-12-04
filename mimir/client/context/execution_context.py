@@ -235,6 +235,8 @@ class NudgeState:
 @dataclass
 class Bookkeeping:
     """The loop's own state between steps: not evidence about the work."""
+    # result annotations given once per query, by key (``outline:<path>``)
+    annotated: set[str] = _spec(set, (set,))
     # tool_call_id -> files that result concerns, for structural history trimming
     tool_msg_files: dict[str, list[str]] = _spec(dict, (dict,))
     # results the history budget may not evict while anything else is reducible;

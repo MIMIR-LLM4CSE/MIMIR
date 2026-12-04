@@ -767,7 +767,6 @@ class TheDispatchAdoptsHandedOverRunsTests(unittest.TestCase):
         return types.SimpleNamespace(
             _normalize_arguments=lambda a: (json.loads(a) if isinstance(a, str)
                                             else dict(a)),
-            is_write_tool=lambda n: False,
             tool_caps={"spawn_agent": ToolCaps(name="spawn_agent",
                                                capabilities={BACKGROUNDABLE})},
             get_tool_file_targets=lambda n, a: [],

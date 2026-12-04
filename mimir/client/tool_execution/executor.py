@@ -98,11 +98,11 @@ async def _build_outline_hint(
     if not outline_tools:
         return ""
 
-    counts = execution_context.nudges.nudge_counts
-    key = f"outline_hint:{agent.normalize_workspace_path(path)}"
-    if not isinstance(counts, dict) or counts.get(key):
+    given = execution_context.bookkeeping.annotated
+    key = f"outline:{agent.normalize_workspace_path(path)}"
+    if key in given:
         return ""
-    counts[key] = 1
+    given.add(key)
 
     try:
         # No execution_context: this call is the machine's, not the model's, and

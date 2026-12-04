@@ -13,7 +13,7 @@ from ....shared.shell.vocabulary import EFFECT_BUILD, EFFECT_RUN
 from ...context import failed_runs, raise_validation_tier, record_run, run_ledger_key
 from ...context.execution_context import ExecutionContext
 from ...config.limits import VALIDATION_RETRY_BUDGET
-from ..workflow import has_pending_validation, set_workflow_state
+from ..workflow import every_pending_check_spent, has_pending_validation, set_workflow_state
 
 BUILD_EXIT_IS_THE_VERDICT = "the build exited 0; a build reports diagnostics, not results"
 
@@ -32,7 +32,6 @@ def mark_file_validated(
     if execution_context.edits.code_mutation_started and not has_pending_validation(execution_context):
         set_workflow_state(execution_context, "conclude")
         execution_context.nudges.nudge_counts["validation"] = 0
-        execution_context.nudges.nudge_counts["state"] = 0
 
 
 def register_validation_failure(
@@ -46,13 +45,7 @@ def register_validation_failure(
     if not execution_context.edits.code_mutation_started:
         return
     set_workflow_state(execution_context, "edit")
-    dirty = execution_context.edits.dirty_written_files
-    validated = execution_context.checks.validated_files
-    all_stuck = dirty and all(
-        f in validated or int(fail_counts.get(f, 0)) >= VALIDATION_RETRY_BUDGET
-        for f in dirty
-    )
-    if all_stuck:
+    if every_pending_check_spent(execution_context):
         set_workflow_state(execution_context, "conclude")
 
 

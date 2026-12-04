@@ -200,7 +200,6 @@ class LiveRungChangeTests(unittest.TestCase):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "tools_for_context", lambda **k: []), \
              patch.object(m, "needs_incomplete_finalization", lambda ec: False):
             asyncio.run(turn_module.run_agent_query(agent=agent, query="do a thing", max_steps=5, thinking=True))
         return backend

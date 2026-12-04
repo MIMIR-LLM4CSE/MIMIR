@@ -603,18 +603,6 @@ def _load_recent_memories(memory_file: str, max_entries: int = _MAX_INDEXED_MEMO
     return entries
 
 
-def summarize_search_matches(matches: list[dict], max_items: int = 3) -> str:
-    lines = []
-    for item in matches[:max_items]:
-        if not isinstance(item, dict):
-            continue
-        path = item.get("path") or item.get("file") or "<unknown>"
-        score = item.get("score")
-        score_suffix = f" (score={score})" if score is not None else ""
-        lines.append(f"- {path}{score_suffix}")
-    return "\n".join(lines)
-
-
 def _tool_summary(description: str) -> str:
     """The first sentence of a tool's docstring, short enough to list.
 

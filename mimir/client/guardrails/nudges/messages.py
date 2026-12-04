@@ -14,29 +14,9 @@ from ...context.context_view import ContextView
 from ..verification.builtin_check import builtin_check_failures
 from ..workflow import (
     collect_completion_issues,
-    pending_validation_paths,
     unhonoured_commitments,
 )
 from ...config.limits import VALIDATION_RETRY_BUDGET
-from ...core.ports import NudgeAgent
-
-
-def _validation_nudge_message(findings: dict[str, str]) -> str:
-    """Report what the built-in check found, file by file.
-
-    The check runs in-process over every modified file before the loop may conclude, so
-    this message is the result, and asks only for the repair. It names no tool and no
-    command: nothing outside had to be installed to find the defect.
-    """
-    lines = "\n".join(f"- {path}: {detail}" for path, detail in findings.items())
-    return (
-        "Do not conclude success yet. The mandatory check ran on the files you modified "
-        "and rejected these:\n"
-        + lines
-        + "\n\nRead the reported location and repair it. The check runs again on its own "
-        "once you stop editing — you do not have to invoke anything. A file that is "
-        "truncated or half-written is the usual cause; re-read the region before rewriting it."
-    )
 
 
 # --- Guidance-nudge copy ---------------------------------------------------
@@ -175,46 +155,31 @@ def unwatched_run_nudge_message(execution_context: ContextView) -> str:
     )
 
 
-def validation_nudge_message(agent: NudgeAgent, execution_context: ContextView) -> str:
-    """What the model is told about the files the built-in check rejected.
+def validation_nudge_message(execution_context: ContextView) -> str:
+    """What the built-in check found, file by file, with how often each has failed.
 
-    The loop already ran the check: the message is the finding.
+    The check runs in-process over every modified file before the loop may conclude, so
+    this message is the result, and asks only for the repair. It names no tool and no
+    command: nothing outside had to be installed to find the defect.
     """
-    findings = builtin_check_failures(execution_context)
-    if not findings:
-        # Nothing was rejected: the pending files are ones the sweep has not reached
-        # yet — it runs where the loop asks whether it may conclude, not after every
-        # write. Say that plainly rather than inventing a defect.
-        pending = pending_validation_paths(execution_context)
-        return (
-            "Do not conclude success yet. These files were modified and are still "
-            f"waiting on the mandatory check: {', '.join(pending[:5])}."
-        )
-
-    base_message = _validation_nudge_message(findings)
-
     fail_counts = execution_context.checks.validation_fail_count_by_file
-    hottest_path = max(findings, key=lambda path: int(fail_counts.get(path, 0)))
-    hottest_count = int(fail_counts.get(hottest_path, 0))
-    if hottest_count < 2:
-        return base_message
 
-    suffix = f" The check has now failed {hottest_count} time(s) for {hottest_path}."
-    last_replace_file = execution_context.edits.last_replace_file
-    last_replace_old_text = execution_context.edits.last_replace_old_text
-    if last_replace_file == hottest_path and last_replace_old_text:
-        return (
-            base_message + suffix
-            + " Read the local failing region around the last replacement anchor first, "
-              "then apply a smaller targeted fix."
-        )
-    if hottest_count >= VALIDATION_RETRY_BUDGET:
-        return (
-            base_message + suffix
-            + " The retry budget for this file is exhausted; avoid another broad rewrite "
-              "unless the user explicitly wants it."
-        )
-    return base_message + suffix + " Prefer a smaller, localized repair."
+    def _line(path: str, detail: str) -> str:
+        count = int(fail_counts.get(path, 0))
+        if count >= VALIDATION_RETRY_BUDGET:
+            return f"- {path}: {detail} (failed {count} times; its retry budget is spent)"
+        return f"- {path}: {detail}" + (f" (failed {count} times)" if count >= 2 else "")
+
+    lines = "\n".join(_line(path, detail)
+                      for path, detail in builtin_check_failures(execution_context).items())
+    return (
+        "Do not conclude success yet. The mandatory check ran on the files you modified "
+        "and rejected these:\n"
+        + lines
+        + "\n\nRead the reported location and repair it. The check runs again on its own "
+        "once you stop editing — you do not have to invoke anything. A file that is "
+        "truncated or half-written is the usual cause; re-read the region before rewriting it."
+    )
 
 
 # --- Loop-control nudge copy -----------------------------------------------
@@ -312,11 +277,6 @@ def evidence_handback_message(execution_context: ContextView) -> str:
         "support. If you can still close one of these gaps with a tool call, do that instead."
     )
 
-
-# The plan-grounding check no longer lives here as an after-the-fact advisory: plan
-# mode withholds the document tool until the evidence bar is met (see plan_loop), so a
-# plan written over nothing is unreachable rather than flagged. PLAN_EXPLORE_FIRST and
-# PLAN_EXPLORE_BUDGET_SPENT above are what remains of it.
 
 # Plan-approval workflow nudges. After the user reviews a proposed plan they may
 # accept it (switch to agent mode and execute), reject it (drop it and stop), ask for a

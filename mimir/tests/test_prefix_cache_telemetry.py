@@ -10,6 +10,11 @@ import logging
 import unittest
 
 from mimir.client.llm import openai_compat as vb
+from mimir.client.llm.base import log_cache_hits
+
+
+def _report(usage, tools=None):
+    log_cache_hits(vb.logger, "vllm prefix cache", usage, vb._cache_counts, tools)
 
 
 class _Details:
@@ -27,7 +32,7 @@ class CacheUsageReportTests(unittest.TestCase):
     def _log(self, usage, level=logging.INFO):
         with self.assertLogs(vb.logger, level=level) as caught:
             vb.logger.info("probe")           # guarantees the block is non-empty
-            vb._log_cache_usage(usage)
+            _report(usage)
         return [r.getMessage() for r in caught.records]
 
     def test_reports_the_hit_rate(self):
@@ -64,7 +69,7 @@ class CacheUsageReportTests(unittest.TestCase):
         lines = []
         for listed in (tools, tools, tools + [{"function": {"name": "read"}}]):
             with self.assertLogs(vb.logger, level=logging.INFO) as caught:
-                vb._log_cache_usage(_Usage(1000, 800), listed)
+                _report(_Usage(1000, 800), listed)
             lines.append(caught.records[-1].getMessage())
         self.assertIn(f"tools={tools_fingerprint(tools)}", lines[0])
         self.assertEqual(lines[0], lines[1])
@@ -75,7 +80,7 @@ class CacheUsageReportTests(unittest.TestCase):
         self.addCleanup(vb.logger.setLevel, logging.NOTSET)
         with self.assertLogs(vb.logger, level=logging.WARNING) as caught:
             vb.logger.warning("probe")
-            vb._log_cache_usage(_Usage(1000, 800))
+            _report(_Usage(1000, 800))
         self.assertEqual([r.getMessage() for r in caught.records], ["probe"])
 
 

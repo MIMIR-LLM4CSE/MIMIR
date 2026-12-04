@@ -17,7 +17,7 @@ from .gates import (
     out_of_workspace_targets,
 )
 # Waives the approval prompt for side-effect-free discovery commands, in any mode.
-from .readonly_exempt import readonly_bash_exempt
+from .readonly_exempt import is_readonly_invocation
 from ..workflow import approval_is_settled
 from .approval import MODE_DENIED_NOTE
 from ...tools.capabilities import target_path_arg
@@ -174,7 +174,7 @@ def _approval_gate(call: _PolicyCall) -> PolicyEvaluation | None:
     agent, approvals = call.agent, call.agent.approvals
     if (not approvals.is_sensitive(call.tool_name, call.arguments)
             or call.oow_targets
-            or readonly_bash_exempt(agent, call.tool_name, call.arguments)):
+            or is_readonly_invocation(call.tool_name, call.arguments, agent.tool_caps)):
         return None
     owner = agent.tool_owner.get(call.tool_name, "unknown")
     if (approvals.unattended and not approvals.auto_tools()

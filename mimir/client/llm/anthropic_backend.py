@@ -11,7 +11,7 @@ import logging
 import os
 from typing import Any
 
-from .base import ChatTurn, LLMBackend, client_timeout, env_positive_int, tools_fingerprint
+from .base import ChatTurn, LLMBackend, client_timeout, env_positive_int, log_cache_hits
 from ...shared.tls import ca_bundle, ssl_context
 from .claude_models import thinking_off
 
@@ -145,29 +145,12 @@ def _mark_last_block_cacheable(conv: list[dict]) -> None:
         last["cache_control"] = {"type": "ephemeral"}
 
 
-def _log_cache_usage(final: Any, tools: list[dict] | None = None) -> None:
-    """Log prompt-cache hits from a response's ``usage`` (best-effort).
-
-    Zero reads across repeated steps means something invalidates the prefix.
-    """
-    if not logger.isEnabledFor(logging.INFO):
-        return
-    usage = getattr(final, "usage", None)
-    if usage is None:
-        return
+def _cache_counts(usage: Any) -> tuple[int, int, int]:
+    """``(cached, prompt_total, output)``: reads, cache writes and fresh input make the prompt."""
     read = getattr(usage, "cache_read_input_tokens", 0) or 0
-    created = getattr(usage, "cache_creation_input_tokens", 0) or 0
-    fresh = getattr(usage, "input_tokens", 0) or 0
-    prompt_total = read + created + fresh
-    if prompt_total <= 0:
-        return
-    hit_rate = read / prompt_total
-    logger.info(
-        "anthropic cache: read=%d created=%d fresh=%d prompt_total=%d hit_rate=%.2f "
-        "output=%d tools=%s",
-        read, created, fresh, prompt_total, hit_rate,
-        getattr(usage, "output_tokens", 0) or 0, tools_fingerprint(tools),
-    )
+    prompt_total = (read + (getattr(usage, "cache_creation_input_tokens", 0) or 0)
+                    + (getattr(usage, "input_tokens", 0) or 0))
+    return read, prompt_total, getattr(usage, "output_tokens", 0) or 0
 
 
 class AnthropicBackend(LLMBackend):
@@ -434,7 +417,8 @@ class AnthropicBackend(LLMBackend):
                 turn.reasoning(getattr(block, "thinking", "") or "")
 
         self._cache_blocks(getattr(final, "content", []) or [])
-        _log_cache_usage(final, tools)
+        log_cache_hits(logger, "anthropic cache", getattr(final, "usage", None),
+                       _cache_counts, tools)
         # "max_tokens" is the stop reason that matters: a turn cut off mid-sentence,
         # which without it looks exactly like a model that chose to stop.
         turn.stopped(getattr(final, "stop_reason", None))

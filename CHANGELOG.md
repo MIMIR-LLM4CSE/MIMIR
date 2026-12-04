@@ -95,6 +95,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Skills section says a `/name` skill comes joined to the user's message, where it
   now is.
 
+- One definition each, shared by every reader: a write (`capabilities.is_write`), a
+  check's retry budget spent and "nothing left to repair" (`workflow.state`), the required
+  steps left unticked (`workflow.commitments`). The ladder no longer waited on a file that
+  cannot be read as text before concluding, as the nudges and the completion gate already
+  did not.
+- The check's reminder states its findings and how often each file failed, with no advice
+  on how to repair.
+- A context window is cached per endpoint and model, once (a vLLM server and a Ray router
+  may give one model name two windows); the prompt-cache log reads the same on both
+  backends (`cached=`, `prompt_total=`, `hit_rate=`, `output=`, `tools=`).
+- The tool list a query sees is the mode's advertised list, with no per-query filter
+  between them.
+
 ### Removed
 - The guidance nudges `doc`, `blast_radius`, `creation` and `todo`, the `denial` nudge,
   the mid-loop "tick the step off" and "moving test" reminders, and the annotations
@@ -103,6 +116,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   another edit is worth it is the model's call.
 - The keyword lists over the user's request (`context/signals.py`), last read by the plan
   mode, and the bookkeeping only the removed nudges read.
+- Code nothing reached: the empty per-query tool filter, a search-match summariser, a
+  text truncator, a duplicate attachment formatter, the wrappers over `exercise_route` and
+  the read-only exemption, and the counters reset for nudges that no longer exist.
 
 ### Fixed
 - A compaction inside a query kept "the last four messages": after a step of four calls

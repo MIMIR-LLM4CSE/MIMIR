@@ -45,8 +45,6 @@ def denial_clearing(call: Call) -> None:
             and item.get("path") == resolved_path
         )
     ]
-    if not execution_context.denials.denied_tool_calls:
-        execution_context.nudges.nudge_counts["denial"] = 0
 
 
 def verdict_tool(call: Call) -> None:

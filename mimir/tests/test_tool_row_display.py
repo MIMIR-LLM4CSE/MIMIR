@@ -537,9 +537,6 @@ class _FakeAgent(FakeAgent):
     def rewrite_tool_for_context(self, name, args):
         return name, args
 
-    def is_write_tool(self, name):
-        return False
-
     def get_tool_file_targets(self, *a, **k):
         return []
 

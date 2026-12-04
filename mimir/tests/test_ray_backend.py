@@ -155,12 +155,13 @@ class ServedModelsTests(_EnvGuard):
     def test_ray_enumerates_its_own_endpoint(self) -> None:
         os.environ["RAY_BASE_URL"] = "http://head:8000"
         seen = []
-        original = openai_compat._fetch_models
-        openai_compat._fetch_models = lambda config=None: seen.append(config) or [{"id": "Qwen3-32B"}]
+        original = openai_compat.probe_models
+        openai_compat.probe_models = (
+            lambda config=None: (seen.append(config) or [{"id": "Qwen3-32B"}], ""))
         try:
             self.assertEqual(RayBackend().served_models(), ["Qwen3-32B"])
         finally:
-            openai_compat._fetch_models = original
+            openai_compat.probe_models = original
         self.assertEqual(seen, [("http://head:8000/v1", "EMPTY")])
 
     def test_backends_without_a_listing_answer_empty(self) -> None:

@@ -24,12 +24,12 @@ from ...tools.bash_classify import (
 )
 from ...tools.capabilities import (
     CLUSTER_SUBMIT,
-    EDIT,
     PLAN_BLOCKED,
     PLAN_READONLY,
     READ,
     arg_role,
     has_cap,
+    is_write,
     label_for,
     shell_command_args,
     shell_command_of,
@@ -208,8 +208,7 @@ def out_of_workspace_targets(agent: PolicyAgent, tool_name: str, arguments: dict
     root, raw = _named_paths(agent, tool_name, arguments)
 
     is_read = has_cap(tool_name, READ, agent.tool_caps) and not (
-        agent.is_write_tool(tool_name)
-        or has_cap(tool_name, EDIT, agent.tool_caps)
+        is_write(tool_name, agent.tool_caps)
         or has_cap(tool_name, PLAN_BLOCKED, agent.tool_caps))
     trusted = _trusted_read_roots()
 

@@ -115,10 +115,6 @@ def exercise_route(agent: NudgeAgent, execution_context: ContextView) -> tuple[s
     return _blocked("nothing written here starts with one direct command")
 
 
-def exercise_hint(agent: NudgeAgent, execution_context: ContextView) -> str:
-    return exercise_route(agent, execution_context)[0]
-
-
 def should_nudge_regression(execution_context: ContextView) -> bool:
     """Budget left and an edited source has an on-disk test that was never run."""
     return (
@@ -139,5 +135,5 @@ def should_nudge_unexercised_code(agent: NudgeAgent, execution_context: ContextV
         and bool(execution_context.edits.dirty_written_files)
         and not has_pending_validation(execution_context)
         and not (execution_context.execution.runs or {})
-        and bool(exercise_hint(agent, execution_context))
+        and bool(exercise_route(agent, execution_context)[0])
     )

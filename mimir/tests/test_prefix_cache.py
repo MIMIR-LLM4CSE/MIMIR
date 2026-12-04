@@ -17,7 +17,6 @@ import unittest
 from mimir.client.prompt.system_prompt import (
     CHECKLIST_NOTE_HEAD, build_system_content, checklist_note,
 )
-from mimir.client.guardrails.policy import toollist as pe
 from mimir.tests.support.golden_caps import build_declared_registry
 import mimir.client.query_engine.loop_base as loop_base_module
 
@@ -241,50 +240,6 @@ class JoinedSkillTests(unittest.TestCase):
     def test_a_tool_that_declares_none_brings_none(self):
         ctx = build_execution_context()
         self.assertEqual(self._join(self._agent(), ctx, name="read_file_lines"), self._OK)
-
-
-class ToolListStabilityTest(unittest.TestCase):
-    """The tools payload is byte-identical whenever nothing the user controls moved, so it is
-    cached once per session.
-    """
-
-    TOOLS = [{"function": {"name": n}} for n in
-             ("read_file_lines", "replace_in_file", "grep", "find_definition")]
-
-    def _build(self, ec, query="update the parser module"):
-        return pe.tools_for_context(
-            query=query, execution_context=ec,
-            tools=self.TOOLS, tool_caps=build_declared_registry(),
-        )
-
-    def test_tool_list_is_identical_across_discovery_state(self):
-        before = self._build({})
-        after = self._build(build_execution_context(searched=True, read_files={"x.py"}))
-        self.assertEqual(before, after)
-
-    def test_tool_list_is_identical_across_different_queries(self):
-        """Cross-*query* stability, which the domain pruning used to break by design.
-
-        A session's second request about a different subject must reuse the first's
-        tokenized tool block, not invalidate it.
-        """
-        self.assertEqual(
-            self._build({}, query="optimise ce solveur"),
-            self._build({}, query="write a poem about the sea"),
-        )
-
-    def test_the_whole_advertised_surface_is_passed_through(self):
-        # Nothing is dropped: the guarantee the removal of the two filters bought.
-        self.assertEqual(self._build({}), self.TOOLS)
-
-    def test_serialization_is_byte_identical(self):
-        # Equality of dicts is not enough for a cache that hashes tokens: the rendered
-        # JSON must match too, which it does only if key order is preserved as well.
-        import json
-        self.assertEqual(
-            json.dumps(self._build({})),
-            json.dumps(self._build(build_execution_context(searched=True, read_files={"x.py"}))),
-        )
 
 
 if __name__ == "__main__":

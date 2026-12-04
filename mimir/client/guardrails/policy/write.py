@@ -13,7 +13,7 @@ from ...context import (
     is_known_to_exist,
     was_read,
 )
-from ...tools.capabilities import EDIT, OVERWRITE, REMOVE, has_cap, target_path_arg
+from ...tools.capabilities import EDIT, OVERWRITE, REMOVE, has_cap, is_write, target_path_arg
 from ...config.limits import REPEATED_EDIT_FAILURE_LIMIT
 from ...protocol.tool_result import json_error_payload
 from ...core.ports import PolicyAgent
@@ -52,7 +52,7 @@ def check_write_policy(
 ) -> str | None:
     execution_context = ensure_execution_context(execution_context)
 
-    if execution_context is None or not agent.is_write_tool(tool_name):
+    if execution_context is None or not is_write(tool_name, agent.tool_caps):
         return None
 
     path = agent.normalize_workspace_path(

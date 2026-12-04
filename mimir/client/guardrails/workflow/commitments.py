@@ -24,11 +24,8 @@ def unhonoured_commitments(execution_context: ContextView) -> bool:
     Required checklist steps left unticked, behind the one question every caller was
     reconstructing by hand.
     """
-    if not turn_made_commitments(execution_context):
-        return False
-    return any(
-        not it.get("optional") for it in unchecked_checklist_items(execution_context)
-    )
+    return (turn_made_commitments(execution_context)
+            and bool(required_unchecked_steps(execution_context)))
 
 
 def unchecked_checklist_items(execution_context: ContextView) -> list[dict]:
@@ -39,3 +36,8 @@ def unchecked_checklist_items(execution_context: ContextView) -> list[dict]:
     # Imported lazily: the prompt package pulls in the extension loader, and the
     # guardrails layer is imported during its construction.
     return [it for it in load_todo_items(todo_fp) if not it.get("done")]
+
+
+def required_unchecked_steps(execution_context: ContextView) -> list[dict]:
+    """Unticked checklist steps the plan did not mark optional."""
+    return [it for it in unchecked_checklist_items(execution_context) if not it.get("optional")]

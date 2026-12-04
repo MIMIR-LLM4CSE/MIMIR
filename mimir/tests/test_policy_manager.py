@@ -8,7 +8,6 @@ from unittest.mock import patch
 
 import mimir.client.guardrails.policy.engine as policy_manager_module
 from mimir.client.tools.bash_classify import bash_command_is_readonly
-from mimir.client.guardrails.policy import toollist
 from mimir.tests.support.golden_caps import build_declared_registry
 from mimir.client.core.turn_state import TurnState
 from mimir.tests.support.agents import FakeAgent
@@ -70,15 +69,6 @@ class _FakeAgent(FakeAgent):
         return f"denied:{tool_name}:{arguments.get('path', '')}:{note}"
 
     @staticmethod
-    def is_write_tool(tool_name: str) -> bool:
-        return tool_name in {
-            "write_file",
-            "append_file",
-            "replace_in_file",
-            "delete_file",
-        }
-
-    @staticmethod
     def normalize_workspace_path(path: str | None) -> str:
         return path or ""
 
@@ -90,100 +80,6 @@ class _FakeAgent(FakeAgent):
 
 
 class PolicyManagerTests(unittest.TestCase):
-    def test_blocked_tools_for_context_returns_empty_without_context(self) -> None:
-        blocked = toollist.blocked_tools_for_context(
-            "please refactor this function",
-            None,
-        )
-        self.assertEqual(blocked, set())
-
-    def test_an_edit_flavoured_query_still_keeps_the_ability_to_create(self) -> None:
-        # "refactor" used to strip every CONTENT_WRITE tool, leaving `replace_in_file`
-        # alone — which cannot create a file. A model that had planned a package split
-        # then had no callable move and returned an empty turn at the write step
-        # (recorded twice, on "now refactor the code so that everything is tidy and
-        # modular"). What that block was protecting is enforced precisely and at call
-        # time by policy.write.check_write_policy instead.
-        blocked = toollist.blocked_tools_for_context(
-            "please refactor this function",
-            build_execution_context(searched=True),
-            _DECLARED_REGISTRY,
-        )
-        self.assertEqual(blocked, set())
-
-    def test_tools_for_context_keeps_the_write_tools_on_a_refactor(self) -> None:
-        tools = [
-            {"function": {"name": "write_file"}},
-            {"function": {"name": "append_file"}},
-            {"function": {"name": "replace_in_file"}},
-            {"function": {"name": "read_file_lines"}},
-        ]
-
-        filtered = toollist.tools_for_context(
-            query="refactor this function",
-            execution_context=build_execution_context(searched=True),
-            tools=tools,
-            tool_caps=_DECLARED_REGISTRY,
-        )
-
-        self.assertEqual(
-            [tool["function"]["name"] for tool in filtered],
-            ["write_file", "append_file", "replace_in_file", "read_file_lines"],
-        )
-
-    def test_the_recorded_refactor_query_can_create_files(self) -> None:
-        # The exact request, verbatim from two recorded sessions.
-        tools = [{"function": {"name": n}} for n in
-                 ("write_file", "append_file", "replace_in_file", "read_file_lines")]
-        filtered = toollist.tools_for_context(
-            query=("now refactor the code so that everything is tidy and modular for "
-                   "runiing with different boundary conditions or time schemes"),
-            execution_context=build_execution_context(searched=True),
-            tools=tools,
-            tool_caps=_DECLARED_REGISTRY,
-        )
-        self.assertIn("write_file", [t["function"]["name"] for t in filtered])
-
-    def test_tools_for_context_keeps_all_tools_when_not_blocked(self) -> None:
-        tools = [
-            {"function": {"name": "write_file"}},
-            {"function": {"name": "read_file_lines"}},
-        ]
-
-        filtered = toollist.tools_for_context(
-            query="show me status",
-            execution_context=build_execution_context(searched=True),
-            tools=tools,
-        )
-
-        self.assertEqual(filtered, tools)
-
-    def test_tools_for_context_visibility_is_independent_of_discovery_state(self) -> None:
-        """The per-query tool list does not depend on discovery state, so the prompt prefix stays
-        cacheable; premature writes are caught at call time.
-        """
-        tools = [
-            {"function": {"name": "replace_in_file"}},
-            {"function": {"name": "read_file_lines"}},
-            {"function": {"name": "list_directory"}},
-        ]
-
-        before = toollist.tools_for_context(
-            query="update the helper function",
-            execution_context=build_execution_context(),
-            tools=tools,
-            tool_caps=_DECLARED_REGISTRY,
-        )
-        after = toollist.tools_for_context(
-            query="update the helper function",
-            execution_context=build_execution_context(searched=True, read_files={"x.py"}),
-            tools=tools,
-            tool_caps=_DECLARED_REGISTRY,
-        )
-
-        self.assertEqual(before, after)
-        self.assertIn("replace_in_file", [t["function"]["name"] for t in before])
-
     def test_external_fetch_is_not_gated_on_local_discovery(self) -> None:
         """Reaching outside the workspace does not require having looked inside it."""
         agent = _FakeAgent()
@@ -287,18 +183,6 @@ class PolicyManagerTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("SLURM_JOB_ID", None)
             self.assertFalse(bash_command_is_readonly("srun -p cpu lscpu"))
-
-    def test_blocked_tools_for_context_has_no_external_fetch_literals(self) -> None:
-        """The former hardcoded github-name block is gone: a fresh context no longer
-        hides EXTERNAL_FETCH tools (they are gated at call time instead)."""
-        blocked = toollist.blocked_tools_for_context(
-            "look up the upstream repo",
-            {},  # no discovery yet
-            _DECLARED_REGISTRY,
-        )
-        self.assertEqual(blocked & _DECLARED_REGISTRY.keys() & {
-            "github_get_file", "github_search_repositories", "github_list_issues",
-        }, set())
 
     def test_unknown_tool_returns_json_error_payload(self) -> None:
         agent = _FakeAgent()
@@ -554,25 +438,28 @@ class PolicyManagerTests(unittest.TestCase):
 
 
 class ValidationNudgeTests(unittest.TestCase):
-    def test_validation_nudge_message_includes_line_hint(self) -> None:
+    """The check's findings, and how often each file failed: facts, no prescribed repair."""
+
+    def _message(self, fails: int) -> str:
         from mimir.client.guardrails.nudges import messages as nudge_messages
+        context = build_execution_context(
+            workflow_state="validate", validation_fail_count_by_file={"src/foo.py": fails},
+            builtin_check_findings={"src/foo.py": "line 7: invalid syntax"})
+        return nudge_messages.validation_nudge_message(context)
 
-        agent = _FakeAgent()
+    def test_the_finding_is_stated_with_its_location(self) -> None:
+        self.assertIn("- src/foo.py: line 7: invalid syntax", self._message(1))
+        self.assertNotIn("(failed", self._message(1))
 
-        context = build_execution_context(workflow_state="validate", validation_fail_count_by_file={"src/foo.py": 3}, builtin_check_findings={"src/foo.py": "line 7: invalid syntax"}, last_replace_file="src/foo.py", last_replace_old_text="def foo():")
-        with patch.object(nudge_messages, "_validation_nudge_message", return_value=""):
-            nudge = nudge_messages.validation_nudge_message(agent, context)
-        self.assertIn("Read the local failing region around the last replacement anchor first", nudge)
+    def test_a_repeated_failure_is_counted(self) -> None:
+        self.assertIn("(failed 2 times)", self._message(2))
 
-    def test_validation_nudge_message_without_line_hint_falls_back(self) -> None:
-        from mimir.client.guardrails.nudges import messages as nudge_messages
-
-        agent = _FakeAgent()
-
-        context = build_execution_context(workflow_state="validate", validation_fail_count_by_file={"src/bar.py": 4}, builtin_check_findings={"src/bar.py": "line 7: invalid syntax"}, last_replace_file="", last_replace_old_text="")
-        with patch.object(nudge_messages, "_validation_nudge_message", return_value=""):
-            nudge = nudge_messages.validation_nudge_message(agent, context)
-        self.assertIn("Prefer a smaller, localized repair", nudge)
+    def test_a_spent_budget_is_said(self) -> None:
+        from mimir.client.config.limits import VALIDATION_RETRY_BUDGET
+        text = self._message(VALIDATION_RETRY_BUDGET)
+        self.assertIn(f"failed {VALIDATION_RETRY_BUDGET} times; its retry budget is spent", text)
+        for word in ("smaller", "broad rewrite", "Prefer"):
+            self.assertNotIn(word, text)
 
 
 if __name__ == "__main__":

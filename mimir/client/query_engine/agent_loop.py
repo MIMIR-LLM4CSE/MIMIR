@@ -20,26 +20,8 @@ from ..guardrails.nudges import (
 from ..guardrails.workflow import finalize_incomplete_answer, TERMINATION_STEP_LIMIT
 from ..guardrails.nudges.messages import evidence_handback_message, message
 from .loop_base import ModeSwitch, StepLoop, TurnContext, drain_steer
-from ..guardrails.policy.toollist import tools_for_context
 from ..context.execution_context import ExecutionContext
 from ..core.ports import AgentPort
-
-
-def _mode_tools(
-    agent: AgentPort, query: str, execution_context: ExecutionContext, active_mode: str,
-) -> list[dict]:
-    """Build the tool list for *active_mode*: read-only filter, then context pruning.
-
-    The single place the mode's tool surface is decided, so the initial build, a
-    domain re-arm, and a mid-run mode switch can never disagree about it.
-    """
-    tools = agent.advertised_tools_for_mode(active_mode)
-    return tools_for_context(
-        query=query,
-        execution_context=execution_context,
-        tools=tools,
-        tool_caps=agent.tool_caps,
-    )
 
 
 def _turn_may_be_rejected(
@@ -68,18 +50,16 @@ class AgentLoop(StepLoop):
 
     def __init__(self, turn: TurnContext, mode: str, system_content: str) -> None:
         super().__init__(turn, mode, system_content)
-        # Computed ONCE and reused every step. The list is query-stable (pruning
-        # depends only on the query, not on the evolving execution context), so
-        # recomputing it per step only churned the prompt prefix and broke prefix
-        # caching. A read-only mode's write/exec tools are stripped up front.
-        self.tools = _mode_tools(self.agent, turn.query, self.ec, mode)
+        # Computed once per mode: the list depends on the mode and on what the user
+        # switched on, never on the step, so the prompt prefix holds across steps.
+        self.tools = self.agent.advertised_tools_for_mode(mode)
 
     def serves(self, mode: str) -> bool:
         # Plan mode is a different loop shape (evidence → plan → approval).
         return mode != "plan"
 
     def on_mode_changed(self) -> None:
-        self.tools = _mode_tools(self.agent, self.turn.query, self.ec, self.mode)
+        self.tools = self.agent.advertised_tools_for_mode(self.mode)
 
     async def run(self) -> str | ModeSwitch:
         budget = self.turn.max_steps
