@@ -85,6 +85,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the turn, and the rule on compute allocations matches the hold: no launch over code a
   local check rejected.
 
+- **A third prose variant to measure.** `lean_gates` drops from the prompt what a gate or
+  a tool result already says at the moment it applies: the refusal readings (the refusal's
+  hint carries them), the rules the gates enforce (approval, repeated refusals, the
+  compute hold), absolute paths, a memory scope having no default, the question card's
+  mechanics, the check's own description, and the parallel-call rule restated by
+  Sub-agents. Every shipped variant now keeps the prompt counterpart of each nudge,
+  which a test checks: `lean_validation` and `lean_doctrine` had dropped some of them.
+- The Skills section says a `/name` skill comes joined to the user's message, where it
+  now is.
+
 ### Removed
 - The guidance nudges `doc`, `blast_radius`, `creation` and `todo`, the `denial` nudge,
   the mid-loop "tick the step off" and "moving test" reminders, and the annotations

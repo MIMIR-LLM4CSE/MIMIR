@@ -51,10 +51,14 @@ class PromptVariantTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown sections validaton"):
             load_variant(self._file({"sections": {"validaton": "typo"}}))
 
-    def test_the_shipped_variants_load_and_shorten_the_prompt(self) -> None:
+    @staticmethod
+    def _shipped() -> list:
         from pathlib import Path
-        shipped = sorted((Path(system_prompt.__file__).parents[2] / "evals" / "variants")
-                         .glob("*.json"))
+        return sorted((Path(system_prompt.__file__).parents[2] / "evals" / "variants")
+                      .glob("*.json"))
+
+    def test_the_shipped_variants_load_and_shorten_the_prompt(self) -> None:
+        shipped = self._shipped()
         self.assertTrue(shipped)
         base = len(system_prompt.build_base_system_content())
         for path in shipped:
@@ -62,6 +66,23 @@ class PromptVariantTests(unittest.TestCase):
                 with use_variant(load_variant(str(path))) as name:
                     self.assertEqual(name, path.stem)
                     self.assertLess(len(system_prompt.build_base_system_content()), base)
+
+    def test_the_shipped_variants_keep_what_the_loop_asks_for(self) -> None:
+        # A nudge or a blocker asking for a rule the variant dropped would measure the
+        # contradiction, not the wording.
+        from mimir.tests.test_context_file import CoreNudgeCoverageTests, NudgeCoverageTests
+        core_phrases = [*CoreNudgeCoverageTests._EXPECTED.values(),
+                        "SIMPLY feasible", "out of proportion", "correct ending"]
+        base_phrases = [*NudgeCoverageTests._EXPECTED.values(),
+                        "environment problem, not a code defect"]
+        for path in self._shipped():
+            with self.subTest(variant=path.stem), use_variant(load_variant(str(path))):
+                core = system_prompt._core_in_force()
+                base = system_prompt.build_base_system_content()
+                for phrase in core_phrases:
+                    self.assertIn(phrase, core)
+                for phrase in base_phrases:
+                    self.assertIn(phrase, base)
 
     def test_no_variant_is_the_code_s_texts(self) -> None:
         with use_variant(None) as name:

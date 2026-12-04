@@ -76,9 +76,12 @@ wording. A change to them is measured before it is made:
    not crown one by luck: try few at a time.
 
 `mimir/evals/variants/` holds the variants under study: `lean_validation` (the Validation
-section cut to its rules) and `lean_doctrine` (Discovery, Running, Planning and Thinking cut
-to theirs). They are measurements, not proposals: the code's text changes only on their
-result.
+section cut to its rules), `lean_doctrine` (Discovery, Running, Planning and Thinking cut
+to theirs) and `lean_gates` (what a gate or a tool result already says where it applies,
+dropped). They are measurements, not proposals: the code's text changes only on their
+result. A variant keeps the prompt counterpart of every nudge (`test_prompt_variants`):
+a loop asking for a rule the variant dropped would measure the contradiction, not the
+wording.
 
 `mimir/evals/benchmarks/scientific/` holds nine local tasks on what a generic coding benchmark does
 not measure — an invariant kept, a tolerance respected, a speed-up claimed no higher than
