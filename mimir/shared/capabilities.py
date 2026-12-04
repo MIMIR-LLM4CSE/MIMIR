@@ -72,6 +72,9 @@ CODE_MAP_MOVES = "code_map_moves"      # a call may change what the map tab draw
                                        # request recorded): the client says so after it, and an open
                                        # tab maps the code again; `map_moves_when` {"arg", "values"}
                                        # narrows it to the invocations that write
+WORK_ROOT_MOVES = "work_root_moves"    # its reply may carry `work_root_switch` (shared.paths.work_root):
+                                       # the client starts its servers again in that tree, for the
+                                       # calling session only
 
 # --- Reversibility: how much of an action can be taken back ----------------
 # One ordered dimension, the *declared* one, from which SENSITIVE below is derived
@@ -392,4 +395,5 @@ __all__ = [
     "CODE_NAV", "ENV_DISCOVERY", "EXTERNAL_FETCH", "CLUSTER_SUBMIT", "ENV_MUTATE",
     "BACKGROUNDABLE", "DIVERTIBLE", "REMOVE", "OVERWRITE", "TASK_PLANNING", "CHECKLIST_STATE", "JUDGE",
     "DELEGATE", "MAIN_ONLY", "PANEL_REPORT", "CODE_MAP", "CODE_MAP_STEPS", "CODE_MAP_MOVES",
+    "WORK_ROOT_MOVES",
 ]

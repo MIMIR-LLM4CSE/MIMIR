@@ -20,6 +20,7 @@ from .brief import CONTINUE_BRIEF, COPY_BRIEF, EXPLORE_BRIEF, SLURM_BRIEF, SLURM
 from .outcome import final_state, human_budget, repo_relative
 from .watcher import ChildWatcher
 from .worktree import WORKTREE_BASE_SHARED, finish_worktree
+from ....shared.paths.work_root import current_store_dir, work_root_env
 from ....shared.paths.approved_roots import approved_roots
 from ....shared.atomic import write_json
 
@@ -133,14 +134,11 @@ async def run_sub_agent(
         # Its own root: the servers it starts read the copy, and the client-side gates
         # judge "inside the workspace" against it too.
         agent.workspace_root = worktree["path"]
-        agent.server_env.update({
-            "MCP_FILES_ROOT": worktree["path"],
-            "SEARCH_ROOT": worktree["path"],
-            # The proxy store stays the caller's: a sealed reference and a benchmark
-            # suite are keyed by their own names, so the axes share them and only their
-            # optimisation sessions (keyed by proxy name) are separate.
-            "MIMIR_PROXY_BENCH_DIR": os.path.join(worktree["repo"], "proxy_bench"),
-        })
+        # The proxy store stays the caller's (a sealed reference and a benchmark suite
+        # are keyed by their own names, so the axes share them and only their
+        # optimisation sessions, keyed by proxy name, are separate): the store this
+        # server was given, which is the caller's work root's.
+        agent.server_env.update(work_root_env(worktree["path"], current_store_dir()))
     # Its journal, kept as a conversation's is (``session/journal``): the task, every
     # event of its run, its answer. What audits a conversation reads a child too.
     journal = TranscriptLog()

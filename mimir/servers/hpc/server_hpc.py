@@ -16,6 +16,8 @@ from mcp.server.fastmcp import FastMCP
 from ...shared.capabilities import (
     tool_caps,
     PLAN_BLOCKED,
+    RECOVERABLE,
+    WORK_ROOT_MOVES,
     CLUSTER_SUBMIT,
     BACKGROUNDABLE,
     IRREVERSIBLE,
@@ -23,6 +25,7 @@ from ...shared.capabilities import (
 )
 from ...shared.responses import err, ok
 from ...shared.cluster import site as cluster_site
+from ...shared.cluster import shared_roots
 from . import slurm_digest
 from .slurm_nodes import aggregate_node_types, out_of_service, parse_pipe_table, usable_nodes
 from ...shared.cluster.script import validate_target
@@ -43,7 +46,7 @@ from .jobs import (
     LOG_NAME,
     salloc_argv,
 )
-from . import node_profiles, panel
+from . import node_profiles, panel, work_copy_ops
 from .node_profiles import (
     FULL_PROFILE_TYPES,
     hardware_of,
@@ -660,6 +663,14 @@ def sbatch_submit(
                    "output there.",
                    hint="Pass work_dir as a directory you can write and the compute "
                         "nodes share — the run's own tree, or a scratch filesystem.")
+    # Whether the node sees it is another matter: an automount this host has and the
+    # nodes lack is a job that dies before its first line. Local paths only.
+    notice = ""
+    if not host:
+        refused, hint, notice = shared_roots.submission_check(
+            cluster_site.name_of(host), [partition], [work_dir])
+        if refused:
+            return err(refused, hint=hint)
 
     try:
         header = cluster_site.scheduler_for(host).header(
@@ -671,8 +682,11 @@ def sbatch_submit(
         )
     except ValueError as e:
         return err(str(e))
-    return jobs.submit_batch(host, work_dir, command, header,
-                             partition=partition, comment=comment)
+    submitted = jobs.submit_batch(host, work_dir, command, header,
+                                  partition=partition, comment=comment)
+    if notice and submitted.get("status") == "ok":
+        submitted["node_view"] = notice
+    return submitted
 
 
 # ── compute-node profiles ─────────────────────────────────────────────────────
@@ -743,6 +757,9 @@ def slurm_node_profile(partition: str = "", node: str = "",
     says so; probe one with the node-probe tool. When MIMIR runs inside an allocation,
     the node it runs on is profiled on the spot.
 
+    `paths_seen` is what the probes found of the workspace, the proxy store, MIMIR and
+    the usual shared directories, by partition: rw, ro, or no (the nodes lack it).
+
     `matches_this_host` says whether a node differs from the host MIMIR runs on in
     what decides a build: arch, CPU model, SIMD, OS, glibc. When it differs:
     - never build with `-march=native` here for that node — pass the node's `march`,
@@ -812,7 +829,55 @@ def slurm_node_profile(partition: str = "", node: str = "",
                            "with one kind, or node, for the full profile.")
     if pending:
         payload["pending_probes"] = pending
+    seen = shared_roots.paths_seen(cluster_site.name_of(sched_host), partition)
+    if seen:
+        payload["paths_seen"] = seen
     return ok(payload)
+
+
+# ── where the work lives, for the compute nodes to see it ─────────────────────
+
+
+@mcp.tool(**tool_caps(skill="run-on-cluster", kind="slurm",
+    caps=[PLAN_BLOCKED, WORK_ROOT_MOVES], reversibility=RECOVERABLE, non_batch=True,
+    label="Cluster workspace: {op}",
+    risk_note="Copies the project outside the workspace, or moves this session's work root.",
+))
+def cluster_workspace(op: str, root: str = "", path: str = "", confirm: bool = False) -> dict:
+    """Work where the compute nodes see it, when they do not see this workspace.
+
+    A job reads its inputs and writes its log on the node, so a workspace the nodes do not
+    mount (an automount only the login nodes have) is one no job can run from; a probe
+    job (slurm_probe_node) checks it, and slurm_node_profile says what it saw.
+
+    Operations (both require confirm=True):
+      copy   -> copy the project under *root*: a directory the nodes see with room for it
+                ($WORK, $SCRATCH or the site's names for them; mimir.hpc.sharedDir when
+                set). Refused only when the copy cannot be made: no such directory, not
+                writable, less room than the project. A git project is cloned on a branch
+                of its own, the original as its remote, with its uncommitted changes and
+                untracked files, its proxy store copied with the paths moved; without git
+                installed, the files are copied. The copy's MIMIR.md says what it is. The
+                work is done there, whichever session does it, and goes back as its
+                branch, pushed to the original for the user to merge; the reply says what
+                to ask the user.
+      adopt  -> this session works in *path* (a copy, or the original to come back): its
+                servers start again there, its conversation and memory stay. Only this
+                session: no other one, new or resumed, follows it.
+
+    Args:
+        op: 'copy' or 'adopt'.
+        root: For 'copy': the directory to copy under.
+        path: For 'adopt': the copy to work in, or the original to come back to.
+        confirm: Must be True.
+    """
+    if op not in ("copy", "adopt"):
+        return err(f"Unknown op {op!r}.", hint="One of 'copy', 'adopt'.")
+    if not confirm:
+        return err("Not confirmed.", hint="Set confirm=True once the user agreed.")
+    if op == "copy":
+        return work_copy_ops.copy(root)
+    return work_copy_ops.adopt(path)
 
 
 @mcp.tool(**tool_caps(kind="slurm",

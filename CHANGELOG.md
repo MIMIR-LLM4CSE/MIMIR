@@ -15,6 +15,35 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Work where the compute nodes see it.** When the nodes do not mount the workspace
+  (an automount only the login nodes have), the work is still possible.
+  `cluster_workspace(op='copy')` copies the project where they see it (`$WORK`,
+  `$SCRATCH`, the new `mimir.hpc.sharedDir`), refused only when it would not fit: a git
+  clone on a branch of
+  its own, with its uncommitted changes, untracked files and proxy store (paths moved);
+  without git installed, its files. The copy's `MIMIR.md` says what the copy is and
+  never goes back with the work. The work is done in the copy; the session lives
+  where the user says: a new one opened in the copy, or this one, whose work root
+  `cluster_workspace(op='adopt')` moves there for that session only. The work goes back
+  as the copy's branch, pushed to the original for the user to merge; from a scratch
+  copy each new best of an optimisation is pushed as it is found.
+- **`MIMIR.md`.** A workspace's `MIMIR.md` is read into the prompt at start: what the
+  project, or a session that worked on it elsewhere, wants whoever works there to know.
+- **What the nodes see.** `slurm_probe_node` also records whether the workspace, the
+  proxy store, MIMIR itself and the usual shared directories are there on the node;
+  `slurm_node_profile` reports it (`paths_seen`).
+
+### Changed
+- A conversation compacted between queries and one compacted inside a query ask for the
+  same handoff note, defined once (`shared/handoff.py`), which a `MIMIR.md` written for
+  another workspace follows too.
+- A batch submission whose directory a probe saw missing on the node is refused before
+  it spends a queue wait; one under an automount nobody probed says so. A proxy run that
+  ended without writing its log says the nodes most likely do not see its directory.
+- A sub-agent's proxy store is its caller's, the one the caller's servers were given:
+  a workspace below the repository's root no longer sends the child to the wrong store.
+
 ## [1.28.0] — 2026-12-03
 
 ### Added

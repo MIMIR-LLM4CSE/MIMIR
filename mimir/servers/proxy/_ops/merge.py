@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 from . import check_name, err, ok, with_next
 from ....shared.atomic import read_json, write_json
+from ....shared.paths.moved import moved
 from ....shared.paths.state import SUBAGENTS_DIRNAME, active_session_id
 from .._lib.layout import (cache_dir, merge_file, opt_runs_dir, opt_session_runs_dir, registry_path,
                            resolve_proxy_name)
@@ -94,18 +95,6 @@ def _in_copy() -> bool:
     """Whether this server works for a sub-agent: one that may run a tool works in a copy
     of its own, already on a branch of its own."""
     return f"/{SUBAGENTS_DIRNAME}/" in "/" + active_session_id()
-
-
-def _moved(value, src_root: str, here: str):
-    """*value* with every path under *src_root* moved under *here*, wherever it is in it
-    (a command template names several)."""
-    if isinstance(value, str):
-        return here if value == src_root else value.replace(src_root + os.sep, here + os.sep)
-    if isinstance(value, list):
-        return [_moved(v, src_root, here) for v in value]
-    if isinstance(value, dict):
-        return {k: _moved(v, src_root, here) for k, v in value.items()}
-    return value
 
 
 def entry_name(merge: str, proxy: str) -> str:
@@ -301,7 +290,7 @@ def start(names: list[str], name: str = "") -> dict:
         return err(f"{', '.join(gone)} no longer registered: their harness cannot be found.")
     first = sources[0]
     cfg, root = configs[first["proxy"]], roots[first["proxy"]]
-    harness = _moved(cfg.get("proxy_source_path", ""), root, here)
+    harness = moved(cfg.get("proxy_source_path", ""), root, here)
     if not os.path.isfile(harness):
         return err(f"The harness {os.path.relpath(harness, here)} is not in this tree: it was "
                    f"committed only on {first['branch'] or 'its own copy'}.",
@@ -311,7 +300,7 @@ def start(names: list[str], name: str = "") -> dict:
     lost = [f"{p}'s suite {s['suite']}" for s in sources for p in [s["proxy"]] if not suites[p]]
     if lost:
         return err(f"{', '.join(lost)} is gone: its cases cannot be measured.")
-    paths = sorted({_moved(path, roots[p], here) for p, c in configs.items() for path in c.get("optimize_paths") or []})
+    paths = sorted({moved(path, roots[p], here) for p, c in configs.items() for path in c.get("optimize_paths") or []})
     with registry_lock(create=True):
         reg = load_registry() or {}
         name = name or _free_name(reg, time.strftime("%Y%m%d-%H%M%S"))
@@ -319,11 +308,11 @@ def start(names: list[str], name: str = "") -> dict:
         taken = [e for e in [name, *entries] if e in reg]
         if taken:
             return err(f"{', '.join(taken)} already registered.")
-        reg[name] = {**_moved(copy.deepcopy(reg[first["proxy"]]), root, here), "name": name,
+        reg[name] = {**moved(copy.deepcopy(reg[first["proxy"]]), root, here), "name": name,
                      "registered_at": _now(), "merged_from": [s["proxy"] for s in sources]}
         reg[name].pop("updated_at", None)
         for s, e in zip(sources, entries):
-            reg[e] = {**_moved(copy.deepcopy(reg[s["proxy"]]), roots[s["proxy"]], here), "name": e,
+            reg[e] = {**moved(copy.deepcopy(reg[s["proxy"]]), roots[s["proxy"]], here), "name": e,
                       "registered_at": _now(), "merge_of": name}
             reg[e].pop("updated_at", None)
         save_registry(reg)
@@ -332,7 +321,7 @@ def start(names: list[str], name: str = "") -> dict:
     cases = []
     for s in sources:
         for case in (suites[s["proxy"]] or {}).get("cases") or []:
-            c = _moved(copy.deepcopy(case), roots[s["proxy"]], here)
+            c = moved(copy.deepcopy(case), roots[s["proxy"]], here)
             cases.append({**c, "case_id": _case_id(s["proxy"], case.get("case_id", "")),
                           "proxy_name": entry_name(name, s["proxy"]),
                           "requirements": c.get("requirements", s["requirements"]),
@@ -364,7 +353,7 @@ def start(names: list[str], name: str = "") -> dict:
         unapplied.append(s["proxy"])
     res = eval_session.init(
         name, name, [], harness, paths,
-        _moved(cfg.get("python_executable", ""), root, here), cfg.get("max_hours", 0.0),
+        moved(cfg.get("python_executable", ""), root, here), cfg.get("max_hours", 0.0),
         "total_time_s", "min", cfg.get("min_improvement", 0.02),
         # Out of reach: a merge runs its baseline, the whole and again after a drop, and a
         # "converged" verdict would say nothing about it.

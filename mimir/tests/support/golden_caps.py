@@ -25,7 +25,7 @@ _BUILD_DESCRIPTOR_PARAMS = frozenset(inspect.signature(srv.build_descriptor).par
 
 # --- golden expected classification (independent literal snapshots) ----------
 SENSITIVE_TOOLS = {
-    "delete_file", "bash_run", "bash_job_stop", "http_post",
+    "delete_file", "cluster_workspace", "bash_run", "bash_job_stop", "http_post",
     "salloc_submit", "sbatch_submit", "slurm_cancel", "slurm_probe_node", "memory_delete",
     "memory_clear", "memory_add", "memory_update", "todo_delete_plan",
     "proxy_manage", "proxy_exec", "proxy_eval", "proxy_cluster", "proxy_merge", "proxy_judge",
@@ -35,7 +35,7 @@ SENSITIVE_TOOLS = {
 # bash_run is intentionally NOT here: it is PLAN_READONLY (kept available in plan
 # mode for read-only discovery; its exec use is gated client-side at call time).
 PLAN_BLOCKED_TOOLS = {
-    "append_file", "bash_job_stop", "delete_file", "replace_in_file",
+    "append_file", "cluster_workspace", "bash_job_stop", "delete_file", "replace_in_file",
     "replace_all_in_file", "replace_lines", "write_file",
     "http_post", "memory_delete", "memory_clear",
     "proxy_manage", "proxy_exec", "proxy_eval", "proxy_cluster", "proxy_merge", "proxy_judge",
@@ -44,7 +44,7 @@ PLAN_BLOCKED_TOOLS = {
 }
 
 NON_BATCH_TOOLS = {
-    "bash_job_stop",
+    "bash_job_stop", "cluster_workspace",
     "proxy_manage", "proxy_exec", "proxy_eval", "proxy_cluster", "proxy_judge",
     "salloc_submit", "sbatch_submit", "slurm_cancel", "slurm_probe_node",
     "bash_run", "http_post", "memory_delete",
@@ -233,7 +233,7 @@ RISK_NOTE_TOOLS = {
     "env_pip_install", "env_pip_uninstall", "env_create", "env_delete",
     "salloc_submit", "sbatch_submit", "slurm_cancel", "memory_delete",
     "memory_clear", "todo_delete_plan", "proxy_cluster", "slurm_probe_node",
-    "memory_add", "memory_update",
+    "memory_add", "memory_update", "cluster_workspace",
 }
 
 #: capability constant -> golden member set

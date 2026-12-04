@@ -374,3 +374,46 @@ class ARunIsAJobOfTheWorkspaceTests(_FakeSbatchTest):
         self.assertEqual(carried, [procs._workspace_job_dir(run_dir)])
         with open(os.path.join(carried[0], "slurm_job_id")) as fh:
             self.assertEqual(fh.read().strip(), str(run_id))
+
+
+class WhatTheNodesSeeTests(_FakeSbatchTest):
+    """A job the compute nodes cannot start is refused on evidence, and one that died
+    without its log says what that most likely means."""
+
+    def setUp(self) -> None:
+        # Patched before the base class sets PATH, so restoring it restores the real PATH.
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+        from mimir.shared.cluster import shared_roots
+        self.shared_roots = shared_roots
+        os.environ["MIMIR_GLOBAL_STATE_DIR"] = os.path.join(self.root, "global")
+
+    def test_a_workspace_a_probe_saw_missing_submits_nothing(self) -> None:
+        self._session()
+        self.shared_roots.record_view("local", "debug", "n1", {store.workspace_root(): "no"})
+        res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)
+        self.assertEqual(res.get("status"), "error", msg=res)
+        self.assertIn("do not see", res["error"])
+        self.assertIn("cluster_workspace", res["hint"])
+        self.assertEqual(self._submitted_scripts(), [])
+
+    def test_a_workspace_the_nodes_see_submits_as_before(self) -> None:
+        self._session()
+        self.shared_roots.record_view("local", "debug", "n1", {"/": "rw"})
+        res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)
+        self.assertEqual(res.get("status"), "ok", msg=res)
+        self.assertNotIn("node_view", res)
+
+    def test_a_job_that_ended_without_its_log_says_why_and_forgets_the_verdict(self) -> None:
+        self._session()
+        res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)
+        run_dir = res["run_dir"]
+        self.shared_roots.record_view("local", "debug", "n1", {run_dir: "rw"})
+        with mock.patch.object(procs, "_batch_job_state", return_value=JobState("done")):
+            state = procs.run_state(run_dir)
+        self.assertEqual(state["state"], "crashed")
+        self.assertTrue(state["log_missing"])
+        self.assertIn("do not see", state["hint"])
+        self.assertIsNone(self.shared_roots.node_view("local", "debug", run_dir))

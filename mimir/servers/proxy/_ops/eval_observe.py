@@ -21,6 +21,7 @@ from .._lib import build, build_files, profiling, requests
 from .._lib.store import load_registry, load_opt_config, run_dir_names
 from .._lib.layout import opt_session_runs_dir, resolve_proxy_name
 from ....shared.atomic import read_json
+from ....shared.cluster import work_copy
 from .eval_common import (
     LONG_BUILD_S,
     NEXT_RESET_BEST,
@@ -382,6 +383,30 @@ def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
         f"edit '{proxy_source}', then {NEXT_RUN}")
 
 
+# Beside the run, once its best has been pushed: the push is made once per best.
+_CHECKPOINTED = "checkpointed"
+
+
+def _checkpoint(run_dir: str, best_id: str | None, proxy_name: str) -> str:
+    """Push a new best made in a work copy the site purges to the original: a warning
+    when the push failed, else "". Here, on the host that sees the original — the run
+    settled on the node, which does not."""
+    run_id = os.path.basename(os.path.normpath(run_dir))
+    flag = os.path.join(run_dir, _CHECKPOINTED)
+    root = os.path.realpath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
+    if (best_id != run_id or os.path.exists(flag)
+            or not (work_copy.marker(root) or {}).get("purged")):
+        return ""
+    failed = work_copy.checkpoint(root, f"MIMIR: {proxy_name} best so far ({run_id})")
+    if failed:
+        return (f"This copy is on a filesystem the site purges and its new best could not "
+                f"be pushed to the original ({failed}): push its branch before the site "
+                "purges it.")
+    with open(flag, "w", encoding="utf-8") as fh:
+        fh.write(run_id + "\n")
+    return ""
+
+
 def results(proxy_name: str = "") -> dict:
     """Per-case benchmark results + requirements check, parsed from the run log."""
     resolved = resolve_proxy_name(proxy_name)
@@ -437,6 +462,9 @@ def results(proxy_name: str = "") -> dict:
     pm, pv   = r["primary_metric"], r["primary_value"]
 
     recommendation, next_step = _recommend(r, summary, proxy_source)
+    checkpoint_warning = _checkpoint(run_dir, best_id, proxy_name)
+    if checkpoint_warning:
+        recommendation += " WARNING: " + checkpoint_warning
 
     if r.get("timing_warning"):
         recommendation += " WARNING: " + r["timing_warning"]

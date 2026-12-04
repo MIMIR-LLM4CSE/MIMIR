@@ -12,6 +12,7 @@ import json
 import logging
 import re
 from typing import Any
+from ...shared.handoff import HANDOFF_RUBRIC
 
 from ..config.limits import (
     INTRA_QUERY_COMPACT_CHARS as _INTRA_QUERY_COMPACT_CHARS,
@@ -104,27 +105,20 @@ def carries_compaction_summary(messages: list[dict]) -> bool:
 
 
 def served_compaction_instruction() -> str:
-    """The handoff-note prompt used when summarizing older conversation turns.
-
-    Shared by the loop's intra-query compaction (via ``MimirAgent.compact_messages``)
-    so the summarization behaviour is defined in exactly one place.
-    """
+    """The handoff-note prompt used when summarizing conversation turns: by the loop's
+    intra-query compaction (``MimirAgent.compact_messages``) and by ``compact_history``."""
     return (
         "The above is a conversation history with a coding agent. "
         "Produce a concise HANDOFF NOTE that a new session of the same agent "
         "can read to continue work without re-discovering what was already done. "
         "Cover:\n"
-        "1. Task(s) requested — one sentence each\n"
-        "2. Repository structure discovered — directories, key files, and their purpose\n"
-        "3. Files created or modified — path + one-sentence description\n"
-        "4. Key decisions and their rationale\n"
-        "5. What was validated and the result\n"
-        "6. What is still pending or incomplete\n\n"
+        + HANDOFF_RUBRIC + "\n"
         "Rules:\n"
         "- Be specific: always use full file paths, class names, function names\n"
         "- Prefer structure over prose — use short lists\n"
         "- Keep it under 800 words\n"
-        "- Do NOT repeat what can be inferred from file names alone"
+        "- Do NOT repeat what can be inferred from file names alone; "
+        "explain non-obvious design choices and internal structure"
     )
 
 

@@ -7,10 +7,10 @@ runs apart, and ``proxy_merge`` puts the axes back together.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 
+from ....shared.paths.moved import moved
 from .._lib import spec as spec_lib
 from .._lib.layout import cache_dir
 from .._lib.store import (
@@ -21,15 +21,6 @@ from . import err, eval_session, ok
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:32]
-
-
-def _moved(value, parent_root: str, copy_root: str):
-    """*value* with every path under *parent_root* moved under *copy_root* (strings,
-    lists and dicts alike)."""
-    text = json.dumps(value)
-    for root in {parent_root, os.path.realpath(parent_root)}:
-        text = text.replace(json.dumps(root + os.sep)[1:-1], json.dumps(copy_root + os.sep)[1:-1])
-    return json.loads(text)
 
 
 def fork(name: str, axis: str) -> dict:
@@ -50,9 +41,9 @@ def fork(name: str, axis: str) -> dict:
     if not entry:
         return err(f"{parent} is not registered.")
     child = f"{parent}-{_slug(axis)}"
-    moved_entry = _moved(entry, parent_root, copy_root)
-    paths = _moved(parent_cfg.get("optimize_paths") or [], parent_root, copy_root)
-    harness = _moved(parent_cfg.get("proxy_source_path", ""), parent_root, copy_root)
+    moved_entry = moved(entry, parent_root, copy_root)
+    paths = moved(parent_cfg.get("optimize_paths") or [], parent_root, copy_root)
+    harness = moved(parent_cfg.get("proxy_source_path", ""), parent_root, copy_root)
     missing = [p for p in [harness, *paths] if not os.path.exists(p)]
     if missing:
         return err("The copy lacks what the parent's session measures: " + ", ".join(missing),

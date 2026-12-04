@@ -125,6 +125,7 @@ export const SERVER_ENV_SETTINGS: readonly EnvSetting[] = [
   { key: "workspace.stateHome", env: dir("MIMIR_STATE_HOME") },
   { key: "hpc.moduleIndexBudget", env: positive("MIMIR_MODULE_INDEX_BUDGET") },
   { key: "hpc.slurmStaleAfter", env: positive("MIMIR_SLURM_STALE_AFTER") },
+  { key: "hpc.sharedDir", env: text("MIMIR_CLUSTER_SHARED_DIR") },
 ];
 
 /** Free-form variables for anything without a setting of its own. */

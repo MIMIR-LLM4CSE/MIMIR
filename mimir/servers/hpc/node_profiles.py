@@ -31,6 +31,7 @@ from .slurm_nodes import (
 )
 from ...shared.cluster.script import node_python_lines, sbatch_header
 from ...shared.cluster import cpu_facts as cpu_facts
+from ...shared.cluster import shared_roots
 from . import cli
 from .cli import (
     TIMEOUT_READ,
@@ -79,8 +80,12 @@ _FALLBACK_SECTIONS = (
 )
 
 
-def probe_script(work_dir: str, header: list[str], *, make_dir: bool = False) -> str:
-    """The probe as a script writing into *work_dir* (created first when *make_dir*, for remote nodes)."""
+def probe_script(work_dir: str, header: list[str], *, make_dir: bool = False,
+                 paths: list[str] | None = None) -> str:
+    """The probe as a script writing into *work_dir* (created first when *make_dir*, for remote nodes).
+
+    *paths* are checked on the node too: whether each is there and writable (``paths``).
+    """
     q = shlex.quote
     fallback = [f'  echo "=={name}"; {cmd}' for name, cmd in _FALLBACK_SECTIONS]
     return "\n".join(header + [
@@ -88,6 +93,7 @@ def probe_script(work_dir: str, header: list[str], *, make_dir: bool = False) ->
         *([f"mkdir -p {q(work_dir)} || exit 1"] if make_dir else []),
         f"cd {q(work_dir)} || exit 1",
         'echo "${SLURMD_NODENAME:-$(hostname -s)}" > node',
+        *shared_roots.probe_path_lines(paths or []),
         *node_python_lines(),
         f'if [ -n "$_MIMIR_PY" ] && "$_MIMIR_PY" {shlex.join(_PLATFORM_PROFILE)}'
         " > profile.json 2> profile.err; then",
@@ -125,7 +131,7 @@ def _split_sections(text: str, names) -> dict[str, str]:
 # What a probe leaves behind, read whether its directory is on this filesystem or on
 # the far side of an ssh. ``mode`` is written last by the script, so its presence is
 # what says the probe finished — no scheduler has to have caught up.
-_PROBE_FILES = ("mode", "node", "profile.json", "fallback.txt")
+_PROBE_FILES = ("mode", "node", "paths", "profile.json", "fallback.txt")
 
 
 def _probe_results(work_dir: str, host: str) -> dict[str, str]:
@@ -184,7 +190,9 @@ def write_node_profile(node: str, record: dict, host: str = _LOCAL_HOST) -> None
 
 def harvest_probes(nodes_by_name: dict[str, dict],
                     host: str = _LOCAL_HOST) -> list[dict]:
-    """Turn finished probes into node profiles (filed under their own host); return those pending.
+    """Turn finished probes into node profiles (filed under their own host), and what
+    they saw of the filesystems into ``shared_roots``' record; return those pending, and
+    those that ended with no result, once.
 
     A probe is finished when it wrote ``mode``.
     """
@@ -213,6 +221,15 @@ def harvest_probes(nodes_by_name: dict[str, dict],
                                 "scheduler": _host_name(probe_host)})
                 continue
             meta.update(harvested=True, outcome=f"no result ({raw or state})")
+            if not probe_host:
+                # The script writes its results first thing; a job that ended without
+                # any most likely ran where this directory is not.
+                meta["hint"] = (f"The probe left nothing in {work_dir}: the state "
+                                "directory is probably not on a filesystem the compute "
+                                "nodes see. Set mimir.workspace.stateHome to one they do.")
+                pending.append({"job_id": meta.get("job_id"), "state": "no result",
+                                "partition": meta.get("partition", ""),
+                                "scheduler": _host_name(probe_host), "hint": meta["hint"]})
         else:
             mode = files["mode"].strip()
             node = files.get("node", "").strip()
@@ -246,6 +263,10 @@ def harvest_probes(nodes_by_name: dict[str, dict],
                        "collectors are not installed unless the checkout is shared."
                        if probe_host else ""))
             write_node_profile(node, record, probe_host)
+            seen = shared_roots.parse_probe_paths(files.get("paths") or "")
+            if seen:
+                shared_roots.record_view(_host_name(probe_host),
+                                         meta.get("partition", ""), node, seen)
             meta.update(harvested=True, outcome=f"profiled {node}")
         with open(os.path.join(job_dir, PROBE_MARKER), "w") as fh:
             json.dump(meta, fh)
@@ -366,7 +387,9 @@ def submit_probe(host: str, partition: str, constraint: str, nodelist: str,
         wall_time="00:05:00", log_file=log_file, account=account, nodes=1, ntasks=1,
         constraint=constraint, nodelist=nodelist,
     )
-    script = probe_script(work_dir, header, make_dir=bool(host))
+    # Paths on this filesystem mean nothing to a scheduler reached over ssh.
+    script = probe_script(work_dir, header, make_dir=bool(host),
+                          paths=[] if host else shared_roots.paths_to_probe())
     # Written locally whatever the scheduler, for a reader: the submission's directory
     # is where someone goes to see what was actually asked for.
     script_path = os.path.join(job_dir, "probe.sh")

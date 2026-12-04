@@ -585,6 +585,13 @@ The intent is not pure restriction. Prevent blind overwrite and deletion, block 
 retries, and still let the model finish a legitimate multi-file change before validation
 interrupts it.
 
+A work copy (`cluster_workspace`) writes outside the workspace, always behind the
+approval its `RECOVERABLE` declaration asks for: `copy` creates the copy under the
+directory the call names; from a copy on a purged filesystem, each new best of an
+optimisation is pushed as a branch to the original repository, whose working tree is
+never written. `adopt` moves the calling session's workspace root to the copy, so the gates
+above judge "inside the workspace" against the copy from then on, for that session only.
+
 ---
 
 ## Workflow state machine

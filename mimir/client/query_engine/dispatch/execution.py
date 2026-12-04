@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import json
 import logging
 import os
 import time
 
 from ...protocol import human_pause
 from ...config.limits import AUTO_VALIDATION_TIMEOUT_SECS as _AUTO_VALIDATION_TIMEOUT_SECS
-from ...tools.capabilities import moves_code_map, timeout_for
+from ...tools.capabilities import moves_code_map, moves_work_root, timeout_for
 from ...context.execution_context import ExecutionContext
 from ...core.ports import DispatchAgent
 from ...protocol.event_sink import emit
@@ -31,6 +32,7 @@ from ..jobs.background import (
 from ...context.current_call import CURRENT_CALL_ID
 from .admission import Call, reads_progress_of_a_watched_run, watched_progress_note
 from ....shared.atomic import read_text
+from ....shared.paths.work_root import WORK_ROOT_SWITCH
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +160,32 @@ async def _execute(agent: DispatchAgent, call: Call, execution_context: Executio
         CURRENT_CALL_ID.reset(token)
 
 
+async def _switch_work_root(agent: DispatchAgent, call: Call, result: str,
+                            execution_context: ExecutionContext) -> str:
+    """Move this session's work root where the reply says (WORK_ROOT_MOVES): its servers
+    start again there. The reply says where the session now works."""
+    if not moves_work_root(call.name, agent.tool_caps):
+        return result
+    try:
+        payload = json.loads(result)
+    except (TypeError, ValueError):
+        return result
+    target = payload.get(WORK_ROOT_SWITCH) if isinstance(payload, dict) else None
+    path = target.get("path") if isinstance(target, dict) else None
+    if not path or not os.path.isdir(path):
+        return result
+    failed = await agent.adopt_work_root(path)
+    # The rest of this turn's gates judge "inside the workspace" against it too.
+    execution_context.bookkeeping.workspace_root = agent.workspace_root
+    payload.pop(WORK_ROOT_SWITCH, None)
+    payload["work_root"] = agent.workspace_root
+    if failed:
+        payload["servers_not_moved"] = failed
+        payload["warning"] = ("These servers did not start in the new work root and still "
+                              "work in the old one: " + ", ".join(failed) + ".")
+    return json.dumps(payload, ensure_ascii=False)
+
+
 async def _annotate(agent: DispatchAgent, call: Call, result: str,
                     execution_context: ExecutionContext) -> str:
     """Advisory annotations, separately budgeted: a timeout or error drops them."""
@@ -213,6 +241,7 @@ async def run_call(agent: DispatchAgent, call: Call, execution_context: Executio
         result = await _execute(agent, call, execution_context, budget)
         ok, summary = summarize_tool_result(name, result, agent.tool_caps)
         if ok:
+            result = await _switch_work_root(agent, call, result, execution_context)
             result = await _annotate(agent, call, result, execution_context)
             _emit_diffs(before_by_path)
         row.emit(

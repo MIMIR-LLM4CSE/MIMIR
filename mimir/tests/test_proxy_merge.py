@@ -12,6 +12,7 @@ from mimir.servers.proxy._lib import layout, store
 from mimir.servers.proxy._ops import merge, merge_sources
 from mimir.servers.proxy._ops.code_map import session, tab
 from mimir.shared.atomic import write_json
+from mimir.shared.paths.moved import moved
 from mimir.tests.support.proxy import (
     _TmpStorageTest,
     _eval,
@@ -517,7 +518,7 @@ class MovedTests(unittest.TestCase):
         entry = {"executable_path": "/copies/a/tiny.py",
                  "run_cmd_template": "python3 /copies/a/run.py --in /copies/a/data /copies/ab/x",
                  "tags": ["/copies/a"], "build_cwd": "/copies/a", "peak": 1.0}
-        self.assertEqual(merge._moved(entry, "/copies/a", "/copies/m"), {
+        self.assertEqual(moved(entry, "/copies/a", "/copies/m"), {
             "executable_path": "/copies/m/tiny.py",
             "run_cmd_template": "python3 /copies/m/run.py --in /copies/m/data /copies/ab/x",
             "tags": ["/copies/m"], "build_cwd": "/copies/m", "peak": 1.0})

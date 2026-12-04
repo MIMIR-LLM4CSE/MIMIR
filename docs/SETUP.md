@@ -537,7 +537,7 @@ variable exported in your shell then still applies.
 
 The settings that say where to connect, which release to install from and which
 directories the agent may use without asking (`mimir.wsUrl`, `mimir.releaseHome`,
-`mimir.workspace.scratchDir`, `mimir.workspace.stateHome`, `mimir.subagents.copiesDir`, `mimir.customization.pluginsDir`,
+`mimir.workspace.scratchDir`, `mimir.workspace.stateHome`, `mimir.subagents.copiesDir`, `mimir.hpc.sharedDir`, `mimir.customization.pluginsDir`,
 `serversDir` and `skillsDir`) are read from your user settings only, not from a workspace's
 `.vscode/settings.json`: a repository could otherwise send your conversation elsewhere,
 install an extension, or open your home to the agent. The state directory
@@ -578,6 +578,7 @@ install an extension, or open your home to the agent. The state directory
 | | `mimir.workspace.stateHome` | `MIMIR_STATE_HOME` (state root, default `~/.mimir`) |
 | HPC | `mimir.hpc.moduleIndexBudget` | `MIMIR_MODULE_INDEX_BUDGET` |
 | | `mimir.hpc.slurmStaleAfter` | `MIMIR_SLURM_STALE_AFTER` |
+| | `mimir.hpc.sharedDir` | `MIMIR_CLUSTER_SHARED_DIR` |
 | Installation | `mimir.pythonPath` | — (see below) |
 | | `mimir.releaseHome` | — (shared site release root) |
 | Notifications | `mimir.notifications.enabled`, `mimir.notifications.duration` | — |
@@ -684,11 +685,38 @@ works in a copy of the repository of its own, `sub-xxxxxxxx` on branch
 Each of its submissions asks for approval like yours.
 
 Its jobs run from that copy, so the compute nodes must see it. Copies go in
-`mimir.subagents.copiesDir` when set, else under `$SCRATCH`, else in the local temp
-directory. A site whose scratch has another name (`$CCCSCRATCHDIR`, `$SCRATCHDIR`)
-needs the setting; without it, the copy lands on the login node's disk, and the
-sub-agent is told its jobs cannot read it. A copy is kept while a job submitted from
+`mimir.subagents.copiesDir` when set, else in a scratch directory (`$SCRATCH`,
+`$CCCSCRATCHDIR`, `$SCRATCHDIR`…) a node probe saw the nodes write to, else under
+`$SCRATCH`, else in the local temp directory; in the last case the copy lands on the
+login node's disk, and the sub-agent is told its jobs cannot read it. A copy is kept while a job submitted from
 it may still be running.
+
+### When the compute nodes do not see the workspace
+
+A workspace on an automount only the login nodes have (`/appli_RD/...` mounted by
+`autofs`) is one no job can start from: the job dies before writing its log. MIMIR
+does not give up there:
+
+1. `slurm_probe_node` records, from a node, whether the workspace, the proxy store,
+   MIMIR itself and the usual shared directories (`mimir.hpc.sharedDir`, `$WORK`,
+   `$STORE`, `$SCRATCH` and their per-site names, `$HOME`) are there;
+   `slurm_node_profile` reports it (`paths_seen`). A batch submission a probe showed the
+   nodes cannot start is refused before the queue wait.
+2. `cluster_workspace(op='copy', root=...)` copies the project to a directory the nodes
+   see, refused only when it would not fit (the reply carries the free space, inodes and
+   what the site's quota tools print): a git clone on a
+   branch `mimir/copy-<stamp>`, with uncommitted changes, untracked files and the proxy
+   store (paths moved). Without git on the machine, its files. A project that is not
+   under git is asked to be put under it first. The copy's MIMIR.md says what the copy
+   is (origin, branch, purged or not, how the work goes back); it stays with the copy.
+3. The work is done in the copy. The session lives where you say: a new MIMIR session
+   opened in the copy (the agent first adds to its MIMIR.md, read at start, the work
+   to continue, so it does not begin from zero), or the current one, whose work root
+   `cluster_workspace(op='adopt')` moves to the copy — for that session only; its
+   conversation and memory stay where they are.
+4. The work goes back as the copy's branch, pushed to the original repository (the
+   copy's remote); you merge it. From a scratch copy, each new best
+   of an optimisation is pushed as it is found, before the site purges it.
 
 The agent's scratchpad, where it writes throwaway scripts and test files without
 asking, follows the same rule: `mimir.workspace.scratchDir` when set, else

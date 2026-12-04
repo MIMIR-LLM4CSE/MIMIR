@@ -245,6 +245,14 @@ the node. A baseline measured on the login node describes the login node.
   A timing taken on another kind of machine gets the verdict `incomparable`: best and
   stall do not move. To move the session to the node, restore the original
   (`proxy_eval(op='reset')`), then `proxy_eval(op='rebaseline')`, and run on the node.
+- **When the nodes do not see the workspace** (an automount only the login nodes have),
+  the work is still possible, never "impossible": `slurm_node_profile` says what a probe
+  saw, a directory they see with room for the project (`$WORK`, `$SCRATCH` or the site's
+  names; its quota tool says what is left) takes `cluster_workspace(op='copy')`, and the
+  work is done in the copy. Ask the user where the session lives: a new one opened in the
+  copy (add the work to continue to its `MIMIR.md` first), or this one
+  (`cluster_workspace(op='adopt')`). The result goes back as the copy's branch, pushed to
+  the original for the user to merge.
 - **Inside an allocation**, MIMIR already runs on the node: `proxy_eval(op='run')` is
   the node run.
 - **Under LSF** (`execution_context.scheduler` is `lsf`), `proxy_cluster` submits with

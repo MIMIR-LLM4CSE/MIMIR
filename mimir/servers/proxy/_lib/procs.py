@@ -42,6 +42,7 @@ from ....shared.cluster.site import (
 from ....shared.paths.state import active_session_id, session_owns
 
 from ....shared.atomic import replace_symlink
+from ....shared.cluster import shared_roots
 from ....shared.processes import is_running, proc_starttime
 from . import store
 from .build_files import build_log_path, read_report
@@ -338,6 +339,16 @@ def run_state(run_dir: str) -> dict:
         tail = build_progress.last_lines(run_log_path(run_dir))
         if tail:
             out["log_tail"] = tail
+    if (job_id is not None and state == "crashed"
+            and not os.path.exists(run_log_path(run_dir))
+            and not os.path.exists(build_log_path(run_dir))):
+        # The scheduler opens the log before the first line runs: a job with none never
+        # reached its directory. Any verdict saying the nodes see it is then suspect.
+        out["log_missing"] = True
+        out["hint"] = (f"The job ended without writing its log: the compute nodes most "
+                       f"likely do not see {run_dir}. slurm_probe_node checks it; "
+                       "cluster_workspace(op='copy') moves the work where they do.")
+        shared_roots.forget_view(run_dir)
     return out
 
 

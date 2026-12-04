@@ -374,6 +374,13 @@
             "minimum": 3600,
             "markdownDescription": "Seconds after which a Slurm submission nobody watches no longer counts as running (minimum 3600). A watched job settles on its own. Sets `MIMIR_SLURM_STALE_AFTER` for the server.",
             "order": 2
+          },
+          "mimir.hpc.sharedDir": {
+            "scope": "machine",
+            "type": "string",
+            "default": "",
+            "markdownDescription": "Directory the compute nodes see, where the work is copied when they do not see the workspace (an automount only the login nodes have). Tried before the site's `$WORK` and `$SCRATCH`, and judged on its free space and quota like them. Sets `MIMIR_CLUSTER_SHARED_DIR` for the server.",
+            "order": 3
           }
         }
       },

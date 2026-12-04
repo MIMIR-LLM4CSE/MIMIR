@@ -6,19 +6,20 @@ import contextlib
 import json
 import os
 import shutil
-import subprocess
 import threading
 import time
 from ....shared.atomic import write_json
-from ....shared.paths.protected import GIT_INERT
 from ....shared.jobs import SLURM_JOB_ID, recorded_terminal_state
 from ....shared.paths.state import ensure_private_dir, scratch_home, site_scratch
-from ....shared.git_project import PUT_UNDER_GIT
+from ....shared.cluster import shared_roots
+from ....shared.cluster.site import LOCAL_NAME
+from ....shared.git_project import PUT_UNDER_GIT, git
 
 
 def _copies_root() -> tuple[str, bool]:
-    """Where copies go, and whether the compute nodes see it: the user's choice, else
-    the site's scratch (``state_paths.site_scratch``)."""
+    """Where copies go, and whether the compute nodes see it: the user's choice, else a
+    scratch directory a probe saw the nodes write to (``shared_roots``), else the site's
+    scratch (``state_paths.site_scratch``)."""
     # Not the workspace or the state dir: a root under quota cannot hold a checkout plus
     # everything a build writes. Deliberately NOT under the scratchpad either — that path
     # is writable without approval (state_paths.standing_roots), and a copy placed there
@@ -26,14 +27,15 @@ def _copies_root() -> tuple[str, bool]:
     chosen = os.environ.get("MIMIR_SUBAGENT_COPIES_DIR", "").strip()
     if chosen:
         return os.path.abspath(os.path.expanduser(chosen)), True
+    for candidate in shared_roots.candidates():
+        if (candidate["purged"] and os.path.isdir(candidate["path"])
+                and shared_roots.node_view(LOCAL_NAME, "", candidate["path"]) == shared_roots.VISIBLE):
+            return candidate["path"], True
     return site_scratch()
 
 
 _ROOT, WORKTREE_BASE_SHARED = _copies_root()
 WORKTREE_BASE = os.path.join(_ROOT, f"mimir-worktrees-{os.getuid()}")
-
-
-GIT_TIMEOUT_SECS = 120
 
 
 # How many *finished* copies one session keeps, the copy being made not counted. A
@@ -47,19 +49,6 @@ SUBAGENT_WORKTREES_KEPT = 3
 # and its card says "running" only once the child has started.
 _CONTINUED: set[str] = set()
 _CONTINUED_LOCK = threading.Lock()
-
-
-def git(args: list[str], cwd: str) -> tuple[bool, str]:
-    """Run one git command. Returns (ok, output) and never raises."""
-    try:
-        done = subprocess.run(
-            ["git", *GIT_INERT, *args], cwd=cwd, capture_output=True, text=True,
-            timeout=GIT_TIMEOUT_SECS,
-        )
-    except Exception as exc:
-        return False, f"{type(exc).__name__}: {exc}"
-    out = (done.stdout or "") + (done.stderr or "")
-    return done.returncode == 0, out.strip()
 
 
 def repo_root() -> str:

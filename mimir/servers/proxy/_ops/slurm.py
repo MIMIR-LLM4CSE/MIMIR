@@ -7,7 +7,8 @@ import os
 import shlex
 from datetime import datetime, timezone
 
-from ....shared.launcher import launch_argv
+from ....shared.launcher import PACKAGE_PARENT, launch_argv
+from ....shared.cluster import shared_roots
 from . import with_next, err, ok
 from .._lib import build as build_mod
 from .._lib import placement
@@ -24,8 +25,11 @@ from .._lib.procs import (
     update_active_link,
     update_opt_active_link,
 )
+from .._lib.layout import cache_dir, resolve_proxy_name
 from .._lib.store import (
+    load_registry,
     refs_dir,
+    workspace_root,
     entry_or_err,
     load_registry_or_err,
     load_suite,
@@ -34,7 +38,7 @@ from .._lib.store import (
 )
 from .eval_common import eval_background_descriptor
 from .eval_runs import prepare_run
-from ....shared.cluster.site import resolve_host as _slurm_resolve_host, scheduler_for
+from ....shared.cluster.site import name_of, resolve_host as _slurm_resolve_host, scheduler_for
 from .suites import prevalidate_suite
 
 _OPT_RUNNER = "mimir.servers.proxy._proxy_runner"
@@ -44,6 +48,19 @@ def _resolve_scheduler(scheduler: str) -> tuple[str, dict | None]:
     """``(host, None)`` for a submission, or ``("", refusal)`` (``cluster_site.resolve_host``)."""
     host, refusal = _slurm_resolve_host(scheduler)
     return host, (err(refusal) if refusal else None)
+
+
+def _node_view_refusal(host: str, partitions: list[str]) -> tuple[dict | None, str]:
+    """``(refusal, notice)``: whether the nodes of *partitions* reach what the job reads
+    there — the workspace, the proxy store and MIMIR's runner (``shared_roots``).
+
+    Only for this machine's scheduler: one reached over ssh has filesystems of its own.
+    """
+    if host:
+        return None, ""
+    refusal, hint, notice = shared_roots.submission_check(
+        name_of(host), partitions, [workspace_root(), cache_dir(), PACKAGE_PARENT])
+    return (err(refusal, hint=hint) if refusal else None), notice
 
 
 def _run_background_descriptor(run_dir: str) -> dict:
@@ -77,6 +94,9 @@ def submit_run(
     if error:
         return error
     host, refusal = _resolve_scheduler(scheduler)
+    if refusal:
+        return refusal
+    refusal, notice = _node_view_refusal(host, [partition])
     if refusal:
         return refusal
 
@@ -128,6 +148,7 @@ def submit_run(
         "background_job":       _run_background_descriptor(run_dir),
         "note": f"{sched.label} job {job_id} submitted to '{partition}'; "
                 "this call returns while it is still queued.",
+        **({"node_view": notice} if notice else {}),
     }, "end your turn — you are resumed when the job finishes"))
 
 
@@ -145,6 +166,9 @@ def submit_suite(
 ) -> dict:
     """Submit one batch job per (case × sweep point) in a suite (non-blocking)."""
     host, refusal = _resolve_scheduler(scheduler)
+    if refusal:
+        return refusal
+    refusal, notice = _node_view_refusal(host, [partition])
     if refusal:
         return refusal
     sched = scheduler_for(host)
@@ -233,6 +257,7 @@ def submit_suite(
         "submissions":   submissions,
         "errors":        errors,
         "note": f"{len(submissions)} jobs submitted.",
+        **({"node_view": notice} if notice else {}),
     }, f"after completion, proxy_get(op='report', name='{suite_name}', "
        f"run_timestamp='{ts}') to aggregate results"))
 
@@ -308,6 +333,13 @@ def submit_eval(
     *background* is accepted and ignored: a submission is always detached.
     """
     host, refusal = _resolve_scheduler(scheduler)
+    if refusal:
+        return refusal
+    # Before the run is prepared, so a refusal leaves no run behind: the build's own
+    # partition is the call's or the registration's.
+    named = resolve_proxy_name(proxy_name) or ""
+    registered_build = ((load_registry() or {}).get(named) or {}).get("build_partition", "")
+    refusal, notice = _node_view_refusal(host, [partition, build_partition or registered_build])
     if refusal:
         return refusal
     cfg, error, run_dir, resume_notice = prepare_run(proxy_name, axis, beyond_ceiling=beyond_ceiling)
@@ -409,6 +441,8 @@ def submit_eval(
         payload["note"] = f"{scheduler_for(host).label} job {job_id} submitted to '{partition}'."
     if resume_notice:
         payload["resume_notice"] = resume_notice
+    if notice:
+        payload["node_view"] = notice
     # Attached whatever *background* said. It distinguishes "wait for it here" from
     # "detach it" for the local run, and a submission has no first option: the call returns
     # with the job still queued either way. Honouring the flag here only decided

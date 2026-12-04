@@ -18,6 +18,10 @@ SKILLS_DIR_ENV = "MIMIR_SKILLS_DIR"
 SKILLS_DIRNAME = "skills"
 SERVERS_DIR_ENV = "MIMIR_SERVERS_DIR"
 SERVERS_DIRNAME = "servers"
+# The project's notes for the agent, at the workspace root: read into the prompt at
+# start, and what one session writes for another that will work elsewhere.
+MIMIR_MD_FILENAME = "MIMIR.md"
+
 SYSTEM_PROMPT_ENV = "MIMIR_SYSTEM_PROMPT_FILE"
 SYSTEM_PROMPT_FILENAME = "system_prompt.md"
 
