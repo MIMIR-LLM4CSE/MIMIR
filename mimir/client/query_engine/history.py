@@ -29,9 +29,11 @@ from ..config.limits import (
 from ..context.execution_context import ExecutionContext
 from ..protocol.event_sink import emit
 from ..protocol.messages import (
+    WIRE_LIST_TOKENS_PER_MESSAGE,
     message_wire_form,
     pair_safe_tail_start,
     reconcile_tool_pairs,
+    tools_wire_form,
 )
 from ..protocol.tool_result import parse_tool_payload
 from .context_budget import context_budget_for
@@ -426,15 +428,6 @@ def _message_content_str(m: dict) -> str:
     return c if isinstance(c, str) else json.dumps(c)
 
 
-# What one message costs beyond its own wire form, once it sits in the list that is
-# serialised and sent: the ", " that separates it from the next, its share of the
-# enclosing brackets, and the sub-token remainder every per-message count floors.
-# Measured at ~3 on a 241-message tool-heavy history; kept whole and slightly
-# generous, because under-counting here is the failure this whole measure exists
-# to prevent.
-WIRE_LIST_TOKENS_PER_MESSAGE = 4
-
-
 def _message_tokens(m: dict, token_counter: Any) -> int:
     """Tokens of one message in the form the provider is sent (``message_wire_form``).
 
@@ -667,7 +660,7 @@ def enforce_context_budget(
         )})
     total, reserved, trim_budget, compact_budget = context_budget_for(
         model, context_mode, ceiling=context_ceiling)
-    overhead = token_counter(json.dumps(step_tools)) if step_tools else 0
+    overhead = token_counter(tools_wire_form(step_tools)) if step_tools else 0
     trim_budget = max(512, trim_budget - overhead)
     compact_budget = max(512, compact_budget - overhead)
     _trim_tool_history(messages, execution_context=execution_context,

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,6 +17,7 @@ from ..config.limits import AGENT_EMPTY_TURN_RETRIES, OVERFLOW_SHRINK
 from ..config.models import READONLY_MODES, VALID_MODES
 from ..config.settings import THINKING_DEPTH_AUTO
 from ..protocol.event_sink import emit
+from ..protocol.messages import tools_wire_form
 from ..guardrails.nudges import drop_transient_reminders, inject_reminder
 from ..guardrails.nudges.messages import empty_turn_retry_message, message
 from ..llm.base import is_context_overflow
@@ -409,7 +409,7 @@ class StepLoop:
         """
         backend = _streaming.get_backend()
         sent = (backend.count_messages_tokens(self.turn.model, self.messages)
-                + self.turn.count_tokens(json.dumps(tools or [])))
+                + self.turn.count_tokens(tools_wire_form(tools)))
         ceiling = max(1, int(sent * OVERFLOW_SHRINK))
         if self.context_ceiling:
             ceiling = min(ceiling, self.context_ceiling)

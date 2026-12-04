@@ -146,6 +146,9 @@ class _Probe:
     # Bytes before the command, for a rewind to put back: the repository's dirty and
     # untracked files (by relative path), or the scanned files outside one (absolute).
     originals: dict[str, bytes | None] = field(default_factory=dict)
+    # The repository after the command, read once and shared by the rewind and the report.
+    after_status: dict[str, str] | None = None
+    changes: list[tuple[str, int, int, bool]] | None = None
 
 
 def _candidate_dirs(
@@ -215,8 +218,17 @@ def capture(
 
 
 def _git_changes(probe: _Probe) -> list[tuple[str, int, int, bool]]:
-    """(relpath, added, removed, was_clean) for each file this command touched."""
-    after = _git_state(probe.root)
+    """(relpath, added, removed, was_clean) for each file this command touched, read once."""
+    if probe.changes is None:
+        after = _git_state(probe.root)
+        probe.after_status = after[0] if after is not None else {}
+        probe.changes = _changes_between(probe, after)
+    return probe.changes
+
+
+def _changes_between(
+    probe: _Probe, after: tuple[dict[str, str], dict[str, tuple[int, int]]] | None,
+) -> list[tuple[str, int, int, bool]]:
     if after is None or probe.git is None:
         return []
     before_status, before_counts = probe.git
@@ -362,9 +374,8 @@ def keep_originals(probe: _Probe | None, checkpoints: Checkpoints) -> None:
     try:
         if probe.git is not None:
             before_status, _ = probe.git
-            after = _git_state(probe.root)
-            after_status = after[0] if after is not None else {}
             changes = _git_changes(probe)
+            after_status = probe.after_status or {}
             seen = {relpath for relpath, *_ in changes}
             # A dirty file can change without its status or counts moving: its bytes say.
             for relpath, before in probe.originals.items():
@@ -397,3 +408,13 @@ def keep_originals(probe: _Probe | None, checkpoints: Checkpoints) -> None:
                     checkpoints.note_written(path)
     except Exception:
         logger.debug("keep_originals: a best-effort step failed and was skipped", exc_info=True)
+
+
+def observe(probe: _Probe | None, checkpoints: Checkpoints | None) -> str:
+    """After the call: hand *checkpoints* the originals, and return the report. Never raises.
+
+    Blocking (git and file reads): the executor runs it off the event loop.
+    """
+    if checkpoints is not None:
+        keep_originals(probe, checkpoints)
+    return report(probe)

@@ -1068,7 +1068,11 @@ to hand back is by definition still calling tools. The five, and the fact that o
 
 ### `history.py`
 
-Context budgeting: trim → compact → force-fit → repair. `enforce_context_budget` rewrites
+Context budgeting: trim → compact → force-fit → repair, once before each model call.
+Every count is per message (`message_wire_form`), cached by text with the least recently
+used evicted first, and the tool schema is serialised once per turn (`tools_wire_form`); the
+vLLM backend sizes the answer from the same counts rather than tokenizing the whole prompt
+again. `enforce_context_budget` rewrites
 `messages` **in place while the turn runs**, so a position the front-end measured before
 submitting stops meaning what it meant. The loop records the message the turn opens on and
 resolves it back to an index by **identity**, not equality, so two byte-identical job wakes
@@ -1153,7 +1157,9 @@ It should almost never fire, and it says so in the status line when it does.
 ### `bash_effect.py`
 
 What a shell command changed, appended as `BASH_EFFECT`. `capture()` runs before the
-dispatch and `report()` after. The trigger is `bash_command_is_readonly` being **false**,
+dispatch and `observe()` after (the rewind's originals, then `report()`), both on a worker
+thread: git and file reads stay off the event loop. The repository after the command is read
+once, and the rewind and the report share it. The trigger is `bash_command_is_readonly` being **false**,
 never the classified kind. Detection is a git delta, or a bounded scan outside a repo —
 never a parse of the command, which is the guess the module exists to avoid. The proxy
 store (`proxy_bench/`) is left out: every measure writes there, and it is the

@@ -169,7 +169,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M485.5,260 C485.5,355 801.5,355 801.5,450" stroke-width="2"><title>client.query_engine → client.guardrails.workflow · 1 import(s)</title></path>
 <path class="edge" d="M485.5,260 C485.5,436 529,436 529,612" stroke-width="3.3"><title>client.query_engine → client.llm · 4 import(s)</title></path>
 <path class="edge" d="M485.5,260 C485.5,274 562,274 562,288" stroke-width="2"><title>client.query_engine → client.prompt · 1 import(s)</title></path>
-<path class="edge" d="M485.5,260 C485.5,463 598.5,463 598.5,666" stroke-width="4.5"><title>client.query_engine → client.protocol · 15 import(s)</title></path>
+<path class="edge" d="M485.5,260 C485.5,463 598.5,463 598.5,666" stroke-width="4.5"><title>client.query_engine → client.protocol · 16 import(s)</title></path>
 <path class="edge" d="M485.5,234 C485.5,214 587,214 587,234" stroke-width="2"><title>client.query_engine → client.query_engine.dispatch · 1 import(s)</title></path>
 <path class="edge" d="M485.5,260 C485.5,436 595,436 595,612" stroke-width="2.6"><title>client.query_engine → client.tools · 2 import(s)</title></path>
 <path class="edge" d="M485.5,260 C485.5,595 373,595 373,930" stroke-width="2"><title>client.query_engine → shared.handoff · 1 import(s)</title></path>

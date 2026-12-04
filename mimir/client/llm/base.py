@@ -10,6 +10,7 @@ import sys
 import threading
 import contextlib
 import contextvars
+from collections import OrderedDict
 import email.utils
 import time
 from abc import ABC
@@ -25,6 +26,7 @@ from ..protocol.messages import (
     merge_consecutive_user_messages,
     message_wire_form,
     reconcile_tool_pairs,
+    tools_wire_form,
 )
 from . import token_calibration
 from .tag_parser import ThinkTagParser
@@ -143,9 +145,9 @@ def call_purpose() -> str:
     return _call_purpose.get()
 
 
-# Cap on the per-text token-count cache so a long-running session can't grow it
-# unbounded. When exceeded the cache is cleared wholesale (simple + adequate;
-# entries are cheap to recompute).
+# Cap on the per-text token-count cache, least recently used evicted first: the history
+# being sent is the most recently counted, so a long session never loses it all at once
+# (a count against a server tokenizer is a round trip).
 _TOKEN_CACHE_CAP = 8192
 
 # Chars-per-token calibration from the server's own prompt_tokens (see
@@ -334,7 +336,9 @@ class LLMBackend(ABC):
         # Maps (model, len, hash(text)) -> token count. Shared across the process
         # via the cached backend singleton, so a count made in the agent worker
         # thread is reused by the front-end's (non-blocking) budget checks.
-        self._token_cache: dict[tuple, int] = {}
+        self._token_cache: OrderedDict[tuple, int] = OrderedDict()
+        # Counts run on the loop's worker threads: the LRU order is kept under a lock.
+        self._token_lock = threading.Lock()
         # Maps model -> context window (tokens), populated lazily by subclasses.
         self._ctx_window_cache: dict[str, int | None] = {}
         # Maps model -> the per-call prompt overhead the server actually charged,
@@ -357,8 +361,7 @@ class LLMBackend(ABC):
         """
         default = float(CHARS_PER_TOKEN)
         fixed_chars = len(message_wire_form(system)) if system else 0
-        if tools:
-            fixed_chars += len(json.dumps(tools))
+        fixed_chars += len(tools_wire_form(tools))
         history_tokens = prompt_tokens - int(fixed_chars / default)
         if history_tokens < _CPT_MIN_HISTORY_TOKENS:
             return
@@ -490,9 +493,11 @@ class LLMBackend(ABC):
         if not text:
             return 0
         key = (model, len(text), hash(text))
-        cached = self._token_cache.get(key)
-        if cached is not None:
-            return cached
+        with self._token_lock:
+            cached = self._token_cache.get(key)
+            if cached is not None:
+                self._token_cache.move_to_end(key)
+                return cached
         if not allow_network:
             return self._heuristic_tokens(model, text)
         try:
@@ -500,9 +505,10 @@ class LLMBackend(ABC):
         except Exception:
             logger.debug("count_text_tokens: a best-effort step failed and was skipped", exc_info=True)
             return self._heuristic_tokens(model, text)  # transient failure: don't cache
-        if len(self._token_cache) >= _TOKEN_CACHE_CAP:
-            self._token_cache.clear()
-        self._token_cache[key] = count
+        with self._token_lock:
+            self._token_cache[key] = count
+            if len(self._token_cache) > _TOKEN_CACHE_CAP:
+                self._token_cache.popitem(last=False)
         return count
 
     def message_token_counts(

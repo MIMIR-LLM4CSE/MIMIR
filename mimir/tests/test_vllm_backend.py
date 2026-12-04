@@ -286,5 +286,29 @@ class DeclaredWindowBoundsTheAnswerTests(unittest.TestCase):
                          4_096)
 
 
+class PromptSizeTests(unittest.TestCase):
+    """The answer is sized from the per-message counts the loop has cached, never from one
+    tokenization of the whole prompt."""
+
+    def test_the_whole_prompt_is_never_tokenized_at_once(self) -> None:
+        import mimir.client.llm.openai_compat as vb
+        backend = FinishReasonTests._backend()
+        texts: list[str] = []
+        backend._tokenize_text = lambda model, text: texts.append(text) or len(text) // 4
+        message = types.SimpleNamespace(role="assistant", content="ok", tool_calls=None)
+        response = types.SimpleNamespace(
+            choices=[types.SimpleNamespace(finish_reason="stop", message=message)])
+        history = [{"role": "user", "content": "q" * 400},
+                   {"role": "assistant", "content": "a" * 400}]
+        tools = [{"type": "function", "function": {"name": "t", "parameters": {}}}]
+        with patch.object(vb, "_create", lambda client, kwargs: response), \
+             patch.object(vb, "served_model_len", lambda model, config=None: 32_768):
+            for _ in range(2):
+                backend.chat("m", history, tools, False, False, {})
+        # One count per message and one for the tools, each cached across the calls.
+        self.assertEqual(len(texts), 3)
+        self.assertFalse(any(t.startswith("[") and "q" * 400 in t for t in texts))
+
+
 if __name__ == "__main__":
     unittest.main()

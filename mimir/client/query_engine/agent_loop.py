@@ -121,9 +121,6 @@ class AgentLoop(StepLoop):
             ended = await self.dispatch(tool_calls)
             if ended is not None:
                 return ended
-            # Trim/compact again after the results so history stays bounded between
-            # steps; the enforcement before each call is what guarantees the fit.
-            await self._off_loop(self.enforce_budget, self.tools)
             self.step += 1
 
         # Only a caller-supplied budget running out gets here; every other exit (a

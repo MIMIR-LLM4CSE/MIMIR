@@ -64,6 +64,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A turn is held to its checklist once it has started on it, not to the file names its
   prose mentions.
 
+- Each model call is fitted to the window once, before the call; the second pass after
+  every dispatch is gone. On vLLM the answer is sized from the per-message counts the
+  budget already holds, not from a tokenization of the whole prompt at every call, and the
+  count cache evicts the least recently used text instead of emptying itself at once.
+- The git and file reads that report a shell command's effect run off the event loop, and
+  the repository after the command is read once instead of three times.
+
 ### Removed
 - The guidance nudges `doc`, `blast_radius`, `creation` and `todo`, the `denial` nudge,
   the mid-loop "tick the step off" and "moving test" reminders, and the annotations

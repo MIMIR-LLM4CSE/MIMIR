@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import logging
@@ -378,7 +379,8 @@ async def execute_tool_call(
     # Taken before the call and read after it: a shell write is the one mutation in the
     # system that returns no diff, so what it did has to be observed rather than
     # reported. Returns None for a read-only command, and never raises.
-    effect_probe = bash_effect.capture(agent, tool_name, arguments, execution_context)
+    effect_probe = await asyncio.to_thread(
+        bash_effect.capture, agent, tool_name, arguments, execution_context)
     # The progress callback costs nothing when a server never reports. The approval mode and
     # the model ride on every call: a server that spawns a sub-agent needs both, and its own
     # environment is frozen at spawn.
@@ -449,10 +451,8 @@ async def execute_tool_call(
     # Not for a run that is still going: the probe was taken before the command
     # started and would report the disk halfway through a build. An effect that has
     # not finished happening is not an effect to annotate.
-    if not launched(payload_dict):
-        if checkpoints is not None:
-            bash_effect.keep_originals(effect_probe, checkpoints)
-        normalized += bash_effect.report(effect_probe)
+    if not launched(payload_dict) and effect_probe is not None:
+        normalized += await asyncio.to_thread(bash_effect.observe, effect_probe, checkpoints)
 
     # Cached with its annotations, stamped with the state of the file it read. The
     # annotations are part of the answer: cached without them, a repeat of the same

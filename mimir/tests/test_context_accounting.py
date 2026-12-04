@@ -19,9 +19,8 @@ from mimir.client.query_engine.history import (
     force_fit_to_window,
     _maybe_compact_intra_query,
     _message_tokens,
-    WIRE_LIST_TOKENS_PER_MESSAGE,
 )
-from mimir.client.protocol.messages import reconcile_tool_pairs
+from mimir.client.protocol.messages import WIRE_LIST_TOKENS_PER_MESSAGE, reconcile_tool_pairs
 import mimir.client.query_engine.turn as turn_module
 
 

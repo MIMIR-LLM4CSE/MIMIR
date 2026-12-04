@@ -16,6 +16,31 @@ from .tool_result import json_error_payload
 # of a screen's size, whatever its base64 weighs.
 IMAGE_TOKEN_ESTIMATE = 1600
 
+# What one message costs beyond its own wire form, once it sits in the list that is
+# serialised and sent: the ", " that separates it from the next, its share of the
+# enclosing brackets, and the sub-token remainder every per-message count floors.
+# Measured at ~3 on a 241-message tool-heavy history; kept whole and slightly
+# generous, because under-counting here is the failure this whole measure exists
+# to prevent.
+WIRE_LIST_TOKENS_PER_MESSAGE = 4
+
+# The last tool list serialised, and its text: a turn sends the same list object at
+# every step, so the schema is serialised once per turn rather than once per reader.
+_last_tools: tuple[list[dict] | None, str] = (None, "")
+
+
+def tools_wire_form(tools: list[dict] | None) -> str:
+    """*tools* as the provider receives them: their JSON, ``""`` for none."""
+    global _last_tools
+    if not tools:
+        return ""
+    cached, text = _last_tools
+    if cached is tools:
+        return text
+    text = json.dumps(tools)
+    _last_tools = (tools, text)
+    return text
+
 _WIRE_KEYS = ("role", "content", "name", "tool_call_id", "tool_calls", "thinking",
               "reasoning")
 

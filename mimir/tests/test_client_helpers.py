@@ -751,6 +751,23 @@ class ClientHelperTests(unittest.TestCase):
         self.assertEqual(backend.count_text_tokens("m", ""), 0)  # empty never tokenized
         self.assertEqual(calls["n"], 1)
 
+    def test_the_count_cache_evicts_the_least_recently_used(self) -> None:
+        # The history being sent is the most recently counted: a full cache must not
+        # drop it all at once, each recount being a round trip to the tokenizer.
+        import mimir.client.llm.base as base
+        backend, calls = self._counting_backend()
+        with patch.object(base, "_TOKEN_CACHE_CAP", 3):
+            for text in ("aa", "bb", "cc"):
+                backend.count_text_tokens("m", text)
+            backend.count_text_tokens("m", "aa")      # touched: now the most recent
+            backend.count_text_tokens("m", "dd")      # evicts "bb"
+            calls["n"] = 0
+            backend.count_text_tokens("m", "aa")
+            backend.count_text_tokens("m", "cc")
+            self.assertEqual(calls["n"], 0)
+            backend.count_text_tokens("m", "bb")
+            self.assertEqual(calls["n"], 1)
+
     def test_count_messages_tokens_measures_the_wire_form(self) -> None:
         """Content plus the envelope the provider is actually sent.
 

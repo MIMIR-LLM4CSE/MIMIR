@@ -217,6 +217,22 @@ class ShellWriteTests(_Case):
         self.assertEqual(_read(os.path.join(self.work, "dirty.txt")), "d1\n")
         self.assertFalse(os.path.exists(os.path.join(self.work, "new.txt")))
 
+    def test_the_repository_after_the_command_is_read_once(self):
+        # The rewind and the report describe the same change: one read of the state after.
+        from unittest import mock
+        _git(self.work, "init", "-q")
+        _write(os.path.join(self.work, "a.txt"), "a0\n")
+        _git(self.work, "add", ".")
+        _git(self.work, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x")
+        self._open("m1")
+        probe = self._probe("sed -i s/0/1/ a.txt")
+        _write(os.path.join(self.work, "a.txt"), "a1\n")
+        real = bash_effect._git_state
+        with mock.patch.object(bash_effect, "_git_state", side_effect=real) as state:
+            text = bash_effect.observe(probe, self.cps)
+        self.assertEqual(state.call_count, 1)
+        self.assertIn("a.txt", text)
+
     def test_outside_a_repository_a_scanned_file_comes_back(self):
         src = os.path.join(self.work, "solver.py")
         _write(src, "x = 1\n")

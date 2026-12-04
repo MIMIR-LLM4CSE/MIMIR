@@ -21,7 +21,12 @@ from ..protocol.tool_call import normalize_arguments
 # LLMBackend.chat applies it before every call. Re-applied in
 # _prepare_messages_for_openai because that normalises ids first, which can turn a
 # positional match into an id match.
-from ..protocol.messages import merge_consecutive_user_messages, reconcile_tool_pairs
+from ..protocol.messages import (
+    WIRE_LIST_TOKENS_PER_MESSAGE,
+    merge_consecutive_user_messages,
+    reconcile_tool_pairs,
+    tools_wire_form,
+)
 
 
 # Single source of truth in shared so the embedding helper (which runs in the
@@ -603,10 +608,11 @@ class OpenAICompatBackend(LLMBackend):
         # /v1/models reading.
         mml = self.context_window(model)
         if mml:
-            prompt_text = json.dumps(prepared_messages)
-            if tools:
-                prompt_text += json.dumps(tools)
-            prompt_tokens = self.count_text_tokens(model, prompt_text)
+            # Summed per message, each count cached from the loop's own budget pass: one
+            # tokenization of the whole prompt per call cost a round trip over all of it.
+            prompt_tokens = (self.count_messages_tokens(model, prepared_messages)
+                             + len(prepared_messages) * WIRE_LIST_TOKENS_PER_MESSAGE
+                             + self.count_text_tokens(model, tools_wire_form(tools)))
             if prompt_tokens >= mml:
                 raise PromptTooLongError(
                     f"Prompt ({prompt_tokens} tokens) exceeds the model's context "
