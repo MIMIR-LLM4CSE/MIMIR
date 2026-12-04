@@ -6,28 +6,44 @@ before they ran. Thread-local, so sessions never see each other's pauses; reentr
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from contextlib import contextmanager
-from typing import Iterator
+from typing import Any, Callable, Iterator, TypeVar
+
+_T = TypeVar("_T")
 
 _local = threading.local()
 
 
 @contextmanager
 def human_pause() -> Iterator[None]:
-    """Mark a block of code as waiting on the user, not on the tool."""
-    depth = getattr(_local, "depth", 0)
-    if depth == 0:
+    """Mark a block of code as waiting on the user, not on the tool.
+
+    Counted, not nested: two coroutines of one loop may wait on two cards and finish in
+    either order; the pause runs from the first entry to the last exit.
+    """
+    _local.depth = getattr(_local, "depth", 0) + 1
+    if _local.depth == 1:
         _local.started = time.monotonic()
-    _local.depth = depth + 1
     try:
         yield
     finally:
-        _local.depth = depth
-        if depth == 0:
+        _local.depth -= 1
+        if _local.depth == 0:
             _local.total = getattr(_local, "total", 0.0) + (time.monotonic() - _local.started)
             _local.started = None
+
+
+async def wait_for_person(wait: Callable[..., _T], *args: Any) -> _T:
+    """Run *wait*, a blocking wait on the user, in a thread; human time on this one too.
+
+    The event loop goes on meanwhile (concurrent calls, run watchers), and the tool
+    budgets measured on this thread do not count the wait. The caller's context travels.
+    """
+    with human_pause():
+        return await asyncio.to_thread(wait, *args)
 
 
 def elapsed() -> float:

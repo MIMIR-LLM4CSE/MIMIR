@@ -160,8 +160,7 @@ async def _execute(agent: DispatchAgent, call: Call, execution_context: Executio
         CURRENT_CALL_ID.reset(token)
 
 
-async def _switch_work_root(agent: DispatchAgent, call: Call, result: str,
-                            execution_context: ExecutionContext) -> str:
+async def _switch_work_root(agent: DispatchAgent, call: Call, result: str) -> str:
     """Move this session's work root where the reply says (WORK_ROOT_MOVES): its servers
     start again there. The reply says where the session now works."""
     if not moves_work_root(call.name, agent.tool_caps):
@@ -175,8 +174,6 @@ async def _switch_work_root(agent: DispatchAgent, call: Call, result: str,
     if not path or not os.path.isdir(path):
         return result
     failed = await agent.adopt_work_root(path)
-    # The rest of this turn's gates judge "inside the workspace" against it too.
-    execution_context.bookkeeping.workspace_root = agent.workspace_root
     payload.pop(WORK_ROOT_SWITCH, None)
     payload["work_root"] = agent.workspace_root
     if failed:
@@ -243,7 +240,7 @@ async def run_call(agent: DispatchAgent, call: Call, execution_context: Executio
         result = await _execute(agent, call, execution_context, budget)
         ok, summary = summarize_tool_result(name, result, agent.tool_caps)
         if ok:
-            result = await _switch_work_root(agent, call, result, execution_context)
+            result = await _switch_work_root(agent, call, result)
             result = await _annotate(agent, call, result, execution_context)
             _emit_diffs(before_by_path)
         row.emit(

@@ -108,6 +108,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The tool list a query sees is the mode's advertised list, with no per-query filter
   between them.
 
+- An approval card no longer freezes the agent while it waits. In VS Code and in a
+  sub-agent, the step's other calls and the run watchers go on until the user answers;
+  the terminal still asks in place, its prompt owning the screen.
+- The execution context's `workspace_root` goes: only the removed declared-edit
+  tracker read it; the gates read the agent's.
+
 ### Removed
 - The guidance nudges `doc`, `blast_radius`, `creation` and `todo`, the `denial` nudge,
   the mid-loop "tick the step off" and "moving test" reminders, and the annotations
@@ -121,6 +127,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the read-only exemption, and the counters reset for nudges that no longer exist.
 
 ### Fixed
+- Two waits on the user overlapping in one loop and ending out of order could leave the
+  human-time count stuck, and the next tool budget read crashed; the pause is now counted.
 - A compaction inside a query kept "the last four messages": after a step of four calls
   or more that tail held only results, whose assistant turn went into the summary, and the
   pairing repair then deleted them, the newest evidence of the run. The kept tail now

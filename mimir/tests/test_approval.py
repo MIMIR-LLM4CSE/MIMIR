@@ -1,3 +1,4 @@
+import asyncio
 import types
 import unittest
 
@@ -380,7 +381,7 @@ class GrantTests(unittest.TestCase):
                                      oow_targets=[], execution_context=None)
         with mock.patch.object(engine, "is_readonly_invocation", return_value=False), \
              mock.patch.object(engine, "links_then_continues", return_value=False):
-            self.assertIsNone(engine._approval_gate(policy_call))
+            self.assertIsNone(asyncio.run(engine._approval_gate(policy_call)))
         self.assertEqual(asked, [])
 
     def test_a_child_is_handed_the_scopes_of_the_tools_it_may_be_granted(self) -> None:
@@ -408,7 +409,7 @@ class GrantTests(unittest.TestCase):
         with mock.patch.object(engine, "is_readonly_invocation", return_value=False), \
              mock.patch.object(engine, "links_then_continues", return_value=False), \
              mock.patch.object(engine, "mode_denied_payload", return_value="denied"):
-            return engine._approval_gate(policy_call), agent
+            return asyncio.run(engine._approval_gate(policy_call)), agent
 
     def test_an_unattended_child_runs_what_an_always_covers(self) -> None:
         result, agent = self._unattended_gate(granted=True)

@@ -1,9 +1,11 @@
 """The call-time policy pipeline: the first gate that blocks a call decides."""
 from __future__ import annotations
 
+import inspect
 import logging
 from dataclasses import dataclass, field
 from typing import Any
+from .asking import ask_person
 from .write import UNCONFIRMED_PATH, check_write_policy
 from ...context import ensure_execution_context, is_known_to_exist
 from .gates import (
@@ -154,14 +156,14 @@ def _secret_gate(call: _PolicyCall) -> PolicyEvaluation | None:
     return call.refuse(violation, "secret_path") if violation is not None else None
 
 
-def _workspace_gate(call: _PolicyCall) -> PolicyEvaluation | None:
+async def _workspace_gate(call: _PolicyCall) -> PolicyEvaluation | None:
     """Ask about targets outside the workspace first, and keep them on the call.
 
     The approval card after it would ask the same decision twice; the targets are gone once
     the grants are recorded.
     """
     call.oow_targets = out_of_workspace_targets(call.agent, call.tool_name, call.arguments)
-    violation = check_out_of_workspace_access(
+    violation = await check_out_of_workspace_access(
         call.agent, call.tool_name, call.arguments, call.execution_context, call.oow_targets)
     if violation is None:
         return None
@@ -170,7 +172,7 @@ def _workspace_gate(call: _PolicyCall) -> PolicyEvaluation | None:
     return call.refuse(violation, "approval")
 
 
-def _approval_gate(call: _PolicyCall) -> PolicyEvaluation | None:
+async def _approval_gate(call: _PolicyCall) -> PolicyEvaluation | None:
     agent, approvals = call.agent, call.agent.approvals
     if (not approvals.is_sensitive(call.tool_name, call.arguments)
             or call.oow_targets
@@ -201,7 +203,8 @@ def _approval_gate(call: _PolicyCall) -> PolicyEvaluation | None:
         # links and goes on is still asked: its paths were checked before the link.
         approved, note = True, "auto-approved (auto mode)"
     else:
-        approved, note = agent.request_tool_approval(call.tool_name, call.arguments)
+        approved, note = await ask_person(agent, agent.request_tool_approval,
+                                          call.tool_name, call.arguments)
     if approved:
         return None
     call.record_denial(note)
@@ -225,7 +228,7 @@ _PIPELINE: tuple = (
 )
 
 
-def evaluate_tool_preconditions(
+async def evaluate_tool_preconditions(
     *,
     agent: PolicyAgent,
     tool_name: str,
@@ -234,7 +237,8 @@ def evaluate_tool_preconditions(
 ) -> PolicyEvaluation:
     """Run the call through :data:`_PIPELINE`; the first gate that blocks decides.
 
-    Registered ``PolicyCheck``s run at their stage and can only add constraints.
+    Registered ``PolicyCheck``s run at their stage and can only add constraints. The gates
+    that ask the person are awaited (:func:`asking.ask_person`).
     """
     extra_checks = agent.extensions.policy_checks()
     normalized_context = ensure_execution_context(execution_context)
@@ -252,6 +256,8 @@ def evaluate_tool_preconditions(
     for step in _PIPELINE:
         blocked = (_run_extra_checks(extra_checks, step, call) if isinstance(step, str)
                    else step(call))
+        if inspect.isawaitable(blocked):
+            blocked = await blocked
         if blocked is not None:
             return blocked
     return call.allow()

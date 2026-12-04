@@ -70,6 +70,10 @@ def detach_grace() -> float:
 class HumanBridge:
     """Every card one worker's agent raises, and the answers that settle them."""
 
+    # Answered by the connection, from the WebSocket loop: the agent's loop may go on
+    # with the step's other calls and the run watchers while a card is up.
+    answers_off_loop = True
+
     def __init__(self, worker: "AgentWorker") -> None:
         self.worker = worker
         # Cards waiting on the user, oldest first, each holding the slot the thread
@@ -317,10 +321,10 @@ class HumanBridge:
     def approve_tool(
         self, agent: Any, tool_name: str, arguments: dict, max_attempts: int = 3
     ) -> tuple[bool, str]:
-        """Sync approval — blocks background thread until WS client responds.
+        """Put up an approval card and block the calling thread until it is answered.
 
-        The WS event loop (main thread) is unaffected; it forwards the approval
-        prompt to the client and answers this card's own slot (see _deliver).
+        The policy calls this off the agent's loop (``answers_off_loop``); the WebSocket
+        loop forwards the card and answers this card's own slot (see _deliver).
         """
 
         server_name = agent.tool_owner.get(tool_name, "unknown")
@@ -364,7 +368,6 @@ class HumanBridge:
         }
         self.emit_prompt(payload)
 
-        # Block background thread (not WS event loop) until the client responds.
         # No timeout: an unanswered prompt keeps the agent parked (Stop cancels).
         response = self.await_response(req_id)
         if response is None:

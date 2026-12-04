@@ -796,7 +796,8 @@ once — on the revision it will ship at.
 
 | Module | Holds |
 |---|---|
-| `engine.py` | `evaluate_tool_preconditions()` — the gate order and the two pack slots |
+| `engine.py` | `evaluate_tool_preconditions()` — the gate order and the two pack slots; async, since the gates that ask the person await the answer |
+| `asking.py` | `ask_person()` — the answer to a gate, waited for off the loop when the front-end answers from another thread |
 | `violations.py` | violation enrichment, path clarification |
 | `gates.py` | `check_cluster_submit()`, `check_sealed_exec()`, `check_out_of_workspace_access()` |
 | `write.py` | `check_write_policy()`, `has_delete_context()`, `write_policy_violation()` |
@@ -837,10 +838,8 @@ delegating call only, in its `_meta`.
 
 `MimirAgent.workspace_root` is the tree **this** agent works in — the module constant
 `WORKSPACE_ROOT` for the agent the user drives, the worktree for a sub-agent given a copy.
-Four places read it instead of the import: the out-of-workspace gate
-(`guardrails/policy/gates.py`), the declared-edit tracker (through
-`execution_context["workspace_root"]`, since it never sees the agent), the system prompt,
-and `connect_server`, which hands it to the servers as `MCP_FILES_ROOT` / `SEARCH_ROOT`.
+Three places read it instead of the import: the out-of-workspace gate
+(`guardrails/policy/gates.py`), the system prompt, and `connect_server`, which hands it to the servers as `MCP_FILES_ROOT` / `SEARCH_ROOT`.
 `STATE_DIR` and `MIMIR_DIR` deliberately do **not** follow: memory, preferences and
 `.mimir/` extensions stay the real workspace's — a sub-agent works on a copy of the code,
 not in another project.
@@ -1259,9 +1258,17 @@ frontends pilot, not a frontend.
 
 ### `protocol/human_pause.py`
 
-The blocking-prompt seam every "ask the human and wait" path shares — approvals, plan
-approval, tool elicitation — so a frontend wires one hook instead of three, and a headless
-run neutralises them all at once.
+Time spent waiting on a person, kept off the tool budgets measured on the same thread.
+`human_pause()` is counted rather than nested: two coroutines of one loop may each wait on a
+card and finish in either order, and the pause runs from the first entry to the last exit.
+`wait_for_person(wait, *args)` runs a blocking wait in a thread, as human time on the
+caller's thread, with the caller's context; the question callback (`server_manager`) and the
+asking gates (`policy/asking.py`) go through it.
+
+A front-end says whether its person answers from another thread (`HumanIO.answers_off_loop`).
+The WebSocket card and the sub-agent relay do: while a card is up, the agent's loop goes on
+with the step's other calls and the run watchers. The terminal does not: its prompt owns the
+screen, and a call finishing meanwhile would print over it, so it is asked in place.
 
 ---
 

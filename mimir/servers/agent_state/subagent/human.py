@@ -100,6 +100,9 @@ class RelayedHuman:
     (``core.ports.HumanIO``). *ask* puts one question to them and returns the option
     they chose, or "" when nobody answered."""
 
+    # Answered on the server's loop, not the child's: the child's other calls go on.
+    answers_off_loop = True
+
     def __init__(self, ask) -> None:
         self._ask = ask
 

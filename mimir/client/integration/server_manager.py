@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import contextvars
 import copy
 import inspect
 import json
@@ -210,9 +209,8 @@ def _bind_question_handler(ask: Any):
 def _make_elicitation_callback(agent: ConnectorAgent):
     """Bridge MCP elicitation requests (``ask_user_question``) to ``agent.request_user_question``.
 
-    The blocking handler runs in an executor, with the wait marked as human time on the
-    loop thread (``human_pause`` is thread-local). It gets ``USER_QUESTION_TIMEOUT_SECS``;
-    plan approval calls the same handler without a deadline.
+    The blocking handler runs in a thread (``human_pause.wait_for_person``). It gets
+    ``USER_QUESTION_TIMEOUT_SECS``; plan approval calls the same handler without a deadline.
     """
 
     async def _callback(
@@ -234,25 +232,21 @@ def _make_elicitation_callback(agent: ConnectorAgent):
                         if isinstance(declared, (int, float)) and declared > 0
                         else None)
 
-        loop = asyncio.get_running_loop()
         try:
-            # With the caller's context: the handler reads which tool call is asking
-            # (query_engine.deferral), and a bare executor thread starts from none.
-            with human_pause.human_pause():
-                result = await loop.run_in_executor(
-                    None,
-                    contextvars.copy_context().run,
-                    _bind_question_handler(agent.request_user_question),
-                    questions,
-                    # Who is asking, when the asker is not the turn the user is watching:
-                    # a sub-agent names itself here so the card can say so. Absent for
-                    # the ordinary case, where the asker IS the turn on screen.
-                    spec.get("origin") if isinstance(spec.get("origin"), dict) else None,
-                    # How long the asker is willing to wait. Declared per question rather
-                    # than set here, because the same channel carries approvals and plan
-                    # decisions, and neither may ever expire.
-                    timeout_secs,
-                )
+            # In the caller's context: the handler reads which tool call is asking
+            # (query_engine.deferral).
+            result = await human_pause.wait_for_person(
+                _bind_question_handler(agent.request_user_question),
+                questions,
+                # Who is asking, when the asker is not the turn the user is watching:
+                # a sub-agent names itself here so the card can say so. Absent for
+                # the ordinary case, where the asker IS the turn on screen.
+                spec.get("origin") if isinstance(spec.get("origin"), dict) else None,
+                # How long the asker is willing to wait. Declared per question rather
+                # than set here, because the same channel carries approvals and plan
+                # decisions, and neither may ever expire.
+                timeout_secs,
+            )
         except Exception:
             logger.debug("_callback: a best-effort step failed and was skipped", exc_info=True)
             return types.ElicitResult(action="cancel")

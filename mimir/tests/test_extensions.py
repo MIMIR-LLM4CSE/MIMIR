@@ -77,9 +77,9 @@ class PolicyPluginTests(ExtensionRegistryResetMixin):
             ),
         ))
         agent = _FakeAgent()
-        result = policy_manager_module.evaluate_tool_preconditions(
+        result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent, tool_name="read_file_lines", arguments={"boom": True}, execution_context=build_execution_context(),
-        )
+        ))
         self.assertIsNotNone(result.violation)
         payload = json.loads(result.violation)
         self.assertEqual(payload["policy_stage"], "test_block")
@@ -91,9 +91,9 @@ class PolicyPluginTests(ExtensionRegistryResetMixin):
             check=lambda agent, tool, args, ec: _block_payload("vetoed"),
         ))
         agent = _FakeAgent()
-        result = policy_manager_module.evaluate_tool_preconditions(
+        result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent, tool_name="read_file_lines", arguments={}, execution_context=build_execution_context(),
-        )
+        ))
         self.assertIsNotNone(result.violation)
         self.assertEqual(json.loads(result.violation)["policy_stage"], "veto_all")
 
@@ -103,17 +103,17 @@ class PolicyPluginTests(ExtensionRegistryResetMixin):
             check=lambda agent, tool, args, ec: None,
         ))
         agent = _FakeAgent()
-        result = policy_manager_module.evaluate_tool_preconditions(
+        result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent, tool_name="read_file_lines", arguments={}, execution_context=build_execution_context(),
-        )
+        ))
         self.assertIsNone(result.violation)
 
     def test_empty_registry_core_unchanged(self) -> None:
         # No registered checks: a benign read passes exactly as core does today.
         agent = _FakeAgent()
-        result = policy_manager_module.evaluate_tool_preconditions(
+        result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent, tool_name="read_file_lines", arguments={}, execution_context=build_execution_context(),
-        )
+        ))
         self.assertIsNone(result.violation)
 
     def test_raising_check_is_ignored_not_fatal(self) -> None:
@@ -122,9 +122,9 @@ class PolicyPluginTests(ExtensionRegistryResetMixin):
 
         register_policy_check(PolicyCheck(name="raiser", check=_boom))
         agent = _FakeAgent()
-        result = policy_manager_module.evaluate_tool_preconditions(
+        result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent, tool_name="read_file_lines", arguments={}, execution_context=build_execution_context(),
-        )
+        ))
         self.assertIsNone(result.violation)  # a raising check is "no opinion"
 
     def test_register_is_idempotent_by_name(self) -> None:

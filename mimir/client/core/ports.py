@@ -69,6 +69,8 @@ class Approvals(Protocol):
     """Asking the user, and recording what was refused."""
 
     approvals: ApprovalManager
+    # The front-end behind the agent: who answers (``host.human``).
+    host: AgentHost
     # No terminal behind the agent (a detached server): nothing may be prompted mid-run.
     non_interactive: bool
 
@@ -214,6 +216,10 @@ class HumanIO(Protocol):
     Approvals, outside paths and questions all go through it: the terminal prompts, the
     WebSocket raises a card, a sub-agent relays to its parent, an unattended run approves.
     """
+
+    # The answer arrives from another thread (a card, a relay), so the wait for it may
+    # leave the event loop running; a terminal prompt owns the screen and is asked in place.
+    answers_off_loop: bool
 
     def approve_tool(self, agent: AgentPort, tool_name: str, arguments: dict[str, Any],
                      max_attempts: int = 3) -> tuple[bool, str]:

@@ -1,4 +1,5 @@
 from mimir.tests.support.context import build_execution_context
+import asyncio
 import os
 import unittest
 import json
@@ -85,12 +86,12 @@ class PolicyManagerTests(unittest.TestCase):
         agent = _FakeAgent()
         agent.tool_owner["github_get_file"] = "github"
 
-        result = policy_manager_module.evaluate_tool_preconditions(
+        result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent,
             tool_name="github_get_file",
             arguments={"owner": "o", "repo": "r", "path": "x"},
             execution_context=build_execution_context(),
-        )
+        ))
         self.assertIsNone(result.violation)
 
     def test_cluster_submit_is_held_while_a_written_file_fails_the_check(self) -> None:
@@ -103,9 +104,9 @@ class PolicyManagerTests(unittest.TestCase):
             builtin_check_findings={"job.py": "line 3: '(' is never closed"})
 
         def _submit():
-            return policy_manager_module.evaluate_tool_preconditions(
+            return asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent, tool_name="salloc_submit", arguments=args, execution_context=ctx,
-            ).violation
+            )).violation
 
         first = _submit()
         self.assertIsNotNone(first)
@@ -120,11 +121,11 @@ class PolicyManagerTests(unittest.TestCase):
         """Nothing checked is not evidence of anything: only a finding holds the job."""
         agent = _FakeAgent()
         agent.tool_owner["salloc_submit"] = "hpc"
-        result = policy_manager_module.evaluate_tool_preconditions(
+        result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent, tool_name="salloc_submit",
             arguments={"partition": "compute", "confirm": True},
             execution_context=build_execution_context(dirty_written_files={"job.py"}),
-        )
+        ))
         self.assertIsNone(result.violation)
 
     def test_cluster_submit_not_held_when_the_session_wrote_nothing(self) -> None:
@@ -133,24 +134,24 @@ class PolicyManagerTests(unittest.TestCase):
         """
         agent = _FakeAgent()
         agent.tool_owner["salloc_submit"] = "hpc"
-        result = policy_manager_module.evaluate_tool_preconditions(
+        result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent,
             tool_name="salloc_submit",
             arguments={"partition": "compute", "confirm": True},
             execution_context=build_execution_context(),
-        )
+        ))
         self.assertIsNone(result.violation)
 
     def test_cluster_submit_allowed_when_validated_locally(self) -> None:
         """With local-validation evidence (validated_files), the submit is not held."""
         agent = _FakeAgent()
         agent.tool_owner["proxy_cluster"] = "proxy"
-        result = policy_manager_module.evaluate_tool_preconditions(
+        result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent,
             tool_name="proxy_cluster",
             arguments={"op": "run", "proxy_name": "p", "confirm": True},
             execution_context=build_execution_context(validated_files={"solver.py"}),
-        )
+        ))
         self.assertIsNone(result.violation)
 
     def test_shell_srun_outside_an_allocation_is_held_like_a_submission(self) -> None:
@@ -164,10 +165,10 @@ class PolicyManagerTests(unittest.TestCase):
             builtin_check_findings={"solver.c": "line 9: '{' is never closed"})
 
         def _run(command: str):
-            return policy_manager_module.evaluate_tool_preconditions(
+            return asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent, tool_name="bash_run", arguments={"command": command},
                 execution_context=ctx,
-            ).violation
+            )).violation
 
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("SLURM_JOB_ID", None)
@@ -186,12 +187,12 @@ class PolicyManagerTests(unittest.TestCase):
 
     def test_unknown_tool_returns_json_error_payload(self) -> None:
         agent = _FakeAgent()
-        result = policy_manager_module.evaluate_tool_preconditions(
+        result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent,
             tool_name="missing_tool",
             arguments={"path": "x.py"},
             execution_context=None,
-        )
+        ))
 
         self.assertEqual(result.tool_name, "missing_tool")
         self.assertIn("Unknown tool 'missing_tool'", result.violation or "")
@@ -218,12 +219,12 @@ class PolicyManagerTests(unittest.TestCase):
         self._wire_real_rewrite(agent)
 
         with patch.object(policy_manager_module, "check_write_policy", return_value=None):
-            result = policy_manager_module.evaluate_tool_preconditions(
+            result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file",
                 arguments={"path": "README.md"},
                 execution_context=build_execution_context(),
-            )
+            ))
 
         self.assertIsNone(result.violation)
         self.assertEqual(result.tool_name, "read_file_lines")
@@ -234,12 +235,12 @@ class PolicyManagerTests(unittest.TestCase):
         agent = _FakeAgent()
         self._wire_real_rewrite(agent)
 
-        result = policy_manager_module.evaluate_tool_preconditions(
+        result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent,
             tool_name="frobnicate",
             arguments={"path": "x.py"},
             execution_context=build_execution_context(),
-        )
+        ))
 
         self.assertEqual(result.tool_name, "frobnicate")
         self.assertIn("Unknown tool 'frobnicate'", result.violation or "")
@@ -250,12 +251,12 @@ class PolicyManagerTests(unittest.TestCase):
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=build_execution_context()), \
              patch.object(policy_manager_module, "check_write_policy", return_value=None):
-            result = policy_manager_module.evaluate_tool_preconditions(
+            result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file_lines",
                 arguments={"path": "x.py"},
                 execution_context=build_execution_context(),
-            )
+            ))
 
         # The refusal note reaches both the ledger and the tool result: computed by the
         # front-end and kept there, it would be dropped on the floor.
@@ -270,12 +271,12 @@ class PolicyManagerTests(unittest.TestCase):
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=build_execution_context()), \
              patch.object(policy_manager_module, "check_write_policy", return_value="write_violation"):
-            result = policy_manager_module.evaluate_tool_preconditions(
+            result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file_lines",
                 arguments={"path": "x.py"},
                 execution_context=build_execution_context(),
-            )
+            ))
 
         self.assertEqual(result.violation, "write_violation")
         self.assertFalse(approval_probe["called"])
@@ -287,12 +288,12 @@ class PolicyManagerTests(unittest.TestCase):
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=build_execution_context()), \
              patch.object(policy_manager_module, "check_write_policy", return_value=None):
-            result = policy_manager_module.evaluate_tool_preconditions(
+            result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file_lines",
                 arguments={"path": "x.py"},
                 execution_context=build_execution_context(),
-            )
+            ))
 
         self.assertIsNone(result.violation)
         self.assertEqual(agent.denied_calls, [])
@@ -317,12 +318,12 @@ class PolicyManagerTests(unittest.TestCase):
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=context), \
              patch.object(policy_manager_module, "check_write_policy", return_value=None):
-            result = policy_manager_module.evaluate_tool_preconditions(
+            result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file_lines",
                 arguments={"path": "x.py"},
                 execution_context=context,
-            )
+            ))
 
         self.assertEqual(asked["count"], 0)
         self.assertIn("already refused; not asked again", result.violation)
@@ -340,12 +341,12 @@ class PolicyManagerTests(unittest.TestCase):
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=context), \
              patch.object(policy_manager_module, "check_write_policy", return_value=None):
-            result = policy_manager_module.evaluate_tool_preconditions(
+            result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file_lines",
                 arguments={"path": "x.py"},
                 execution_context=context,
-            )
+            ))
 
         self.assertIsNone(result.violation)
 
@@ -354,12 +355,12 @@ class PolicyManagerTests(unittest.TestCase):
         ensured = build_execution_context()
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=ensured), \
              patch.object(policy_manager_module, "check_write_policy", return_value=None):
-            result = policy_manager_module.evaluate_tool_preconditions(
+            result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file_lines",
                 arguments={"path": "x.py"},
                 execution_context=build_execution_context(),
-            )
+            ))
 
         self.assertIsNone(result.violation)
         self.assertEqual(result.tool_name, "read_file_lines")
@@ -375,12 +376,12 @@ class PolicyManagerTests(unittest.TestCase):
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=execution_context), \
              patch.object(policy_manager_module, "check_write_policy", return_value=json_violation):
-            result = policy_manager_module.evaluate_tool_preconditions(
+            result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file_lines",
                 arguments={"path": "x.py"},
                 execution_context=execution_context,
-            )
+            ))
 
         payload = json.loads(result.violation)
         self.assertEqual(payload["policy_stage"], "write_policy")
@@ -394,12 +395,12 @@ class PolicyManagerTests(unittest.TestCase):
         agent = _FakeAgent()
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=build_execution_context()), \
              patch.object(policy_manager_module, "check_write_policy", return_value="write_violation"):
-            result = policy_manager_module.evaluate_tool_preconditions(
+            result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file_lines",
                 arguments={"path": "x.py"},
                 execution_context=build_execution_context(),
-            )
+            ))
 
         self.assertEqual(result.violation, "write_violation")
 
@@ -423,9 +424,9 @@ class PolicyManagerTests(unittest.TestCase):
              patch.object(policy_manager_module, "is_known_to_exist", return_value=False), \
              patch.object(policy_manager_module, "clarify_path",
                           return_value=None) as clarify:
-            policy_manager_module.evaluate_tool_preconditions(
+            asyncio.run(policy_manager_module.evaluate_tool_preconditions(
                 agent=agent, tool_name="replace_in_file", arguments={"path": "x.py"},
-                execution_context=build_execution_context())
+                execution_context=build_execution_context()))
         return clarify.called
 
     def test_only_an_unconfirmed_path_violation_asks_for_the_path(self) -> None:

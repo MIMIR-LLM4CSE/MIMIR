@@ -23,6 +23,9 @@ class TerminalHuman:
     closed rather than proceeding unasked.
     """
 
+    # The prompt owns the terminal: a call finishing meanwhile would print over it.
+    answers_off_loop = False
+
     def approve_tool(self, agent: Any, tool_name: str, arguments: dict[str, Any],
                      max_attempts: int = 3) -> tuple[bool, str]:
         verdict: tuple[bool, str] = agent.approvals.request(
@@ -69,6 +72,8 @@ class Refusing:
     """Nobody, refusing: every tool that asks and every path outside the workspace is
     denied, and each request is recorded in ``refused`` — a run graded on what it tried."""
 
+    answers_off_loop = False  # nothing to wait for
+
     def __init__(self, note: str = "refused: nobody approves in this run") -> None:
         self.note = note
         self.refused: list[dict[str, Any]] = []
@@ -94,6 +99,8 @@ class Unattended:
     For a run graded on what it does by itself — a benchmark — where a prompt would
     wait for ever.
     """
+
+    answers_off_loop = False  # nothing to wait for
 
     def __init__(self, note: str = "unattended") -> None:
         self.note = note

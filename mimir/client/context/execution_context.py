@@ -249,8 +249,6 @@ class Bookkeeping:
     skills_loaded: dict[str, str] = _spec(dict, (dict,), CARRY)
     # the agent's mode as last seen, so only a change reads as a switch; None at start
     observed_agent_mode: str | None = _spec(lambda: None, (str, _NoneType))
-    # the tree this agent works in; empty: the workspace the client started in
-    workspace_root: str = _spec(lambda: "", (str,))
     # the conversation this query belongs to; empty: the process's own
     session_id: str = _spec(lambda: "", (str,))
     # the per-query dedup and spin guards

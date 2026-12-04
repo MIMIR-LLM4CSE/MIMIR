@@ -323,7 +323,7 @@ async def execute_tool_call(
     ``call_id`` is the UI row a verdict will badge; ``record_observations`` False is for the
     client's own calls (a watcher's poll), still gated but not credited to the agent.
     """
-    evaluation = evaluate_tool_preconditions(
+    evaluation = await evaluate_tool_preconditions(
         agent=agent,
         tool_name=tool_name,
         arguments=arguments,

@@ -48,26 +48,24 @@ class _Agent(SimpleNamespace):
 
 
 class SwitchTests(unittest.TestCase):
-    def _run(self, caps: set[str], reply: dict) -> tuple[_Agent, str, SimpleNamespace]:
+    def _run(self, caps: set[str], reply: dict) -> tuple[_Agent, str]:
         agent = _Agent(workspace_root="/origin", adopted=None,
                        tool_caps={"cluster_workspace": ToolCaps("cluster_workspace", capabilities=frozenset(caps))})
-        ctx = SimpleNamespace(bookkeeping=SimpleNamespace(workspace_root="/origin"))
         out = asyncio.run(execution._switch_work_root(
-            agent, Call("cluster_workspace", {}, "c1"), json.dumps(reply), ctx))
-        return agent, out, ctx
+            agent, Call("cluster_workspace", {}, "c1"), json.dumps(reply)))
+        return agent, out
 
     def test_a_declared_reply_moves_the_session_and_says_where_it_works(self) -> None:
         copy = tempfile.mkdtemp()
-        agent, out, ctx = self._run({WORK_ROOT_MOVES},
+        agent, out = self._run({WORK_ROOT_MOVES},
                                     {"status": "ok", work_root.WORK_ROOT_SWITCH: {"path": copy}})
         self.assertEqual(agent.adopted, copy)
-        self.assertEqual(ctx.bookkeeping.workspace_root, copy)
         said = json.loads(out)
         self.assertEqual(said["work_root"], copy)
         self.assertNotIn(work_root.WORK_ROOT_SWITCH, said)
 
     def test_a_tool_that_does_not_declare_it_moves_nothing(self) -> None:
-        agent, _, _ = self._run(set(), {work_root.WORK_ROOT_SWITCH: {"path": tempfile.mkdtemp()}})
+        agent, _ = self._run(set(), {work_root.WORK_ROOT_SWITCH: {"path": tempfile.mkdtemp()}})
         self.assertIsNone(agent.adopted)
 
 

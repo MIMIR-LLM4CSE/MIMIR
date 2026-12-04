@@ -18,6 +18,7 @@ from ....shared.shell.syntax import allocates_cluster, parse_segments
 from ....shared.paths.protected import PROTECTED_TAG, boundary_tag, is_protected
 from ....shared.paths.trusted_read_roots import trusted_read_roots
 from ...config import paths
+from .asking import ask_person
 from ...config.servers import SKILL_LOAD_TOOL
 from ...tools.bash_classify import (
     call_may_write, segment_program, shell_segments,
@@ -253,7 +254,7 @@ def _name_paths(paths: list[str], limit: int = 4) -> str:
     return f"{shown} and {rest} more" if rest > 0 else shown
 
 
-def check_out_of_workspace_access(
+async def check_out_of_workspace_access(
     agent: PolicyAgent, tool_name: str, arguments: dict, execution_context: ContextView | None,
     targets: list[str] | None = None,
 ) -> str | None:
@@ -276,7 +277,8 @@ def check_out_of_workspace_access(
         return mode_denied_payload(agent, tool_name, arguments, "auto_all")
     # The call's own arguments travel with the paths so the prompt can show the
     # usual tool description ("Running: …") instead of bare paths.
-    approved, always = agent.request_path_approval(targets, tool_name, arguments)
+    approved, always = await ask_person(agent, agent.request_path_approval,
+                                        targets, tool_name, arguments)
     if not approved:
         if boundary_tag(_call_base(agent, tool_name, arguments)[0], targets) == PROTECTED_TAG:
             return json_error_payload(
