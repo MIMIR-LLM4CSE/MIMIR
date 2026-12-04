@@ -1,6 +1,5 @@
-"""The cluster-workspace tool's operations: the copy made where the compute nodes see the
-work (``shared.cluster.work_copy``), and the session moving its work root to it. Where the
-copy goes is the agent's choice, with the user."""
+"""The cluster-workspace tool: the copy made where the compute nodes see the work
+(``shared.cluster.work_copy``). Where it goes is the agent's choice, with the user."""
 from __future__ import annotations
 
 import os
@@ -8,7 +7,6 @@ import os
 from ...shared.cluster import shared_roots, work_copy
 from ...shared.handoff import HANDOFF_RUBRIC
 from ...shared.paths.extensions import MIMIR_MD_FILENAME
-from ...shared.paths.work_root import WORK_ROOT_SWITCH
 from ...shared.responses import err, ok
 
 
@@ -43,36 +41,17 @@ def copy(root: str) -> dict:
         "copy": record,
         "room": offers,
         "note": (
-            f"The work is done in {work} from now on, whichever session does it"
+            f"The work is done in {work} from now on"
             + (f", and goes back as the branch {record['branch']}, pushed to the original "
                "(git push origin) for the user to merge" if record["git"] else "")
-            + ". Ask the user where that session lives:\n"
-            f"- a new MIMIR session opened in {work}: {notes} already says what the copy "
-            "is; add to it what that session needs about the work so as not to start from "
-            "zero:\n" + HANDOFF_RUBRIC +
-            f"  It reads {MIMIR_MD_FILENAME} on start.\n"
-            f"- this session: cluster_workspace(op='adopt', path='{work}', confirm=True) moves "
-            "its work root there; its conversation and memory stay here."
+            + ".\n"
+            f"- An optimisation runs from this session: define the proxy there, with "
+            f"root='{work}' on every proxy tool.\n"
+            f"- Other work there is a new MIMIR session's, opened in {work}; ask the user. "
+            f"{notes} already says what the copy is; add to it what that session needs "
+            "about the work so as not to start from zero:\n" + HANDOFF_RUBRIC +
+            f"  It reads {MIMIR_MD_FILENAME} on start."
             + ("\nThe site purges this directory: each new best of an optimisation run here "
                "is pushed to the original's branch as it is found." if purged else "")),
     })
 
-
-def adopt(path: str) -> dict:
-    """Have the calling session work in *path*: a work copy, or the original of the copy
-    it works in now. The client does the move (``WORK_ROOT_SWITCH``)."""
-    if not path:
-        return err("path is required: the copy to work in, or the original to come back to.")
-    target = os.path.realpath(os.path.expanduser(path))
-    if not os.path.isdir(target):
-        return err(f"{target} is not a directory.")
-    back = os.path.realpath((work_copy.marker(_work_root()) or {}).get("origin") or "") == target
-    if not back and not work_copy.marker(target):
-        return err(f"{target} is not a work copy (no {work_copy.MARKER}).",
-                   hint="cluster_workspace(op='copy') makes one.")
-    return ok({
-        WORK_ROOT_SWITCH: {"path": target},
-        "note": (f"This session now works in {target}: the files, the shell, the proxy store "
-                 "and the jobs are there. Its conversation and memory stay where they were, "
-                 "and no other session follows it."),
-    })

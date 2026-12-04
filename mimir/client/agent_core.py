@@ -17,7 +17,6 @@ from ..shared.paths.state import (
     scratch_home,
     session_state_dir,
 )
-from ..shared.paths.work_root import save_work_root, saved_work_root, work_root_env
 from .config import (
         DEFAULT_MODEL,
         DEFAULT_THINKING_DEPTH,
@@ -74,7 +73,6 @@ from .guardrails.workflow import (
 from .integration.server_manager import connect_server as connect_server_runtime
 from .integration.server_manager import connect_servers as connect_servers_runtime
 from .integration.server_manager import restart_server as restart_server_runtime
-from .integration.server_manager import respawn_servers as respawn_servers_runtime
 from .prompt.system_prompt import (
         build_base_system_content,
         build_system_content,
@@ -150,12 +148,6 @@ class MimirAgent:
         # `os.environ`, so everything session-scoped reads it from here; servers get it at spawn
         # (integration/server_manager). None for the CLI, the runner and tests.
         self.session_id: str | None = session_id
-        # The tree this session chose to work in, if not this one: its own choice,
-        # recorded with it, so a resumed session finds it and no other session does.
-        saved = saved_work_root(session_id)
-        if saved:
-            self.workspace_root = saved["path"]
-            self.server_env.update(work_root_env(saved["path"]))
         # The state this agent writes is private before anything is written to it.
         for refused in make_state_private(STATE_HOME, STATE_DIR, GLOBAL_STATE_DIR):
             logger.warning("state directory %s could not be made private (not ours, or "
@@ -508,22 +500,6 @@ class MimirAgent:
     async def restart_server(self, name: str) -> bool:
         """Start server *name* again after its process died; False when it stays down."""
         return await restart_server_runtime(agent=self, name=name)
-
-    async def adopt_work_root(self, path: str) -> list[str]:
-        """Work in *path* from now on, *path* being this workspace to come back: the servers
-        start again there, and the choice is recorded with this session only.
-
-        The servers that did not come back, which go on answering in the old tree.
-        """
-        path = os.path.realpath(path)
-        if path == os.path.realpath(WORKSPACE_ROOT):
-            for key in work_root_env(path):
-                self.server_env.pop(key, None)
-        else:
-            self.server_env.update(work_root_env(path))
-        self.workspace_root = path
-        save_work_root(self.session_id, path, WORKSPACE_ROOT)
-        return await respawn_servers_runtime(agent=self)
 
     async def read_resource(self, uri: str) -> str:
         """The text of an MCP resource by URI, from its owning session; "" when unknown or unreadable."""

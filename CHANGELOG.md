@@ -18,14 +18,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - **Work where the compute nodes see it.** When the nodes do not mount the workspace
   (an automount only the login nodes have), the work is still possible.
-  `cluster_workspace(op='copy')` copies the project where they see it (`$WORK`,
+  `cluster_workspace(root=...)` copies the project where they see it (`$WORK`,
   `$SCRATCH`, the new `mimir.hpc.sharedDir`), refused only when it would not fit: a git
   clone on a branch of
   its own, with its uncommitted changes, untracked files and proxy store (paths moved);
   without git installed, its files. The copy's `MIMIR.md` says what the copy is and
-  never goes back with the work. The work is done in the copy; the session lives
-  where the user says: a new one opened in the copy, or this one, whose work root
-  `cluster_workspace(op='adopt')` moves there for that session only. The work goes back
+  never goes back with the work. The work is done in the copy: an optimisation from
+  this session, its proxy defined there (`root=`), other work in a new session opened
+  there. The work goes back
   as the copy's branch, pushed to the original for the user to merge; from a scratch
   copy each new best of an optimisation is pushed as it is found.
 - **`MIMIR.md`.** A workspace's `MIMIR.md` is read into the prompt at start: what the

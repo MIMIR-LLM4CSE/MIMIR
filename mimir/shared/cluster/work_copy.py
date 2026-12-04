@@ -2,8 +2,8 @@
 
 The work is done in the copy: a clone on a branch of its own, with the original as its
 remote, so the work goes back as a branch for the user to merge. Without git it is copied
-as files. Which session works in the copy (a new one through ``MIMIR.md``, or this one
-through ``adopt``) has no bearing on any of this.
+as files. A proxy defined there (``root=``) or a session opened there (``MIMIR.md``)
+works in it.
 """
 from __future__ import annotations
 
@@ -124,8 +124,8 @@ def copy_project(origin: str, root: str, *, purged: bool) -> tuple[dict | None, 
             return None, "The repository has no commit yet, so there is nothing to clone. " + PUT_UNDER_GIT
     dest_top = os.path.join(base, workspace_id(top or origin))
     if os.path.exists(dest_top):
-        return None, (f"{dest_top} already exists: a copy made before. Work there "
-                      "(cluster_workspace(op='adopt')), or remove it to copy afresh.")
+        return None, (f"{dest_top} already exists: a copy made before. Work there, or "
+                      "remove it to copy afresh.")
     rel = os.path.relpath(origin, top) if top else "."
     work = os.path.normpath(os.path.join(dest_top, rel))
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())

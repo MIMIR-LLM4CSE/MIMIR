@@ -549,8 +549,8 @@ A work copy (`cluster_workspace`) writes outside the workspace, always behind th
 approval its `RECOVERABLE` declaration asks for: `copy` creates the copy under the
 directory the call names; from a copy on a purged filesystem, each new best of an
 optimisation is pushed as a branch to the original repository, whose working tree is
-never written. `adopt` moves the calling session's workspace root to the copy, so the gates
-above judge "inside the workspace" against the copy from then on, for that session only.
+never written. The session's workspace stays where it was opened: the gates above judge
+"inside the workspace" against it, and a proxy in the copy is reached through its `root`.
 
 ---
 

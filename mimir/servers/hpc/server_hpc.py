@@ -17,7 +17,6 @@ from ...shared.capabilities import (
     tool_caps,
     PLAN_BLOCKED,
     RECOVERABLE,
-    WORK_ROOT_MOVES,
     CLUSTER_SUBMIT,
     BACKGROUNDABLE,
     IRREVERSIBLE,
@@ -839,45 +838,33 @@ def slurm_node_profile(partition: str = "", node: str = "",
 
 
 @mcp.tool(**tool_caps(skill="run-on-cluster", kind="slurm",
-    caps=[PLAN_BLOCKED, WORK_ROOT_MOVES], reversibility=RECOVERABLE, non_batch=True,
-    label="Cluster workspace: {op}",
-    risk_note="Copies the project outside the workspace, or moves this session's work root.",
+    caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, non_batch=True,
+    label="Cluster workspace: copy under {root}",
+    risk_note="Copies the project outside the workspace.",
 ))
-def cluster_workspace(op: str, root: str = "", path: str = "", confirm: bool = False) -> dict:
-    """Work where the compute nodes see it, when they do not see this workspace.
+def cluster_workspace(root: str, confirm: bool = False) -> dict:
+    """Copy the project where the compute nodes see it, when they do not see this workspace.
 
     A job reads its inputs and writes its log on the node, so a workspace the nodes do not
     mount (an automount only the login nodes have) is one no job can run from; a probe
     job (slurm_probe_node) checks it, and slurm_node_profile says what it saw.
 
-    Operations (both require confirm=True):
-      copy   -> copy the project under *root*: a directory the nodes see with room for it
-                ($WORK, $SCRATCH or the site's names for them; mimir.hpc.sharedDir when
-                set). Refused only when the copy cannot be made: no such directory, not
-                writable, less room than the project. A git project is cloned on a branch
-                of its own, the original as its remote, with its uncommitted changes and
-                untracked files, its proxy store copied with the paths moved; without git
-                installed, the files are copied. The copy's MIMIR.md says what it is. The
-                work is done there, whichever session does it, and goes back as its
-                branch, pushed to the original for the user to merge; the reply says what
-                to ask the user.
-      adopt  -> this session works in *path* (a copy, or the original to come back): its
-                servers start again there, its conversation and memory stay. Only this
-                session: no other one, new or resumed, follows it.
+    The copy goes under *root*: a directory the nodes see with room for it ($WORK, $SCRATCH
+    or the site's names for them; mimir.hpc.sharedDir when set). Refused only when it
+    cannot be made: no such directory, not writable, less room than the project. A git
+    project is cloned on a branch of its own, the original as its remote, with its
+    uncommitted changes and untracked files, its proxy store copied with the paths moved;
+    without git installed, the files are copied. The copy's MIMIR.md says what it is. The
+    work goes back as its branch, pushed to the original for the user to merge; the reply
+    says how to work there.
 
     Args:
-        op: 'copy' or 'adopt'.
-        root: For 'copy': the directory to copy under.
-        path: For 'adopt': the copy to work in, or the original to come back to.
+        root: The directory to copy under.
         confirm: Must be True.
     """
-    if op not in ("copy", "adopt"):
-        return err(f"Unknown op {op!r}.", hint="One of 'copy', 'adopt'.")
     if not confirm:
         return err("Not confirmed.", hint="Set confirm=True once the user agreed.")
-    if op == "copy":
-        return work_copy_ops.copy(root)
-    return work_copy_ops.adopt(path)
+    return work_copy_ops.copy(root)
 
 
 @mcp.tool(**tool_caps(kind="slurm",

@@ -11,7 +11,6 @@ from unittest import mock
 
 from mimir.servers.hpc import work_copy_ops
 from mimir.shared.cluster import work_copy
-from mimir.shared.paths.work_root import WORK_ROOT_SWITCH
 
 
 def _git(cwd: str, *args: str) -> str:
@@ -141,25 +140,14 @@ class OperationTests(_Project):
         self.assertEqual(said["status"], "error")
         self.assertIn("does not exist", said["error"])
 
-    def test_copy_says_what_to_ask_the_user(self) -> None:
+    def test_copy_says_how_to_work_there(self) -> None:
         with self._in(self.origin), mock.patch.dict(os.environ, {"SCRATCH": self.root}):
             said = work_copy_ops.copy(self.root)
         self.assertEqual(said["status"], "ok")
         self.assertTrue(said["copy"]["purged"])
         self.assertIn("MIMIR.md", said["note"])
-        self.assertIn("op='adopt'", said["note"])
+        self.assertIn(f"root='{said['copy']['copy']}'", said["note"])
         self.assertIn("pushed to the original", said["note"])
-
-    def test_adopt_moves_to_a_copy_and_back_to_its_original_only(self) -> None:
-        rec, _ = work_copy.copy_project(self.origin, self.root, purged=False)
-        with self._in(self.origin):
-            there = work_copy_ops.adopt(rec["copy"])
-            elsewhere = work_copy_ops.adopt(self.tmp)
-        self.assertEqual(there[WORK_ROOT_SWITCH], {"path": os.path.realpath(rec["copy"])})
-        self.assertEqual(elsewhere["status"], "error")
-        with self._in(rec["copy"]):
-            back = work_copy_ops.adopt(self.origin)
-        self.assertEqual(back[WORK_ROOT_SWITCH], {"path": self.origin})
 
 
 if __name__ == "__main__":

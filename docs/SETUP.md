@@ -711,18 +711,18 @@ does not give up there:
    nodes cannot start is refused before the queue wait: the workspace or the proxy store
    out of their sight. MIMIR's installation out of their sight is no obstacle to the
    proxy's runs, which take their copy of MIMIR along in the store.
-2. `cluster_workspace(op='copy', root=...)` copies the project to a directory the nodes
+2. `cluster_workspace(root=...)` copies the project to a directory the nodes
    see, refused only when it would not fit (the reply carries the free space, inodes and
    what the site's quota tools print): a git clone on a
    branch `mimir/copy-<stamp>`, with uncommitted changes, untracked files and the proxy
    store (paths moved). Without git on the machine, its files. A project that is not
    under git is asked to be put under it first. The copy's MIMIR.md says what the copy
    is (origin, branch, purged or not, how the work goes back); it stays with the copy.
-3. The work is done in the copy. The session lives where you say: a new MIMIR session
-   opened in the copy (the agent first adds to its MIMIR.md, read at start, the work
-   to continue, so it does not begin from zero), or the current one, whose work root
-   `cluster_workspace(op='adopt')` moves to the copy — for that session only; its
-   conversation and memory stay where they are.
+3. The work is done in the copy. An optimisation runs from the current session: the
+   proxy is defined in the copy (`root=<the copy>` on every proxy tool), and its runs and
+   batch jobs work there. Other work there is a new MIMIR session's, opened in the copy
+   (the agent first adds to its MIMIR.md, read at start, the work to continue, so it
+   does not begin from zero).
 4. The work goes back as the copy's branch, pushed to the original repository (the
    copy's remote); you merge it. From a scratch copy, each new best
    of an optimisation is pushed as it is found, before the site purges it.

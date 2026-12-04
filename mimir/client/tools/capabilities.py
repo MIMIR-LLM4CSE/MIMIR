@@ -54,7 +54,6 @@ from ...shared.capabilities import (  # noqa: F401  (re-exported)
     TASK_PLANNING,
     TOOL_KINDS,
     VALIDATE,
-    WORK_ROOT_MOVES,
 )
 
 # The family of a tool that declares none and whose capabilities derive none.
@@ -461,12 +460,6 @@ def readonly_invocation_spec(name: str, registry: dict[str, ToolCaps] | None = N
     return c.readonly_when if c else None
 
 
-def moves_work_root(name: str, registry: dict[str, ToolCaps] | None = None) -> bool:
-    """Whether a reply of this tool may move the session's work root (WORK_ROOT_MOVES)."""
-    c = _registry(registry).get(name)
-    return c is not None and WORK_ROOT_MOVES in c.capabilities
-
-
 def moves_code_map(name: str, args: dict[str, Any] | None,
                    registry: dict[str, ToolCaps] | None = None) -> bool:
     """Whether this call may change what the map tab draws: the tool declares
@@ -671,6 +664,6 @@ __all__ = [
     "PLAN_BLOCKED", "PLAN_READONLY", "SENSITIVE", "NON_BATCH",
     "CODE_NAV", "ENV_DISCOVERY", "EXTERNAL_FETCH", "CLUSTER_SUBMIT", "ENV_MUTATE",
     "BACKGROUNDABLE", "DIVERTIBLE", "REMOVE", "OVERWRITE", "TASK_PLANNING", "CHECKLIST_STATE", "JUDGE",
-    "DELEGATE", "MAIN_ONLY", "PANEL_REPORT", "CODE_MAP", "CODE_MAP_STEPS", "CODE_MAP_MOVES", "WORK_ROOT_MOVES", "reserved_for_main",
+    "DELEGATE", "MAIN_ONLY", "PANEL_REPORT", "CODE_MAP", "CODE_MAP_STEPS", "CODE_MAP_MOVES", "reserved_for_main",
     "panel_sections", "code_map_tools",
 ]

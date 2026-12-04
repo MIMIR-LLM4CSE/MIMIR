@@ -136,10 +136,6 @@ class Connections(Protocol):
         """Start server *name* again after its process died; False when it stays down."""
         ...
 
-    async def adopt_work_root(self, path: str) -> list[str]:
-        """Work in *path* from now on: the servers start again there. The servers that
-        did not come back."""
-        ...
 
 
 # ── Per layer ─────────────────────────────────────────────────────────────────

@@ -492,31 +492,6 @@ async def restart_server(*, agent: ConnectorAgent, name: str) -> bool:
     return True
 
 
-async def respawn_servers(*, agent: ConnectorAgent) -> list[str]:
-    """Start every connected server again with the environment the agent has now (a new
-    work root); the names of those that did not come back, which keep their old session.
-
-    The tools stay as registered: the same servers answer them. The old sessions stay on
-    the exit stack, closed with the agent.
-    """
-    failed: list[str] = []
-    for name, old in list(agent.sessions.items()):
-        script = getattr(old, "script", "")
-        if not script:
-            failed.append(name)
-            continue
-        try:
-            session = await _session_in_task(agent=agent, name=name, script=script,
-                                             restarts=getattr(old, "restarts", 0))
-            await _handshake(session)
-        except Exception as exc:  # noqa: BLE001 — the old session goes on answering
-            logger.warning("server %r did not start in the new work root: %s", name, exc)
-            failed.append(name)
-            continue
-        agent.sessions[name] = session
-    return failed
-
-
 def server_args(script: str) -> list[str]:
     """The arguments that start *script*: a bundled server runs as its module through
     the launcher (``shared/launcher``); anything else by its path."""

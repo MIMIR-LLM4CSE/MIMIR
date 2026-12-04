@@ -18,7 +18,6 @@ from ..config.settings import (
 from ..config import paths, prompt_variants
 from ...shared.paths.extensions import MIMIR_MD_FILENAME
 from ...shared.paths.state import scratch_dir
-from ...shared.paths.work_root import saved_work_root
 from ...shared import memory_refs
 
 logger = logging.getLogger(__name__)
@@ -787,22 +786,11 @@ def _capability_sections(*, active_mode: str, tool_owner: dict[str, str],
     return content
 
 
-def _work_copy_line(session_id: str | None) -> str:
-    """Where this session came from, when it works in another tree (``work_root``)."""
-    saved = saved_work_root(session_id)
-    if not saved:
-        return ""
-    return (f"This session works in a copy of {saved['origin']}; "
-            f"cluster_workspace(op='adopt', path='{saved['origin']}') works there again.\n")
-
-
 def _workspace_section(workspace_root: str, session_id: str | None) -> str:
     """The workspace root and the scratchpad, absolute and resolved without touching the
-    disk, so the prefix is byte-stable; where the session came from when it works in a
-    copy (a choice that changes only by ``adopt``); and where a check goes."""
+    disk, so the prefix is byte-stable; and where a check goes."""
     return _section(
         f"Workspace root (absolute): {_workspace_root_for_prompt(workspace_root)}\n"
-        + _work_copy_line(session_id) +
         f"Scratchpad (yours, outside the workspace, no approval needed): {_scratch_dir_for_prompt(session_id)}\n"
         "Nothing there counts as produced work or is reported to the user. Where a check goes "
         "follows from how long it has to live:\n"
