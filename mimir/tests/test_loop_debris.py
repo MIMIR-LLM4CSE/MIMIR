@@ -346,7 +346,7 @@ class PlanModeEmptyTurnTests(unittest.TestCase):
             result = asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages,
-                    execution_context=build_execution_context(),
+                    execution_context=build_execution_context(read_files={"a.py"}),
                     max_steps=10, thinking=False, streaming=False, logger=None,
                     cb={"think_token_callback": None},
                 )

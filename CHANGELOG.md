@@ -43,6 +43,35 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ended without writing its log says the nodes most likely do not see its directory.
 - A sub-agent's proxy store is its caller's, the one the caller's servers were given:
   a workspace below the repository's root no longer sends the child to the wrong store.
+- **Facts in the loop, judgement with the model.** The harness states what it observed
+  and refuses only on evidence; what to make of it is the model's call, with the practice
+  in the system prompt.
+  - A command failing again and again is said once, at three failures, as a fact: the
+    command, the count, what the failures reported. It no longer forbids editing a target.
+  - A cluster job is held only while a file written this session fails the built-in
+    check, the findings named; unchecked but sound code goes ahead.
+  - `sleep` is refused only when the turn would just wait: `sleep 2 && curl …` waits for
+    work of its own.
+  - Deleting a file needs it known to exist, not its directory listed.
+  - A refusal of one action no longer stops other actions from being asked: only the
+    same action refused twice, or a run stopped at the prompt, settles the question.
+  - A refusal reports what blocked it, without a suggested next tool or a list of
+    missing evidence.
+  - Plan mode asks for one file read before the plan, whatever the request says; the
+    turn budget still unlocks the plan when there is nothing to read.
+  - The thinking budget the user chose applies at every step.
+  - A suite run (`pytest`, `pytest tests/`) counts the test files it covered as run.
+- A turn is held to its checklist once it has started on it, not to the file names its
+  prose mentions.
+
+### Removed
+- The guidance nudges `doc`, `blast_radius`, `creation` and `todo`, the `denial` nudge,
+  the mid-loop "tick the step off" and "moving test" reminders, and the annotations
+  suggesting a fork or a probe's placement. Their practice stays in the system prompt.
+- The edit lock on a file past its retry budget: the workflow concludes, and whether
+  another edit is worth it is the model's call.
+- The keyword lists over the user's request (`context/signals.py`), last read by the plan
+  mode, and the bookkeeping only the removed nudges read.
 
 ### Fixed
 - A compaction inside a query kept "the last four messages": after a step of four calls

@@ -5,7 +5,6 @@ through the real ``stream_chat`` with a ``ScriptedBackend``.
 from __future__ import annotations
 
 import asyncio
-import copy
 import contextlib
 import json
 import os
@@ -194,48 +193,44 @@ class MaybeCompactIntraQueryTests(unittest.TestCase):
 
 
 class CommitmentTests(unittest.TestCase):
-    """A turn that promised work and delivered none is not a discovery turn.
+    """A turn that started its checklist and stopped is not a discovery turn."""
 
-    Replays a recorded turn: a checklist, eight files declared, an answer ending
-    "Creating the package files now:", and nothing written.
-    """
-
-    ABANDONED = build_execution_context(todo_written=True, todo_file_path="/tmp/todo.md", declared_edit_set={"solver.py", "boundaries.py", "timestepping.py"}, dirty_written_files=set(), code_mutation_started=False)
-
-    def test_the_abandoned_plan_is_recognised_as_committed(self):
-        from mimir.client.guardrails.workflow import turn_made_commitments
-        self.assertTrue(turn_made_commitments(copy.deepcopy(self.ABANDONED)))
-
-    def test_a_discovery_turn_is_still_exempt(self):
-        from mimir.client.guardrails.workflow import turn_made_commitments
-        self.assertFalse(turn_made_commitments(build_execution_context(code_mutation_started=False, declared_edit_set=set(), todo_written=False)))
-
-    def test_a_checklist_proposed_and_not_started_is_no_commitment(self):
-        # A turn may set out a plan and stop to ask; it is held to it once it starts.
-        from mimir.client.guardrails.workflow import turn_made_commitments
+    def _checklist(self, text: str):
         d = tempfile.mkdtemp()
         fp = os.path.join(d, "todo_list.md")
         self.addCleanup(lambda: (os.remove(fp), os.rmdir(d)))
         with open(fp, "w", encoding="utf-8") as fh:
-            fh.write("- [ ] one\n- [ ] two\n")
-        proposed = build_execution_context(todo_written=True, todo_file_path=fp,
-                                           declared_edit_set=set(), code_mutation_started=False)
-        self.assertFalse(turn_made_commitments(proposed))
-        with open(fp, "w", encoding="utf-8") as fh:
-            fh.write("- [x] one\n- [ ] two\n")
-        self.assertTrue(turn_made_commitments(proposed))
+            fh.write(text)
+        return build_execution_context(todo_written=True, todo_file_path=fp,
+                                       dirty_written_files=set(), code_mutation_started=False)
 
-    def test_declared_but_unwritten_files_are_unhonoured(self):
+    def _started(self):
+        return self._checklist("- [x] read the solver\n- [ ] edit solver.py\n- [ ] edit boundaries.py\n")
+
+    def test_a_started_checklist_is_a_commitment(self):
+        from mimir.client.guardrails.workflow import turn_made_commitments
+        self.assertTrue(turn_made_commitments(self._started()))
+
+    def test_a_discovery_turn_is_still_exempt(self):
+        from mimir.client.guardrails.workflow import turn_made_commitments
+        self.assertFalse(turn_made_commitments(build_execution_context(code_mutation_started=False, todo_written=False)))
+
+    def test_a_checklist_proposed_and_not_started_is_no_commitment(self):
+        # A turn may set out a plan and stop to ask; it is held to it once it starts.
+        from mimir.client.guardrails.workflow import turn_made_commitments
+        self.assertFalse(turn_made_commitments(self._checklist("- [ ] one\n- [ ] two\n")))
+
+    def test_open_required_steps_are_unhonoured(self):
         from mimir.client.guardrails.workflow import unhonoured_commitments
-        self.assertTrue(unhonoured_commitments(copy.deepcopy(self.ABANDONED)))
+        self.assertTrue(unhonoured_commitments(self._started()))
 
     def test_nothing_promised_means_nothing_outstanding(self):
         from mimir.client.guardrails.workflow import unhonoured_commitments
-        self.assertFalse(unhonoured_commitments(build_execution_context(code_mutation_started=False, declared_edit_set=set(), todo_written=False)))
+        self.assertFalse(unhonoured_commitments(build_execution_context(code_mutation_started=False, todo_written=False)))
 
     def test_the_empty_turn_advice_stops_offering_the_exit(self):
         from mimir.client.guardrails.nudges.messages import empty_turn_retry_message
-        owed = empty_turn_retry_message(copy.deepcopy(self.ABANDONED))
+        owed = empty_turn_retry_message(self._started())
         self.assertNotIn("or write the answer", owed)
         self.assertIn("do the next piece of the work", owed)
         free = empty_turn_retry_message(build_execution_context())
@@ -243,17 +238,6 @@ class CommitmentTests(unittest.TestCase):
 
 
 class PostDispatchInjectTests(unittest.TestCase):
-    def test_injects_todo_reminder_after_successful_edit(self) -> None:
-        messages: list[dict] = []
-        ec = build_execution_context(last_edit_success_path="src/kernel.cu", todo_written=True, todo_file_path="/tmp/todo.md")
-        asyncio.run(dispatch_module.post_dispatch_inject(fake_agent(), messages, ec))
-
-        self.assertEqual(ec.edits.last_edit_success_path, "")   # consumed on inject
-        self.assertEqual(len(messages), 1)
-        self.assertEqual(messages[0]["role"], "user")
-        self.assertIn("kernel.cu", messages[0]["content"])
-        self.assertIn("task checklist", messages[0]["content"])
-
     def test_the_end_of_the_denial_ladder_is_said_once(self) -> None:
         ec = build_execution_context(
             denied_tool_calls=[{"tool": "bash_run", "scope": "bash:bash_run:pip install"}],
@@ -265,45 +249,6 @@ class PostDispatchInjectTests(unittest.TestCase):
         asyncio.run(dispatch_module.post_dispatch_inject(fake_agent(), second, ec))
         self.assertEqual(len(first), 1)
         self.assertEqual(second, [])
-
-    def test_no_reminder_without_written_todo(self) -> None:
-        messages: list[dict] = []
-        ec = build_execution_context(last_edit_success_path="src/kernel.cu", todo_written=False, todo_file_path="/tmp/todo.md")
-        asyncio.run(dispatch_module.post_dispatch_inject(fake_agent(), messages, ec))
-        self.assertEqual(messages, [])
-        # success_path is NOT consumed when no reminder fires
-        self.assertEqual(ec.edits.last_edit_success_path, "src/kernel.cu")
-
-    def _tick(self, ec: dict, path: str) -> list[dict]:
-        """One post-dispatch pass after a successful write of *path*."""
-        messages: list[dict] = []
-        ec.edits.last_edit_success_path = path
-        asyncio.run(dispatch_module.post_dispatch_inject(fake_agent(), messages, ec))
-        return messages
-
-    def test_the_todo_reminder_is_silent_on_a_repeat_of_the_same_file(self) -> None:
-        # The observed pathology: five consecutive edits of one test file mid-debug, each
-        # answered with "is that step done now?" when it plainly is not.
-        ec = build_execution_context(todo_written=True, todo_file_path="/tmp/todo.md")
-        self.assertEqual(len(self._tick(ec, "tests/test_x.py")), 1)
-        self.assertEqual(self._tick(ec, "tests/test_x.py"), [])
-        self.assertEqual(self._tick(ec, "tests/test_x.py"), [])
-
-    def test_the_todo_reminder_honours_a_per_query_cap(self) -> None:
-        from mimir.client.config.limits import NUDGE_MAX_TODO_TICK
-        ec = build_execution_context(todo_written=True, todo_file_path="/tmp/todo.md")
-        fired = sum(bool(self._tick(ec, f"src/f{i}.py")) for i in range(NUDGE_MAX_TODO_TICK + 3))
-        self.assertEqual(fired, NUDGE_MAX_TODO_TICK)
-
-    def test_injects_moving_test_corrective_and_consumes_alert(self) -> None:
-        messages: list[dict] = []
-        ec = build_execution_context(moving_test_alert="tests/test_wave2d.py")
-        asyncio.run(dispatch_module.post_dispatch_inject(fake_agent(), messages, ec))
-        self.assertIsNone(ec.nudges.moving_test_alert)     # consumed
-        self.assertEqual(len(messages), 1)
-        self.assertEqual(messages[0]["role"], "user")
-        self.assertIn("tests/test_wave2d.py", messages[0]["content"])
-        self.assertIn("oracle", messages[0]["content"])
 
     def test_injects_repeat_corrective_and_consumes_alert(self) -> None:
         messages: list[dict] = []
@@ -493,6 +438,8 @@ class PlanModeContextBudgetTests(unittest.TestCase):
 
 
 class RunPlanModeTests(unittest.TestCase):
+    """Past the explore phase: each context starts with a file read."""
+
     def test_emits_plan_then_delivers_answer(self) -> None:
         # Step 1: model records the plan document. Step 2: no tool calls → content is the answer.
         backend = ScriptedBackend([
@@ -515,7 +462,7 @@ class RunPlanModeTests(unittest.TestCase):
              patch.object(loop_base_module, "finalize_answer", _finalize):
             result = asyncio.run(
                 run_plan(
-                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(),
+                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
                     max_steps=10, thinking=False, streaming=False, logger=None,
                     cb={"think_token_callback": None},
                 )
@@ -532,7 +479,7 @@ class RunPlanModeTests(unittest.TestCase):
             {"content": "planning", "tool_calls": [_tool_call("todo_set_plan")]},
             {"content": "Here is the plan."},
         ])
-        context = build_execution_context()
+        context = build_execution_context(read_files={"a.py"})
         dispatches = []
 
         async def _plan_dispatch(tool_calls, agent, messages, execution_context, *, bound):
@@ -595,7 +542,7 @@ class RunPlanModeTests(unittest.TestCase):
              patch.object(loop_base_module, "finalize_answer", _finalize):
             result = asyncio.run(
                 run_plan(
-                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(),
+                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
                     max_steps=30, thinking=False, streaming=False, logger=None,
                     cb={"think_token_callback": None},
                 )
@@ -641,7 +588,7 @@ class RunPlanModeTests(unittest.TestCase):
             result = asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages,
-                    execution_context=build_execution_context(),
+                    execution_context=build_execution_context(read_files={"a.py"}),
                     max_steps=10, thinking=False, streaming=False, logger=None,
                     cb={"think_token_callback": None},
                 )
@@ -679,7 +626,7 @@ class RunPlanModeTests(unittest.TestCase):
             asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages,
-                    execution_context=build_execution_context(),
+                    execution_context=build_execution_context(read_files={"a.py"}),
                     max_steps=30, thinking=False, streaming=False, logger=None,
                     cb={"think_token_callback": None},
                 )
@@ -722,7 +669,7 @@ class RunPlanModeTests(unittest.TestCase):
             asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages,
-                    execution_context=build_execution_context(),
+                    execution_context=build_execution_context(read_files={"a.py"}),
                     max_steps=30, thinking=False, streaming=False, logger=None,
                     cb={"think_token_callback": None},
                 )
@@ -759,7 +706,7 @@ class RunPlanModeTests(unittest.TestCase):
              patch.object(loop_base_module, "finalize_answer", _finalize):
             result = asyncio.run(
                 run_plan(
-                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(),
+                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
                     max_steps=10, thinking=False, streaming=False, logger=None,
                     cb={"think_token_callback": None},
                 )
@@ -804,7 +751,7 @@ class RunPlanModeTests(unittest.TestCase):
              patch.object(agent_loop_module.AgentLoop, "run", as_loop_run(_fake_agent_loop)):
             result = asyncio.run(
                 run_plan(
-                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(),
+                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
                     max_steps=10, thinking=False, streaming=False, logger=None,
                     cb={"think_token_callback": None},
                 )
@@ -859,7 +806,7 @@ class RunPlanModeTests(unittest.TestCase):
              patch.object(agent_loop_module.AgentLoop, "run", as_loop_run(_fake_agent_loop)):
             result = asyncio.run(
                 run_plan(
-                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(),
+                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
                     max_steps=10, thinking=False, streaming=False, logger=None,
                     cb={"think_token_callback": None},
                 )
@@ -920,7 +867,7 @@ class RunPlanModeTests(unittest.TestCase):
              patch.object(agent_loop_module.AgentLoop, "run", as_loop_run(_fake_agent_loop)):
             asyncio.run(
                 run_plan(
-                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(),
+                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
                     max_steps=10, thinking=False, streaming=False, logger=None,
                     cb={"think_token_callback": None},
                 )
@@ -962,7 +909,7 @@ class RunPlanModeTests(unittest.TestCase):
              patch.object(agent_loop_module.AgentLoop, "run", as_loop_run(_fake_agent_loop)):
             result = asyncio.run(
                 run_plan(
-                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(),
+                    agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
                     max_steps=10, thinking=False, streaming=False, logger=None,
                     cb={"think_token_callback": None},
                 )
@@ -1016,9 +963,8 @@ class RunPlanModeTests(unittest.TestCase):
     def test_plan_tool_waits_until_the_code_is_read(self) -> None:
         # The cause of the "plan to explore" plan: the document tool was usable from
         # turn 1 under a nudge calling the plan mandatory, so recording a survey
-        # checklist was the cheapest way out. On a repo-touching query the tool now
-        # refuses a plan until the model has actually read files, and the nudge asks for
-        # the exploration rather than for the plan.
+        # checklist was the cheapest way out. The tool refuses a plan until the model
+        # has read a file, and the nudge asks for the exploration rather than the plan.
         backend = ScriptedBackend([
             {"content": "looking", "tool_calls": [_tool_call("read_file_lines")]},
             {"content": "planning", "tool_calls": [_tool_call("todo_set_plan")]},
@@ -1067,10 +1013,9 @@ class RunPlanModeTests(unittest.TestCase):
         self.assertEqual(len(refusals), 1)
 
     def test_explore_budget_unlocks_the_plan_tool(self) -> None:
-        # Escape hatch: the query signal arming the phase is a broad filter and fires
-        # for tasks no exploration could ground. Plan mode must always reach a plan, so
-        # the budget unlocks the tool over thin evidence and the model is told to state
-        # the gaps rather than paper over them.
+        # Escape hatch: some tasks no reading of the workspace could ground. Plan mode
+        # must always reach a plan, so the budget unlocks the tool over thin evidence and
+        # the model is told to state the gaps rather than paper over them.
         script = [{"content": "looking", "tool_calls": [_tool_call("grep_files")]}] * 12
         script.append({"content": "planning", "tool_calls": [_tool_call("todo_set_plan")]})
         script.append({"content": "Here is the plan."})

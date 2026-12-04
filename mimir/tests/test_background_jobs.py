@@ -982,6 +982,11 @@ class BlockingWaitGuardTests(unittest.TestCase):
         agent = _GuardAgent([_descriptor()])
         self.assertTrue(self._waits(agent, "sleep 60; tail -2 build.log"))
 
+    def test_a_wait_for_work_of_its_own_is_allowed(self) -> None:
+        """A server started a moment ago is not the watched run."""
+        agent = _GuardAgent([_descriptor()])
+        self.assertFalse(self._waits(agent, "sleep 2 && ./client --ping"))
+
     def test_wrappers_and_env_assignments_are_seen_through(self) -> None:
         agent = _GuardAgent([_descriptor()])
         self.assertTrue(self._waits(agent, "FOO=1 sleep 60"))

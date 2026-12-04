@@ -141,8 +141,7 @@ class CallSiteTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(ex, "evaluate_tool_preconditions", return_value=evaluation), \
              mock.patch.object(ex, "record_tool_observation"), \
              mock.patch.object(ex.bash_effect, "capture", return_value=None), \
-             mock.patch.object(ex.bash_effect, "report", return_value=""), \
-             mock.patch.object(ex.bash_effect, "created_paths", return_value=[]):
+             mock.patch.object(ex.bash_effect, "report", return_value=""):
             await ex.execute_tool_call(
                 agent=agent, tool_name="delegate", arguments={},
                 execution_context=build_execution_context(), run_auto_validation=False, call_id=call_id,

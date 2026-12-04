@@ -6,7 +6,6 @@ import os
 from typing import Any
 from ...context import (
     FILE_PATH,
-    declared_edit_set_complete,
     fields_with,
 )
 from ..workflow import (
@@ -28,16 +27,6 @@ from ...context.paths import is_scratch_path
 from ...context.execution_context import EditFailures, ExecutionContext
 from ...core.ports import ObserverAgent
 from .call import Call
-
-
-def _should_enter_validate(execution_context: ExecutionContext) -> bool:
-    """Return True when the agent should transition from edit -> validate.
-
-    If the model declared a multi-file edit plan (a task-checklist declaration), do not force
-    validation after the first successful edit. Only enter validate when all declared targets have
-    been dirtied, or when no explicit edit set exists.
-    """
-    return declared_edit_set_complete(execution_context)
 
 
 def _edit_signature(tool_name: str, path: str, arguments: dict, registry: Any = None) -> str:
@@ -90,7 +79,6 @@ def record_code_edit(execution_context: ExecutionContext, edited_path: str) -> N
     if parent_dir and parent_dir != ".":
         register_known_path(execution_context, parent_dir)
     execution_context.edits.code_mutation_started = True
-    execution_context.edits.planned_edit_targets.add(edited_path)
     execution_context.edits.dirty_written_files.add(edited_path)
     execution_context.checks.validated_files.discard(edited_path)
     # Evidence is about a revision, and so is its absence: a file rewritten after the
@@ -107,14 +95,8 @@ def record_code_edit(execution_context: ExecutionContext, edited_path: str) -> N
 
 
 def enter_post_edit_state(execution_context: ExecutionContext) -> None:
-    """Reset the idle counter and move to validate (declared set done) or edit.
-
-    Straight to ``conclude`` when nothing written can be checked here.
-    """
-    execution_context.edits.steps_since_last_edit = 0
-    if not _should_enter_validate(execution_context):
-        set_workflow_state(execution_context, "edit")
-    elif has_pending_validation(execution_context):
+    """Move to validate, or straight to ``conclude`` when nothing written can be checked here."""
+    if has_pending_validation(execution_context):
         set_workflow_state(execution_context, "validate")
     else:
         set_workflow_state(execution_context, "conclude")
@@ -136,8 +118,6 @@ def edit_outcome(call: Call) -> None:
 
     if call.status == "ok":
         record_code_edit(execution_context, edited_path)
-        # Signal the post-dispatch injector that a successful code edit occurred.
-        execution_context.edits.last_edit_success_path = edited_path
         enter_post_edit_state(execution_context)
         return
 

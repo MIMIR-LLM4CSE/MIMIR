@@ -331,15 +331,15 @@ class SettledRefusalTests(unittest.TestCase):
         ec = self._ctx("bash:bash_run:make", 2)
         self.assertFalse(approval_is_settled(ec, "bash:bash_run:gfortran"))
 
-    def test_the_query_wide_handback_still_reaches_every_scope(self):
-        # Four refusals in one query end the run; nothing sensitive is worth another
-        # card at that point, whichever scope it belongs to.
+    def test_refusals_of_other_scopes_never_answer_for_this_one(self):
+        # Four refusals send the model back to the user, but a question it was never
+        # asked is not one it answered: the card still goes to them.
         ec = build_execution_context()
         ec.denials.denial_history = [
             {"tool": "bash_run", "scope": f"bash:bash_run:c{i}", "kind": "refused"}
             for i in range(4)
         ]
-        self.assertTrue(approval_is_settled(ec, "bash:bash_run:untouched"))
+        self.assertFalse(approval_is_settled(ec, "bash:bash_run:untouched"))
 
     def test_a_cancelled_prompt_settles_everything_at_once(self):
         ec = build_execution_context()

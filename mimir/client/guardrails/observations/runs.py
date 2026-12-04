@@ -12,7 +12,6 @@ from ....shared import exec_seals
 from ....shared.jobs import handed_over, launched
 from ...tools.capabilities import (
     CODE_EXEC,
-    PLAN_BLOCKED,
     VALIDATE,
     has_cap,
     path_args,
@@ -47,13 +46,6 @@ def validation_tool(call: Call) -> None:
     target = call.agent.normalize_workspace_path(raw)
     if target and target in execution_context.edits.dirty_written_files:
         mark_file_validated(execution_context, target)
-
-
-def action_op(call: Call) -> None:
-    """Count each successful ``PLAN_BLOCKED`` action, so many-operation tasks read as multi-step."""
-    execution_context = call.execution_context
-    if call.status == "ok" and has_cap(call.tool_name, PLAN_BLOCKED, call.agent.tool_caps):
-        execution_context.action_op_count = int(execution_context.action_op_count) + 1
 
 
 def _run_key(tool_name: str, payload: dict, spec: dict[str, Any] | None) -> str:

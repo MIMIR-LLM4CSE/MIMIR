@@ -7,10 +7,6 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 from .messages import (
-    blast_radius_nudge_message,
-    creation_nudge_message,
-    denial_nudge_message,
-    documentation_nudge_message,
     env_cleanup_nudge_message,
     env_resolution_nudge_message,
     error_recovery_nudge_message,
@@ -18,7 +14,6 @@ from .messages import (
     regression_nudge_message,
     unexercised_code_nudge_message,
     unfinished_plan_nudge_message,
-    todo_nudge_message,
     unwatched_run_nudge_message,
     validation_nudge_message,
 )
@@ -30,22 +25,16 @@ from ...core.ports import NudgeAgent
 from .exercise import exercise_hint, should_nudge_regression, should_nudge_unexercised_code
 from .predicates import (
     first_failing_edit_path,
-    has_declared_write_target,
     required_unchecked_steps,
-    should_nudge_blast_radius,
-    should_nudge_creation,
-    should_nudge_denial,
-    should_nudge_doc,
     should_nudge_env_cleanup,
     should_nudge_env_resolution,
     should_nudge_error_recovery,
     should_nudge_stuck_repair,
-    should_nudge_todo,
     should_nudge_unfinished_plan,
     should_nudge_unwatched_run,
     should_nudge_validation,
     untested_edited_sources,
-    worst_run_failure_streak,
+    worst_failing_run,
 )
 from .reminders import inject_reminder
 
@@ -128,12 +117,11 @@ def _log_no_nudge(
     if not logger.isEnabledFor(logging.DEBUG):
         return
     logger.debug(
-        "no nudge: level=%s mode=%s state=%s mutated=%s declared_target=%s counts=%s",
+        "no nudge: level=%s mode=%s state=%s mutated=%s counts=%s",
         level,
         active_mode,
         execution_context.workflow_state,
         bool(execution_context.edits.code_mutation_started),
-        has_declared_write_target(execution_context),
         execution_context.nudges.nudge_counts,
     )
 
@@ -167,14 +155,6 @@ def _cascade(agent: NudgeAgent, layer: str) -> list[Nudge]:
     nudges: list[Nudge] = [n for n in CORE_NUDGES if n.layer == layer]
     nudges += agent.extensions.nudge_rules(layer)
     return [n for n in nudges if _enabled(agent, n.name)]
-
-
-def _validation_nudge_content(agent: NudgeAgent, execution_context: ContextView) -> str:
-    # Short pointer only — the full TIER 1 rationale already lives in the system
-    # prompt; re-asserting it here as a user-role message would just duplicate the
-    # strictest content through the more coercive channel. Pending validation is
-    # handled uniformly regardless of whether the modified files are sources or tests.
-    return validation_nudge_message(agent, execution_context)
 
 
 def maybe_inject_env_resolution(
@@ -226,11 +206,6 @@ class CoreNudge:
 
 CORE_NUDGES: tuple[CoreNudge, ...] = (
     # ── Verification (reality checks; always run, independent of enforcement) ──
-    CoreNudge(
-        "denial", "verification",
-        lambda agent, query, mode, ec, level: should_nudge_denial(ec),
-        lambda agent, ec: denial_nudge_message(ec),
-    ),
     # The client already attaches a structured failure diagnosis automatically, so
     # the model does not need to request one itself — just steer it to re-read.
     CoreNudge(
@@ -241,14 +216,14 @@ CORE_NUDGES: tuple[CoreNudge, ...] = (
     CoreNudge(
         "stuck_repair", "verification",
         lambda agent, query, mode, ec, level: should_nudge_stuck_repair(ec),
-        lambda agent, ec: stuck_repair_nudge_message(worst_run_failure_streak(ec)),
+        lambda agent, ec: stuck_repair_nudge_message(worst_failing_run(ec)),
     ),
     # The one required advisory row (an unchecked modified file blocks the conclusion), yet
     # after `stuck_repair`: a model circling a failure is not stuck on finishing its checks.
     CoreNudge(
         "validation", "verification",
         lambda agent, query, mode, ec, level: should_nudge_validation(ec),
-        lambda agent, ec: _validation_nudge_content(agent, ec),
+        lambda agent, ec: validation_nudge_message(agent, ec),
     ),
     CoreNudge(
         "regression", "verification",
@@ -280,25 +255,5 @@ CORE_NUDGES: tuple[CoreNudge, ...] = (
         "unwatched_run", "guidance",
         lambda agent, query, mode, ec, level: should_nudge_unwatched_run(ec, level=level, active_mode=mode),
         lambda agent, ec: unwatched_run_nudge_message(ec),
-    ),
-    CoreNudge(
-        "doc", "guidance",
-        lambda agent, query, mode, ec, level: should_nudge_doc(ec, level=level, active_mode=mode),
-        lambda agent, ec: documentation_nudge_message(ec),
-    ),
-    CoreNudge(
-        "blast_radius", "guidance",
-        lambda agent, query, mode, ec, level: should_nudge_blast_radius(ec, level=level, active_mode=mode),
-        lambda agent, ec: blast_radius_nudge_message(ec),
-    ),
-    CoreNudge(
-        "creation", "guidance",
-        lambda agent, query, mode, ec, level: should_nudge_creation(ec, level=level, active_mode=mode),
-        lambda agent, ec: creation_nudge_message(ec),
-    ),
-    CoreNudge(
-        "todo", "guidance",
-        lambda agent, query, mode, ec, level: should_nudge_todo(ec, level=level, active_mode=mode),
-        lambda agent, ec: todo_nudge_message(ec),
     ),
 )

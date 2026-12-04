@@ -10,7 +10,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import asyncio
-import dataclasses
 
 import mimir.client.query_engine.dispatch.execution as dispatch_execution
 from mimir.client.protocol.event_sink import event_sink as capture_events
@@ -20,7 +19,6 @@ from mimir.client.protocol.messages import message_wire_form
 from mimir.client.llm.vllm_backend import VllmBackend
 from mimir.tests.support.backend import ScriptedBackend
 
-import mimir.client.guardrails.policy.state_machine as policy_state_machine_module
 import mimir.client.guardrails.policy.write as policy_runtime_module
 import mimir.client.config as client_config_module
 import mimir.client.query_engine.agent_loop as agent_loop_module
@@ -148,11 +146,6 @@ class ClientHelperTests(unittest.TestCase):
         # Fields whose name looks path-like but which genuinely carry no trait. Each
         # entry is a decision, not an oversight, so it is spelled out here.
         TRAITLESS = {
-            # Planning intent, not evidence: these hold paths the model *said* it would
-            # touch. They are per-query and must not survive a delete purge, since a
-            # plan naming a file that was then deleted is exactly what the
-            # "declared but never written" ledger line needs to still see.
-            "planned_edit_targets", "declared_edit_set",
             # Files passed to a test runner: a history of what ran, not path evidence.
             "tests_run",
             # Per-directory candidate names, a dict keyed by directory.
@@ -195,11 +188,6 @@ class ClientHelperTests(unittest.TestCase):
             "dirty_written_files", "validated_files", "unverifiable_files"})
         self.assertEqual(set(m.fields_with(m.KNOWN_FILE)), {
             "existing_paths", "read_files", "delegated_read_files", "checked_paths"})
-        # `delegated_read_files` is a discovery signal in its own right: a sub-agent's
-        # reading is the model's own evidence, gathered at arm's length.
-        self.assertEqual(set(m.DISCOVERY_EVIDENCE_SIGNALS), {
-            "searched", "read_files", "delegated_read_files", "checked_paths",
-            "inspected_dirs"})
 
     def test_carried_path_purge_drops_the_inert_entry_and_keeps_dirs_out(self) -> None:
         """``CarryContext.discard_path``'s field set is derived; ``inspected_dirs`` stays out,
@@ -320,12 +308,6 @@ class ClientHelperTests(unittest.TestCase):
         # un-inspect the directory it lived in.
         self.assertIn("doomed.py", agent.carry.fields["inspected_dirs"])
 
-    def test_a_fresh_context_has_every_field_at_its_default(self) -> None:
-        # The nudge seeder used to default this to 99 where the schema says 0, so the
-        # same absent field meant "maximally idle" to the idle gates and "just edited"
-        # to the message builder. Declared once, there is one answer.
-        self.assertEqual(build_execution_context().edits.steps_since_last_edit, 0)
-
     def test_a_dict_is_not_a_context(self) -> None:
         with self.assertRaises(TypeError):
             execution_context_module.ensure_execution_context({})
@@ -383,7 +365,7 @@ class ClientHelperTests(unittest.TestCase):
     def test_write_policy_allows_new_non_code_file_with_direct_target_context(self) -> None:
         agent = client_module.MimirAgent()
         agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(searched=False, inspected_dirs={"docs"}, checked_paths={"docs/notes.md"}, read_files=set(), existing_paths=set(), similar_candidates_by_dir={}, search_tool_calls=0)
+        execution_context = build_execution_context(searched=False, inspected_dirs={"docs"}, checked_paths={"docs/notes.md"}, read_files=set(), existing_paths=set(), similar_candidates_by_dir={})
 
         violation = policy_runtime_module.check_write_policy(
             agent,
@@ -397,7 +379,7 @@ class ClientHelperTests(unittest.TestCase):
     def test_replace_in_file_allows_single_line_anchor_for_non_code_files(self) -> None:
         agent = client_module.MimirAgent()
         agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(searched=True, inspected_dirs={"docs"}, checked_paths={"docs/guide.md"}, read_files={"docs/guide.md"}, existing_paths={"docs/guide.md"}, similar_candidates_by_dir={}, search_tool_calls=1)
+        execution_context = build_execution_context(searched=True, inspected_dirs={"docs"}, checked_paths={"docs/guide.md"}, read_files={"docs/guide.md"}, existing_paths={"docs/guide.md"}, similar_candidates_by_dir={})
 
         violation = policy_runtime_module.check_write_policy(
             agent,
@@ -411,7 +393,7 @@ class ClientHelperTests(unittest.TestCase):
     def test_replace_in_file_allows_two_line_anchor_for_code_with_direct_target_context(self) -> None:
         agent = client_module.MimirAgent()
         agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(searched=False, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files={"src/module.py"}, existing_paths={"src/module.py"}, similar_candidates_by_dir={}, search_tool_calls=0)
+        execution_context = build_execution_context(searched=False, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files={"src/module.py"}, existing_paths={"src/module.py"}, similar_candidates_by_dir={})
 
         violation = policy_runtime_module.check_write_policy(
             agent,
@@ -429,7 +411,7 @@ class ClientHelperTests(unittest.TestCase):
     def test_delete_file_ignores_similar_candidates_once_target_is_confirmed(self) -> None:
         agent = client_module.MimirAgent()
         agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(searched=False, inspected_dirs={"docs"}, checked_paths={"docs/obsolete.md"}, read_files=set(), existing_paths={"docs/obsolete.md"}, similar_candidates_by_dir={"docs": {"docs/reference.md"}}, search_tool_calls=0)
+        execution_context = build_execution_context(searched=False, inspected_dirs={"docs"}, checked_paths={"docs/obsolete.md"}, read_files=set(), existing_paths={"docs/obsolete.md"}, similar_candidates_by_dir={"docs": {"docs/reference.md"}})
 
         violation = policy_runtime_module.check_write_policy(
             agent,
@@ -443,7 +425,7 @@ class ClientHelperTests(unittest.TestCase):
     def test_write_policy_allows_code_creation_with_direct_target_context(self) -> None:
         agent = client_module.MimirAgent()
         agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(searched=False, inspected_dirs={"src"}, checked_paths={"src/new_feature.py"}, read_files=set(), existing_paths=set(), similar_candidates_by_dir={"src": {"src/old_feature.py"}}, search_tool_calls=0)
+        execution_context = build_execution_context(searched=False, inspected_dirs={"src"}, checked_paths={"src/new_feature.py"}, read_files=set(), existing_paths=set(), similar_candidates_by_dir={"src": {"src/old_feature.py"}})
 
         violation = policy_runtime_module.check_write_policy(
             agent,
@@ -454,23 +436,10 @@ class ClientHelperTests(unittest.TestCase):
 
         self.assertIsNone(violation)
 
-    def test_state_machine_allows_code_edit_with_direct_target_context_before_global_discovery(self) -> None:
-        agent = client_module.MimirAgent()
-        execution_context = build_execution_context(workflow_state="discover", searched=False, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files=set(), existing_paths={"src/module.py"}, similar_candidates_by_dir={}, search_tool_calls=0, dirty_written_files=set(), validated_files=set(), denied_tool_calls=[], code_mutation_started=False)
-
-        violation = policy_state_machine_module.check_state_machine_guard(
-            agent,
-            "replace_in_file",
-            {"path": "src/module.py"},
-            execution_context,
-        )
-
-        self.assertIsNone(violation)
-
     def test_replace_in_file_allows_previewed_code_target_with_explicit_anchor(self) -> None:
         agent = client_module.MimirAgent()
         agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(searched=False, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files=set(), existing_paths={"src/module.py"}, similar_candidates_by_dir={}, search_tool_calls=0)
+        execution_context = build_execution_context(searched=False, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files=set(), existing_paths={"src/module.py"}, similar_candidates_by_dir={})
 
         violation = policy_runtime_module.check_write_policy(
             agent,
@@ -562,44 +531,6 @@ class ClientHelperTests(unittest.TestCase):
         self.assertEqual(len(execution_context.denials.denial_history), 2)
         self.assertEqual(denial_stage(execution_context, scope), "drop_or_stop")
 
-    def test_a_final_answer_at_the_handback_stage_is_not_sent_back(self) -> None:
-        # The handback corrective said "stop" during the loop; an answer is that stop.
-        from mimir.client.guardrails.nudges.predicates import should_nudge_denial
-        execution_context = build_execution_context(
-            workflow_state="edit",
-            denied_tool_calls=[{"tool": "bash_run", "scope": "bash:bash_run:pip install"}],
-            denial_history=[{"tool": "bash_run", "scope": "bash:bash_run:pip install",
-                             "kind": "denied"}] * 3)
-        self.assertFalse(should_nudge_denial(execution_context))
-
-    def test_state_machine_allows_code_edit_without_prior_read_in_edit_state(self) -> None:
-        agent = client_module.MimirAgent()
-        execution_context = build_execution_context(workflow_state="edit", searched=True, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files=set(), existing_paths={"src/module.py"}, similar_candidates_by_dir={}, search_tool_calls=2, dirty_written_files=set(), validated_files=set(), validation_fail_count_by_file={}, denied_tool_calls=[], code_mutation_started=False, planned_edit_targets=set())
-
-        violation = policy_state_machine_module.check_state_machine_guard(
-            agent,
-            "replace_in_file",
-            {"path": "src/module.py"},
-            execution_context,
-        )
-
-        self.assertIsNone(violation)
-
-    def test_state_machine_blocks_code_edit_after_retry_budget_exceeded(self) -> None:
-        agent = client_module.MimirAgent()
-        agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(workflow_state="edit", searched=True, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files={"src/module.py"}, existing_paths={"src/module.py"}, similar_candidates_by_dir={}, search_tool_calls=2, dirty_written_files={"src/module.py"}, validated_files=set(), validation_fail_count_by_file={"src/module.py": 5}, denied_tool_calls=[], code_mutation_started=True, planned_edit_targets={"src/module.py"})
-
-        violation = policy_state_machine_module.check_state_machine_guard(
-            agent,
-            "replace_in_file",
-            {"path": "src/module.py"},
-            execution_context,
-        )
-
-        self.assertIsNotNone(violation)
-        self.assertIn("repeated validation failures", violation)
-
     # ── What the write path deliberately stopped blocking ─────────────────────
     #
     # Two hard guards were removed because they enforced a working *order* rather
@@ -613,23 +544,12 @@ class ClientHelperTests(unittest.TestCase):
     def test_write_policy_does_not_demand_a_plan_before_the_first_edit(self) -> None:
         agent = client_module.MimirAgent()
         agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(searched=True, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files={"src/module.py", "src/other.py", "src/third.py"}, existing_paths={"src/module.py"}, similar_candidates_by_dir={}, search_tool_calls=1, code_mutation_started=False, plan_written=False, todo_written=False, edit_failures={})
+        execution_context = build_execution_context(searched=True, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files={"src/module.py", "src/other.py", "src/third.py"}, existing_paths={"src/module.py"}, similar_candidates_by_dir={}, code_mutation_started=False, plan_written=False, todo_written=False, edit_failures={})
 
         violation = policy_runtime_module.check_write_policy(
             agent, "replace_in_file",
             {"path": "src/module.py", "old_text": "a", "new_text": "b"},
             execution_context,
-        )
-
-        self.assertIsNone(violation)
-
-    def test_state_machine_allows_unrelated_edit_while_validation_is_pending(self) -> None:
-        agent = client_module.MimirAgent()
-        agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(workflow_state="validate", searched=True, inspected_dirs={"src"}, checked_paths=set(), read_files=set(), existing_paths=set(), similar_candidates_by_dir={}, search_tool_calls=1, dirty_written_files={"src/pending.py"}, validated_files=set(), validation_fail_count_by_file={}, declared_edit_set={"src/pending.py"}, denied_tool_calls=[], code_mutation_started=True)
-
-        violation = policy_state_machine_module.check_state_machine_guard(
-            agent, "replace_in_file", {"path": "src/unrelated.py"}, execution_context,
         )
 
         self.assertIsNone(violation)
@@ -643,7 +563,7 @@ class ClientHelperTests(unittest.TestCase):
         """
         agent = client_module.MimirAgent()
         agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(searched=True, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files=set(), existing_paths={"src/module.py"}, similar_candidates_by_dir={}, search_tool_calls=1, edit_failures={})
+        execution_context = build_execution_context(searched=True, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files=set(), existing_paths={"src/module.py"}, similar_candidates_by_dir={}, edit_failures={})
 
         violation = policy_runtime_module.check_write_policy(
             agent, "write_file", {"path": "src/module.py", "content": "wiped"},
@@ -657,7 +577,7 @@ class ClientHelperTests(unittest.TestCase):
         """The delete guard blocks a delete without existence evidence."""
         agent = client_module.MimirAgent()
         agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(searched=True, checked_paths={"src/gone.py"}, inspected_dirs=set(), read_files=set(), existing_paths=set(), similar_candidates_by_dir={}, search_tool_calls=1, edit_failures={})
+        execution_context = build_execution_context(searched=True, checked_paths={"src/gone.py"}, inspected_dirs=set(), read_files=set(), existing_paths=set(), similar_candidates_by_dir={}, edit_failures={})
 
         violation = policy_runtime_module.check_write_policy(
             agent, "delete_file", {"path": "src/gone.py"}, execution_context,
@@ -675,7 +595,7 @@ class ClientHelperTests(unittest.TestCase):
         from mimir.client.config.limits import REPEATED_EDIT_FAILURE_LIMIT
         agent = client_module.MimirAgent()
         agent.tool_caps = build_declared_registry()
-        execution_context = build_execution_context(searched=True, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files={"src/module.py"}, existing_paths={"src/module.py"}, similar_candidates_by_dir={}, search_tool_calls=1, edit_failures={"src/module.py": EditFailures("sig-abc", REPEATED_EDIT_FAILURE_LIMIT, REPEATED_EDIT_FAILURE_LIMIT)})
+        execution_context = build_execution_context(searched=True, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files={"src/module.py"}, existing_paths={"src/module.py"}, similar_candidates_by_dir={}, edit_failures={"src/module.py": EditFailures("sig-abc", REPEATED_EDIT_FAILURE_LIMIT, REPEATED_EDIT_FAILURE_LIMIT)})
 
         violation = policy_runtime_module.check_write_policy(
             agent, "replace_in_file",
@@ -743,10 +663,9 @@ class ClientHelperTests(unittest.TestCase):
         """A fresh query context carries no discovery evidence, so every gate measures the
         model's own work.
         """
-        ec = execution_context_module
         execution_context = client_module.MimirAgent.new_execution_context()
-        self.assertEqual(ec.discovery_signal_count(execution_context), 0)
-        for signal in ec.DISCOVERY_EVIDENCE_SIGNALS:
+        for signal in ("searched", "read_files", "delegated_read_files", "checked_paths",
+                       "inspected_dirs"):
             with self.subTest(signal=signal):
                 self.assertFalse(execution_context.get(signal))
 
@@ -1564,37 +1483,6 @@ class ClientHelperTests(unittest.TestCase):
         self.assertIsNone(context)
         self.assertIn("other.py", result)
 
-    def test_creation_nudge_fires_when_query_signals_creation_but_nothing_written(self) -> None:
-        import importlib
-        nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-
-        class _FakeAgent(FakeAgent):
-            # These nudges live in the guidance layer, which `light` (the default)
-            # drops — the test is about the nudge, so it states the level it needs.
-            def __init__(self, *args, **kwargs) -> None:
-                super().__init__()
-                super().__init__(*args, **kwargs)
-                self.turn = TurnState()
-
-            enforcement = "strict"
-
-        execution_context = build_execution_context(workflow_state="edit", code_mutation_started=False, searched=True, inspected_dirs={"mimir/servers/utilities"}, read_files={"mimir/servers/utilities/server_math.py"}, existing_paths=set(), search_tool_calls=2, denied_tool_calls=[], dirty_written_files=set(), validated_files=set(), planned_edit_targets={"mimir/servers/server_science.py"})
-        messages: list = []
-
-        fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent(),
-            query="propose me an implementation for a new scientific computing server",
-            active_mode="agent",
-            execution_context=execution_context,
-            messages=messages,
-        )
-
-        self.assertTrue(fired)
-        self.assertEqual(len(messages), 1)
-        self.assertIn("write target was declared", messages[0]["content"])
-        self.assertIn("server_science.py", messages[0]["content"])
-        self.assertEqual(execution_context.nudges.nudge_counts["creation"], 1)
-
     def _pending_case(self, *, query, execution_context):
         """(probe, fired) for one context — the probe read first, then the real call."""
         import importlib
@@ -1624,8 +1512,8 @@ class ClientHelperTests(unittest.TestCase):
         prose can be streamed. If it disagreed with ``maybe_append_nudge``, a refused
         answer would reach the screen anyway — the symptom it exists to prevent."""
         probe, fired = self._pending_case(
-            query="propose me an implementation for a new scientific computing server",
-            execution_context=build_execution_context(workflow_state="edit", code_mutation_started=False, searched=True, read_files={"ref.py"}, search_tool_calls=2, denied_tool_calls=[], dirty_written_files=set(), validated_files=set(), planned_edit_targets={"mimir/servers/server_science.py"}),
+            query="q",
+            execution_context=build_execution_context(workflow_state="conclude", env_mutations=[{"installed": ["numpy"]}]),
         )
         self.assertTrue(fired)
         self.assertTrue(probe)
@@ -1633,7 +1521,7 @@ class ClientHelperTests(unittest.TestCase):
     def test_the_probe_stays_silent_when_nothing_would_fire(self) -> None:
         probe, fired = self._pending_case(
             query="what does this function return?",
-            execution_context=build_execution_context(workflow_state="discover", code_mutation_started=False, searched=True, read_files={"ref.py"}, search_tool_calls=2, denied_tool_calls=[], dirty_written_files=set(), validated_files=set(), planned_edit_targets=set()),
+            execution_context=build_execution_context(workflow_state="discover", code_mutation_started=False, searched=True, read_files={"ref.py"}, denied_tool_calls=[], dirty_written_files=set(), validated_files=set()),
         )
         self.assertFalse(fired)
         self.assertFalse(probe)
@@ -1642,23 +1530,19 @@ class ClientHelperTests(unittest.TestCase):
         """Every injected nudge emits ``nudge_injected`` so the run stays readable."""
         import importlib
         nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-
         class _FakeAgent(FakeAgent):
-            # These nudges live in the guidance layer, which `light` (the default)
-            # drops — the test is about the nudge, so it states the level it needs.
-            def __init__(self, *args, **kwargs) -> None:
+            def __init__(self, enforcement: str) -> None:
                 super().__init__()
-                super().__init__(*args, **kwargs)
                 self.turn = TurnState()
+                self.model = "big-model"
+                self.enforcement = enforcement
 
-            enforcement = "strict"
-
-        execution_context = build_execution_context(workflow_state="edit", code_mutation_started=False, searched=True, read_files={"ref.py"}, search_tool_calls=2, denied_tool_calls=[], dirty_written_files=set(), validated_files=set(), planned_edit_targets={"helper.py"})
+        execution_context = build_execution_context(workflow_state="conclude", env_mutations=[{"installed": ["numpy"]}], nudge_counts={})
         events: list = []
         with event_sink_module.event_sink(events.append):
             fired = nudge_logic.maybe_append_nudge(
-                agent=_FakeAgent(),
-                query="create a new helper module",
+                agent=_FakeAgent("strict"),
+                query="q",
                 active_mode="agent",
                 execution_context=execution_context,
                 messages=[],
@@ -1666,8 +1550,8 @@ class ClientHelperTests(unittest.TestCase):
 
         self.assertTrue(fired)
         self.assertEqual([e["type"] for e in events], ["nudge_injected"])
-        self.assertEqual(events[0]["category"], "creation")
-        self.assertIn("write target was declared", events[0]["text"])
+        self.assertEqual(events[0]["category"], "env_cleanup")
+        self.assertIn("numpy", events[0]["text"])
 
     def test_every_injection_point_announces_itself_not_just_the_table(self) -> None:
         """Every loop-control reminder emits ``nudge_injected``, so the webview drops the
@@ -1688,101 +1572,6 @@ class ClientHelperTests(unittest.TestCase):
         # Untagged: the plan/loop-control reminders are protocol, not advice, and the
         # "apply judgment" banner invites the model to skip a step the loop requires.
         self.assertEqual(messages, [{"role": "user", "content": "wrap it up"}])
-
-    def test_creation_nudge_silent_without_a_declared_write_target(self) -> None:
-        """Reading files while answering a question must not look like create intent.
-
-        Regression: a query mentioning "a new machine" matched the create vocabulary,
-        and `read_files` alone satisfied the old predicate — so the nudge fired on a
-        finished answer and pushed the model into writing an unrequested script.
-        """
-        import importlib
-        nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-
-        class _FakeAgent(FakeAgent):
-            # These nudges live in the guidance layer, which `light` (the default)
-            # drops — the test is about the nudge, so it states the level it needs.
-            def __init__(self, *args, **kwargs) -> None:
-                super().__init__()
-                super().__init__(*args, **kwargs)
-                self.turn = TurnState()
-
-            enforcement = "strict"
-
-        execution_context = build_execution_context(workflow_state="discover", code_mutation_started=False, searched=True, inspected_dirs={"mimir/scripts"}, read_files={"pyproject.toml", "mimir/requirements.txt"}, existing_paths=set(), search_tool_calls=2, denied_tool_calls=[], dirty_written_files=set(), validated_files=set(), planned_edit_targets=set())
-        messages: list = []
-
-        fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent(),
-            query="what are the pip packages required to install the kb on a new machine?",
-            active_mode="agent",
-            execution_context=execution_context,
-            messages=messages,
-        )
-
-        self.assertFalse(fired)
-        self.assertEqual(messages, [])
-
-        # Second call: budget exhausted, nudge must not fire again.
-        messages.clear()
-        fired_again = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent(),
-            query="propose me an implementation for a new scientific computing server",
-            active_mode="agent",
-            execution_context=execution_context,
-            messages=messages,
-        )
-        self.assertFalse(fired_again)
-        self.assertEqual(len(messages), 0)
-
-    def test_todo_nudge_op_count_trigger_single_file(self) -> None:
-        # A task that is many substantive operations but only ONE touched file still
-        # warrants a checklist — the action_op_count trigger fires it.
-        import importlib
-        nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-
-        base = build_execution_context(workflow_state="edit", code_mutation_started=True, dirty_written_files={"module.py"}, planned_edit_targets=set(), todo_written=False, nudge_counts={})
-        # Below the op threshold with one file: nothing warrants a checklist yet.
-        below = dataclasses.replace(base, action_op_count=4)
-        self.assertFalse(
-            nudge_logic.predicates.should_nudge_todo(below, level="strict", active_mode="agent")
-        )
-        # At the op threshold: the many-ops trigger fires even with a single file.
-        at = dataclasses.replace(base, action_op_count=5)
-        self.assertTrue(
-            nudge_logic.predicates.should_nudge_todo(at, level="strict", active_mode="agent")
-        )
-
-    def test_todo_nudge_suppressed_at_conclude(self) -> None:
-        # A checklist emitted after the work is done guides nothing: the many-ops
-        # trigger must not fire once the workflow has reached 'conclude'.
-        import importlib
-        nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-
-        concluding = build_execution_context(workflow_state="conclude", code_mutation_started=True, dirty_written_files={"module.py"}, planned_edit_targets=set(), action_op_count=50, todo_written=False, nudge_counts={})
-        self.assertFalse(
-            nudge_logic.predicates.should_nudge_todo(concluding, level="strict", active_mode="agent")
-        )
-
-    def test_todo_nudge_multifile_trigger_unchanged(self) -> None:
-        # The classic multi-file trigger keeps working with zero action ops recorded.
-        import importlib
-        nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-
-        ctx = build_execution_context(workflow_state="edit", code_mutation_started=True, dirty_written_files={"a.py", "b.py", "c.py"}, planned_edit_targets=set(), action_op_count=0, todo_written=False, nudge_counts={})
-        self.assertTrue(
-            nudge_logic.predicates.should_nudge_todo(ctx, level="strict", active_mode="agent")
-        )
-
-    def test_todo_nudge_disabled_at_light(self) -> None:
-        # "todo" guidance is a strict-only category; the op trigger must not leak into light.
-        import importlib
-        nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-
-        ctx = build_execution_context(workflow_state="edit", code_mutation_started=True, dirty_written_files={"module.py"}, planned_edit_targets=set(), action_op_count=20, todo_written=False, nudge_counts={})
-        self.assertFalse(
-            nudge_logic.predicates.should_nudge_todo(ctx, level="light", active_mode="agent")
-        )
 
     def test_an_unjudged_run_alone_nudges_nothing(self) -> None:
         # There is deliberately no reminder asking for a verdict: it fired on the happy
@@ -1807,7 +1596,7 @@ class ClientHelperTests(unittest.TestCase):
         import importlib
         nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
 
-        ctx = build_execution_context(workflow_state="validate", code_mutation_started=True, dirty_written_files={"solver.py"}, validated_files=set(), declared_edit_set=set(), steps_since_last_edit=5, runs={"python solver.py": {"completed": True, "verdict": ""}}, builtin_check_findings={"solver.py": "line 3: '{' is never closed"}, nudge_counts={})
+        ctx = build_execution_context(workflow_state="validate", code_mutation_started=True, dirty_written_files={"solver.py"}, validated_files=set(), runs={"python solver.py": {"completed": True, "verdict": ""}}, builtin_check_findings={"solver.py": "line 3: '{' is never closed"}, nudge_counts={})
         self.assertTrue(
             nudge_logic.predicates.should_nudge_validation(ctx)
         )
@@ -1816,45 +1605,7 @@ class ClientHelperTests(unittest.TestCase):
             nudge_logic.predicates.should_nudge_validation(ctx)
         )
 
-    def test_discovery_evidence_requires_two_distinct_signals(self) -> None:
-        """The bar the policy engine's discover-state gate holds evidence to.
-
-        Asserted against the shared predicate, which is now its only consumer: the
-        nudge engine carried a one-line alias over it for the discovery nudge, and
-        that nudge is gone.
-        """
-        import importlib
-        ec = importlib.import_module("mimir.client.context.execution_context")
-        from mimir.client.config.limits import DISCOVERY_EVIDENCE_MIN_DISTINCT as BAR
-
-        def cleared(ctx):
-            return ec.has_discovery_evidence(ctx, min_distinct=BAR)
-
-        # A single weak signal does not clear the gate.
-        self.assertFalse(cleared(build_execution_context(searched=True)))
-        # Two distinct signals count as real exploration.
-        self.assertTrue(cleared(build_execution_context(searched=True, read_files={"a.py"})))
-        # A directory the model inspected itself counts, as a second signal —
-        # structural discovery is real exploration, not a lesser kind of it.
-        self.assertTrue(cleared(build_execution_context(inspected_dirs={"mimir/servers"}, searched=True)))
-
     # ── single discovery-evidence owner (Move A) ──────────────────────────────
-
-    def test_has_discovery_evidence_shared_predicate(self) -> None:
-        import importlib
-        ec = importlib.import_module("mimir.client.context.execution_context")
-        self.assertEqual(ec.discovery_signal_count(build_execution_context(searched=True)), 1)
-        self.assertEqual(ec.discovery_signal_count(build_execution_context(searched=True, read_files={"a.py"})), 2)
-        self.assertTrue(ec.has_discovery_evidence(build_execution_context(searched=True), min_distinct=1))
-        self.assertFalse(ec.has_discovery_evidence(build_execution_context(searched=True), min_distinct=2))
-        # inspected_dirs counts, but only past the baseline seed: a snapshot must not
-        # pre-satisfy a gate, while a subtree the model actually inspected is real
-        # exploration (excluding the field outright made structural discovery worth
-        # nothing, so only a grep or a file read could ever clear a gate).
-        self.assertIn("inspected_dirs", ec.DISCOVERY_EVIDENCE_SIGNALS)
-        self.assertEqual(ec.discovery_signal_count(build_execution_context()), 0)
-        self.assertEqual(ec.discovery_signal_count(build_execution_context(inspected_dirs={"mimir/servers"})), 1)
-        self.assertEqual(ec.discovery_signal_count(build_execution_context(inspected_dirs={".", "mimir/servers"})), 1)
 
     # ── model-tiered enforcement (Move B) ─────────────────────────────────────
 
@@ -1903,37 +1654,10 @@ class ClientHelperTests(unittest.TestCase):
             self.assertEqual(messages, [])
 
     def test_verification_nudge_fires_even_when_enforcement_off(self) -> None:
-        # Verification reminders check reality (here: a blocking denial) and must run
-        # regardless of model strength — they are NOT gated by enforcement level.
+        # Verification reminders check reality (here: a file the built-in check rejected)
+        # and run whatever the model's strength — they are NOT gated by enforcement level.
         import importlib
         nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-        execution_context = build_execution_context(workflow_state="edit", denied_tool_calls=[{"tool": "write_file"}], dirty_written_files=set(), validated_files=set(), nudge_counts={})
-        messages: list = []
-
-        class _FakeAgent(FakeAgent):
-            def __init__(self, *args, **kwargs) -> None:
-                super().__init__()
-                super().__init__(*args, **kwargs)
-                self.turn = TurnState()
-
-            model = "big-model"
-            enforcement = "off"
-
-        fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent(),
-            query="please add the new feature",
-            active_mode="agent",
-            execution_context=execution_context,
-            messages=messages,
-        )
-        self.assertTrue(fired, "denial (verification) nudge must fire even at enforcement=off")
-        self.assertEqual(execution_context.nudges.nudge_counts["denial"], 1)
-
-    def test_guidance_nudge_gated_by_enforcement_off(self) -> None:
-        # A guidance nudge (creation) fires at strict but is fully suppressed at off.
-        import importlib
-        nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-
         class _FakeAgent(FakeAgent):
             def __init__(self, enforcement: str) -> None:
                 super().__init__()
@@ -1941,109 +1665,73 @@ class ClientHelperTests(unittest.TestCase):
                 self.model = "big-model"
                 self.enforcement = enforcement
 
-        def _fresh_ctx() -> dict:
-            # `helper.py` is declared but never registered as an existing path, so it
-            # reads as a file still to be created — which is what keeps `blast_radius`
-            # (whose subject is an existing definition's callers) off this turn and
-            # leaves `creation` as the branch under test.
-            return build_execution_context(workflow_state="edit", searched=True, read_files={"ref.py"}, denied_tool_calls=[], dirty_written_files=set(), validated_files=set(), planned_edit_targets={"helper.py"}, code_mutation_started=False, nudge_counts={})
+        execution_context = build_execution_context(workflow_state="validate", code_mutation_started=True, dirty_written_files={"solver.py"}, validated_files=set(), builtin_check_findings={"solver.py": "line 3: '{' is never closed"}, nudge_counts={})
+        fired = nudge_logic.maybe_append_nudge(
+            agent=_FakeAgent("off"),
+            query="q",
+            active_mode="agent",
+            execution_context=execution_context,
+            messages=[],
+        )
+        self.assertTrue(fired, "validation (verification) nudge must fire even at enforcement=off")
+        self.assertEqual(execution_context.nudges.nudge_counts["validation"], 1)
 
-        # strict → creation guidance fires
+    def test_guidance_nudge_gated_by_enforcement_off(self) -> None:
+        # A guidance nudge (env_cleanup) fires at strict but is fully suppressed at off.
+        import importlib
+        nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
+        class _FakeAgent(FakeAgent):
+            def __init__(self, enforcement: str) -> None:
+                super().__init__()
+                self.turn = TurnState()
+                self.model = "big-model"
+                self.enforcement = enforcement
+
+        def _fresh_ctx():
+            return build_execution_context(workflow_state="conclude", env_mutations=[{"installed": ["numpy"]}], nudge_counts={})
+
+        ctx = _fresh_ctx()
+        fired = nudge_logic.maybe_append_nudge(
+            agent=_FakeAgent("strict"), query="q", active_mode="agent",
+            execution_context=ctx, messages=[],
+        )
+        self.assertTrue(fired, "env_cleanup guidance should fire at enforcement=strict")
+        self.assertEqual(ctx.nudges.nudge_counts["env_cleanup"], 1)
+
         ctx = _fresh_ctx()
         messages: list = []
         fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent("strict"),
-            query="create a new helper module",
-            active_mode="agent",
-            execution_context=ctx,
-            messages=messages,
-        )
-        self.assertTrue(fired, "creation guidance nudge should fire at enforcement=strict")
-        self.assertEqual(ctx.nudges.nudge_counts["creation"], 1)
-
-        # off → guidance layer skipped entirely
-        ctx = _fresh_ctx()
-        messages = []
-        fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent("off"),
-            query="create a new helper module",
-            active_mode="agent",
-            execution_context=ctx,
-            messages=messages,
+            agent=_FakeAgent("off"), query="q", active_mode="agent",
+            execution_context=ctx, messages=messages,
         )
         self.assertFalse(fired, "guidance nudge must be suppressed at enforcement=off")
         self.assertEqual(messages, [])
 
-    def test_blast_radius_and_creation_split_on_whether_the_target_exists(self) -> None:
-        """The two rows describe one state; whether the target exists decides which speaks."""
+    def test_light_subset_keeps_the_facts_nothing_later_corrects(self) -> None:
+        # light (agent mode): env_resolution is dropped, env_cleanup survives.
         import importlib
         nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
+        class _FakeAgent(FakeAgent):
+            def __init__(self, enforcement: str) -> None:
+                super().__init__()
+                self.turn = TurnState()
+                self.model = "big-model"
+                self.enforcement = enforcement
 
-        class _Agent(FakeAgent):
-            model = "big-model"
-            enforcement = "strict"
-
-        def _ctx(*, exists: bool) -> dict:
-            # Reading a file is itself proof that it exists (``read_files`` carries the
-            # KNOWN_FILE trait), so the two cases differ in the declared target, not in
-            # a flag: `mod.py` was read and is therefore a definition with possible
-            # callers; `brand_new.py` was only ever named.
-            return build_execution_context(workflow_state="edit", read_files={"mod.py"}, search_tool_calls=0, denied_tool_calls=[], dirty_written_files=set(), validated_files=set(), planned_edit_targets={"mod.py"} if exists else {"brand_new.py"}, code_mutation_started=False, nudge_counts={})
-
-        # Same query both times: the wording is no longer what decides.
-        query = "sors moi une version propre de ce module"
-
-        existing = _ctx(exists=True)
-        self.assertTrue(nudge_logic.maybe_append_nudge(
-            agent=_Agent(), query=query, active_mode="agent",
-            execution_context=existing, messages=[],
-        ))
-        self.assertEqual(existing.nudges.nudge_counts.get("blast_radius"), 1)
-        self.assertIsNone(existing.nudges.nudge_counts.get("creation"))
-
-        brand_new = _ctx(exists=False)
-        self.assertTrue(nudge_logic.maybe_append_nudge(
-            agent=_Agent(), query=query, active_mode="agent",
-            execution_context=brand_new, messages=[],
-        ))
-        self.assertEqual(brand_new.nudges.nudge_counts.get("creation"), 1)
-        self.assertIsNone(brand_new.nudges.nudge_counts.get("blast_radius"))
-
-    def test_light_subset_drops_procedural_guidance_but_keeps_blast_radius(self) -> None:
-        # The deliberate "light" line (agent mode): procedural nudges (creation/state/
-        # todo/doc) are dropped, while blast_radius (and env_cleanup) survive.
-        import importlib
-        nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-
-        class _Agent(FakeAgent):
-            model = "big-model"
-            enforcement = "light"
-
-        # A context+query that fires the creation nudge at strict (cf. the test above).
-        creation_ctx = build_execution_context(workflow_state="edit", searched=True, read_files={"ref.py"}, denied_tool_calls=[], dirty_written_files=set(), validated_files=set(), planned_edit_targets={"helper.py"}, code_mutation_started=False, nudge_counts={})
+        resolution_ctx = build_execution_context(workflow_state="edit", unresolved_modules={"numpy"}, nudge_counts={})
         fired = nudge_logic.maybe_append_nudge(
-            agent=_Agent(),
-            query="create a new helper module",
-            active_mode="agent",
-            execution_context=creation_ctx,
-            messages=[],
+            agent=_FakeAgent("light"), query="q", active_mode="agent",
+            execution_context=resolution_ctx, messages=[],
         )
-        self.assertFalse(fired, "creation (procedural) must NOT fire at light")
-        self.assertIsNone(creation_ctx.nudges.nudge_counts.get("creation"))
+        self.assertFalse(fired, "env_resolution must NOT fire at light")
 
-        # blast_radius IS in the light subset: a declared target that already exists,
-        # files read, no search yet. `existing_paths` is what makes `mod.py` a
-        # definition with possible callers rather than a file about to be created.
-        blast_ctx = build_execution_context(workflow_state="edit", read_files={"mod.py"}, existing_paths={"mod.py"}, search_tool_calls=0, denied_tool_calls=[], dirty_written_files=set(), validated_files=set(), planned_edit_targets={"mod.py"}, code_mutation_started=False, nudge_counts={})
+        cleanup_ctx = build_execution_context(workflow_state="conclude", env_mutations=[{"installed": ["numpy"]}], nudge_counts={})
         fired = nudge_logic.maybe_append_nudge(
-            agent=_Agent(),
-            query="refactor the existing parser",
-            active_mode="agent",
-            execution_context=blast_ctx,
-            messages=[],
+            agent=_FakeAgent("light"), query="q", active_mode="agent",
+            execution_context=cleanup_ctx, messages=[],
         )
-        self.assertTrue(fired, "blast_radius must fire at light")
-        self.assertEqual(blast_ctx.nudges.nudge_counts.get("blast_radius"), 1)
+        self.assertTrue(fired, "env_cleanup must fire at light")
+        self.assertEqual(cleanup_ctx.nudges.nudge_counts.get("env_cleanup"), 1)
 
     def test_light_plan_fires_no_guidance(self) -> None:
         # light-plan = no guidance nudges (plan relies on its explore phase).
@@ -2054,7 +1742,7 @@ class ClientHelperTests(unittest.TestCase):
             model = "big-model"
             enforcement = "light"
 
-        blast_ctx = build_execution_context(workflow_state="edit", read_files={"mod.py"}, search_tool_calls=0, denied_tool_calls=[], dirty_written_files=set(), validated_files=set(), code_mutation_started=False, nudge_counts={})
+        blast_ctx = build_execution_context(workflow_state="conclude", env_mutations=[{"installed": ["numpy"]}], nudge_counts={})
         fired = nudge_logic.maybe_append_nudge(
             agent=_Agent(),
             query="refactor the existing parser",

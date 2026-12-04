@@ -102,7 +102,6 @@ OVERFLOW_SHRINK: float = 0.85
 # Per-category max fires per query (the guarding branch checks
 # ``nudge_counts[cat] < NUDGE_MAX_<CAT>``). A cap of 1 means "one reminder only".
 NUDGE_MAX_VALIDATION: int = 2
-NUDGE_MAX_DENIAL: int = 2
 NUDGE_MAX_ERROR_RECOVERY: int = 2
 NUDGE_MAX_UNFINISHED_PLAN: int = 1
 # One shared budget for the whole advisory axis — "run the existing test"
@@ -119,18 +118,15 @@ NUDGE_MAX_ENV_CLEANUP: int = 1
 # checkable and the remedy is one call, so a model that does not act on the first is
 # not going to act on the third.
 NUDGE_MAX_UNWATCHED_RUN: int = 1
-NUDGE_MAX_DOC: int = 1
-NUDGE_MAX_BLAST_RADIUS: int = 1
 
 # Application-pack (extension) nudges: max fires per query per registered rule.
 CUSTOM_NUDGE_MAX_PER_QUERY: int = 3
 
-# ── Stuck-repair escalation ladder ─────────────────────────────────────────────
-# Counted per run command (``runs[cmd]["failures"]``, carried by ``record_run``):
-# advice, then a constraint, then at VALIDATION_RETRY_BUDGET the workflow concludes.
-# ADVISE < CONSTRAIN < VALIDATION_RETRY_BUDGET.
-STUCK_REPAIR_ADVISE_AFTER: int = 2     # nth failure of one command that earns "look wider"
-STUCK_REPAIR_CONSTRAIN_AFTER: int = 4  # nth failure that forbids re-editing the same target
+# ── A repeated failure ─────────────────────────────────────────────────────────
+# Counted per run command (``runs[cmd]["failures"]``, carried by ``record_run``): at this
+# count the failure is stated once, as a fact; at VALIDATION_RETRY_BUDGET the workflow
+# concludes.
+STUCK_REPAIR_AFTER: int = 3
 
 # ── Denial escalation ladder ───────────────────────────────────────────────────
 # A refusal means, in order: find another route, drop the step, stop and hand back.
@@ -144,33 +140,6 @@ DENIAL_QUERY_HANDBACK_TOTAL: int = 4  # total refusals in a query that force the
 # row is ignoring the reminder; any tool call resets the count.
 NUDGE_MAX_CONSECUTIVE_NOOP: int = 1
 
-# Multi-file thresholds: at least this many touched/planned files before the
-# todo-tracking nudge fires.
-NUDGE_MAX_CREATION: int = 1
-NUDGE_MAX_TODO: int = 1
-# The mid-loop "you just wrote X — tick the step off" reminder, which fires from
-# post_dispatch_inject rather than from the nudge table. Capped, or consecutive edits of
-# one file mid-debug would repeat it at every call.
-NUDGE_MAX_TODO_TICK: int = 2
-TODO_NUDGE_MULTIFILE_THRESHOLD: int = 3
-# Alternative trigger for the same nudge: at least this many successful substantive
-# actions (writes/exec/mutations — PLAN_BLOCKED tools) before it fires, so a task
-# that is many operations but few files (e.g. an optimisation loop editing one file
-# while running many benchmarks) is still recognised as multi-step.
-TODO_NUDGE_OP_THRESHOLD: int = 5
-
-# Distinct discovery-evidence signals required before the agent-mode discovery
-# gate is satisfied (local exploration). A single stray search/read is not enough.
-DISCOVERY_EVIDENCE_MIN_DISTINCT: int = 2
-# Same bar for plan mode, where it now gates the *draft phase* rather than flagging a
-# plan already written: a plan rests on at least a search and some reads.
-DISCOVERY_EVIDENCE_MIN_DISTINCT_PLAN: int = 2
-# Files whose content the model must have read before the plan-document tool is
-# offered. Distinct signal kinds alone are too weak a bar — `ls` plus `find` scores
-# two without a line of code having been read — so the bar is about reading, not
-# about volume: one real read plus the breadth term above, which keeps a one-file
-# task cheap while still rejecting a plan written over file names.
-PLAN_EVIDENCE_MIN_FILES_READ: int = 1
 # Explore-phase turns after which the plan tool is unlocked whatever the evidence.
 # Plan mode must always reach a plan: past this budget the model is told to record
 # what it has and say plainly what it could not establish.

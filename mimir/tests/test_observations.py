@@ -24,15 +24,12 @@ from mimir.client.guardrails.verification.runner_output import (
 )
 from mimir.client.config.limits import VALIDATION_RETRY_BUDGET
 from mimir.client.context.execution_context import (
-    declared_edit_set_complete,
     record_run,
     run_ledger_key,
     unsettled_runs,
-    unwritten_declared_files,
 )
 from mimir.tests.support.context import build_execution_context
 from mimir.client.guardrails.verification.ladder import register_run_failure
-from mimir.client.guardrails.observations import Call  # noqa: E402
 from mimir.client.core.turn_state import TurnState
 from mimir.tests.support.agents import fake_agent
 
@@ -57,10 +54,8 @@ EXPECTED_ORDER = [
     "discovery.existence_check",
     "files.read",
     "files.delegated_exploration",
-    "plan.declared_edit_set",
     "shell.bash_validation",
     "shell.command",
-    "runs.action_op",
     "runs.tool_run",
     "runs.run_outcome",
     "evidence.verdict_tool",
@@ -95,37 +90,7 @@ class ObserverDispatchOrderTests(unittest.TestCase):
         self.assertEqual(_record_order(), EXPECTED_ORDER)
 
 
-class ActionOpCountTests(unittest.TestCase):
-    """action_op_count increments once per successful PLAN_BLOCKED (write/exec) call.
 
-    The counter keys off the PLAN_BLOCKED capability, never a tool name, so it is
-    server-agnostic. The stub registry below uses synthetic names to make that
-    generality explicit: one tool that carries the flag, one that does not.
-    """
-
-    def _agent(self):
-        from mimir.client.tools.capabilities import PLAN_BLOCKED, ToolCaps
-        return types.SimpleNamespace(
-            normalize_workspace_path=lambda p: p or "",
-            is_code_filepath=lambda p: False,
-            tool_caps={
-                "action_tool": ToolCaps(name="action_tool", capabilities=frozenset({PLAN_BLOCKED})),
-                "readonly_tool": ToolCaps(name="readonly_tool"),
-            },turn=TurnState())
-
-    def test_plan_blocked_success_increments(self) -> None:
-        agent = self._agent()
-        ec = build_execution_context()
-        runtime.record_tool_observation(agent, "action_tool", {}, '{"status": "ok"}', ec)
-        runtime.record_tool_observation(agent, "action_tool", {}, '{"status": "ok"}', ec)
-        self.assertEqual(ec.action_op_count, 2)
-
-    def test_failed_call_and_reads_do_not_increment(self) -> None:
-        agent = self._agent()
-        ec = build_execution_context()
-        runtime.record_tool_observation(agent, "action_tool", {}, '{"status": "error"}', ec)
-        runtime.record_tool_observation(agent, "readonly_tool", {}, '{"status": "ok"}', ec)
-        self.assertEqual(ec.action_op_count, 0)
 
 
 class DelegatedExplorationTests(unittest.TestCase):
@@ -174,10 +139,8 @@ class DelegatedExplorationTests(unittest.TestCase):
         would never end and the turn budget would drain."""
         from mimir.client.context.execution_context import plan_evidence_ready
         ec = build_execution_context()
-        agent = self._agent()
-        runtime.record_tool_observation(agent, "delegating_tool", {}, self._OK, ec)
-        self.assertFalse(plan_evidence_ready(ec))  # one signal kind is not breadth
-        ec.discovery.searched = True
+        self.assertFalse(plan_evidence_ready(ec))
+        runtime.record_tool_observation(self._agent(), "delegating_tool", {}, self._OK, ec)
         self.assertTrue(plan_evidence_ready(ec))
 
 
@@ -327,7 +290,6 @@ class BashCommandObservationTests(unittest.TestCase):
     def test_search_command_sets_searched(self):
         ec = self._run("grep foo bar.py")
         self.assertTrue(ec.discovery.searched)
-        self.assertEqual(ec.discovery.search_tool_calls, 1)
 
     def test_inspect_command_populates_inspected_dirs(self):
         ec = self._run("ls src")
@@ -336,12 +298,6 @@ class BashCommandObservationTests(unittest.TestCase):
     def test_inplace_write_marks_file_dirty(self):
         ec = self._run("sed -i s/a/b/ mod.py")
         self.assertIn("mod.py", ec.edits.dirty_written_files)
-        self.assertIn("mod.py", ec.edits.planned_edit_targets)
-        self.assertEqual(ec.action_op_count, 1)
-
-    def test_exec_command_increments_action_op(self):
-        ec = self._run("python x.py")
-        self.assertEqual(ec.action_op_count, 1)
 
     def test_pipe_reads_and_searches(self):
         ec = self._run("cat a.py | grep foo")
@@ -722,44 +678,21 @@ class RedTestRunObservationTests(unittest.TestCase):
                   stdout="2 failed to converge before the boundary\n")
         self.assertTrue(ec.execution.runs[run_ledger_key(self.PIPED)]["completed"])
 
-    # ── the moving-oracle alert ────────────────────────────────────────────
+    # ── which test files a run covered ─────────────────────────────────────
 
-    def _fail(self, agent, ec, *nodes):
-        body = "".join(f"FAILED {n} - AssertionError: x\n" for n in nodes)
-        self._run(agent, self.PIPED, ec, status="ok",
-                  stdout=body + f"{len(nodes)} failed, 1 passed in 1.0s\n")
-
-    def test_a_changing_failure_set_arms_the_alert(self):
+    def test_a_suite_run_covers_the_known_test_files(self):
         agent, ec = self._agent(), self._ctx()
-        self._fail(agent, ec, "tests/test_x.py::test_a", "tests/test_x.py::test_b")
-        self.assertIsNone(ec.nudges.moving_test_alert)
-        self._fail(agent, ec, "tests/test_x.py::test_b")
-        self.assertEqual(ec.nudges.moving_test_alert, "tests/test_x.py")
+        ec.discovery.existing_paths |= {"tests/test_x.py", "tests/unit/test_y.py", "other/test_z.py"}
+        self._run(agent, "pytest -q", ec, stdout=self.GREEN)
+        self.assertTrue({"tests/test_x.py", "tests/unit/test_y.py", "other/test_z.py"}
+                        <= ec.execution.tests_run)
 
-    def test_an_unchanging_failure_never_arms_it(self):
-        # That is the repeated-call guard's business, and it wants the opposite advice.
+    def test_a_directory_run_covers_what_lies_under_it(self):
         agent, ec = self._agent(), self._ctx()
-        for _ in range(4):
-            self._fail(agent, ec, "tests/test_x.py::test_b")
-        self.assertIsNone(ec.nudges.moving_test_alert)
-        self.assertEqual(ec.execution.test_failure_signatures["tests/test_x.py"],
-                         ["tests/test_x.py::test_b"])
-
-    def test_it_arms_once_per_file(self):
-        agent, ec = self._agent(), self._ctx()
-        self._fail(agent, ec, "tests/test_x.py::test_a")
-        self._fail(agent, ec, "tests/test_x.py::test_b")
-        self.assertEqual(ec.take("moving_test_alert"), "tests/test_x.py")
-        self._fail(agent, ec, "tests/test_x.py::test_c")
-        self.assertIsNone(ec.nudges.moving_test_alert)
-
-    def test_a_report_with_no_node_ids_records_nothing(self):
-        # `| tail -3` can clip every FAILED row away. Unable to tell a moving failure
-        # from a stuck one, we do not guess.
-        agent, ec = self._agent(), self._ctx()
-        self._run(agent, self.PIPED, ec, status="ok", stdout="1 failed, 5 passed in 1s\n")
-        self.assertFalse(ec.execution.runs[run_ledger_key(self.PIPED)]["completed"])
-        self.assertEqual(ec.execution.test_failure_signatures, {})
+        ec.discovery.existing_paths |= {"tests/test_x.py", "other/test_z.py"}
+        self._run(agent, "python -m pytest tests/", ec, stdout=self.GREEN)
+        self.assertIn("tests/test_x.py", ec.execution.tests_run)
+        self.assertNotIn("other/test_z.py", ec.execution.tests_run)
 
 
 class VerdictGrammarTests(unittest.TestCase):
@@ -1299,78 +1232,6 @@ class MissingCommandImputationTests(unittest.TestCase):
         ec = self._red("make", stderr="bash: make: command not found", returncode=127)
         self.assertTrue(ec.execution.exercise_advice_closed)
         self.assertEqual(ec.execution.exercise_blocked_reason, "make is not installed here")
-
-
-class DeclaredEditSetTests(unittest.TestCase):
-    """The checklist declares the edit targets, and a later checklist replaces them.
-
-    The set is only ever read while the work is going — the edit→validate transition,
-    the empty-turn corrective — so what matters is that it tracks the *current* plan.
-    Accumulating only would mean a declaration can never be taken back.
-    """
-
-    def _agent(self):
-        from mimir.client.tools.capabilities import TASK_PLANNING, ToolCaps
-        return types.SimpleNamespace(
-            normalize_workspace_path=lambda p: p or "",
-            tool_caps={
-                "todo_write": ToolCaps(
-                    name="todo_write",
-                    capabilities=frozenset({TASK_PLANNING}),
-                    arg_roles={"plan_steps": ("steps",)},
-                ),
-            },turn=TurnState())
-
-    def _declare(self, ec, steps):
-        runtime.plan.declared_edit_set(Call(
-            agent=self._agent(), tool_name="todo_write", arguments={"steps": steps}, status="ok",
-            execution_context=ec,
-        ))
-
-    def test_a_checklist_declares_the_paths_it_names(self):
-        ec = build_execution_context()
-        self._declare(ec, ["edit solver.py", "then update helper.py"])
-        self.assertEqual(ec.edits.declared_edit_set, {"solver.py", "helper.py"})
-
-    def test_a_revised_checklist_retracts_what_it_no_longer_names(self):
-        # The case this exists for: the model plans three files, finds out mid-course
-        # that one of them has no reason to change, and writes a corrected checklist.
-        # The dropped file must stop counting as promised — `todo_write` replaces the
-        # whole list, so the declaration derived from it has to replace too.
-        ec = build_execution_context()
-        self._declare(ec, ["edit solver.py", "edit helper.py", "edit legacy.py"])
-        self._declare(ec, ["edit solver.py", "edit helper.py"])
-        self.assertEqual(ec.edits.declared_edit_set, {"solver.py", "helper.py"})
-        ec.edits.dirty_written_files = {"solver.py", "helper.py"}
-        self.assertEqual(unwritten_declared_files(ec), [])
-        self.assertTrue(declared_edit_set_complete(ec))
-
-    def test_a_checklist_naming_no_file_declares_nothing(self):
-        ec = build_execution_context()
-        self._declare(ec, ["edit solver.py"])
-        self._declare(ec, ["think about it some more"])
-        self.assertEqual(ec.edits.declared_edit_set, set())
-
-    def test_a_declared_target_written_under_another_spelling_counts_as_kept(self):
-        # A write outside the workspace records an absolute path while the checklist
-        # names the file bare or relative to the root. All three are the same promise.
-        import mimir.client.config.paths as paths
-        root = paths.WORKSPACE_ROOT
-        outside = os.path.abspath(os.path.join(root, "../other/wave_solver_2d.py"))
-        for declared in ("wave_solver_2d.py", "../other/wave_solver_2d.py", outside):
-            ec = build_execution_context()
-            ec.edits.declared_edit_set = {declared}
-            ec.edits.dirty_written_files = {outside}
-            self.assertEqual(unwritten_declared_files(ec), [], declared)
-
-    def test_a_declared_path_elsewhere_is_a_different_file(self):
-        # Basename matching is only for a *bare* mention, which carried no location.
-        import mimir.client.config.paths as paths
-        root = paths.WORKSPACE_ROOT
-        ec = build_execution_context()
-        ec.edits.declared_edit_set = {"tests/solver.py"}
-        ec.edits.dirty_written_files = {os.path.abspath(os.path.join(root, "src/solver.py"))}
-        self.assertEqual(unwritten_declared_files(ec), ["tests/solver.py"])
 
 
 class UnwatchedRunObservationTests(unittest.TestCase):

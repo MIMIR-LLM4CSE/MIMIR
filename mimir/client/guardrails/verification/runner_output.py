@@ -74,13 +74,6 @@ _COUNTS_LINE_RE = re.compile(
 )
 _NONZERO_BAD_COUNT_RE = re.compile(r"\b[1-9]\d*\s+(?:failed|failures?|error|errors)\b")
 
-# ``FAILED tests/test_x.py::test_name`` → ``tests/test_x.py::test_name``. The node id is
-# pytest's own identifier for the test and so the stable half of the row; the
-# ``- AssertionError: …`` tail is clipped by output limits and would make two reports of
-# one failure look different.
-_NODE_ID_RE = re.compile(r"^(?:FAILED|ERROR)\s+(?P<node>[^\s:]+(?:::\S+)?)")
-
-
 def observed_test_failure(text: str) -> bool:
     """True when a test runner's own summary reports that something failed.
 
@@ -97,16 +90,6 @@ def observed_test_failure(text: str) -> bool:
         if _COUNTS_LINE_RE.fullmatch(core) and _NONZERO_BAD_COUNT_RE.search(core):
             return True
     return False
-
-
-def test_failure_signature(text: str) -> str:
-    """The failing tests a run reported, sorted and de-duplicated; "" when none can be read."""
-    nodes = {
-        m.group("node")
-        for m in (_NODE_ID_RE.match(line.strip()) for line in text.splitlines())
-        if m
-    }
-    return " ".join(sorted(nodes))
 
 
 # ── The adjudicator ────────────────────────────────────────────────────────────

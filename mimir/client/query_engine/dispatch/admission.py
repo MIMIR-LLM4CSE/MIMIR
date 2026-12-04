@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import logging
 import os
+import shlex
 from dataclasses import dataclass, field
 from typing import Any
 
 from ...config.limits import HARD_REPEAT_LIMIT
 from ....shared.jobs import job_key_of
-from ...tools.bash_classify import segment_program, shell_segments
+from ...tools.bash_classify import bash_command_is_readonly, segment_program, shell_segments
 from ...tools.capabilities import EDIT, has_cap, shell_command_args
 from ...context.execution_context import ExecutionContext
 from ...core.ports import DispatchAgent
@@ -209,7 +210,11 @@ def watched_progress_note(job_key: str) -> str:
 
 
 def _waits_by_blocking_the_turn(agent: DispatchAgent, name: str, args: dict) -> bool:
-    """True when this call's command opens with ``sleep`` (leading segment only; fail-open)."""
+    """True when this call's command opens with ``sleep`` and then only looks (fail-open).
+
+    A wait followed by reads (``sleep 60; tail build.log``) is the turn spent watching a
+    run the watcher already holds; ``sleep 2 && curl localhost`` waits for work of its own.
+    """
     command_args = shell_command_args(name, agent.tool_caps)
     if command_args is None:
         return False
@@ -221,7 +226,9 @@ def _waits_by_blocking_the_turn(agent: DispatchAgent, name: str, args: dict) -> 
         if not segments:
             continue
         program = segment_program(list(segments[0].argv))
-        if program and os.path.basename(program) == "sleep":
+        if program and os.path.basename(program) == "sleep" and all(
+            bash_command_is_readonly(shlex.join(seg.argv)) for seg in segments[1:]
+        ):
             return True
     return False
 

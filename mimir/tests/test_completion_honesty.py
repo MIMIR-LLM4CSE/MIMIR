@@ -130,17 +130,6 @@ class VerificationLedgerTests(_ChecklistFixture):
         self.assertNotIn("says nothing about whether the answer is right", out)
         self.assertIn("`pytest -q` — ran; verdict: pass — l2_rel=3e-4", out)
 
-    def test_a_declared_but_unwritten_file_is_not_a_ledger_row(self):
-        # The ledger reports what a check, a run or the disk established. A file the
-        # checklist named and no write honoured is neither: the declared set is scraped
-        # from plan prose, so at completion time a plan the model revised on purpose is
-        # indistinguishable from a step it skipped, and charging it read as a defect.
-        ec = _written({"a.py"}, tier="static")
-        ec.edits.declared_edit_set = {"a.py", "b.py"}
-        out = _annotate_answer_with_changes("Done.", ec)
-        self.assertNotIn("Declared but never written", out)
-        self.assertNotIn("declared, never written", out)
-
     def test_unchecked_steps_are_reported_with_a_preview(self):
         ec = _written({"a.py"}, tier="static")
         self.checklist(ec, ["- [x] write solver", "- [ ] add convergence test",
@@ -490,14 +479,6 @@ class CompletionIssueTests(_ChecklistFixture):
         self.checklist(ec, ["- [ ] [optional] tune the sponge"])
         issues, _ = collect_completion_issues(ec)
         self.assertFalse(any("Checklist incomplete" in i for i in issues))
-
-    def test_declared_but_unwritten_is_not_a_completion_issue(self):
-        # Same reason as the ledger row it mirrors: an issue is something the run left
-        # broken, and a plan revised mid-course is not that.
-        ec = _written({"a.py"}, tier="static")
-        ec.edits.declared_edit_set = {"a.py", "b.py"}
-        issues, _ = collect_completion_issues(ec)
-        self.assertFalse(any("Declared but never written" in i for i in issues))
 
 
 class IncompleteFinalizationTests(_ChecklistFixture):

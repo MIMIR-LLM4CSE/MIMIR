@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from ...context.context_view import ContextView
 from ...context.execution_context import ExecutionContext
-import os
 
 from ...context import (
     ensure_execution_context,
@@ -21,15 +20,11 @@ from ...core.ports import PolicyAgent
 
 
 def has_delete_context(path: str, execution_context: ContextView) -> bool:
-    """Require stronger evidence before allowing deletion.
+    """Whether this session established that *path* exists: the evidence a deletion needs.
 
     `checked_paths` proves only that a check was attempted, not that the file really exists.
-    For destructive actions, require explicit existence/read evidence plus parent-dir context.
     """
-    parent = os.path.dirname(path) or "."
-
-    parent_known = parent in execution_context.discovery.inspected_dirs
-    return is_known_to_exist(execution_context, path) and parent_known
+    return is_known_to_exist(execution_context, path)
 
 
 # The one violation that may come from a mistyped target rather than from the policy:
@@ -73,8 +68,8 @@ def check_write_policy(
         has_direct_context = has_delete_context(path, execution_context)
         if not has_direct_context:
             detail = (
-                "Confirm the exact target exists and inspect it (existence check, ranged "
-                "read, or directory listing) before deleting it."
+                "Confirm the exact target exists (existence check, read, or a listing that "
+                "shows it) before deleting it."
             )
             return write_policy_violation(tool_name, path, detail=detail,
                                           kind=UNCONFIRMED_PATH)

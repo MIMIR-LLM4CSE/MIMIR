@@ -249,24 +249,13 @@ class NudgeCoverageTests(unittest.TestCase):
     """
 
     # nudge category -> a phrase in the prompt carrying the same obligation.
-    # `validation` is absent because it is no longer guidance: it is a verification
-    # row that fires at every enforcement level, so the prompt is not its only carrier.
-    # `discovery` is absent because the row was removed: its only intent condition was a
-    # keyword match on the query, which is a guess, and the prompt keeps the rule ("Grep
-    # first, read second") along with the policy engine's own discover-state evidence
-    # gate. That is the removal working as intended, not an obligation going missing.
+    # `validation` is absent because it is a verification row, on at every level.
     # `env_resolution` speaks mid-loop, not from the table; its prompt line is asserted above.
     _EXPECTED = {
-        "doc": "Update documentation when a change affects",
-        "todo": "record the concrete steps as a todo list",
-        "blast_radius": "search all references and summarise the impact",
         "env_cleanup": "reversible obligation",
         "unwatched_run": "Long work started outside a tool call is watched by nothing",
     }
-    # `creation` is deliberately exempt: it is an anti-dithering prod ("you have
-    # enough context, start writing"), not an obligation. Its absence at light/off
-    # is harmless — a model trusted at those levels does not dither.
-    _EXEMPT = {"creation"}
+    _EXEMPT: set[str] = set()
 
     def test_every_guidance_nudge_has_a_prompt_counterpart(self) -> None:
         from mimir.client.guardrails.nudges.cascade import CORE_NUDGES
@@ -293,7 +282,6 @@ class CoreNudgeCoverageTests(unittest.TestCase):
     """
 
     _EXPECTED = {
-        "denial": "A refused approval is an instruction, not an error",
         "error_recovery": "Copy anchor text verbatim from your most recent read",
         "stuck_repair": "not necessarily where you are correcting it",
         "validation": "Every file you modify is checked before this run may conclude",

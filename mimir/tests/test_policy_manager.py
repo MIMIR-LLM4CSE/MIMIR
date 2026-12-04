@@ -197,13 +197,14 @@ class PolicyManagerTests(unittest.TestCase):
         )
         self.assertIsNone(result.violation)
 
-    def test_cluster_submit_stays_held_until_something_is_validated(self) -> None:
-        """The hold is a precondition, not a counter: retrying alone does not clear it."""
+    def test_cluster_submit_is_held_while_a_written_file_fails_the_check(self) -> None:
+        """The hold is the finding: retrying alone does not clear it, a repair does."""
         agent = _FakeAgent()
         agent.tool_owner["salloc_submit"] = "hpc"
         args = {"partition": "compute", "confirm": True}
-        # Something was edited and never checked: the state the hold is about.
-        ctx: dict = build_execution_context(dirty_written_files={"job.py"})
+        ctx: dict = build_execution_context(
+            dirty_written_files={"job.py"},
+            builtin_check_findings={"job.py": "line 3: '(' is never closed"})
 
         def _submit():
             return policy_manager_module.evaluate_tool_preconditions(
@@ -213,14 +214,22 @@ class PolicyManagerTests(unittest.TestCase):
         first = _submit()
         self.assertIsNotNone(first)
         self.assertIn("held", first.lower())
+        self.assertIn("job.py", first)
+        self.assertIsNotNone(_submit(), "a bare retry must not clear the hold")
 
-        second = _submit()
-        self.assertIsNotNone(second, "a bare retry must not clear the hold")
-        self.assertIn("held", second.lower())
-
-        # The stated exit — one local check that passes — is the only thing that lifts it.
         ctx.checks.validated_files = {"job.py"}
         self.assertIsNone(_submit())
+
+    def test_cluster_submit_over_unchecked_but_unfaulted_code_goes_ahead(self) -> None:
+        """Nothing checked is not evidence of anything: only a finding holds the job."""
+        agent = _FakeAgent()
+        agent.tool_owner["salloc_submit"] = "hpc"
+        result = policy_manager_module.evaluate_tool_preconditions(
+            agent=agent, tool_name="salloc_submit",
+            arguments={"partition": "compute", "confirm": True},
+            execution_context=build_execution_context(dirty_written_files={"job.py"}),
+        )
+        self.assertIsNone(result.violation)
 
     def test_cluster_submit_not_held_when_the_session_wrote_nothing(self) -> None:
         """A session that edited nothing is not held: nothing ought to have been checked, and the
@@ -254,7 +263,9 @@ class PolicyManagerTests(unittest.TestCase):
         allocation: inside one it is a step on resources already granted."""
         agent = _FakeAgent()
         agent.tool_owner["bash_run"] = "bash"
-        ctx: dict = build_execution_context(dirty_written_files={"solver.c"})
+        ctx: dict = build_execution_context(
+            dirty_written_files={"solver.c"},
+            builtin_check_findings={"solver.c": "line 9: '{' is never closed"})
 
         def _run(command: str):
             return policy_manager_module.evaluate_tool_preconditions(
@@ -322,8 +333,7 @@ class PolicyManagerTests(unittest.TestCase):
         agent = _FakeAgent()
         self._wire_real_rewrite(agent)
 
-        with patch.object(policy_manager_module, "check_state_machine_guard", return_value=None), \
-             patch.object(policy_manager_module, "check_write_policy", return_value=None):
+        with patch.object(policy_manager_module, "check_write_policy", return_value=None):
             result = policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file",
@@ -350,28 +360,11 @@ class PolicyManagerTests(unittest.TestCase):
         self.assertEqual(result.tool_name, "frobnicate")
         self.assertIn("Unknown tool 'frobnicate'", result.violation or "")
 
-    def test_state_violation_short_circuits_other_checks(self) -> None:
-        agent = _FakeAgent()
-        with patch.object(policy_manager_module, "ensure_execution_context", return_value=build_execution_context()), \
-             patch.object(policy_manager_module, "check_state_machine_guard", return_value="state_violation") as state_guard, \
-             patch.object(policy_manager_module, "check_write_policy", return_value=None) as write_guard:
-            result = policy_manager_module.evaluate_tool_preconditions(
-                agent=agent,
-                tool_name="read_file_lines",
-                arguments={"path": "x.py"},
-                execution_context=build_execution_context(),
-            )
-
-        self.assertEqual(result.violation, "state_violation")
-        state_guard.assert_called_once()
-        write_guard.assert_not_called()
-
     def test_approval_denial_records_call_and_returns_denied_result(self) -> None:
         agent = _FakeAgent()
         agent.approvals = _fake_approvals(lambda tool, args: True)
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=build_execution_context()), \
-             patch.object(policy_manager_module, "check_state_machine_guard", return_value=None), \
              patch.object(policy_manager_module, "check_write_policy", return_value=None):
             result = policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
@@ -392,7 +385,6 @@ class PolicyManagerTests(unittest.TestCase):
         agent.approvals = _fake_approvals(lambda tool, args: approval_probe.__setitem__("called", True))
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=build_execution_context()), \
-             patch.object(policy_manager_module, "check_state_machine_guard", return_value=None), \
              patch.object(policy_manager_module, "check_write_policy", return_value="write_violation"):
             result = policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
@@ -410,7 +402,6 @@ class PolicyManagerTests(unittest.TestCase):
         agent.request_tool_approval = lambda tool_name, arguments: (True, "approved")
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=build_execution_context()), \
-             patch.object(policy_manager_module, "check_state_machine_guard", return_value=None), \
              patch.object(policy_manager_module, "check_write_policy", return_value=None):
             result = policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
@@ -441,7 +432,6 @@ class PolicyManagerTests(unittest.TestCase):
         ])
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=context), \
-             patch.object(policy_manager_module, "check_state_machine_guard", return_value=None), \
              patch.object(policy_manager_module, "check_write_policy", return_value=None):
             result = policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
@@ -465,7 +455,6 @@ class PolicyManagerTests(unittest.TestCase):
         ])
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=context), \
-             patch.object(policy_manager_module, "check_state_machine_guard", return_value=None), \
              patch.object(policy_manager_module, "check_write_policy", return_value=None):
             result = policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
@@ -480,7 +469,6 @@ class PolicyManagerTests(unittest.TestCase):
         agent = _FakeAgent()
         ensured = build_execution_context()
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=ensured), \
-             patch.object(policy_manager_module, "check_state_machine_guard", return_value=None), \
              patch.object(policy_manager_module, "check_write_policy", return_value=None):
             result = policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
@@ -496,37 +484,32 @@ class PolicyManagerTests(unittest.TestCase):
         # The context the call is evaluated against is the one handed in, not a copy.
         self.assertIs(result.execution_context, ensured)
 
-    def test_json_state_violation_is_enriched_with_policy_metadata(self) -> None:
+    def test_json_violation_is_enriched_with_policy_metadata(self) -> None:
         agent = _FakeAgent()
-        json_violation = json.dumps({
-            "status": "error",
-            "error": "blocked",
-            "hint": "do discovery first",
-        })
-        execution_context = build_execution_context(workflow_state="discover", searched=False, inspected_dirs=set(), read_files=set(), search_tool_calls=0)
+        json_violation = json.dumps({"status": "error", "error": "blocked"})
+        execution_context = build_execution_context(workflow_state="discover")
 
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=execution_context), \
-             patch.object(policy_manager_module, "check_state_machine_guard", return_value=json_violation), \
-             patch.object(policy_manager_module, "check_write_policy", return_value=None):
+             patch.object(policy_manager_module, "check_write_policy", return_value=json_violation):
             result = policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file_lines",
                 arguments={"path": "x.py"},
-                execution_context=build_execution_context(),
+                execution_context=execution_context,
             )
 
-        self.assertIsNotNone(result.violation)
         payload = json.loads(result.violation)
-        self.assertEqual(payload["policy_stage"], "state_guard")
+        self.assertEqual(payload["policy_stage"], "write_policy")
         self.assertEqual(payload["state"], "discover")
         self.assertEqual(payload["tool"], "read_file_lines")
-        self.assertEqual(payload["suggested_next_tool_class"], "discovery")
+        # The refusal reports what blocked it; what to do next is the model's reading.
+        self.assertNotIn("suggested_next_tool_class", payload)
+        self.assertNotIn("missing_evidence", payload)
 
     def test_non_json_violation_stays_compatible(self) -> None:
         agent = _FakeAgent()
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=build_execution_context()), \
-             patch.object(policy_manager_module, "check_state_machine_guard", return_value="state_violation"), \
-             patch.object(policy_manager_module, "check_write_policy", return_value=None):
+             patch.object(policy_manager_module, "check_write_policy", return_value="write_violation"):
             result = policy_manager_module.evaluate_tool_preconditions(
                 agent=agent,
                 tool_name="read_file_lines",
@@ -534,7 +517,7 @@ class PolicyManagerTests(unittest.TestCase):
                 execution_context=build_execution_context(),
             )
 
-        self.assertEqual(result.violation, "state_violation")
+        self.assertEqual(result.violation, "write_violation")
 
     def test_a_violation_without_a_context_is_still_enriched(self) -> None:
         # Tools run outside a query (the CLI's direct calls) have no context: a
@@ -552,7 +535,6 @@ class PolicyManagerTests(unittest.TestCase):
         agent = _FakeAgent()
         violation = write_policy_violation("replace_in_file", "x.py", kind=kind)
         with patch.object(policy_manager_module, "ensure_execution_context", return_value=build_execution_context()), \
-             patch.object(policy_manager_module, "check_state_machine_guard", return_value=None), \
              patch.object(policy_manager_module, "check_write_policy", return_value=violation), \
              patch.object(policy_manager_module, "is_known_to_exist", return_value=False), \
              patch.object(policy_manager_module, "clarify_path",
@@ -571,59 +553,25 @@ class PolicyManagerTests(unittest.TestCase):
         self.assertTrue(self._write_violation_asks_for_a_path(UNCONFIRMED_PATH))
 
 
-class MissingEvidenceTests(unittest.TestCase):
-    def test_missing_evidence_suggests_read_when_write_blocked(self) -> None:
-        from mimir.client.guardrails import policy as policy_module
-
-        # Context simulating a write blocked due to missing read
-        context = build_execution_context(read_files=set(), checked_paths=set(), existing_paths=set(), last_replace_file="src/foo.py", last_replace_old_text="old_val")
-        missing = policy_module.violations.missing_evidence(context)
-        self.assertIn("Read at least one concrete file before proposing code changes.", missing)
-
-    def test_missing_evidence_suggests_search_when_discover_and_empty(self) -> None:
-        from mimir.client.guardrails import policy as policy_module
-
-        context = build_execution_context(workflow_state="discover", searched=False, read_files=set())
-        missing = policy_module.violations.missing_evidence(context)
-        self.assertIn("Run a targeted local search first.", missing)
-
-    def test_missing_evidence_silent_once_model_has_evidence(self) -> None:
-        # Coherent with the discovery gates: once the model has 2+ real signals,
-        # the discover-branch stops nagging — asked once, not per field.
-        from mimir.client.guardrails import policy as policy_module
-
-        context = build_execution_context(workflow_state="discover", searched=True, read_files={"src/foo.py"})
-        missing = policy_module.violations.missing_evidence(context)
-        self.assertNotIn("Run a targeted local search first.", missing)
-        self.assertNotIn("Read at least one concrete file before proposing code changes.", missing)
-
-    def test_missing_evidence_empty_when_context_sufficient(self) -> None:
-        from mimir.client.guardrails import policy as policy_module
-
-        context = build_execution_context(workflow_state="edit", read_files={"src/foo.py"})
-        missing = policy_module.violations.missing_evidence(context)
-        self.assertEqual(missing, [])
-
-
 class ValidationNudgeTests(unittest.TestCase):
     def test_validation_nudge_message_includes_line_hint(self) -> None:
-        from mimir.client.guardrails.nudges import messages as state_machine
+        from mimir.client.guardrails.nudges import messages as nudge_messages
 
         agent = _FakeAgent()
 
-        context = build_execution_context(workflow_state="validate", steps_since_last_edit=2, validation_fail_count_by_file={"src/foo.py": 3}, builtin_check_findings={"src/foo.py": "line 7: invalid syntax"}, last_replace_file="src/foo.py", last_replace_old_text="def foo():")
-        with patch.object(state_machine, "_validation_nudge_message", return_value=""):
-            nudge = state_machine.validation_nudge_message(agent, context)
+        context = build_execution_context(workflow_state="validate", validation_fail_count_by_file={"src/foo.py": 3}, builtin_check_findings={"src/foo.py": "line 7: invalid syntax"}, last_replace_file="src/foo.py", last_replace_old_text="def foo():")
+        with patch.object(nudge_messages, "_validation_nudge_message", return_value=""):
+            nudge = nudge_messages.validation_nudge_message(agent, context)
         self.assertIn("Read the local failing region around the last replacement anchor first", nudge)
 
     def test_validation_nudge_message_without_line_hint_falls_back(self) -> None:
-        from mimir.client.guardrails.nudges import messages as state_machine
+        from mimir.client.guardrails.nudges import messages as nudge_messages
 
         agent = _FakeAgent()
 
-        context = build_execution_context(workflow_state="validate", steps_since_last_edit=2, validation_fail_count_by_file={"src/bar.py": 4}, builtin_check_findings={"src/bar.py": "line 7: invalid syntax"}, last_replace_file="", last_replace_old_text="")
-        with patch.object(state_machine, "_validation_nudge_message", return_value=""):
-            nudge = state_machine.validation_nudge_message(agent, context)
+        context = build_execution_context(workflow_state="validate", validation_fail_count_by_file={"src/bar.py": 4}, builtin_check_findings={"src/bar.py": "line 7: invalid syntax"}, last_replace_file="", last_replace_old_text="")
+        with patch.object(nudge_messages, "_validation_nudge_message", return_value=""):
+            nudge = nudge_messages.validation_nudge_message(agent, context)
         self.assertIn("Prefer a smaller, localized repair", nudge)
 
 

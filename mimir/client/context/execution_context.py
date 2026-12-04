@@ -1,18 +1,12 @@
 from __future__ import annotations
 
-import os
 from dataclasses import MISSING, dataclass, field, fields
 from collections.abc import Iterable, Mapping, Set as AbstractSet
 from typing import Any, Callable
 
 from .context_view import ContextView
 
-from ..config.limits import (
-    DISCOVERY_EVIDENCE_MIN_DISTINCT_PLAN,
-    PLAN_EVIDENCE_MIN_FILES_READ,
-)
 from ..tools.bash_classify import Kind, classify_bash_command
-from ..config import paths
 
 
 # Per-query loop-control bookkeeping used only by the tool-dispatch dedup and the
@@ -95,11 +89,10 @@ def recent_first(value: Any) -> list[Any]:
 CARRY = "carry"              # merged into the next query's context (session memory)
 FILE_PATH = "file_path"      # holds workspace FILE paths -> a deleted file must be purged
 KNOWN_FILE = "known_file"    # holds a file path the model has encountered this session
-DISCOVERY = "discovery"      # counts as the model's own discovery evidence
 
-FIELD_TRAITS: frozenset[str] = frozenset({CARRY, FILE_PATH, KNOWN_FILE, DISCOVERY})
+FIELD_TRAITS: frozenset[str] = frozenset({CARRY, FILE_PATH, KNOWN_FILE})
 
-# ``inspected_dirs`` is deliberately CARRY + DISCOVERY but NOT FILE_PATH: it holds
+# ``inspected_dirs`` is deliberately CARRY but NOT FILE_PATH: it holds
 # directories, and deleting a file does not un-inspect the directory that contained it.
 
 def _spec(factory: Callable[[], Any], types: tuple[type, ...], *traits: str) -> Any:
@@ -115,23 +108,20 @@ _NoneType = type(None)
 class Discovery:
     """What the model searched, inspected and read: its discovery evidence."""
     # True once any SEARCH-capability tool has run
-    searched: bool = _spec(lambda: False, (bool,), CARRY, DISCOVERY)
+    searched: bool = _spec(lambda: False, (bool,), CARRY)
     # directories listed or inspected (delete context); directories, so never purged
-    inspected_dirs: set[str] = _spec(set, (set,), CARRY, DISCOVERY)
+    inspected_dirs: set[str] = _spec(set, (set,), CARRY)
     # paths whose existence was probed
-    checked_paths: set[str] = _spec(set, (set,), CARRY, FILE_PATH, KNOWN_FILE, DISCOVERY)
+    checked_paths: set[str] = _spec(set, (set,), CARRY, FILE_PATH, KNOWN_FILE)
     # files whose content was read: the edit/overwrite precondition, dropped to force a
     # re-read. A RecencySet: shown as a bounded slice, most recent first.
-    read_files: set[str] = _spec(RecencySet, (set,), CARRY, FILE_PATH, KNOWN_FILE, DISCOVERY)
-    # paths proven to exist (reads, hits, written files). Not DISCOVERY: the loop's own
-    # bookkeeping establishes some of them.
+    read_files: set[str] = _spec(RecencySet, (set,), CARRY, FILE_PATH, KNOWN_FILE)
+    # paths proven to exist (reads, hits, written files)
     existing_paths: set[str] = _spec(RecencySet, (set,), CARRY, FILE_PATH, KNOWN_FILE)
     # files a delegated sub-agent read: discovery evidence, never a substitute for read_files
-    delegated_read_files: set[str] = _spec(RecencySet, (set,), CARRY, FILE_PATH, KNOWN_FILE, DISCOVERY)
+    delegated_read_files: set[str] = _spec(RecencySet, (set,), CARRY, FILE_PATH, KNOWN_FILE)
     # per-directory near-name candidates (path clarification)
     similar_candidates_by_dir: dict[str, set[str]] = _spec(dict, (dict,))
-    # successful search calls this query (blast-radius gate)
-    search_tool_calls: int = _spec(lambda: 0, (int,))
 
 
 @dataclass
@@ -145,10 +135,6 @@ class EditFailures:
 @dataclass
 class Edits:
     """Planned and in-flight mutations, and how edits have failed."""
-    # files the model intends to edit or has begun editing
-    planned_edit_targets: set[str] = _spec(RecencySet, (set,))
-    # source files a checklist declared (multi-file plan completeness)
-    declared_edit_set: set[str] = _spec(set, (set,))
     # code files written this query and not yet re-validated
     dirty_written_files: set[str] = _spec(RecencySet, (set,), FILE_PATH)
     # True once the first code file was edited this query
@@ -162,10 +148,6 @@ class Edits:
     last_replace_file: str = _spec(lambda: "", (str,))
     # path -> its failed edits since the last success or re-read
     edit_failures: dict[str, EditFailures] = _spec(dict, (dict,))
-    # loop steps since the last successful edit (idle gating)
-    steps_since_last_edit: int = _spec(lambda: 0, (int,))
-    # last successfully edited code file, cleared once a tick reminder is injected
-    last_edit_success_path: str = _spec(lambda: "", (str,))
 
 
 @dataclass
@@ -193,8 +175,6 @@ class Execution:
     runs: dict[str, dict[str, Any]] = _spec(dict, (dict,))
     # files passed to a tests-kind validator (regression guard)
     tests_run: set[str] = _spec(set, (set,))
-    # test file -> distinct failing-node-id sets seen
-    test_failure_signatures: dict[str, list[str]] = _spec(dict, (dict,))
     # the run/verdict advice was answered: the exercise budget never re-arms
     exercise_advice_closed: bool = _spec(lambda: False, (bool,))
     # why running the change was out of reach, reported in the ledger
@@ -233,8 +213,6 @@ class PlanState:
     # tool_call_id of the pinned reply carrying the checklist as it stands (CHECKLIST_STATE);
     # carried with the pin it names, so the next one can release it
     checklist_call_id: str = _spec(lambda: "", (str,), CARRY)
-    # the file the last "tick the step" was about
-    last_todo_tick_path: str = _spec(lambda: "", (str,))
 
 
 @dataclass
@@ -246,10 +224,8 @@ class NudgeState:
     transient_reminders: list[Any] = _spec(list, (list,))
     last_call_reminders: list[Any] = _spec(list, (list,))
     # one-shot correctives, consumed by the next injection: (tool, failures) of a
-    # repeated failing call; a test file whose failing set keeps moving
+    # repeated failing call
     repeat_alert: tuple[Any, ...] | None = _spec(lambda: None, (tuple, _NoneType))
-    moving_test_alert: str | None = _spec(lambda: None, (str, _NoneType))
-    moving_test_told: list[Any] = _spec(list, (list,))
     # consecutive bare final answers (nudge cutoff)
     consecutive_noop_turns: int = _spec(lambda: 0, (int,))
     # the completion ledger was handed back for a rewrite (once per query)
@@ -306,8 +282,6 @@ class ExecutionContext:
     bookkeeping: Bookkeeping = field(default_factory=Bookkeeping)
     # The loop's coarse phase, read across every record: discover|edit|validate|conclude
     workflow_state: str = _spec(lambda: "discover", (str,))
-    # successful substantive actions (PLAN_BLOCKED calls): the todo nudge's op count
-    action_op_count: int = _spec(lambda: 0, (int,))
 
     def home(self, name: str) -> Any:
         """The record holding field *name* (the context itself for a top-level field)."""
@@ -336,7 +310,7 @@ class ExecutionContext:
 # generic writers of this module's own package, and are not listed.
 WRITERS: dict[str, frozenset[str]] = {
     "discovery":      frozenset({"guardrails/observations"}),
-    "edits":          frozenset({"guardrails/observations", "query_engine"}),
+    "edits":          frozenset({"guardrails/observations"}),
     "checks":         frozenset({"guardrails/observations", "guardrails/verification"}),
     "execution":      frozenset({"guardrails/observations", "guardrails/verification"}),
     "env":            frozenset({"guardrails/observations"}),
@@ -347,7 +321,6 @@ WRITERS: dict[str, frozenset[str]] = {
     # tool_execution holds a result's images (held_images) until the dispatch takes them.
     "bookkeeping":    frozenset({"query_engine", "tool_execution"}),
     "workflow_state": frozenset({"guardrails/workflow"}),
-    "action_op_count": frozenset({"guardrails/observations"}),
 }
 
 
@@ -476,21 +449,6 @@ def known_existing_files(execution_context: ContextView) -> set[str]:
 # Each record's writers are listed in docs/CLIENT_DETAILED.md, "Who writes what".
 
 
-# ── Discovery evidence: what counts as the model's own exploration this query ──
-# Every consumer reads these helpers. Only the model's own tool calls set the signals,
-# so presence is the whole test.
-
-# Derived from the ``DISCOVERY`` trait rather than hand-listed, so a new discovery
-# field cannot be added to the schema and forgotten here. Membership:
-# searched, read_files, checked_paths, inspected_dirs, delegated_read_files.
-DISCOVERY_EVIDENCE_SIGNALS: tuple[str, ...] = fields_with(DISCOVERY)
-
-
-def discovery_signal_count(execution_context: ContextView) -> int:
-    """Number of distinct model-initiated discovery signals present in *execution_context*."""
-    return sum(1 for s in DISCOVERY_EVIDENCE_SIGNALS if execution_context.get(s))
-
-
 def nudge_count(execution_context: ContextView, category: str) -> int:
     """How many times the *category* nudge has fired this query (0 if never).
 
@@ -500,75 +458,14 @@ def nudge_count(execution_context: ContextView, category: str) -> int:
     return execution_context.nudges.nudge_counts.get(category, 0)
 
 
-def idle_steps(execution_context: ExecutionContext) -> int:
-    """Steps since the last successful edit (large sentinel when none yet).
+def plan_evidence_ready(execution_context: ExecutionContext) -> bool:
+    """True once the model has read code, not merely located it: the bar for the plan tool.
 
-    Named accessor for ``int(execution_context.steps_since_last_edit)``;
-    the 99 sentinel means "the model has not edited anything, so it is maximally
-    idle" — used by the validation/state idle gates.
+    A file a sub-agent read and reported on counts: its finding is in the model's context.
+    It does not count toward the pre-edit gate, which asks whether *this* agent holds the lines.
     """
-    return int(execution_context.edits.steps_since_last_edit)
-
-
-def has_discovery_evidence(execution_context: ContextView, *, min_distinct: int = 1) -> bool:
-    """True once the model has done at least *min_distinct* distinct discovery actions."""
-    return discovery_signal_count(execution_context) >= min_distinct
-
-
-def plan_evidence_ready(
-    execution_context: ExecutionContext,
-    *,
-    min_files: int = PLAN_EVIDENCE_MIN_FILES_READ,
-    min_distinct: int = DISCOVERY_EVIDENCE_MIN_DISTINCT_PLAN,
-) -> bool:
-    """True once the model has read code, not merely located it: the bar for the plan tool."""
-    read = set(execution_context.discovery.read_files or ())
-    # A file a sub-agent read and reported on counts here: the plan's "WHERE" rests on
-    # code that was read and whose finding is in the model's context. It does NOT count
-    # toward the pre-edit gate, which asks whether *this* agent holds the lines.
-    read |= set(execution_context.discovery.delegated_read_files or ())
-    return (
-        len(read) >= min_files
-        and has_discovery_evidence(execution_context, min_distinct=min_distinct)
-    )
-
-
-def _declared_target_written(declared: str, written: set[str], root: str) -> bool:
-    """True when the declared edit target *declared* is one of the *written* paths.
-
-    Both sides are resolved against the workspace root; a declared entry with no
-    directory matches on basename.
-    """
-    if declared in written:
-        return True
-    base = os.path.basename(declared)
-    same_name = [w for w in written if os.path.basename(w) == base]
-    if not same_name:
-        return False
-    if not os.path.dirname(declared):
-        return True
-    target = os.path.abspath(os.path.join(root, declared))
-    return any(os.path.abspath(os.path.join(root, w)) == target for w in same_name)
-
-
-def unwritten_declared_files(execution_context: ContextView) -> list[str]:
-    """Declared edit targets no write of this query honoured, sorted.
-
-    Guidance mid-run only: the set is scraped from checklist prose.
-    """
-    declared = execution_context.edits.declared_edit_set or set()
-    if not declared:
-        return []
-    dirty = set(execution_context.edits.dirty_written_files or set())
-    # Off the context, not off the import: a sub-agent in a copy of the repository
-    # declares paths under its own root, and this function never sees the agent.
-    root = os.path.abspath(execution_context.bookkeeping.workspace_root or paths.WORKSPACE_ROOT)
-    return sorted(d for d in declared if not _declared_target_written(d, dirty, root))
-
-
-def declared_edit_set_complete(execution_context: ExecutionContext) -> bool:
-    """True when every file the model declared it would edit has been written (vacuous if none)."""
-    return not unwritten_declared_files(execution_context)
+    return bool(execution_context.discovery.read_files
+                or execution_context.discovery.delegated_read_files)
 
 
 # ── Validation strength: what a green check proved ─────────────────────────────
@@ -612,19 +509,6 @@ def weakest_validation_tier(
         if t is not None
     ]
     return VALIDATION_TIERS[min(ranks)] if ranks else None
-
-
-def files_below_tier(execution_context: ExecutionContext, tier: str) -> list[str]:
-    """Validated files whose evidence is weaker than *tier* (sorted).
-
-    Unvalidated files are excluded — they are already reported as pending, and
-    listing them here would double-count them in the ledger.
-    """
-    threshold = _TIER_RANK.get(tier)
-    if threshold is None:
-        return []
-    tiers = execution_context.checks.validation_tier_by_file
-    return sorted(p for p, t in tiers.items() if _TIER_RANK.get(t, 0) < threshold)
 
 
 # ── Output verdicts: what the model said a run's output showed ─────────────────
@@ -751,10 +635,6 @@ def validate_execution_context(execution_context: ExecutionContext) -> None:
             raise TypeError("execution_context.similar_candidates_by_dir keys must be str")
         if not isinstance(candidates, set):
             raise TypeError("execution_context.similar_candidates_by_dir values must be set[str]")
-
-    for target in execution_context.edits.planned_edit_targets:
-        if not isinstance(target, str):
-            raise TypeError("execution_context.planned_edit_targets values must be str")
 
     for key, count in execution_context.checks.validation_fail_count_by_file.items():
         if not isinstance(key, str):

@@ -79,14 +79,12 @@ def handback_required(execution_context: ContextView) -> bool:
 
 
 def approval_is_settled(execution_context: ContextView, scope: str) -> bool:
-    """True when a card for *scope* would re-ask a question already answered.
-
-    From the second refusal of one scope, and for every scope past the hand-back.
-    """
-    return (
-        denial_scope_count(execution_context, scope) >= DENIAL_SCOPE_DROP_AFTER
-        or denial_stage(execution_context, scope) == STAGE_HANDBACK
-    )
+    """True when a card for *scope* would re-ask a question already answered: the user
+    refused this scope twice, or stopped a prompt. A scope never put to the user is not
+    settled for them by refusals of others."""
+    if any(item.get("kind") == "cancelled" for item in execution_context.denials.denial_history):
+        return True
+    return denial_scope_count(execution_context, scope) >= DENIAL_SCOPE_DROP_AFTER
 
 
 def handback_scopes(execution_context: ContextView) -> list[dict]:

@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from typing import Any
 from .write import UNCONFIRMED_PATH, check_write_policy
 from ...context import ensure_execution_context, is_known_to_exist
-from .state_machine import check_state_machine_guard
 from .gates import (
     mode_denied_payload,
     check_cluster_submit,
@@ -126,12 +125,6 @@ def _skill_gate(call: _PolicyCall) -> PolicyEvaluation | None:
     return call.refuse(violation, "skill_pull") if violation is not None else None
 
 
-def _state_gate(call: _PolicyCall) -> PolicyEvaluation | None:
-    violation = check_state_machine_guard(call.agent, call.tool_name, call.arguments,
-                                          call.execution_context)
-    return call.refuse(violation, "state_guard") if violation is not None else None
-
-
 def _write_gate(call: _PolicyCall) -> PolicyEvaluation | None:
     violation = check_write_policy(call.agent, call.tool_name, call.arguments,
                                    call.execution_context)
@@ -151,10 +144,6 @@ def _write_gate(call: _PolicyCall) -> PolicyEvaluation | None:
         )
         if clarified_path:
             call.arguments = {**call.arguments, "path": clarified_path}
-            # The clarified path may change what the state guard decides.
-            blocked = _state_gate(call)
-            if blocked is not None:
-                return blocked
             violation = check_write_policy(call.agent, call.tool_name, call.arguments,
                                            call.execution_context)
     return call.refuse(violation, "write_policy") if violation is not None else None
@@ -229,7 +218,6 @@ _PIPELINE: tuple = (
     _cluster_gate,
     _sealed_gate,
     _skill_gate,
-    _state_gate,
     _write_gate,
     "pre_approval",
     _workspace_gate,

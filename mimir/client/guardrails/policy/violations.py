@@ -8,12 +8,7 @@ import os
 import sys
 from ...protocol import human_pause
 from ...context import known_existing_files
-from ...config.limits import DISCOVERY_EVIDENCE_MIN_DISTINCT
 from ...tools.capabilities import EDIT, REMOVE, has_cap
-from ...context.execution_context import (
-    has_discovery_evidence,
-    unwritten_declared_files,
-)
 from ...core.ports import PolicyAgent
 from ...protocol.tool_result import payload_json
 
@@ -109,95 +104,6 @@ def clarify_path(
     return reply
 
 
-def missing_evidence(execution_context: ContextView | None) -> list[str]:
-    """Return concrete missing evidence items to guide the agent toward policy compliance."""
-    if execution_context is None:
-        return []
-
-
-    evidence: list[str] = []
-    state = execution_context.workflow_state
-
-    searched = execution_context.discovery.searched
-    read_files = execution_context.discovery.read_files or set()
-    dirty_files = execution_context.edits.dirty_written_files or set()
-    validated_files = execution_context.checks.validated_files or set()
-
-    if state == "discover":
-        # Coherent with the discovery gates: only guide toward discovery while the
-        # model has no real (model-initiated) evidence yet. The signal set lives once
-        # in context.execution_context (has_discovery_evidence), at the same bar as
-        # the discovery nudge — two consumers of one definition must not disagree on
-        # how much evidence clears it.
-        if not has_discovery_evidence(
-            execution_context, min_distinct=DISCOVERY_EVIDENCE_MIN_DISTINCT
-        ):
-            if not searched:
-                evidence.append("Run a targeted local search first.")
-            if not read_files:
-                evidence.append("Read at least one concrete file before proposing code changes.")
-
-    elif state == "edit":
-        if not read_files:
-            evidence.append("Read the target file explicitly before editing it.")
-        remaining_declared = unwritten_declared_files(execution_context)
-        if remaining_declared:
-            evidence.append(
-                "Finish the remaining declared edit targets before switching to validation: "
-                + ", ".join(remaining_declared[:5])
-            )
-
-    elif state == "validate":
-        pending = sorted(dirty_files - validated_files)
-        if pending:
-            evidence.append(
-                "These modified files are still waiting on the check that runs before "
-                "this run may conclude: " + ", ".join(pending[:5])
-            )
-
-    if dirty_files and not validated_files:
-        evidence.append("At least one modified file still lacks successful validation.")
-
-    # Deduplicate while preserving order.
-    deduped: list[str] = []
-    seen = set()
-    for item in evidence:
-        if item not in seen:
-            seen.add(item)
-            deduped.append(item)
-
-    return deduped
-
-
-def _next_tool_class(policy_stage: str, execution_context: ContextView | None) -> str:
-    if policy_stage == "state_guard" and execution_context is not None:
-        state = execution_context.workflow_state
-        if state == "discover":
-            return "discovery"
-        if state == "edit":
-            return "targeted_read_or_fix"
-        if state == "validate":
-            return "validation"
-        return "conclusion"
-
-    if policy_stage == "read_policy":
-        return "targeted_read"
-    if policy_stage == "write_policy":
-        return "write_preconditions"
-    if policy_stage == "external_fetch":
-        return "local_discovery"
-    if policy_stage == "cluster_submit":
-        return "local_validation"
-    if policy_stage == "sealed_exec":
-        return "the_sealing_servers_route"
-    if policy_stage == "approval":
-        # Not "…_or_approval": asking again is the one move a refusal rules out.
-        return "safe_alternative_or_skip_or_hand_back"
-    if policy_stage == "registry":
-        return "available_tool_selection"
-    return "diagnostic"
-
-
 def violation_kind(violation: str) -> str | None:
     """The ``violation_kind`` a JSON violation declares, or None."""
     try:
@@ -226,27 +132,7 @@ def enrich_violation_payload(
 
     payload.setdefault("policy_stage", policy_stage)
     payload.setdefault("tool", tool_name)
-    payload.setdefault("suggested_next_tool_class", _next_tool_class(policy_stage, execution_context))
-    state = execution_context.workflow_state if execution_context is not None else "discover"
-    # Attach missing_evidence only when it is actionable — never during discovery,
-    # where everything is still missing and saying so is nagging.
-    if policy_stage in {"write_policy", "approval"} and state != "discover":
-        missing = missing_evidence(execution_context)
-        if missing:
-            payload["missing_evidence"] = missing
-
     if execution_context is not None:
-        payload.setdefault("state", state)
-
-    if policy_stage == "state_guard":
-        payload.setdefault("status", "blocked")
-    else:
-        payload.setdefault("status", "error")
-
-    
-    if execution_context is not None:
-        nudges = execution_context.nudges.nudge_counts.get("denial", 0)
-        if nudges >= 2:
-            payload.pop("missing_evidence", None)
-
+        payload.setdefault("state", execution_context.workflow_state)
+    payload.setdefault("status", "error")
     return payload_json(payload)

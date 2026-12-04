@@ -21,7 +21,6 @@ def search_flags(call: Call) -> None:
     if not (has_cap(call.tool_name, SEARCH, call.agent.tool_caps) and call.status == "ok"):
         return
     execution_context.discovery.searched = True
-    execution_context.discovery.search_tool_calls += 1
 
 
 def discover_transition(call: Call) -> None:

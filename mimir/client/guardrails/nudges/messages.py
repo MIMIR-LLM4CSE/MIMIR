@@ -5,6 +5,9 @@ When each one is sent is decided elsewhere; only the wording lives here.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from ...config import prompt_variants
 from ...context.context_view import ContextView
 
@@ -13,33 +16,10 @@ from ..workflow import (
     collect_completion_issues,
     pending_validation_paths,
     unhonoured_commitments,
-    worst_denial_stage,
-    STAGE_DROP_OR_STOP,
 )
-from ...config.limits import STUCK_REPAIR_CONSTRAIN_AFTER, VALIDATION_RETRY_BUDGET
+from ...config.limits import VALIDATION_RETRY_BUDGET
 from ...core.ports import NudgeAgent
 
-
-# A refusal is an instruction, not an error to report and retry. The three readings
-# below are stated in priority order and mirror the tool-result hint the model got
-# mid-loop (agent_core.denied_tool_result) and the Non-negotiables line in the system
-# prompt — this nudge is the copy that reaches it once it has stopped calling tools.
-_DENIAL_RECONSIDER: str = (
-    "A tool call was refused by the user. Do not claim full success, and do not re-issue it. "
-    "Decide what the refusal meant, in this order: (1) not this way — the goal stands but the "
-    "means was wrong, so reach it another way; (2) unnecessary — the step is not needed, so drop "
-    "it, carry on with the rest of the task, and say plainly that it was skipped at the user's "
-    "request; (3) stop — end your turn and hand back, reporting what is done, what is blocked, "
-    "and what you need from the user."
-)
-
-_DENIAL_DROP_OR_STOP: str = (
-    "That action has now been refused more than once, so the objection is to the action itself, "
-    "not to how you went about it. Stop looking for another route to the same end. Either drop "
-    "the step and finish the rest of the task without it — stating that it was skipped at the "
-    "user's request — or, if the task cannot proceed without it, stop and hand back with what "
-    "is blocked."
-)
 
 def _validation_nudge_message(findings: dict[str, str]) -> str:
     """Report what the built-in check found, file by file.
@@ -59,29 +39,6 @@ def _validation_nudge_message(findings: dict[str, str]) -> str:
     )
 
 
-def denial_nudge_message(context: ContextView) -> str:
-    stage = worst_denial_stage(context)
-
-    if stage == STAGE_DROP_OR_STOP:
-        return _DENIAL_DROP_OR_STOP
-
-    denied_calls = context.denials.denied_tool_calls
-    if not denied_calls:
-        return _DENIAL_RECONSIDER
-
-    # Alternatives are worth naming only while reading (1) is still on the table.
-    fragments: list[str] = []
-    for item in denied_calls[:3]:
-        tool_name = item.get("tool", "unknown")
-        fallback_tools = item.get("fallback_tools", [])
-        if fallback_tools:
-            fragments.append(f"{tool_name}: try {', '.join(fallback_tools[:3])}")
-        else:
-            fragments.append(f"{tool_name}: no configured alternative — weigh (2) and (3)")
-
-    return _DENIAL_RECONSIDER + " Alternatives for (1): " + "; ".join(fragments)
-
-
 # --- Guidance-nudge copy ---------------------------------------------------
 # The wording of the guidance nudges; when they fire is ``predicates``' business.
 
@@ -94,30 +51,12 @@ def error_recovery_nudge_message(failing_path: str) -> str:
     )
 
 
-def stuck_repair_nudge_message(streak: int) -> str:
-    """The two rungs of the stuck-repair ladder, chosen by the streak.
-
-    They constrain the class of the next action, never its content: only the model knows
-    the code.
-    """
-    if streak >= STUCK_REPAIR_CONSTRAIN_AFTER:
-        return (
-            f"The same thing has now failed {streak} times, and each fix has been a "
-            "variation on the last one. Do not edit that target again this turn.\n\n"
-            "Produce one new observation first: take the primitive your fix depends on "
-            "— the operator, the helper, the boundary case it calls — and check it alone "
-            "against a value you know in advance. A layer you never questioned is where a "
-            "streak like this usually lives.\n\n"
-            "If you are confident the layer below is sound and you still cannot place the "
-            "fault, stop and say what you ruled out and what you would try next. That is an "
-            "ending too."
-        )
-    return (
-        f"That has failed {streak} times now. Before changing the same code again: the "
-        "fault is not necessarily where you are correcting it. Widen the frame — check "
-        "whether what you are editing is actually the thing that is wrong, or whether it "
-        "is downstream of something you have been assuming is correct."
-    )
+def stuck_repair_nudge_message(run: Mapping[str, Any]) -> str:
+    """The fact of a repeated failure, with what the failures said: the reading is the model's."""
+    attempts = [str(a) for a in run.get("attempts") or []][-3:]
+    said = (" What the failures reported: " + "; ".join(attempts) + ".") if attempts else ""
+    return (f"`{run.get('command') or 'This command'}` has failed "
+            f"{int(run.get('failures', 0))} times in this task.{said}")
 
 
 def regression_nudge_message(untested: list[tuple[str, str]]) -> str:
@@ -234,64 +173,6 @@ def unwatched_run_nudge_message(execution_context: ContextView) -> str:
         "bash_watch(pid) for a process on this host — then end your turn: you are resumed "
         "when they finish. If one of them is deliberately not yours to follow (another "
         "user's work, a job you only looked at), say so in your answer and leave it."
-    )
-
-
-def documentation_nudge_message(execution_context: ContextView) -> str:
-    written = sorted(execution_context.edits.dirty_written_files)
-    file_hint = f" You modified: {', '.join(written[:3])}." if written else ""
-    return (
-        "Before concluding, quickly check whether any documentation or reference file "
-        "(README, *.md, catalogs, server indexes) should be updated to reflect the code change."
-        + file_hint
-        + " If nothing relevant exists, you can ignore this."
-    )
-
-
-def blast_radius_nudge_message(execution_context: ContextView) -> str:
-    read_files = sorted(execution_context.discovery.read_files)
-    file_hint = f" You have read: {', '.join(read_files[:3])}." if read_files else ""
-    return (
-        "Before changing a function/class definition or renaming a symbol, "
-        "it may help to quickly search for callers or import sites first."
-        + file_hint
-        + " If the change is purely local and clearly contained, you can proceed."
-    )
-
-
-def creation_nudge_message(execution_context: ContextView) -> str:
-    targets = sorted(execution_context.edits.planned_edit_targets)
-    target_hint = f" Declared target(s): {', '.join(targets[:3])}." if targets else ""
-    return (
-        "A write target was declared earlier in this task but nothing has been "
-        "written yet, and you have gathered context since."
-        + target_hint
-        + " If that work is still intended, write it now and validate it before "
-        "concluding. If the request only called for an answer — or you have already "
-        "given one — conclude without writing anything."
-    )
-
-
-def todo_nudge_message(execution_context: ContextView) -> str:
-    files = sorted(
-        execution_context.edits.dirty_written_files
-        | execution_context.edits.planned_edit_targets
-    )
-    file_hint = f" Files touched so far: {', '.join(files[:4])}." if files else ""
-    if execution_context.plan.plan_written:
-        guidance = (
-            " Record the ordered remaining steps as a checklist using the plan/todo tool "
-            "so progress is tracked."
-        )
-    else:
-        guidance = (
-            " First record your approach and reasoning, then record the ordered "
-            "concrete steps as a checklist using the plan/todo tool from your available tools."
-        )
-    return (
-        "You are editing multiple files without a task checklist."
-        + file_hint
-        + guidance
     )
 
 
@@ -542,8 +423,7 @@ def empty_turn_retry_message(
         base = (
             message("empty_turn_opening")
             + "call the tool the next unfinished step needs. Your checklist still has "
-            "open steps and files you named are not written, so this is not a turn to "
-            "summarise — do the next piece of the work."
+            "open steps, so this is not a turn to summarise — do the next piece of the work."
         )
     else:
         base = message("empty_turn_opening") + "call the tool the task needs next, or write the answer."
@@ -560,23 +440,6 @@ def repeat_corrective_message(tool_name: str, fails: int) -> str:
         "arguments, a different tool, or fix the underlying precondition (e.g. resolve the "
         "environment per the cascade) — or stop and conclude clearly that you cannot proceed, "
         "naming what failed and why. Do not issue the same call again."
-    )
-
-
-def moving_test_corrective_message(test_path: str) -> str:
-    """One-time reminder when a test file's failing set keeps changing.
-
-    A failure that moves between runs is usually the test's own oracle being wrong: read
-    the test whole and say which side is wrong before touching either.
-    """
-    return (
-        f"The set of failing tests in {test_path} has changed between runs — you are fixing "
-        "a different failure each time rather than the same one. That usually means the "
-        "test's own oracle is wrong, not the code it exercises. Before editing this file "
-        "again, read it in full and check the oracle itself against the implementation: the "
-        "expected value and where it comes from, the indexing and strides, the units and "
-        "scaling, and the direction of any ratio or comparison. Then state which of the two "
-        "— the test or the code — is wrong, and change only that one."
     )
 
 

@@ -271,12 +271,11 @@ class PolicyBlockSummaryTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(summary, "⛔ blocked · read the file first")
 
-    def test_state_guard_block_not_reported_as_success(self) -> None:
-        # status="blocked" (not "error") used to fall through and render as ok=True.
-        ok, summary = self._sum({"status": "blocked", "policy_stage": "state_guard",
-                                 "error": "validate the pending files first"})
+    def test_a_blocked_status_is_not_reported_as_success(self) -> None:
+        ok, summary = self._sum({"status": "blocked", "policy_stage": "cluster_submit",
+                                 "error": "a written file fails the check"})
         self.assertFalse(ok)
-        self.assertIn("validate", summary)
+        self.assertIn("fix the failing check first", summary)
 
     def test_plain_tool_error_unchanged(self) -> None:
         ok, summary = self._sum({"status": "error", "error": "Target text was not found."})

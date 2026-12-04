@@ -97,8 +97,6 @@ All in `config/limits.py`.
 | `VALIDATION_RETRY_BUDGET` | 5 | failures of one file, or one command, before release |
 | `REPEATED_EDIT_FAILURE_LIMIT` | 2 | identical failed edits before the write gate refuses |
 | `IDENTICAL_REPEAT_THRESHOLD` | 3 | identical successful results before `IDENTICAL_REPEAT` |
-| `DISCOVERY_EVIDENCE_MIN_DISTINCT` | 2 | distinct signals clearing the `discover` gate |
-| `PLAN_EVIDENCE_MIN_FILES_READ` | 1 | files read before plan mode offers the document tool |
 | `PLAN_EXPLORE_MAX_TURNS` | 8 | after which the document tool unlocks regardless |
 | `LLM_RETRY_ATTEMPTS` | 8 | transient backend failures retried with backoff (1 + 8 attempts) |
 | `LLM_RETRY_AFTER_MAX_SECS` | 60.0 | the longest `retry-after` a provider is granted |
@@ -142,7 +140,7 @@ deep · max`, with budgets `(-1, -1, 512, 4096, 16384, -1)` where `-1` means no 
 budget. The default is **`auto`**: thinking is on, uncapped, and self-calibrated — a prompt
 directive asks the model to keep the block short on a trivial turn and spend a long chain
 only where the task is genuinely uncertain, rather than a classifier deciding for it. The
-fixed rungs impose a budget instead, which the loop's per-phase scaling then modulates;
+fixed rungs impose a budget instead, applied as set at every step;
 `max` is on and unbudgeted *without* the calibration directive.
 
 The depth is **live**: it travels in the backend payload and is read per step, so `/thinking`
@@ -160,7 +158,7 @@ Per-model and per-mode resolution, read from the matched vLLM profile.
 on the Claude API (`anthropic` backend) whatever name it serves the model under, each
 nudge being a billed step more. It governs **only**
 the guidance nudge layer and the plan-mode explore phase — never the verification nudges,
-and never the approval, write or state guards. Which categories survive at each
+and never the approval or write guards. Which categories survive at each
 `(enforcement, mode)` is the `GUIDANCE_BY_LEVEL_MODE` table in `guardrails/nudges/tiers.py`;
 [POLICY.md](POLICY.md#nudges-by-enforcement-level) reproduces it with the reasoning.
 
@@ -324,12 +322,12 @@ The per-query state schema, the tool vocabulary, and the `@`-mention attach.
 ### `execution_context.py`
 
 The `ExecutionContext` schema and its lifecycle. The context is nine records, one per
-concern, plus two fields read across all of them (`workflow_state`, `action_op_count`):
+concern, plus one field read across all of them (`workflow_state`):
 
 | Record | Holds |
 |---|---|
 | `discovery` (`Discovery`) | what was searched, inspected, read and found to exist |
-| `edits` (`Edits`) | planned and written files, the replace tracking, `edit_failures` (one `EditFailures` per file: the identical-patch count and the streak) |
+| `edits` (`Edits`) | written files, the replace tracking, `edit_failures` (one `EditFailures` per file: the identical-patch count and the streak) |
 | `checks` (`Checks`) | validated files, their tiers, failed checks, the built-in floor's findings |
 | `execution` (`Execution`) | the run ledger, tests run, the exercise advice, scheduler ids nothing watches |
 | `env` (`Environment`) | unresolved imports, the env probe, installs |
@@ -344,9 +342,9 @@ and resets a one-shot one. `validate_execution_context()` checks every declared 
 `ensure_execution_context()` refuses anything that is not a context.
 
 **Field traits.** The `traits` frozenset on each field declares what it *is* — `CARRY`,
-`FILE_PATH`, `KNOWN_FILE`, `DISCOVERY` — and `fields_with(*traits)` derives every list built
+`FILE_PATH`, `KNOWN_FILE` — and `fields_with(*traits)` derives every list built
 from them: the carry (a query starts from it and hands back what it ends with, so a pin a
-skill reload moved does not come back; flags kept once raised), session serialisation, the delete purge, the discovery signals,
+skill reload moved does not come back; flags kept once raised), session serialisation, the delete purge,
 `known_existing_files`. None is hand-maintained.
 
 **Named predicates, not bare set membership.** `was_read()` / `is_known_to_exist()` /
@@ -371,34 +369,21 @@ stopped at the cap is the normal case.
   A run credits no file, and a file's check says nothing about a run. See
   [POLICY.md → Verdicts](POLICY.md#verdicts) for what each verdict reaches.
 
-**Discovery evidence.** `has_discovery_evidence(ctx, *, min_distinct)` /
-`discovery_signal_count()` own the definition, backed by `DISCOVERY_EVIDENCE_SIGNALS`
-(derived from the `DISCOVERY` trait: `searched`, `inspected_dirs`, `checked_paths`,
-`read_files`, `delegated_read_files`). Presence is the whole test — nothing seeds these
-fields, so a fresh context carries zero evidence.
+**Plan evidence.** `plan_evidence_ready()` holds once a file was read, by the model or by
+a sub-agent that reported on it (`delegated_read_files`). Nothing seeds these fields, so a
+fresh context carries no evidence.
 
-Two consumers, two bars. `violations.missing_evidence` holds the `discover`-state gate to
-`DISCOVERY_EVIDENCE_MIN_DISTINCT`. `plan_evidence_ready()` reads the same signal set
-against `DISCOVERY_EVIDENCE_MIN_DISTINCT_PLAN` **plus** a floor on files actually read,
-because distinct signal *kinds* do not express its bar: listing a directory and running a
-find scores two while grounding nothing.
-
-**Notable fields.** `steps_since_last_edit` (reset on each successful edit, incremented
-every step). `declared_edit_set` (paths scraped from the checklist's own step text;
-**replaced** by each new checklist, never accumulated, so a revised plan retracts what it
-dropped). `action_op_count` (successful `PLAN_BLOCKED` calls — the op-count trigger that
-lets a many-operations/few-files task still read as multi-step). `edits.edit_failures`
-(per file, consecutive failures *regardless of patch* drive the `error_recovery` reminder,
-identical ones the hard block; the file stays in the read sets — a wrong anchor is not
-missing content).
+**Notable fields.** `edits.edit_failures` (per file, consecutive failures *regardless of
+patch* drive the `error_recovery` reminder, identical ones the hard block; the file stays in
+the read sets — a wrong anchor is not missing content).
 
 **Who writes what.** `execution_context.WRITERS` declares the units that may write each record, and `test_architecture` holds the code to it; this table names the modules.
 
 | Record | Written by | Read by |
 |---|---|---|
 | `discovery` | `guardrails.observations` (discovery, files, shell), the carry merge | the policy engine, the nudges, the history budget |
-| `edits` | `guardrails.observations.files`; `steps_since_last_edit` also by `agent_loop` | the write policy, the nudges, the ledger |
-| `checks` | `verification.ladder`, `observations.files`, `builtin_check` | the state guards, the nudges, the ledger, the completion report |
+| `edits` | `guardrails.observations.files` | the write policy, the nudges, the ledger |
+| `checks` | `verification.ladder`, `observations.files`, `builtin_check` | the cluster guard, the nudges, the ledger, the completion report |
 | `execution` | `verification.ladder` (`record_run`, `record_exercise_obstacle`), `verification.verdict`, `observations.shell`, `observations.runs` | the ledger, the completion report, the exercise and stuck-repair nudges |
 | `env` | `observations.env`, `observations.shell` | the env nudges |
 | `denials` | `observations.evidence` (`record_denial`, which the agent's approvals call; the clearing), `dispatch.inject` (`handback_told`) | the denial ladder, the completion report |
@@ -406,7 +391,6 @@ missing content).
 | `nudges` | `nudges.cascade`, `nudges.reminders`, `observations`, `verification.ladder` (resets), `dispatch.inject`, `agent_loop` | the per-category caps, the injections |
 | `bookkeeping` | `query_engine.dispatch`, `turn`, `loop_base`; `tool_execution.executor` (a result's images, until the dispatch takes them) | the history budget, the dispatch guards |
 | `workflow_state` | `guardrails.workflow.set_workflow_state` | every state gate |
-| `action_op_count` | `observations.shell`, `observations.runs` | the todo nudge |
 
 ### `capabilities.py`
 
@@ -443,16 +427,9 @@ a subset of servers.
 
 ### `signals.py`
 
-Query-signal vocabularies. **One predicate still reads them**:
-`query_requires_repo_discovery`, the plan-mode explore phase's coarse exit filter. Nothing
-else reads the wording of a request: a keyword match over natural language guesses at
-intent, and a nudge has to rest on something checkable.
+Nothing in the client reads the wording of a request: a keyword match over natural language
+guesses at intent, and a gate or a nudge has to rest on something checkable.
 
-- `QUERY_EDIT_SIGNALS`, `QUERY_CREATE_SIGNALS`, `QUERY_HPC_SIGNALS` survive **only** as
-  ingredients of `QUERY_DISCOVERY_SIGNALS`, which is composed from all three plus
-  discovery-only terms. Pure-theory terms (`derive`, `prove`, `cite`, `theorem`) are absent
-  by construction, so a maths or bibliography query is not forced to scan the repository.
-  Signal sets carry French tokens alongside English (`améliore`, `fichier`, `arbo`).
 - `SOURCE_FILE_EXTENSIONS` — every spelling of every language MIMIR may write, independent
   of what this machine has installed, because the mandatory check runs in-process. This
   tuple decides only whether an edit is *recorded as produced work*. It also carries the
@@ -783,8 +760,6 @@ fixed order pinned by `test_observations.py`. The observers live by domain: `fil
   more. A *checker* on a dirty file it names marks it validated on exit 0 and charges its
   retry budget on a non-zero one. A *reformat* credits nothing: it rewrites the file and
   exits 0 whether or not the code is correct. An *execution* validates no file at all.
-- `plan.declared_edit_set` scrapes source paths out of the checklist's step text and
-  **replaces** the declared set, mirroring the checklist tool's own contract.
 - `runs.run_outcome` reads a server's declared `run_outcome` spec — the floor under a
   model's stated verdict, which withholds credit and never grants it.
 - `ladder.register_run_failure` charges a run's failure against the repair budget and
@@ -819,10 +794,9 @@ once — on the revision it will ship at.
 | Module | Holds |
 |---|---|
 | `engine.py` | `evaluate_tool_preconditions()` — the gate order and the two pack slots |
-| `violations.py` | violation enrichment, the evidence a refused call lacks, path clarification |
+| `violations.py` | violation enrichment, path clarification |
 | `gates.py` | `check_cluster_submit()`, `check_sealed_exec()`, `check_out_of_workspace_access()` |
 | `write.py` | `check_write_policy()`, `has_delete_context()`, `write_policy_violation()` |
-| `state_machine.py` | `check_state_machine_guard()` and the retry budget |
 | `approval.py` | `ApprovalManager`: prompts, `always` grants, batch queue, snapshots, revert |
 | `tools/bash_classify.py` (read here) | `classify_bash_command()` / `bash_command_is_readonly()` |
 | `readonly_exempt.py` | the read-only dual-use waiver, in any mode |
@@ -836,10 +810,8 @@ Two details worth stating here:
   and `server_manager` places that variable only in the *server subprocesses'* env. Without
   the explicit append the agent could not read back its own plans without a prompt, while
   the servers — which do see the variable — would have allowed it.
-- `enrich_violation_payload()` always sets `policy_stage`, `tool`,
-  `suggested_next_tool_class`, `state` and `status`. `missing_evidence` is **conditional**:
-  attached only at the `write_policy` and `approval` stages, then dropped in the `discover`
-  state, and dropped again once the denial nudge has fired twice.
+- `enrich_violation_payload()` sets `policy_stage`, `tool`, `state` and `status`: what
+  blocked the call, never what to do next.
 
 Per-query tool-list construction is **not** here — it lives in `guardrails/policy/toollist.py`,
 and withholds nothing but what the mode forbids.
@@ -912,24 +884,23 @@ The package splits by role: `reminders` (inject and drop), `tiers`, `predicates`
 The full per-nudge table, with what each fires on and which survive at each level, is in
 [POLICY.md](POLICY.md#nudges-by-enforcement-level). What belongs here is the shape:
 
-- **Verification layer** — runs at every enforcement level: `denial`, `error_recovery`,
+- **Verification layer** — runs at every enforcement level: `error_recovery`,
   `stuck_repair`, `validation`, `regression`, `unexercised`, `unfinished_plan`.
   `test_nudge_table.py` asserts this set is disjoint from `ALL_GUIDANCE`, so a verification
   row can never be silently switched off by enforcement.
-- **Guidance layer** — skipped entirely at `off`: `env_resolution`, `env_cleanup`, `doc`,
-  `state`, `blast_radius`, `creation`, `todo`, `unwatched_run`.
+- **Guidance layer** — skipped entirely at `off`: `env_resolution`, `env_cleanup`,
+  `unwatched_run`.
 - **Order per step**: core verification → pack verification → *(stop if `off`)* → core
   guidance → pack guidance. The first row whose predicate holds wins.
 - `tiers.GUIDANCE_BY_LEVEL_MODE` is the declarative `(enforcement, mode)` table, consulted
   through `guidance_enabled` inside each guidance predicate.
-- `needs_incomplete_finalization()` blocks on the check axis, denials, and open non-optional
-  checklist steps — the last checked **first**, because the other two conclude from
-  validation alone, which is no evidence about steps the model never started. It reads
+- `needs_incomplete_finalization()` blocks on the check axis, a hand-back, and open
+  non-optional checklist steps — the last checked **first**, because the check axis concludes
+  from validation alone, which is no evidence about steps the model never started. It reads
   `workflow_state` nowhere: that condition made the *recommended* axes mandatory, since a
   failed run sends the state machine back to `edit`.
 
-**Every predicate reads recorded state, never the wording of the request.** What tells
-`blast_radius` from `creation` is whether the declared target already exists on disk.
+**Every predicate reads recorded state, never the wording of the request.**
 
 **A run nobody is watching.** `unwatched_run` is the row that rule shaped most. The failure
 it guards is a job submitted outside MIMIR — through a site launcher, a submission script, a
@@ -1067,11 +1038,10 @@ to hand back is by definition still calling tools. The five, and the fact that o
   The loop does not re-derive this from tool names: counting the checklist alone would miss
   a plan recorded in prose and send the model back to rewrite a plan it already has.
 - **The explore phase.** Plan mode runs in two phases and the plan-document tool records
-  nothing during the first. On a repo-touching query a call to it is refused
+  nothing during the first. A call to it is refused
   (`PlanLoop._refuse_plan_document`, with the exploration nudge's own text) and the nudge
   asks for the exploration rather than for the plan. The phase flips the moment
-  `plan_evidence_ready(ctx)` holds — `PLAN_EVIDENCE_MIN_FILES_READ` files actually **read**,
-  plus the distinct-signal bar. The tool stays listed throughout: withholding it meant
+  `plan_evidence_ready(ctx)` holds — a file actually **read**. The tool stays listed throughout: withholding it meant
   rebuilding the tool list when the phase flipped, and a changed list voids the prompt
   prefix for every step after.
 
@@ -1079,8 +1049,8 @@ to hand back is by definition still calling tools. The five, and the fact that o
   only appended a nudge: it never stood between the model and a plan written over file
   names. A plan mode that offers the document from turn 1, under a nudge calling the plan
   mandatory, makes a plan *to explore* the cheapest way out — so the fix refuses the tool
-  until code is read rather than policing the plan's wording. Because the arming signal is a broad filter that
-  fires for greenfield work no exploration could ground, `PLAN_EXPLORE_MAX_TURNS` unlocks
+  until code is read rather than policing the plan's wording. Because greenfield work has
+  nothing to read, `PLAN_EXPLORE_MAX_TURNS` unlocks
   the tool regardless and the model is told to state its gaps: plan mode always reaches a
   plan.
 

@@ -81,16 +81,6 @@ class AgentLoop(StepLoop):
     def on_mode_changed(self) -> None:
         self.tools = _mode_tools(self.agent, self.turn.query, self.ec, self.mode)
 
-    def thinking_budget(self, base: int) -> int:
-        """Scaled by workflow phase: the full rung while reasoning about code, less
-        once the work is being validated or concluded."""
-        phase = self.ec.workflow_state
-        if phase in ("discover", "edit"):
-            return base
-        if phase == "validate":
-            return max(1024, base // 2)
-        return max(512, base // 4)
-
     async def run(self) -> str | ModeSwitch:
         budget = self.turn.max_steps
         while self.steps_left():
@@ -104,9 +94,6 @@ class AgentLoop(StepLoop):
             if budget > 0 and budget - 3 <= self.step < budget - 1:
                 inject_reminder(self.messages, message("step_limit_nudge"), category="step_limit",
                                 tagged=False, execution_context=self.ec, step=self.step)
-            # Steps since the last successful edit, so the nudges can tell a refactor
-            # in progress from a paused one.
-            self.ec.edits.steps_since_last_edit = self.ec.edits.steps_since_last_edit + 1
 
             await self.refresh_live_settings()
             msg, hold = await self.call_model(

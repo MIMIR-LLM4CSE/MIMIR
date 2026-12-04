@@ -81,7 +81,6 @@ def _run(command: str, *, status: str = "ok", stdout: str = "out",
 #   project   -> a green whole-project validator: clears every pending file
 #   tests_run -> paths that must land in tests_run (feeds the regression nudge)
 #   env       -> an environment mutation must be recorded
-#   action    -> action_op_count must have advanced (a substantive operation ran)
 _CREDITING_CORPUS: list[tuple[str, dict]] = [
     # ── discovery ────────────────────────────────────────────────────────────
     ("cat solver.py", {"read": ["solver.py"]}),
@@ -94,9 +93,9 @@ _CREDITING_CORPUS: list[tuple[str, dict]] = [
     ("cd src && cat mesh.c", {"read": ["src/mesh.c"]}),
 
     # ── mutation through the shell ───────────────────────────────────────────
-    ("sed -i 's/foo/bar/' solver.py", {"write": ["solver.py"], "action": True}),
-    ("cp solver.py backup.py", {"write": ["backup.py"], "action": True}),
-    ("mv old_solver.py solver.py", {"write": ["solver.py"], "action": True}),
+    ("sed -i 's/foo/bar/' solver.py", {"write": ["solver.py"]}),
+    ("cp solver.py backup.py", {"write": ["backup.py"]}),
+    ("mv old_solver.py solver.py", {"write": ["solver.py"]}),
 
     # ── validation, per file, across languages ───────────────────────────────
     ("python -m py_compile solver.py", {"validate": ["solver.py"]}),
@@ -197,8 +196,6 @@ class CorpusCreditTests(unittest.TestCase):
             self.assertIn(path, ec.execution.tests_run, f"{command!r}: test run not recorded")
         if expect.get("env"):
             self.assertTrue(ec.env.env_mutations, f"{command!r}: env mutation not recorded")
-        if expect.get("action"):
-            self.assertGreater(ec.action_op_count, 0, f"{command!r}: no action counted")
 
     def test_corpus_commands_credit_what_they_claim(self) -> None:
         for command, expect in _CREDITING_CORPUS:
@@ -303,16 +300,13 @@ def _files_named(command: str) -> tuple[str, ...]:
 
 
 def _semantic_view(ec: dict) -> tuple:
-    """The content-bearing part of a context: what the command taught.
-
-    ``action_op_count`` is left out, since every EXEC segment bumps it.
-    """
+    """The content-bearing part of a context: what the command taught."""
     return (
         frozenset(ec.discovery.read_files), bool(ec.discovery.searched), frozenset(ec.discovery.inspected_dirs),
         frozenset(ec.edits.dirty_written_files), frozenset(ec.checks.validated_files),
         frozenset(ec.execution.runs),
         frozenset(ec.execution.tests_run), tuple(ec.env.env_mutations or ()),
-        ec.edits.last_edit_success_path or "",
+        ec.workflow_state,
     )
 
 

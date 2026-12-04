@@ -7,10 +7,11 @@ from __future__ import annotations
 
 from ...context.context_view import ContextView
 import os
+from collections.abc import Mapping
+from typing import Any
 from ...config.limits import VALIDATION_RETRY_BUDGET
 from ..workflow import (
     handback_required,
-    has_blocking_denials,
     has_pending_validation,
     turn_made_commitments,
     unchecked_checklist_items,
@@ -22,21 +23,13 @@ from ...context.execution_context import (
 )
 from ..verification.builtin_check import builtin_check_failures
 from ...config.limits import (
-    NUDGE_MAX_BLAST_RADIUS,
-    NUDGE_MAX_CREATION,
-    NUDGE_MAX_DENIAL,
-    NUDGE_MAX_DOC,
     NUDGE_MAX_ENV_CLEANUP,
     NUDGE_MAX_ENV_RESOLUTION,
     NUDGE_MAX_ERROR_RECOVERY,
-    NUDGE_MAX_TODO,
     NUDGE_MAX_UNFINISHED_PLAN,
     NUDGE_MAX_UNWATCHED_RUN,
     NUDGE_MAX_VALIDATION,
-    STUCK_REPAIR_ADVISE_AFTER,
-    STUCK_REPAIR_CONSTRAIN_AFTER,
-    TODO_NUDGE_MULTIFILE_THRESHOLD,
-    TODO_NUDGE_OP_THRESHOLD,
+    STUCK_REPAIR_AFTER,
 )
 from .tiers import guidance_enabled
 
@@ -54,33 +47,6 @@ def _all_pending_budget_exhausted(execution_context: ContextView) -> bool:
         or int(fail_counts.get(f, 0)) >= VALIDATION_RETRY_BUDGET
         for f in dirty
     )
-
-
-def has_declared_write_target(execution_context: ContextView) -> bool:
-    """True once the model committed, in its own words, to writing something.
-
-    A declared edit target or a recorded plan; reading files is not commitment. The gate
-    for nudges that would otherwise push a mutation on a keyword alone.
-    """
-    if execution_context.edits.planned_edit_targets or execution_context.edits.dirty_written_files:
-        return True
-    return bool(
-        execution_context.plan.todo_written or execution_context.plan.plan_written
-    )
-
-
-def _declared_targets_already_existing(execution_context: ContextView) -> bool:
-    """True when a path this turn committed to writing already exists.
-
-    Tells changing (``blast_radius``) from creating (``creation``) by a fact about the
-    workspace; reads ``planned_edit_targets`` and ``declared_edit_set``.
-    """
-    declared = set(execution_context.edits.planned_edit_targets or ()) | set(
-        execution_context.edits.declared_edit_set or ()
-    )
-    if not declared:
-        return False
-    return bool(declared & known_existing_files(execution_context))
 
 
 def _retryable_pending_validation_exists(execution_context: ContextView) -> bool:
@@ -120,13 +86,6 @@ def untested_edited_sources(execution_context: ContextView) -> list[tuple[str, s
     return pairs
 
 
-def _has_non_doc_code_changes(execution_context: ContextView) -> bool:
-    dirty = execution_context.edits.dirty_written_files or set()
-    if not dirty:
-        return False
-    return any(not p.endswith(".md") for p in dirty)
-
-
 def needs_incomplete_finalization(execution_context: ContextView) -> bool:
 
     # Open steps on the model's own checklist first: validation alone says nothing about
@@ -137,19 +96,19 @@ def needs_incomplete_finalization(execution_context: ContextView) -> bool:
     ):
         return True
 
+    # The user's refusals reached the hand-back: the work they block is left undone.
+    if handback_required(execution_context):
+        return True
+
     # When the auto-escape fired (all files validated or budget-exhausted),
     # finalize_incomplete_answer will already describe residual risk clearly.
-    # Don't add further nudges on top of that.
     if _all_pending_budget_exhausted(execution_context):
-        return has_blocking_denials(execution_context)
+        return False
 
     # Only the check axis blocks. `workflow_state` is steering, not evidence: reading it
-    # here would make the recommended axes mandatory; what a run left open is reported by
-    # _collect_completion_issues.
-    return (
-        has_pending_validation(execution_context)
-        or has_blocking_denials(execution_context)
-    )
+    # here would make the recommended axes mandatory; what a run left open, and what a
+    # refusal skipped, the completion report states.
+    return has_pending_validation(execution_context)
 
 
 def first_failing_edit_path(execution_context: ContextView) -> str | None:
@@ -176,20 +135,6 @@ def should_nudge_validation(execution_context: ContextView) -> bool:
     )
 
 
-def should_nudge_denial(execution_context: ContextView) -> bool:
-    """Blocking denials exist, budget left, and not already in the exhausted dead end.
-
-    Never at the hand-back stage: the ``handback`` corrective said it during the loop, and
-    a final answer is the stop it asked for.
-    """
-    return (
-        not handback_required(execution_context)
-        and has_blocking_denials(execution_context)
-        and nudge_count(execution_context, "denial") < NUDGE_MAX_DENIAL
-        and not _all_pending_budget_exhausted(execution_context)
-    )
-
-
 def should_nudge_error_recovery(execution_context: ContextView) -> bool:
     """Budget left and at least one file is stuck in a repeated edit failure."""
     return (
@@ -198,26 +143,23 @@ def should_nudge_error_recovery(execution_context: ContextView) -> bool:
     )
 
 
+def worst_failing_run(execution_context: ContextView) -> Mapping[str, Any]:
+    """The failing run retried most often, ``{}`` when none failed."""
+    runs = failed_runs(execution_context).values()
+    return max(runs, key=lambda r: int(r.get("failures", 0)), default={})
+
+
 def worst_run_failure_streak(execution_context: ContextView) -> int:
     """How many times the most-retried failing command has failed (derived, never stored)."""
-    return max(
-        (int(r.get("failures", 0)) for r in failed_runs(execution_context).values()),
-        default=0,
-    )
+    return int(worst_failing_run(execution_context).get("failures", 0))
 
 
 def should_nudge_stuck_repair(execution_context: ContextView) -> bool:
-    """One fire per rung, in order (`stuck_repair_nudge_message`).
-
-    The fire count is the rung index, so a streak jumping 2 → 3 never repeats rung one.
-    """
-    fired = nudge_count(execution_context, "stuck_repair")
-    streak = worst_run_failure_streak(execution_context)
-    if fired == 0:
-        return streak >= STUCK_REPAIR_ADVISE_AFTER
-    if fired == 1:
-        return streak >= STUCK_REPAIR_CONSTRAIN_AFTER
-    return False
+    """One command has failed ``STUCK_REPAIR_AFTER`` times: said once, as a fact."""
+    return (
+        nudge_count(execution_context, "stuck_repair") < 1
+        and worst_run_failure_streak(execution_context) >= STUCK_REPAIR_AFTER
+    )
 
 
 def required_unchecked_steps(execution_context: ContextView) -> list[dict]:
@@ -279,85 +221,3 @@ def should_nudge_unwatched_run(
         and nudge_count(execution_context, "unwatched_run") < NUDGE_MAX_UNWATCHED_RUN
     )
 
-
-def should_nudge_doc(
-    execution_context: ContextView, *, level: str, active_mode: str
-) -> bool:
-    """Code edited, the workflow at validate/conclude, nothing pending, not all edits docs."""
-    return (
-        active_mode == "agent"
-        and guidance_enabled("doc", enforcement=level, active_mode=active_mode)
-        and bool(execution_context.edits.code_mutation_started)
-        and execution_context.workflow_state in ("validate", "conclude")
-        and not has_pending_validation(execution_context)
-        and _has_non_doc_code_changes(execution_context)
-        and nudge_count(execution_context, "doc") < NUDGE_MAX_DOC
-    )
-
-
-def should_nudge_blast_radius(
-    execution_context: ContextView, *, level: str, active_mode: str
-) -> bool:
-    """An existing declared target, nothing written yet, files read, callers never searched."""
-    return (
-        active_mode == "agent"
-        and guidance_enabled("blast_radius", enforcement=level, active_mode=active_mode)
-        and execution_context.workflow_state == "edit"
-        and not execution_context.edits.code_mutation_started
-        and has_declared_write_target(execution_context)
-        and _declared_targets_already_existing(execution_context)
-        and nudge_count(execution_context, "blast_radius") < NUDGE_MAX_BLAST_RADIUS
-        and bool(execution_context.discovery.read_files)
-        and int(execution_context.discovery.search_tool_calls) < 1
-    )
-
-
-def should_nudge_creation(
-    execution_context: ContextView, *, level: str, active_mode: str
-) -> bool:
-    """A declared write target that does not exist yet, context gathered, nothing written.
-
-    Exclusive with ``blast_radius``; the message keeps an exit for a question-only turn.
-    """
-    return (
-        active_mode == "agent"
-        and guidance_enabled("creation", enforcement=level, active_mode=active_mode)
-        and not execution_context.edits.code_mutation_started
-        and execution_context.workflow_state in ("edit", "discover")
-        and has_declared_write_target(execution_context)
-        and not _declared_targets_already_existing(execution_context)
-        and bool(execution_context.discovery.read_files)
-        and nudge_count(execution_context, "creation") < NUDGE_MAX_CREATION
-    )
-
-
-def should_nudge_todo(
-    execution_context: ContextView, *, level: str, active_mode: str
-) -> bool:
-    """A multi-step task underway with no checklist yet.
-
-    Multi-step: an edit started with ≥ THRESHOLD files touched or planned, or ≥ OP_THRESHOLD
-    substantive actions run.
-    """
-    touched = (
-        execution_context.edits.dirty_written_files
-        | execution_context.edits.planned_edit_targets
-    )
-    multi_file = (
-        bool(execution_context.edits.code_mutation_started)
-        and execution_context.workflow_state == "edit"
-        and len(touched) >= TODO_NUDGE_MULTIFILE_THRESHOLD
-    )
-    many_ops = int(execution_context.action_op_count) >= TODO_NUDGE_OP_THRESHOLD
-    return (
-        active_mode == "agent"
-        and guidance_enabled("todo", enforcement=level, active_mode=active_mode)
-        and not execution_context.plan.todo_written
-        # A checklist is only useful while work remains. The many-ops trigger has no
-        # workflow-state bound, so in a long task that never wrote one it would fire
-        # at the very end, after the work is done. Suppressed once concluding: a plan
-        # written then guides nothing.
-        and execution_context.workflow_state != "conclude"
-        and nudge_count(execution_context, "todo") < NUDGE_MAX_TODO
-        and (multi_file or many_ops)
-    )

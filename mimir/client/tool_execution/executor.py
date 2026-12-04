@@ -11,8 +11,6 @@ from mcp.shared.exceptions import McpError
 from mcp.types import CONNECTION_CLOSED
 
 from ...shared.jobs import launched
-from ...shared.paths.state import scratch_dir
-from ..config import paths
 from ..config.models import (
     APPROVED_SCOPES_META,
     CALLER_MODE_META,
@@ -37,7 +35,7 @@ from ..tools.capabilities import (
 )
 from ..context.checkpoints import Checkpoints
 from ..context.execution_context import ExecutionContext, failed_runs, unsettled_runs
-from ..context.paths import absolute_workspace_path, is_scratch_path
+from ..context.paths import absolute_workspace_path
 from ..core.ports import ExecutorAgent
 from ..protocol.event_sink import captured_emitter
 from ..guardrails.observations import record_tool_observation
@@ -201,76 +199,6 @@ def _path_stamp(agent: ExecutorAgent, arguments: dict) -> tuple | None:
     except OSError:
         return None
     return (st.st_mtime_ns, st.st_size)
-
-
-def _fork_base_stem(stem: str) -> str:
-    """*stem* minus a trailing ``_<word>`` (kept only if three characters or more remain), or ""."""
-    base, sep, _suffix = stem.rpartition("_")
-    return base if sep and len(base) >= 3 else ""
-
-
-def _build_fork_hint(
-    agent: ExecutorAgent, tool_name: str, arguments: dict, result: str,
-    execution_context: ExecutionContext | None,
-    require_edit_cap: bool = True,
-) -> str:
-    """Flag a write that duplicates an existing file, or a probe outside the scratchpad.
-
-    An annotation, once per query, said while the cheap repair is one call away.
-    ``require_edit_cap=False`` for the shell path, which observed the file's creation.
-    """
-    if execution_context is None:
-        return ""
-    if require_edit_cap and not has_cap(tool_name, EDIT, agent.tool_caps):
-        return ""
-    counts = execution_context.nudges.nudge_counts
-    if not isinstance(counts, dict) or counts.get("fork_hint"):
-        return ""
-    path = agent.normalize_workspace_path(arguments.get("path") or "")
-    if not path or is_scratch_path(path):
-        return ""
-    try:
-        payload = json.loads(result)
-    except Exception:
-        logger.debug("_build_fork_hint: a best-effort step failed and was skipped", exc_info=True)
-        return ""
-    # Only a *new* file can be a fork; rewriting one in place is the behaviour we want.
-    if not isinstance(payload, dict) or payload.get("operation") != "created":
-        return ""
-
-    stem, _ext = os.path.splitext(os.path.basename(path))
-    parent = os.path.dirname(path)
-    # This agent's scratchpad, named by its own session: the hint compares where the
-    # file landed against where *this* conversation's throwaway work belongs, and the
-    # active-session pointer would hand a concurrent session another one's directory.
-    scratch = scratch_dir(paths.STATE_DIR, agent.session_id)
-
-    base = _fork_base_stem(stem)
-    if base:
-        for other in sorted(execution_context.edits.dirty_written_files or ()):
-            if other == path or os.path.dirname(other) != parent:
-                continue
-            if os.path.splitext(os.path.basename(other))[0] == base:
-                counts["fork_hint"] = 1
-                return (
-                    f"\n\nFORK_SUSPECTED: '{os.path.basename(path)}' reads as a second copy"
-                    f" of '{os.path.basename(other)}', written earlier in this query. If it"
-                    f" supersedes that file, edit it in place and delete what it replaces —"
-                    f" leaving both makes the working copy ambiguous. If it is a check you"
-                    f" only need while working, it belongs in your scratchpad ({scratch})."
-                )
-
-    is_probe_name = stem.startswith("test_") or stem.endswith("_test")
-    in_tests_dir = "tests" in parent.split(os.sep)
-    if is_probe_name and not in_tests_dir:
-        counts["fork_hint"] = 1
-        return (
-            f"\n\nPROBE_PLACEMENT: '{os.path.basename(path)}' is named like a check but"
-            f" sits outside a tests/ directory. A check worth keeping goes in the"
-            f" project's test directory; one you only need while working belongs in your"
-            f" scratchpad ({scratch}), where it is not reported as produced work."
-        )
-    return ""
 
 
 async def run_post_write_validation(
@@ -518,7 +446,6 @@ async def execute_tool_call(
     normalized += _build_verdict_due_hint(agent, execution_context, runs_before)
     normalized += _build_imputation_hint(agent, execution_context, failed_before)
 
-    normalized += _build_fork_hint(agent, tool_name, arguments, payload_text, execution_context)
     # Not for a run that is still going: the probe was taken before the command
     # started and would report the disk halfway through a build. An effect that has
     # not finished happening is not an effect to annotate.
@@ -526,16 +453,6 @@ async def execute_tool_call(
         if checkpoints is not None:
             bash_effect.keep_originals(effect_probe, checkpoints)
         normalized += bash_effect.report(effect_probe)
-        # A file created by the shell is a fork candidate exactly like one created by
-        # the edit tool — `cp solver.py solver.py.bak` was the observed case. The probe
-        # already knows what appeared, so this reuses the existing rule instead of
-        # adding one.
-        for created in bash_effect.created_paths(effect_probe):
-            normalized += _build_fork_hint(
-                agent, tool_name, {"path": created},
-                json.dumps({"operation": "created"}), execution_context,
-                require_edit_cap=False,
-            )
 
     # Cached with its annotations, stamped with the state of the file it read. The
     # annotations are part of the answer: cached without them, a repeat of the same

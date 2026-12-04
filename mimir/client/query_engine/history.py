@@ -129,7 +129,7 @@ def _protected_paths(execution_context: ExecutionContext | None) -> set[str]:
     anchors may need an earlier read)."""
     if execution_context is None:
         return set()
-    paths = execution_context.edits.dirty_written_files | execution_context.edits.declared_edit_set
+    paths = set(execution_context.edits.dirty_written_files)
     if execution_context.edits.dirty_written_files:
         paths = paths | execution_context.discovery.read_files
     return {p for p in paths if p}

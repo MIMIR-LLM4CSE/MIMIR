@@ -111,76 +111,6 @@ def _created(path: str) -> str:
     return json.dumps({"status": "ok", "operation": "created", "path": path})
 
 
-class ForkHintTests(unittest.TestCase):
-    """A second copy of a file already written this query is worth one remark."""
-
-    def _hint(self, ec, path, result=None):
-        # record_tool_observation has already run by the time the hint is built, so
-        # the file just written is itself in the dirty set: the check must not read
-        # it as its own fork.
-        ec.edits.dirty_written_files.add(path)
-        return ex._build_fork_hint(
-            _agent(), "write_file", {"path": path},
-            result if result is not None else _created(path), ec,
-        )
-
-    def test_suffixed_stem_is_read_as_a_fork(self) -> None:
-        ec = build_execution_context()
-        ec.edits.dirty_written_files.add("work/convergence_test.py")
-        hint = self._hint(ec, "work/convergence_test_fixed.py")
-        self.assertIn("FORK_SUSPECTED", hint)
-        self.assertIn("convergence_test.py", hint)
-
-    def test_short_stem_suffix_still_matches(self) -> None:
-        ec = build_execution_context()
-        ec.edits.dirty_written_files.add("work/solver.py")
-        self.assertIn("FORK_SUSPECTED", self._hint(ec, "work/solver_ghost.py"))
-
-    def test_unrelated_stem_is_left_alone(self) -> None:
-        ec = build_execution_context()
-        ec.edits.dirty_written_files.add("work/solver.py")
-        self.assertEqual(self._hint(ec, "work/driver.py"), "")
-
-    def test_a_sibling_in_another_directory_is_not_a_fork(self) -> None:
-        ec = build_execution_context()
-        ec.edits.dirty_written_files.add("other/solver.py")
-        self.assertEqual(self._hint(ec, "work/solver_ghost.py"), "")
-
-    def test_overwrite_of_an_existing_file_is_the_wanted_behaviour(self) -> None:
-        ec = build_execution_context()
-        ec.edits.dirty_written_files.add("work/convergence_test.py")
-        updated = json.dumps({"status": "ok", "operation": "updated"})
-        self.assertEqual(
-            self._hint(ec, "work/convergence_test_fixed.py", updated), ""
-        )
-
-    def test_probe_name_outside_a_tests_dir_is_flagged(self) -> None:
-        ec = build_execution_context()
-        hint = self._hint(ec, "work/test_laplacian.py")
-        self.assertIn("PROBE_PLACEMENT", hint)
-
-    def test_the_same_name_inside_a_tests_dir_is_where_it_belongs(self) -> None:
-        ec = build_execution_context()
-        self.assertEqual(self._hint(ec, "pkg/tests/test_laplacian.py"), "")
-
-    def test_it_speaks_once_per_query(self) -> None:
-        ec = build_execution_context()
-        ec.edits.dirty_written_files.add("work/solver.py")
-        self.assertIn("FORK_SUSPECTED", self._hint(ec, "work/solver_ghost.py"))
-        ec.edits.dirty_written_files.add("work/driver.py")
-        self.assertEqual(self._hint(ec, "work/driver_v2.py"), "")
-
-    def test_the_scratchpad_is_exactly_where_these_files_belong(self) -> None:
-        from mimir.shared.paths.state import scratch_dir
-        from mimir.client.config.paths import STATE_DIR
-        scratch = scratch_dir(STATE_DIR)
-        ec = build_execution_context()
-        ec.edits.dirty_written_files.add(os.path.join(scratch, "probe.py"))
-        self.assertEqual(
-            self._hint(ec, os.path.join(scratch, "probe_fixed.py")), ""
-        )
-
-
 class ContinuationHintTests(unittest.TestCase):
     """A window that stopped short says so, and says where to resume."""
 
@@ -305,19 +235,6 @@ class PathStampTests(unittest.TestCase):
         self.assertIsNone(ex._path_stamp(_agent(), {}))
 
 
-class ForkBaseStemTests(unittest.TestCase):
-    def test_it_strips_one_trailing_word(self) -> None:
-        self.assertEqual(ex._fork_base_stem("convergence_test_fixed"), "convergence_test")
-        self.assertEqual(ex._fork_base_stem("solver_ghost"), "solver")
-
-    def test_a_stem_with_no_suffix_yields_nothing(self) -> None:
-        self.assertEqual(ex._fork_base_stem("solver"), "")
-
-    def test_a_remainder_too_short_to_mean_anything_is_discarded(self) -> None:
-        self.assertEqual(ex._fork_base_stem("a_b"), "")
-
-
-@unittest.skipUnless(shutil.which("git"), "git not available — BashEffect tests exercise a real git repo")
 class BashEffectTests(unittest.TestCase):
     """What a shell command changed is reported back, since ``sed -i`` returns nothing to
     check.
@@ -406,8 +323,6 @@ class BashEffectTests(unittest.TestCase):
         probe = be.capture(self.agent, "bash_run", {"command": "cp keep.py keep.py.bak"}, build_execution_context())
         subprocess.run("cp keep.py keep.py.bak", shell=True, cwd=self.tmp, capture_output=True)
         self.assertIn("keep.py.bak", be.report(probe))
-        self.assertEqual(
-            [os.path.basename(p) for p in be.created_paths(probe)], ["keep.py.bak"])
 
     def test_the_report_survives_outside_a_git_repo(self) -> None:
         # The fallback must not depend on parsing the command: this sed is opaque to the

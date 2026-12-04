@@ -337,11 +337,11 @@ class ReversibilityDerivationTest(unittest.TestCase):
             with self.subTest(enforcement=level):
                 agent = _Agent()
                 agent.enforcement = level
-                # A session that edited something and checked nothing — the state the
-                # guard exists for. An untouched session is exempt by design (nothing
-                # was changed, so nothing ought to have been checked), which is about
-                # reachability of the exit, not about the dial.
-                ctx: dict = build_execution_context(dirty_written_files={"job.py"})
+                # A written file the built-in check rejected: the evidence the guard
+                # holds on.
+                ctx: dict = build_execution_context(
+                    dirty_written_files={"job.py"},
+                    builtin_check_findings={"job.py": "line 3: '(' is never closed"})
                 self.assertIsNotNone(
                     gates.check_cluster_submit(agent, "submit", ctx),
                     "an irreversible action was softened by the enforcement dial",

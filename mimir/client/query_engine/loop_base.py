@@ -295,15 +295,11 @@ class StepLoop:
             self.system_content, self.ec,
         )
 
-    def thinking_budget(self, base: int) -> int:
-        """The thinking budget for this step, from the rung's. Default: unchanged."""
-        return base
-
     def step_options(self) -> dict:
         options = dict(self.base_options)
         budget = _live_thinking_budget(self.agent)
         if self.thinking and budget > 0:
-            options["thinking_budget"] = self.thinking_budget(budget)
+            options["thinking_budget"] = budget
         temperature = _live_temperature(self.agent)
         if temperature is not None:
             options["temperature"] = temperature

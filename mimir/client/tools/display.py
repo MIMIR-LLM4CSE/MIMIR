@@ -348,9 +348,7 @@ def dedup_row_detail(shown: str, detail: str) -> str:
 _POLICY_STAGE_LABELS = {
     "approval":       "needs approval",
     "write_policy":   "read the file first",
-    "state_guard":    "validate current edits first",
-    "external_fetch": "gather local context first",
-    "cluster_submit": "validate locally first",
+    "cluster_submit": "fix the failing check first",
 }
 
 
@@ -425,8 +423,7 @@ def summarize_tool_result(name: str, result: str, tool_caps: dict[str, ToolCaps]
     if isinstance(payload, dict):
         # A policy precondition blocked the call — the tool never ran. Render a short
         # explicit reason, not the raw JSON cropped mid-sentence, so the row reads as
-        # "blocked by policy" rather than as a genuine failure. Covers status="error"
-        # (approval/write_policy/…) and status="blocked" (state_guard).
+        # "blocked by policy" rather than as a genuine failure, whatever its status.
         stage = payload.get("policy_stage")
         if stage:
             return False, f"⛔ blocked · {_POLICY_STAGE_LABELS.get(stage, stage)}"

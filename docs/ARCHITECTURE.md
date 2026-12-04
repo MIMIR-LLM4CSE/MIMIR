@@ -132,9 +132,9 @@ class there reads a `self.x` it does not define.
 
 What one query has established is an `ExecutionContext` of nine records, one per concern:
 `discovery`, `edits`, `checks`, `execution`, `env`, `denials`, `plan`, `nudges` and
-`bookkeeping`, with `workflow_state` and `action_op_count` on top. Every field declares its
+`bookkeeping`, with `workflow_state` on top. Every field declares its
 default, its types and its traits; the derived lists (what is carried to the next query, what
-a deleted file is purged from, what counts as discovery) are computed from the traits.
+a deleted file is purged from, which files the model has encountered) are computed from the traits.
 
 - **Who writes** each record is declared in the code (`execution_context.WRITERS`), and
   `test_architecture` holds every write to it.

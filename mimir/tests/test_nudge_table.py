@@ -28,7 +28,7 @@ class CoreNudgeTableTest(unittest.TestCase):
     def test_verification_categories(self):
         verif = {n.name for n in CORE_NUDGES if n.layer == "verification"}
         self.assertEqual(
-            verif, {"denial", "error_recovery", "stuck_repair", "validation",
+            verif, {"error_recovery", "stuck_repair", "validation",
                     "regression", "unexercised", "unfinished_plan"}
         )
 

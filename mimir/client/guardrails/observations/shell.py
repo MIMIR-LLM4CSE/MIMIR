@@ -8,10 +8,8 @@ from ...context import (
     VALIDATION_TIERS,
 )
 from ..verification.runner_output import (
-    TEST_RUNNER_FAILURE,
     exit_status_settles,
     judge_run,
-    test_failure_signature,
 )
 from ..verification.ladder import (
     mark_file_validated,
@@ -37,7 +35,7 @@ from ...tools.bash_classify import (
     opaque_command_executes,
     FILE_LIKE_RE,
 )
-from ...context.execution_context import ExecutionContext
+from ...context.execution_context import ExecutionContext, known_existing_files
 from ...core.ports import ObserverAgent
 from .call import Call
 from .files import enter_post_edit_state, record_code_edit, register_known_path
@@ -190,39 +188,24 @@ def missing_command(run_heads: tuple[str, ...], returncode: Any, output: str) ->
     return ""
 
 
-def _record_test_failure_signatures(
-    execution_context: ExecutionContext, out: str,
-) -> None:
-    """Record which tests a red run reported, per test file, collapsing consecutive repeats.
-
-    Read from the runner's node ids; a report with none records nothing.
-    """
-    signature = test_failure_signature(out)
-    if not signature:
-        return
-    by_file: dict[str, list[str]] = {}
-    for node in signature.split():
-        by_file.setdefault(node.split("::", 1)[0], []).append(node)
-    ledger = execution_context.execution.test_failure_signatures
-    for path, nodes in by_file.items():
-        seen = ledger.setdefault(path, [])
-        sig = " ".join(nodes)
-        if not seen or seen[-1] != sig:
-            seen.append(sig)
+_PYTEST_MODULE_RE = re.compile(r"(?:^|\s)-m\s+pytest\b")
 
 
-def _stage_moving_test_alert(execution_context: ExecutionContext) -> None:
-    """Stage the one-time "read the test itself" corrective for a test whose failures moved.
-
-    Staged like ``_repeat_alert``, since the model is still mid-loop; once per file per query.
-    """
-    ledger = execution_context.execution.test_failure_signatures or {}
-    told = execution_context.nudges.moving_test_told
-    for path, seen in sorted(ledger.items()):
-        if len(seen) >= 2 and path not in told:
-            told.append(path)
-            execution_context.nudges.moving_test_alert = path
-            return
+def _tests_a_run_covered(execution_context: ExecutionContext, command: str,
+                         run_heads: tuple[str, ...], targets: list[str]) -> set[str]:
+    """The Python test files this command ran: the ones it names, and under a suite run
+    (``pytest``, ``pytest tests/``) every known test file in the directories it names."""
+    named = {t for t in targets if is_python_test_filepath(t)}
+    if "pytest" not in run_heads and not _PYTEST_MODULE_RE.search(command):
+        return named
+    dirs = [t.rstrip("/") for t in targets if not is_python_test_filepath(t)
+            and not os.path.splitext(t)[1]]
+    if named and not dirs:
+        return named
+    known = {p for p in known_existing_files(execution_context) if is_python_test_filepath(p)}
+    if not dirs:
+        return named | known
+    return named | {p for p in known if any(p.startswith(d + "/") for d in dirs)}
 
 
 def bash_validation(call: Call) -> None:
@@ -260,13 +243,13 @@ def bash_validation(call: Call) -> None:
     # assembled here is how each new way of reporting a failure arrives as a missed failure
     # first and a clause second.
     completed, reason = judge_run(exit_ok=(call.status == "ok"), output=out)
-    if reason == TEST_RUNNER_FAILURE:
-        _record_test_failure_signatures(execution_context, out)
-        _stage_moving_test_alert(execution_context)
+    missing_head = "" if completed else missing_command(
+        run_heads, call.payload.get("returncode"), out)
+    if not missing_head:
+        execution_context.execution.tests_run.update(
+            _tests_a_run_covered(execution_context, command, run_heads, explicit))
     dirty = execution_context.edits.dirty_written_files
     for target in explicit:
-        if is_python_test_filepath(target):
-            execution_context.execution.tests_run.add(target)
         if not tier or target not in dirty:
             continue
         if completed:
@@ -281,8 +264,6 @@ def bash_validation(call: Call) -> None:
         for target in list(pending_validation_paths(execution_context)):
             mark_file_validated(execution_context, target, tier)
     if execution:
-        missing_head = "" if completed else missing_command(
-            run_heads, call.payload.get("returncode"), out)
         record_run_outcome(
             execution_context, command, completed, call.call_id, reason,
             effect=execution, missing_head=missing_head,
@@ -334,24 +315,17 @@ def command(call: Call) -> None:
                     register_known_path(execution_context, path)
         elif kind == Kind.SEARCH:
             execution_context.discovery.searched = True
-            execution_context.discovery.search_tool_calls += 1
         elif kind == Kind.INSPECT:
             for op in operands:
                 path = _resolve(op)
                 if path:
                     execution_context.discovery.inspected_dirs.add(path)
         elif kind == Kind.WRITE:
-            execution_context.action_op_count = int(execution_context.action_op_count) + 1
             for op in operands:
                 path = _resolve(op)
                 if path and call.agent.is_code_filepath(path):
                     record_code_edit(execution_context, path)
-                    execution_context.edits.last_edit_success_path = path
                     enter_post_edit_state(execution_context)
-        elif kind in (Kind.EXEC, Kind.UNKNOWN):
-            # Marking a dirty file validated (or failed) is handled status-agnostically
-            # by bash_validation; here we only count the substantive action.
-            execution_context.action_op_count = int(execution_context.action_op_count) + 1
         elif kind == Kind.ENV_DISCOVERY:
             execution_context.env.env_probed = True
         elif kind == Kind.ENV_MUTATE:

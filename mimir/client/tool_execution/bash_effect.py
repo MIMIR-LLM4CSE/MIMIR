@@ -352,25 +352,6 @@ def _duplication_line(path: str, block: int, times: int) -> str:
     )
 
 
-def created_paths(probe: _Probe | None) -> list[str]:
-    """Absolute paths this command created, for the fork/placement annotations."""
-    if probe is None or probe.git is None:
-        return []
-    try:
-        after = _git_state(probe.root)
-        if after is None:
-            return []
-        before_status, _ = probe.git
-        return [
-            os.path.join(probe.root, path)
-            for path, status in sorted(after[0].items())
-            if status.strip() == "??" and path not in before_status
-        ]
-    except Exception:
-        logger.debug("created_paths: a best-effort step failed and was skipped", exc_info=True)
-        return []
-
-
 def keep_originals(probe: _Probe | None, checkpoints: Checkpoints) -> None:
     """Hand *checkpoints* what each file this command changed held before it. Never raises.
 

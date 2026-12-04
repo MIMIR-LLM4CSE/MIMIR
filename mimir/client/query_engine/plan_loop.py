@@ -14,7 +14,6 @@ from ..config.limits import PLAN_EXPLORE_MAX_TURNS
 from ..config.models import resolve_enforcement
 from ..tools.capabilities import DELEGATE, arg_role, names_with_arg_role, names_with_cap
 from ..context.execution_context import ExecutionContext, plan_evidence_ready
-from ..context.signals import query_requires_repo_discovery
 from ..core.ports import AgentPort
 from ..protocol.event_sink import emit
 from ..guardrails.nudges import inject_reminder
@@ -173,12 +172,11 @@ class PlanLoop(StepLoop):
         # Both reset whenever the plan goes back to the drawing board.
         self.post_record_tool_turns = 0
         self.deliver_nudged = False
-        # Explore phase: the plan-document tool is refused until the model has read the code.
-        # Armed by a broad query signal (context.signals), hence the turn budget; skipped at
-        # enforcement "off". Refused at call time, never withheld: the tool list stays the
-        # same for the whole turn, so the prompt prefix holds.
-        self.exploring = (query_requires_repo_discovery(turn.query)
-                          and resolve_enforcement(self.agent) != "off")
+        # Explore phase: the plan-document tool is refused until the model has read a file,
+        # or the turn budget is spent; skipped at enforcement "off". Refused at call time,
+        # never withheld: the tool list stays the same for the whole turn, so the prompt
+        # prefix holds.
+        self.exploring = resolve_enforcement(self.agent) != "off"
         self.explore_turns = 0
         self.tools = self._plan_tools()
         self.last_nudged: dict[str, int] = {}

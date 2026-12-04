@@ -38,6 +38,7 @@ from ...context.paths import absolute_workspace_path, scratch_roots
 from ...core.ports import PolicyAgent
 from ....shared import exec_seals
 from ...protocol.tool_result import json_error_payload
+from ..verification.builtin_check import builtin_check_failures
 from ...tools.display import shorten_display_args, tool_arg_preview, tool_status_message
 
 logger = logging.getLogger(__name__)
@@ -303,10 +304,11 @@ def check_cluster_submit(
     agent: PolicyAgent, tool_name: str, execution_context: ContextView | None,
     arguments: dict[str, Any] | None = None,
 ) -> str | None:
-    """Hold a ``CLUSTER_SUBMIT`` call until something has been validated locally.
+    """Hold a ``CLUSTER_SUBMIT`` call while a file this session wrote fails the built-in check.
 
-    Not one-shot: it holds until a file passes a check. A session that wrote nothing is
-    exempt. Returns a violation payload or ``None`` (docs/POLICY.md, "Cluster-submission guard").
+    The evidence is the finding: a job over code known to be broken spends its queue wait
+    and its hours on the error. Returns a violation payload or ``None`` (docs/POLICY.md,
+    "Cluster-submission guard").
     """
     if execution_context is None:
         return None
@@ -317,18 +319,15 @@ def check_cluster_submit(
                     and allocates_cluster(str((arguments or {}).get("command", ""))))
     if not (has_cap(tool_name, CLUSTER_SUBMIT, agent.tool_caps) or shell_submit):
         return None
-    if execution_context.checks.validated_files:
+    findings = builtin_check_failures(execution_context)
+    if not findings:
         return None
-    if not execution_context.edits.dirty_written_files:
-        return None
+    listed = "; ".join(f"{path}: {detail}" for path, detail in list(findings.items())[:3])
     return json_error_payload(
-        f"Cluster submission '{tool_name}' held: nothing validated locally yet this session.",
-        hint=(
-            "Cluster submissions consume real allocation hours and cannot be taken back. "
-            "Validate the script or command locally first (a syntax/import check or a quick "
-            "local smoke run) so a trivial error doesn't waste a job. This hold lifts as soon "
-            "as one local check passes — retrying without one will not clear it."
-        ),
+        f"Cluster submission '{tool_name}' held: a file written this session fails the "
+        f"built-in check ({listed}).",
+        hint="Repair it first: the job would spend its queue wait and its hours on that error. "
+             "The hold lifts once the file passes the check.",
         tool=tool_name,
     )
 

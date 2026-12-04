@@ -33,43 +33,37 @@ babysit reasoning and are tuned by the dial.
 
 | Nudge | Layer | Fires on | `strict` | `light` | `off` |
 |---|---|---|:--:|:--:|:--:|
-| `denial` | verification | a refused action still blocks completion | ✅ | ✅ | ✅ |
 | `error_recovery` | verification | an edit to a file failed and the file is still failing | ✅ | ✅ | ✅ |
-| `stuck_repair` | verification | one command keeps failing (2 then 4 times) | ✅ | ✅ | ✅ |
+| `stuck_repair` | verification | one command has failed `STUCK_REPAIR_AFTER` times — said once, as a fact | ✅ | ✅ | ✅ |
 | `validation` | verification | the built-in check rejected a file | ✅ | ✅ | ✅ |
 | `regression` | verification | an edited source has a test on disk, never run | ✅ | ✅ | ✅ |
 | `unexercised` | verification | everything checked, nothing ever run | ✅ | ✅ | ✅ |
 | `unfinished_plan` | verification | the checklist still has open steps | ✅ | ✅ | ✅ |
-| `blast_radius` | guidance | about to change an **existing** target, callers never searched | ✅ | ✅ | ❌ |
 | `env_cleanup` | guidance | the environment was mutated, the run is concluding | ✅ | ✅ | ❌ |
 | `unwatched_run` | guidance | a scheduler listed work of the user's that no descriptor covers, and the run is concluding | ✅ | ✅ | ❌ |
-| `doc` | guidance | a non-`.md` file changed, nothing pending, workflow at validate/conclude | ✅ | ❌ | ❌ |
-| `creation` | guidance | a target declared that does **not** exist yet, nothing written | ✅ | ❌ | ❌ |
-| `todo` | guidance | multi-step work underway, no checklist written | ✅ | ❌ | ❌ |
 
-`light` is the default. It keeps only the three nudges guarding a mistake that is
-**costly, hard to notice, and does not self-correct**: breaking callers, leaving a
-package install behind, and walking away from a job nothing is watching — that last one
+A nudge states a fact the model cannot see, or one it would only see too late. What to
+do about it — where a repeated failure comes from, whether a change needs its callers
+searched, its documentation updated or a checklist — is the model's judgement, and the
+system prompt is where it reads the practice.
+
+`light` is the default. It keeps the two guidance nudges guarding a fact nothing later
+corrects: a package install left behind, and a job nothing is watching — that last one
 costs a night, is invisible from both ends (the run is fine, the conversation looks
 finished), and cannot be corrected later, because the only moment the record could have
-been written has passed. Everything it drops is procedural hand-holding a capable model
-does unprompted, and every nudge costs tokens and interrupts the model's own plan.
-`strict` is opted into per model with `"enforcement": "strict"` in
-`vllm_model_profiles.json`, and is marked from observation — a profile that already
-carries a recorded workaround is a model seen struggling.
+been written has passed. `strict` adds `env_resolution`, and is opted into per model
+with `"enforcement": "strict"` in `vllm_model_profiles.json`.
 
 The authority is `GUIDANCE_BY_LEVEL_MODE` in `guardrails/nudges/tiers.py`. Each row
 then applies its own mode condition on top:
 
 | | `agent` | `plan` | `ask` |
 |---|---|---|---|
-| `strict` | every guidance row | `env_cleanup` | none |
-| `light` | `blast_radius`, `env_cleanup`, `unwatched_run` | none | none |
+| `strict` | every guidance row | every guidance row | none |
+| `light` | `env_cleanup`, `unwatched_run` | none | none |
 | `off` | none | none | none |
 
-`doc`, `blast_radius`, `creation` and `todo` are agent-only by their own predicate, which
-is why `strict` + `plan` is a shorter list than "everything". Ask mode neither plans nor
-edits, so no guidance row has anything to guard.
+Ask mode neither plans nor edits, so no guidance row has anything to guard.
 
 Every nudge has a per-query cap (`NUDGE_MAX_*` in `config/limits.py`), mostly 1 or 2.
 `regression` and `unexercised` share one budget: they are two phrasings of "does anything
@@ -101,18 +95,17 @@ Gates run in this fixed order. The first one that objects stops the call.
 | 1 | registry | unknown tool name | blocks | blocks | blocks |
 | 2 | secret path | names the server's registry, which holds its connection token | blocks | blocks | blocks |
 | 3 | pack `pre_mutation` | application rules, before the built-ins | blocks | blocks | blocks |
-| 4 | cluster-submit | holds a cluster job until something was checked locally | blocks | blocks | blocks |
+| 4 | cluster-submit | holds a cluster job while a file written this session fails the built-in check | blocks | blocks | blocks |
 | 5 | sealed-exec | forbids running directly a file a server sealed (the proxy under optimisation) | blocks | blocks | blocks |
-| 6 | state guard | refuses edits to a file that exhausted its retry budget | blocks | blocks | blocks |
-| 7 | write policy | read-before-overwrite, delete evidence, anti-thrashing | blocks | blocks | blocks |
-| 8 | pack `pre_approval` | application rules, just before the prompt | blocks | blocks | blocks |
-| 9 | out-of-workspace | any path outside the workspace root | **asks** | **asks** | granted |
-| 10 | sensitive approval | anything not `reversible` | **asks** | granted | granted |
+| 6 | write policy | read-before-overwrite, delete evidence, anti-thrashing | blocks | blocks | blocks |
+| 7 | pack `pre_approval` | application rules, just before the prompt | blocks | blocks | blocks |
+| 8 | out-of-workspace | any path outside the workspace root | **asks** | **asks** | granted |
+| 9 | sensitive approval | anything not `reversible` | **asks** | granted | granted |
 
 The command spells the last mode `all` (`/approvals manual|auto|all`); the stored value is
 `auto_all`.
 
-An auto mode removes the **question**, never the policy. Gates 1–8 are unaffected, and so
+An auto mode removes the **question**, never the policy. Gates 1–7 are unaffected, and so
 are the bash denylist and the servers' own path and redirection validation. A card that is
 already on screen when the user switches mode is still answered by the user: "auto" does
 not mean "auto, starting after you clear this one". A refusal the denial ladder has
@@ -280,12 +273,6 @@ interrupts the model's reasoning, so what triggers it must be checkable: a file 
 an exit status, a counter. A keyword match over the user's query is a guess about intent,
 not a test.
 
-The keyword did earn one thing, and it was replaced rather than dropped: it told
-`blast_radius` from `creation`. Both fire on "a target declared, files read, nothing
-written yet", and they give opposite advice. What separates them is whether the declared
-target **already exists** — a file that does not exist yet has no callers to break.
-`_declared_targets_already_existing` reads that from the workspace.
-
 ---
 
 ## Where the code lives
@@ -293,10 +280,9 @@ target **already exists** — a file that does not exist yet has no callers to b
 | Module | Holds |
 |---|---|
 | `guardrails/policy/engine.py` | `evaluate_tool_preconditions` — the gate order and the pack slots |
-| `guardrails/policy/violations.py` | violation enrichment, missing evidence, path clarification |
+| `guardrails/policy/violations.py` | violation enrichment, path clarification |
 | `guardrails/policy/gates.py` | the individual gates: cluster-submit, sealed-exec, out-of-workspace |
 | `guardrails/policy/write.py` | read-before-overwrite, delete evidence, anti-thrashing |
-| `guardrails/policy/state_machine.py` | the workflow-state guard and the retry budget |
 | `guardrails/policy/approval.py` | `ApprovalManager`: prompts, `always` grants, batch mode, snapshots, revert |
 | `tools/bash_classify.py` | classifies a shell command into kinds (read/search/inspect/write/exec/env) |
 | `guardrails/policy/readonly_exempt.py` | waives the prompt for a read-only dual-use shell command, in any mode |
@@ -314,7 +300,7 @@ A few notes worth keeping:
   steps is the `unfinished_plan` nudge's business, from disk state, not a pre-edit gate.
 - **`observations/` credits shell commands like dedicated tools.** `bash_classify`
   reads the command, so a `cat`/`grep`/`sed -i` feeds `read_files`, `searched`,
-  `inspected_dirs`, `dirty_written_files` and `action_op_count` the same way the file and
+  `inspected_dirs` and `dirty_written_files` the same way the file and
   search tools do. It is not a security boundary: the bash server validates every call
   independently.
 - **No hardcoded tool names anywhere.** Each server declares its tools' capabilities via
@@ -332,7 +318,7 @@ A few notes worth keeping:
   server reads the rung off the call rather than trusting what it is asked for.
 - **The workspace root is a property of the agent, not of the process.** A sub-agent
   working in a copy of the repository is inside *its* workspace there and outside the
-  caller's; the out-of-workspace gate, the declared-edit tracker, the prompt and the
+  caller's; the out-of-workspace gate, the prompt and the
   servers' environment all read `agent.workspace_root`. The state dir and the `.mimir/`
   extensions deliberately do not follow it: it is a copy of the code, not another
   project.
@@ -375,21 +361,17 @@ taken back. The cost is that an at-risk turn lands at once rather than token by 
 Separate from the nudge layers, `post_dispatch_inject` fires reminders **mid-tool-loop**,
 after every dispatch step. This is the channel the nudge table cannot reach: the table only
 runs when the model stops calling tools, and a model that is retrying against the wrong
-interpreter, chasing a moving test, or has been told to hand back is by definition still
+interpreter, repeating a failed call, or has been told to hand back is by definition still
 calling tools.
 
 | Corrective | Fires when | Capped |
 |---|---|---|
-| `todo_tick` | a write succeeded and a checklist exists — offers to tick the step off | `NUDGE_MAX_TODO_TICK`, and never twice about the same file |
-| `repeat_call` | an identical *failed* non-write call — corrected once, then hard-blocked | once |
-| `moving_test` | a test file whose *failing set* keeps changing between runs | once |
+| `repeat_call` | an identical *failed* non-write call, nothing written since — corrected once, then hard-blocked | once |
 | handback stop | refusals reached the end of the denial ladder | once |
 | `env_resolution` | a call just failed on a missing module, envs never listed (`strict`) | once |
 
-Only `env_resolution` carries an enforcement gate and a toggle. **The other four have none**
-— they fire at every enforcement level, `off` included. That is deliberate for the correctives, which are reality checks, and is worth
-knowing for `todo_tick`, which is the one piece of checklist hygiene the dial cannot turn
-down.
+Only `env_resolution` carries an enforcement gate and a toggle. **The other two have none**
+— they fire at every enforcement level, `off` included: they are reality checks.
 
 A repeated *successful* call is **annotated, never guarded**. `IDENTICAL_REPEAT` is appended
 once a call returns the same digest `IDENTICAL_REPEAT_THRESHOLD` times. Two guards for it
@@ -413,15 +395,14 @@ agent's life, so there is nothing to re-resolve per turn. Consumers read it thro
 both the CLI and the WebSocket server, and `/status` shows it.
 
 **Nothing about safety or correctness is tiered.** Verification nudges, write policy,
-approval, the state guard and plan-blocked tool hiding all run at every level.
+approval and plan-blocked tool hiding all run at every level.
 
 The **plan-mode explore phase** is the one non-nudge thing the dial touches. It refuses
-the plan-document tool until the model has actually read code (`plan_evidence_ready`), so
-a plan written over nothing is unreachable rather than flagged afterwards. `off` disables
-the phase and offers the tool from turn 1. It never leaves a run without a plan: its
-trigger is a deliberately broad filter that fires for greenfield work too, where no
-exploration could satisfy it, so `PLAN_EXPLORE_MAX_TURNS` unlocks the tool anyway and the
-plan states its own gaps.
+the plan-document tool until the model has read a file (`plan_evidence_ready`), so a plan
+written over nothing is unreachable rather than flagged afterwards. `off` disables the
+phase and offers the tool from turn 1. It never leaves a run without a plan: greenfield
+work has nothing to read, so `PLAN_EXPLORE_MAX_TURNS` unlocks the tool anyway and the plan
+states its own gaps.
 
 ---
 
@@ -438,16 +419,15 @@ Every run builds a validated context (`ExecutionContext`, checked by
 - `runs`: every execution, whether it completed, and the model's verdict on what it
   printed;
 - denied sensitive actions, and the denial history the ladder counts;
-- workflow progress and `steps_since_last_edit`;
+- workflow progress;
 - `edits.edit_failures`: per file, the last failing patch, how often it failed identically,
   and the streak of failures whatever the patch;
-- `declared_edit_set`: the files the model committed to editing via the checklist tool;
 - `similar_candidates_by_dir`: nearby peer files, for placement and duplication.
 
 ### Field traits
 
-Per-field questions — is it carried across queries? purged when a file is deleted? does it
-count as discovery? — are answered once, as a `traits` frozenset in the metadata of the
+Per-field questions — is it carried across queries? purged when a file is deleted? is it a
+file the model has encountered? — are answered once, as a `traits` frozenset in the metadata of the
 `ExecutionContext` field. Every list that answers one of them is derived with `fields_with(...)`.
 
 | Trait | Meaning | Derived list |
@@ -455,19 +435,15 @@ count as discovery? — are answered once, as a `traits` frozenset in the metada
 | `CARRY` | merged into the next query's context | the carry merge and session (de)serialisation |
 | `FILE_PATH` | holds workspace **file** paths | the delete purge |
 | `KNOWN_FILE` | holds a path the model has encountered | `known_existing_files()` |
-| `DISCOVERY` | counts as the model's own exploration | `DISCOVERY_EVIDENCE_SIGNALS` |
 
 No hand-maintained list restates them. `test_client_helpers` fails if a `*_files` /
 `*_paths` / `*_dirs` field is added without answering the question.
 
-`inspected_dirs` is `CARRY + DISCOVERY` but not `FILE_PATH`: it holds directories, and
+`inspected_dirs` is `CARRY` but not `FILE_PATH`: it holds directories, and
 deleting a file does not un-inspect the directory that held it.
 
 **One seeder.** `backfill_execution_context()` gives a context every declared field from
-that same table. It replaced four `bootstrap_*` helpers that each seeded their own
-module's subset — one of which defaulted `steps_since_last_edit` to `99` where everything
-else used `0`, so an absent field meant "maximally idle" to one reader and "just edited"
-to another.
+that same table, so an absent field means the same thing to every reader.
 
 ### What each field means
 
@@ -498,24 +474,14 @@ flags a gate reads.
 Nothing seeds these fields: a discovery field non-empty before the model has acted would
 satisfy a guard exactly where it should bite.
 
-### Discovery evidence
+### Plan evidence
 
-"What counts as the model's own discovery" is defined once, in
-`context/execution_context.py`: `DISCOVERY_EVIDENCE_SIGNALS`, derived from the `DISCOVERY`
-trait (`searched`, `read_files`, `delegated_read_files`, `checked_paths`,
-`inspected_dirs`), plus `has_discovery_evidence(ctx, *, min_distinct)`. Presence is the
-whole test.
-
-`violations.missing_evidence` holds the `discover`-state gate to
-`DISCOVERY_EVIDENCE_MIN_DISTINCT`, and is its only consumer. The plan-mode explore phase
-reads the same signal set through `plan_evidence_ready`, but against its own knob
-(`DISCOVERY_EVIDENCE_MIN_DISTINCT_PLAN`, the same value today) **plus** a floor on how many
-files were actually read: distinct signal kinds alone do not express its bar, since listing
-a directory and running a find scores two while grounding nothing. Both knobs are explicit,
-so two consumers of one definition cannot disagree on the count.
+The plan-mode explore phase ends with `plan_evidence_ready`: one file read, by the model
+or by a sub-agent that reported on it. Listing a directory and running a find ground
+nothing; a read does.
 
 **Delegated reading counts here, and only here.** `delegated_read_files` holds what a
-sub-agent opened and reported back. These gates ask whether the model has *facts about the
+sub-agent opened and reported back. The plan asks whether the model has *facts about the
 code*, and a finding that came back into its conversation is such a fact — so
 `plan_evidence_ready` counts it, or plan mode would punish the fan-out its own prompt asks
 for. It stays out of `read_files`, which answers a stricter question: does this agent hold
@@ -526,19 +492,13 @@ fields.
 
 ## Discovery policy
 
-Discovery is expected when the query implies repository work.
+Discovery is the model's judgement; the code requires evidence only where a loss is at stake.
 
-- `query_requires_repo_discovery(query)` decides whether the plan-mode explore phase
-  applies. It matches edit, create, HPC and repo-oriented terms, but not pure theory or
-  bibliography (`derive`, `prove`, `integrate`, `cite`, `theorem`), so a maths or
-  literature question is not forced to scan the repository. It is the **last query-keyword
-  predicate in the client**, it is read only as a coarse exit filter, and no nudge reads
-  it.
-- The hard requirement is enforced at write time instead: `check_write_policy` and the
-  state guard demand direct target context before a mutation, and existence evidence
-  before a delete.
-- Nudges stay softer than guards, and local evidence can be search activity, directory
-  inspection, an explicit read, or a successful path check.
+- The plan-mode explore phase applies to every plan-mode request at `strict` and `light`.
+  No keyword over the query decides it: a request with nothing to read is unlocked by the
+  turn budget (`PLAN_EXPLORE_MAX_TURNS`), and the plan states its gaps.
+- The hard requirement is enforced at write time: `check_write_policy` demands direct
+  target context before a mutation, and existence evidence before a delete.
 
 ---
 
@@ -573,13 +533,13 @@ refactor.
    any extent counts — demanding the whole file would ask for the one thing the read
    policy forbids.
 3. `delete_file` needs more than a pre-check: explicit existence or read evidence for the
-   target, plus parent-directory context.
+   target.
 4. Repeated edits are blocked only after repeated **identical failed** edits on one file.
 5. A successful edit resets that file's failure signature.
 6. Validation-loop retries may bypass some friction for files already read
    (`replace_in_file`, `replace_lines`).
-7. After a successful code edit the workflow enters `validate` only once the declared edit
-   set is complete; otherwise it stays in `edit`.
+7. After a successful code edit the workflow enters `validate` while a file owes a check,
+   and `conclude` otherwise.
 
 The intent is not pure restriction. Prevent blind overwrite and deletion, block sterile
 retries, and still let the model finish a legitimate multi-file change before validation
@@ -603,13 +563,10 @@ work. The system prompt says so in those words. The arrow-shaped wording it repl
 described a machine that never existed (every transition already runs both ways), and a
 model reading the loop as one-way spends turns apologising for re-entering a state.
 
-The guard does exactly one thing: **in `edit`, it refuses a source edit to a file that has
-exhausted its validation retry budget.** The `validate` state blocks nothing — steering
-the model back to a pending check is the validation nudge's job, advisory and
-dial-tunable.
-
-The guard does not police `validate`: editing a file never read is `check_write_policy`'s,
-which guards a real loss rather than a working order.
+No state refuses a call. Steering the model back to a pending check is the validation
+nudge's job, and editing a file never read is `check_write_policy`'s, which guards a real
+loss rather than a working order. A file past its retry budget is not locked either: the
+workflow concludes (below), and whether another edit is worth it is the model's call.
 
 The states drive the nudges, the conclude gate and the finalization buckets. They gate
 edits on nothing but a file that has demonstrably stopped converging. Editing is reversible, a wrong edit costs a diff, and the approval layer
@@ -716,8 +673,8 @@ instead of asking for a command.
 
 **The retry budget bounds the whole thing.** `VALIDATION_RETRY_BUDGET`
 (`config/limits.py`, currently 5) caps how many times one file may fail its check
-before the workflow auto-escapes to `conclude`. The same exhausted count arms the state
-guard's anti-thrashing stop and drives the finalize buckets. After an auto-escape, the
+before the workflow auto-escapes to `conclude`. The same exhausted count drives the
+finalize buckets. After an auto-escape, the
 residual risk must be stated clearly, and further validation and state nudges are
 suppressed so the report describes the dead end instead of nagging about it.
 
@@ -992,35 +949,27 @@ brace) would have nothing to look at.
 - Added lines are claimed for the command only when the file was **clean** before it.
   Blaming this call for a block somebody else added is worse than saying nothing.
 - It is an annotation, never a refusal: nothing is lost by the write, and `write.py` blocks
-  only losses. The same probe supplies the created paths that feed `FORK_SUSPECTED` and
-  `PROBE_PLACEMENT`. It fails open throughout — a git error, an oversized delta or a binary
+  only losses. It fails open throughout — a git error, an oversized delta or a binary
   file costs the annotation, never the call.
 
 ---
 
 ## Cluster-submission guard
 
-A cluster launch spends real allocation hours, so a trivial unvalidated error is
-expensive. Tools that submit or launch declare `CLUSTER_SUBMIT`; `gates.check_cluster_submit`
-runs before approval. Pinned by `test_cluster_submit_stays_held_until_something_is_validated`
-and `test_cluster_submit_not_held_when_the_session_wrote_nothing`.
+A cluster launch spends real allocation hours, so a job over code known to be broken is
+expensive. Tools that submit or launch declare `CLUSTER_SUBMIT`, and the dual-use shell
+counts when its command allocates (`srun` outside an allocation); `gates.check_cluster_submit`
+runs before approval. Pinned by `test_cluster_submit_is_held_while_a_written_file_fails_the_check`
+and `test_cluster_submit_over_unchecked_but_unfaulted_code_goes_ahead`.
 
-- No `CLUSTER_SUBMIT`, or local-validation evidence exists → proceed.
-- **The session wrote nothing** → proceed.
-- Otherwise the call is **held, and stays held**, with
-  `suggested_next_tool_class: "local_validation"`.
+- A file this session wrote fails the built-in check → the call is **held**, the findings
+  named (up to three), and it **stays held** until the file passes.
+- Otherwise → proceed: unchecked code is not broken code, and a launch of something that
+  already exists owes no check. The approval prompt these irreversible tools always raise is
+  the protection that applies there.
 
-**The stated exit has to be reachable, or the hold is a wall.** `validated_files` is
-credited only by a check against a file the model edited, so a session whose whole job is
-to launch something that already exists ("resubmit this job on 64 nodes") could never
-satisfy the condition. Nothing was changed, so nothing ought to have been checked; the
-approval prompt these irreversible tools always raise is the protection that applies
-there.
-
-**It is not one-shot**: a warning that lets the next call through is a reminder, not a
-guard, on the least reversible action in the system. The condition is a fact
-about the session, not a nagging budget, so it holds until that fact changes, and the
-error names exactly what clears it.
+The evidence is the finding, not the absence of a check: a hold on "nothing validated yet"
+refused jobs whose code was fine and taught the model to run a check for the gate's sake.
 
 This is a **verification-class** guard: it checks a fact, independent of model strength, so
 it is never enforcement-tiered. It is capability-driven, so a new cluster tool is covered
@@ -1307,26 +1256,17 @@ may conclude, so a file still pending has simply not been reached yet and there 
 to say about it. The message is a short pointer — the full rationale is already in the
 system prompt, and restating it through the more coercive channel would only duplicate it.
 
-### `denial`
-Fires when a refused action still blocks completion, suppressed in exhausted-validation
-dead ends where it would only add noise. The hand-back variant is exempt from both the cap
-and that suppression: the other denial messages ask the model to *do* something and are
-worth rationing, but this one tells it to stop, and a reminder to stop that is itself
-suppressed leaves the model going.
-
 ### `stuck_repair`
-A ladder, one rung per fire: at 2 failures of one command, look wider; at 4, stop
-re-editing the same target. Counted **per command** — two unrelated commands failing once
-each is not a model that is stuck. It sits ahead of `validation` deliberately: while the
-model is going round the same failure, telling it to finish checking answers a question it
-is not stuck on.
+One command has failed `STUCK_REPAIR_AFTER` times: said once, as a fact — the command, the
+count, and what the last failures reported. Counted **per command**: two unrelated commands
+failing once each is not a model going round in circles. Where the failure comes from, and
+whether to keep editing the same target, is the model's reading; the prompt carries the
+practice. It sits ahead of `validation`: while the model is going round the same failure,
+telling it to finish checking answers a question it is not stuck on.
 
-### `blast_radius` and `creation`
-Two readings of one state, separated by whether the declared target already exists. Both
-are recommendations: `blast_radius` suggests checking call sites before a broad signature
-change and explicitly allows a clearly local change to proceed; `creation` prods the model
-to start writing once it has context, and its message offers the exit for a request that
-only ever wanted an answer.
+A refused approval has no nudge of its own. The tool result carries the refusal, the
+completion report lists what it left undone, and only the hand-back (the end of the denial
+ladder) blocks the answer.
 
 ### `unwatched_run`
 The only guidance row whose fact comes from outside the client. A job submitted through a
@@ -1340,12 +1280,10 @@ both ways to hand one over — `slurm_watch(job_id)` for a scheduler job, `bash_
 for a process on this host — and leaves the exit for work that is genuinely somebody
 else's, so a reminder is never silenced by adopting another user's run.
 
-### `doc`, `todo`, `env_cleanup`, `env_resolution`
-Soft, low-frequency, and all dropped at `light` except `env_cleanup`. `doc` reminds the model to update catalogs
-or READMEs after a code change, and can be ignored when no relevant documentation exists.
-`todo` asks for a checklist once work is visibly multi-step — either several files touched
-or many substantive operations — and is suppressed once concluding, since a plan written
-then guides nothing.
+### `env_cleanup`, `env_resolution`
+Soft and low-frequency. `env_cleanup` asks, as the run concludes, whether to undo what was
+installed or created; `env_resolution` (`strict` only) asks for the environments to be
+listed after a call failed on a missing module.
 
 ---
 
@@ -1455,11 +1393,12 @@ starts fresh.
 At `drop_or_stop`, further sensitive calls on that scope are **refused by the gate without
 prompting again**: the ladder has already ruled out another attempt at the same goal, and
 the same route is certainly one. Being shown the same card a third time after saying no
-twice is precisely the friction this removes. Past four refusals in the query, nothing
-sensitive is worth another prompt whatever scope it belongs to.
+twice is precisely the friction this removes. A scope the user was never asked about is
+still put to them, however many others they refused: the query's total shapes what the
+model is told, never a question the user has not answered. A run cancelled at the prompt
+settles every scope.
 
-The stage reaches the model through the tool result it gets mid-loop and the denial nudge
-once it stops calling tools; `handback` is said once, by a mid-loop stop, and a final answer
+The stage reaches the model through the tool result it gets; `handback` is said once, by a mid-loop stop, and a final answer
 at that stage is not sent back — it is the stop that was asked for. The ladder is stated once in the system prompt's **Non-negotiables**, the
 only carrier that survives every enforcement level.
 
@@ -1561,25 +1500,21 @@ Rules worth knowing:
   against prose the model wrote earlier. At completion time, a plan revised on purpose —
   two files dropped because the work turned out not to need them — is indistinguishable
   from two files skipped, so it charged the honest revision as a gap and inflated residual
-  risk. `unwritten_declared_files` still exists and is still read **while the work is
-  going** — the edit→validate transition, the empty-turn corrective, the missing-evidence
-  text — where "named earlier, not written yet" is guidance rather than a verdict. It
-  matches by **resolved path**, not by string, since a write records the path the file
-  tools took while the prose names the file however it reads best.
-- The declared set is **replaced** by each new checklist, never accumulated — the checklist
-  tool replaces the whole list of steps, so the declaration derived from it must too.
-  Accumulating meant a declaration could never be retracted: a revised plan stayed on the
-  hook for every file any earlier version had named.
+  risk. Commitments come from the checklist's ticked and unticked steps and from the
+  edits made, never from the files its prose names.
 
 ### Blocking conditions
 
 `needs_incomplete_finalization()` blocks on exactly three things:
 
 1. **open non-optional checklist steps**, once the turn committed to something — tested
-   first, because each of the other two concludes from validation alone, and validating the
+   first, because the check axis concludes from validation alone, and validating the
    two files you wrote is no evidence about the three steps you never started;
-2. a modified file that still owes a check;
-3. denials that still block completion.
+2. refusals that reached the hand-back: the work they block is left undone;
+3. a modified file that still owes a check.
+
+A refusal short of the hand-back does not block: the answer that dealt with it is the
+answer, and the completion report lists it.
 
 `workflow_state` is deliberately not among them, and is reported nowhere: "still in 'edit'
 state" names no gap the user can act on, and every real one has its own line.
@@ -1606,22 +1541,14 @@ nudges are suppressed and the finalizer describes the residual risk instead.
 
 ## Violation payload metadata
 
-JSON violations are enriched in the policy engine. Four fields are always set:
+JSON violations are enriched in the policy engine with four fields:
 
-- `policy_stage` — e.g. `registry`, `state_guard`, `write_policy`, `approval`
+- `policy_stage` — e.g. `registry`, `write_policy`, `approval`
 - `tool` — the tool that triggered it
-- `suggested_next_tool_class` — the next action category for recovery
 - `state` — the workflow state (defaults to `discover`)
-- `status` — `blocked` for the state guard, `error` for everything else
+- `status` — `error`
 
-`missing_evidence` is **conditional**, and the three conditions are all about not nagging:
-
-1. it is attached only at the `write_policy` and `approval` stages, where naming a gap is
-   actionable;
-2. it is then removed in the `discover` state — the model is exploring, which is what the
-   field would ask it to do;
-3. and removed again once the denial nudge has already fired twice, since by then the gap
-   has been named enough.
+A refusal reports what blocked it; what to do next is the model's reading of it.
 
 Non-JSON violations pass through unchanged.
 
@@ -1632,7 +1559,7 @@ Non-JSON violations pass through unchanged.
 When changing policy behaviour, update:
 
 1. the code — `guardrails/policy/write.py`, `guardrails/observations/`,
-   `guardrails/policy/state_machine.py`, `guardrails/policy/engine.py`, or
+   `guardrails/policy/engine.py`, or
    `guardrails/nudges/`;
 2. targeted tests in `mimir/tests/`;
 3. this file, if behaviour or rationale changed;

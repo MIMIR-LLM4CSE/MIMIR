@@ -1,6 +1,6 @@
-"""The stuck-repair ladder: leaving a hypothesis the model will not leave on its own.
+"""A repeated failure, stated once as a fact: the reading of it is the model's.
 
-The signal is ``runs[cmd]["failures"]``; each rung says something different, not louder.
+The signal is ``runs[cmd]["failures"]``.
 """
 from __future__ import annotations
 
@@ -8,8 +8,7 @@ import unittest
 
 
 from mimir.client.config.limits import (
-    STUCK_REPAIR_ADVISE_AFTER,
-    STUCK_REPAIR_CONSTRAIN_AFTER,
+    STUCK_REPAIR_AFTER,
     VALIDATION_RETRY_BUDGET,
 )
 from mimir.client.tools.capabilities import CODE_EXEC, JUDGE, ToolCaps
@@ -20,6 +19,7 @@ from mimir.client.guardrails.nudges import maybe_append_nudge, nudge_pending
 from mimir.client.guardrails.nudges.cascade import CORE_NUDGES
 from mimir.client.guardrails.nudges.predicates import (
     should_nudge_stuck_repair,
+    worst_failing_run,
     worst_run_failure_streak,
 )
 from mimir.client.guardrails.nudges.messages import stuck_repair_nudge_message
@@ -69,7 +69,7 @@ class StreakTests(unittest.TestCase):
         self.assertEqual(worst_run_failure_streak(ec), 3)
 
     def test_a_settled_run_leaves_the_streak(self) -> None:
-        # A pass drops the run out of failed_runs, so the ladder disarms on its own.
+        # A pass drops the run out of failed_runs, so the fact is not stated.
         ec = _ctx(failures=4)
         ec.execution.runs["pytest solver.py"]["completed"] = True
         ec.execution.runs["pytest solver.py"]["verdict"] = "pass"
@@ -84,74 +84,36 @@ class StreakTests(unittest.TestCase):
         self.assertEqual(worst_run_failure_streak(ec), 0)
 
 
-class LadderTests(unittest.TestCase):
-    def test_it_stays_quiet_below_the_first_rung(self) -> None:
-        for n in range(STUCK_REPAIR_ADVISE_AFTER):
+class ThresholdTests(unittest.TestCase):
+    def test_it_stays_quiet_below_the_threshold(self) -> None:
+        for n in range(STUCK_REPAIR_AFTER):
             with self.subTest(failures=n):
                 self.assertFalse(should_nudge_stuck_repair(_ctx(failures=n)))
 
-    def test_the_first_rung_speaks_on_the_second_failure(self) -> None:
-        self.assertTrue(should_nudge_stuck_repair(_ctx(failures=STUCK_REPAIR_ADVISE_AFTER)))
+    def test_it_speaks_at_the_threshold(self) -> None:
+        self.assertTrue(should_nudge_stuck_repair(_ctx(failures=STUCK_REPAIR_AFTER)))
 
-    def test_the_first_rung_never_speaks_twice(self) -> None:
-        # The regression this row exists to avoid: a streak walking 2 -> 3 must not
-        # re-say "look wider". A plain `count < MAX` cap would.
-        ec = _ctx(failures=STUCK_REPAIR_ADVISE_AFTER + 1, fired=1)
+    def test_it_speaks_once(self) -> None:
+        ec = _ctx(failures=STUCK_REPAIR_AFTER + 1, fired=1)
         self.assertFalse(should_nudge_stuck_repair(ec))
 
-    def test_the_second_rung_waits_for_its_own_threshold(self) -> None:
-        ec = _ctx(failures=STUCK_REPAIR_CONSTRAIN_AFTER, fired=1)
-        self.assertTrue(should_nudge_stuck_repair(ec))
-
-    def test_the_second_rung_is_never_reached_before_the_first_is_spoken(self) -> None:
-        # Even on a streak that jumps straight past both thresholds, rung one goes first.
-        ec = _ctx(failures=STUCK_REPAIR_CONSTRAIN_AFTER + 2, fired=0)
-        self.assertTrue(should_nudge_stuck_repair(ec))
-        self.assertIn("failed", stuck_repair_nudge_message(worst_run_failure_streak(ec)))
-
-    def test_there_is_no_third_rung(self) -> None:
-        # Past the two rungs the existing release takes over: at
-        # VALIDATION_RETRY_BUDGET failures register_run_failure moves the workflow to
-        # `conclude`. Saying it a third time would just be louder.
-        ec = _ctx(failures=VALIDATION_RETRY_BUDGET, fired=2)
-        self.assertFalse(should_nudge_stuck_repair(ec))
-
-    def test_the_rungs_are_ordered_inside_the_repair_window(self) -> None:
-        self.assertLess(STUCK_REPAIR_ADVISE_AFTER, STUCK_REPAIR_CONSTRAIN_AFTER)
-        self.assertLess(STUCK_REPAIR_CONSTRAIN_AFTER, VALIDATION_RETRY_BUDGET)
+    def test_it_speaks_before_the_workflow_concludes(self) -> None:
+        self.assertLess(STUCK_REPAIR_AFTER, VALIDATION_RETRY_BUDGET)
 
 
 class MessageTests(unittest.TestCase):
-    def test_the_two_rungs_say_different_things(self) -> None:
-        advise = stuck_repair_nudge_message(STUCK_REPAIR_ADVISE_AFTER)
-        constrain = stuck_repair_nudge_message(STUCK_REPAIR_CONSTRAIN_AFTER)
-        self.assertNotEqual(advise, constrain)
+    def test_the_fact_is_stated(self) -> None:
+        ec = _ctx(failures=STUCK_REPAIR_AFTER)
+        text = stuck_repair_nudge_message(worst_failing_run(ec))
+        self.assertIn("pytest -q solver.py", text)
+        self.assertIn(f"failed {STUCK_REPAIR_AFTER} times", text)
+        self.assertIn("still wrong", text)
 
-    def test_the_first_rung_only_advises(self) -> None:
-        advise = stuck_repair_nudge_message(STUCK_REPAIR_ADVISE_AFTER)
-        self.assertIn("not necessarily where you are correcting it", advise)
-        self.assertNotIn("Do not edit", advise)
-
-    def test_the_second_rung_constrains_the_next_action(self) -> None:
-        constrain = stuck_repair_nudge_message(STUCK_REPAIR_CONSTRAIN_AFTER)
-        self.assertIn("Do not edit that target again", constrain)
-        self.assertIn("check it alone", constrain)
-
-    def test_neither_rung_proposes_a_hypothesis(self) -> None:
-        # The copy must stay domain-free: what is being corrected is the refusal to
-        # leave a hypothesis, not the hypothesis itself, which only the model can see.
-        for streak in (STUCK_REPAIR_ADVISE_AFTER, STUCK_REPAIR_CONSTRAIN_AFTER):
-            text = stuck_repair_nudge_message(streak).lower()
-            for word in ("boundary condition", "off-by-one", "the bug is", "probably"):
-                self.assertNotIn(word, text)
-
-    def test_the_second_rung_names_an_acceptable_ending(self) -> None:
-        # House convention: a required-feeling nudge that offers no way to close the
-        # subject gets answered with another loop.
-        self.assertIn("ending too", stuck_repair_nudge_message(STUCK_REPAIR_CONSTRAIN_AFTER))
-
-    def test_the_streak_is_stated(self) -> None:
-        self.assertIn("7", stuck_repair_nudge_message(7))
+    def test_it_prescribes_nothing(self) -> None:
+        # The reading of the failure is the model's: no hypothesis, no forbidden edit.
+        text = stuck_repair_nudge_message(worst_failing_run(_ctx(failures=4))).lower()
+        for word in ("do not", "probably", "the bug is", "instead"):
+            self.assertNotIn(word, text)
 
 
 class TablePlacementTests(unittest.TestCase):
@@ -198,23 +160,18 @@ class FiringPathTests(unittest.TestCase):
         fired = next((e for e in events if e.get("type") == "nudge_injected"), None)
         return (fired or {}).get("category", ""), (fired or {}).get("text", "")
 
-    def test_the_first_rung_reaches_the_model(self) -> None:
-        cat, text = self._fire(_ctx(failures=STUCK_REPAIR_ADVISE_AFTER))
+    def test_the_fact_reaches_the_model(self) -> None:
+        cat, text = self._fire(_ctx(failures=STUCK_REPAIR_AFTER))
         self.assertEqual(cat, "stuck_repair")
-        self.assertIn("not necessarily where you are correcting it", text)
-
-    def test_the_second_rung_reaches_the_model(self) -> None:
-        cat, text = self._fire(_ctx(failures=STUCK_REPAIR_CONSTRAIN_AFTER, fired=1))
-        self.assertEqual(cat, "stuck_repair")
-        self.assertIn("Do not edit that target again", text)
+        self.assertIn(f"failed {STUCK_REPAIR_AFTER} times", text)
 
     def test_one_failure_leaves_the_other_rows_to_speak(self) -> None:
-        # The ladder must not annex the ordinary first red of a repair.
+        # The fact must not annex the ordinary first red of a repair.
         cat, _ = self._fire(_ctx(failures=1))
         self.assertNotEqual(cat, "stuck_repair")
 
     def test_firing_charges_its_own_counter(self) -> None:
-        ec = _ctx(failures=STUCK_REPAIR_ADVISE_AFTER)
+        ec = _ctx(failures=STUCK_REPAIR_AFTER)
         self._fire(ec)
         self.assertEqual(ec.nudges.nudge_counts.get("stuck_repair"), 1)
         self.assertEqual(ec.nudges.nudge_counts.get("exercise", 0), 0)
@@ -223,21 +180,21 @@ class FiringPathTests(unittest.TestCase):
         # `nudge_pending` runs before the model call so the loop can hold streaming
         # prose; if the two walks disagreed the answer would be dropped for a reminder
         # that never came.
-        ec = _ctx(failures=STUCK_REPAIR_ADVISE_AFTER)
+        ec = _ctx(failures=STUCK_REPAIR_AFTER)
         ec.discovery.read_files = {"solver.py"}
         ec.discovery.searched = True
         self.assertTrue(nudge_pending(agent=self._agent(), query="fix the solver",
                                       active_mode="agent", execution_context=ec))
 
     def test_the_probe_moves_no_counter(self) -> None:
-        ec = _ctx(failures=STUCK_REPAIR_ADVISE_AFTER)
+        ec = _ctx(failures=STUCK_REPAIR_AFTER)
         nudge_pending(agent=self._agent(), query="fix the solver",
                       active_mode="agent", execution_context=ec)
         self.assertEqual(ec.nudges.nudge_counts.get("stuck_repair", 0), 0)
 
     def test_it_survives_enforcement_off(self) -> None:
         # A verification row by construction: guidance is gated off, this is not.
-        ec = _ctx(failures=STUCK_REPAIR_ADVISE_AFTER)
+        ec = _ctx(failures=STUCK_REPAIR_AFTER)
         agent = self._agent()
         agent.enforcement = "off"
         ec.discovery.read_files = {"solver.py"}
@@ -247,7 +204,7 @@ class FiringPathTests(unittest.TestCase):
 
 
 
-class TheLadderIsReachableThroughAStatusLineTests(unittest.TestCase):
+class TheStreakHoldsThroughAStatusLineTests(unittest.TestCase):
     """The ledger key holds a retried run together through a trailing ``echo "$?"``, so the
     failure counter adds up.
     """

@@ -3,18 +3,14 @@ from __future__ import annotations
 
 from ...context.context_view import ContextView
 from ...context.todo import load_todo_items
-from ...context.execution_context import (
-    unwritten_declared_files,
-)
 
 
 def turn_made_commitments(execution_context: ContextView) -> bool:
-    """Did this turn commit to producing something: an edit, a declared target, a
-    checklist it started on? A checklist written, nothing ticked and nothing edited, is
-    a proposal: the turn may set out a plan and stop to ask.
+    """Did this turn commit to producing something: an edit, or a checklist it started
+    on? A checklist written, nothing ticked and nothing edited, is a proposal: the turn
+    may set out a plan and stop to ask.
     """
-    if (execution_context.edits.code_mutation_started
-            or execution_context.edits.declared_edit_set):
+    if execution_context.edits.code_mutation_started:
         return True
     if not execution_context.plan.todo_written:
         return False
@@ -25,14 +21,11 @@ def turn_made_commitments(execution_context: ContextView) -> bool:
 def unhonoured_commitments(execution_context: ContextView) -> bool:
     """True when this turn promised work and some of it is still undone.
 
-    The two halves of "promised and then skipped" that the codebase already defines
-    separately — files named and never written, and required checklist steps left
-    unticked — behind the one question every caller was reconstructing by hand.
+    Required checklist steps left unticked, behind the one question every caller was
+    reconstructing by hand.
     """
     if not turn_made_commitments(execution_context):
         return False
-    if unwritten_declared_files(execution_context):
-        return True
     return any(
         not it.get("optional") for it in unchecked_checklist_items(execution_context)
     )
