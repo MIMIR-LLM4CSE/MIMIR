@@ -406,6 +406,34 @@ class WhatTheNodesSeeTests(_FakeSbatchTest):
         self.assertEqual(res.get("status"), "ok", msg=res)
         self.assertNotIn("node_view", res)
 
+    def test_an_installation_the_nodes_do_not_see_still_submits_and_runs_the_copy(self) -> None:
+        from mimir.shared.cluster.node_runtime import RUNTIME_DIRNAME
+        from mimir.shared.launcher import PACKAGE_PARENT
+        from mimir.servers.proxy._lib.layout import cache_dir
+        self._session(metadata={"build_cmd": "make all"})
+        self.shared_roots.record_view("local", "debug", "n1", {PACKAGE_PARENT: "no"})
+        res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)
+        self.assertEqual(res.get("status"), "ok", msg=res)
+        staged = os.path.join(cache_dir(), RUNTIME_DIRNAME)
+        for script in self._submitted_scripts():
+            self.assertIn(staged, script)
+            self.assertNotIn(os.path.join(PACKAGE_PARENT, "mimir", "servers"), script)
+
+    def test_a_single_run_imports_the_copy_too(self) -> None:
+        from mimir.shared.cluster.node_runtime import RUNTIME_DIRNAME
+        from mimir.shared.launcher import PACKAGE_PARENT
+        from mimir.servers.proxy._lib.layout import cache_dir
+        self._session()
+        res = server_proxy.proxy_cluster(op="run", partition="debug",
+                                         proxy_name="tiny", confirm=True)
+        self.assertEqual(res.get("status"), "ok", msg=res)
+        staged = os.path.join(cache_dir(), RUNTIME_DIRNAME)
+        with open(os.path.join(res["run_dir"], "postrun.py")) as fh:
+            postrun = fh.read()
+        self.assertIn(staged, postrun)
+        self.assertIn(staged, self._submitted_scripts()[-1])
+        self.assertNotIn(repr(PACKAGE_PARENT), postrun)
+
     def test_a_job_that_ended_without_its_log_says_why_and_forgets_the_verdict(self) -> None:
         self._session()
         res = server_proxy.proxy_cluster(op="eval", partition="debug", confirm=True)

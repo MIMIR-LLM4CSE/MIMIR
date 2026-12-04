@@ -16,6 +16,7 @@ from mimir.servers.proxy._lib import command, measure, proc_run, procs, profilin
 from mimir.servers.proxy._ops import _eval_ratchet, eval_runs
 from mimir.tests.support.proxy import _TmpStorageTest, _eval
 from mimir.shared.atomic import read_json
+from mimir.shared.launcher import PACKAGE_PARENT
 
 
 class SessionTests(_TmpStorageTest):
@@ -130,7 +131,8 @@ class SlurmTests(unittest.TestCase):
                      "run_cmd_template": f"{sys.executable} -c \"{_ALLOC}\""}
             script = command.build_batch_script(entry, run_dir, "", partition="p", gpus=0, cpus_per_task=1,
                                           mem="1G", wall_time="00:10:00", account="", job_name="j",
-                                          compare_to_reference="", python_exe=sys.executable)
+                                          compare_to_reference="", python_exe=sys.executable,
+                                          mimir_parent=PACKAGE_PARENT)
             # The job's body, without Slurm's header or the post-run parse.
             body = "\n".join(line for line in script.splitlines()
                              if not line.startswith("#SBATCH") and "postrun" not in line)
@@ -144,7 +146,8 @@ class SlurmTests(unittest.TestCase):
                      "run_cmd_template": "true"}
             script = command.build_batch_script(entry, run_dir, "", partition="p", gpus=0, cpus_per_task=1,
                                           mem="1G", wall_time="00:10:00", account="", job_name="j",
-                                          compare_to_reference="", python_exe="/nonexistent/python")
+                                          compare_to_reference="", python_exe="/nonexistent/python",
+                                          mimir_parent=PACKAGE_PARENT)
             body = "\n".join(line for line in script.splitlines()
                              if not line.startswith("#SBATCH") and "postrun" not in line)
             subprocess.run(["bash", "-c", body], check=True, capture_output=True)

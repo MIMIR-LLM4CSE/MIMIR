@@ -31,7 +31,7 @@ NOT_IN_THE_REPOSITORY = frozenset({
     "subagent.json",
     "tree_at_launch.json",
     "watcher.json", "todo_list.md", "postrun.py", "MEMORY.md", "PLANS.md", "seals/proxy.json",
-    "harnesses/", "plans/", "proxy_bench/", "references/", "scaffolds/", "subagents/",
+    ".mimir-runtime/", "harnesses/", "plans/", "proxy_bench/", "references/", "scaffolds/", "subagents/",
     # the user's
     ".vscode/settings.json",
     # examples

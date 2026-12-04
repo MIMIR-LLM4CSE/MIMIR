@@ -256,7 +256,8 @@ def harvest_probes(nodes_by_name: dict[str, dict],
             }
             if partial:
                 record["partial_reason"] = (
-                    "No MIMIR Python runs on this node (no .venv-<os>-<arch> for it), so "
+                    "MIMIR's profile did not run on this node (no Python 3.10 or later "
+                    "there, or the node does not see MIMIR's installation), so "
                     "only what the shell can read was collected: CPU, -march, GPU, OS. "
                     "Toolchains, modules and Python environments are missing."
                     + (" This scheduler is reached over ssh, where MIMIR's own "

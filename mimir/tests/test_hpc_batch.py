@@ -743,7 +743,7 @@ class NodeProfileTests(unittest.TestCase):
                     "==ldd\nldd (GNU libc) 2.28\n==nproc\n64\n")
         self._finish(job_dir, "cpu-n01", "partial", **{"fallback.txt": fallback})
         kind = server_hpc.slurm_node_profile(node="cpu-n01")["node_types"][0]
-        self.assertIn("No MIMIR Python", kind["partial"])
+        self.assertIn("did not run on this node", kind["partial"])
         prof = kind["profile"]
         self.assertEqual(prof["cpu"]["model"], "Intel(R) Xeon(R) Platinum 8358")
         self.assertTrue(prof["cpu"]["simd"]["avx512f"])

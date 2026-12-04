@@ -8,7 +8,6 @@ the command and the parameter-file template.
 
 from __future__ import annotations
 
-from ....shared.launcher import PACKAGE_PARENT
 import os
 import re
 import shlex
@@ -165,10 +164,12 @@ def build_batch_script(
     param_overrides: dict | None = None,
     target: dict | None = None,
     comment: str = "",
+    mimir_parent: str,
     scheduler: Scheduler = SLURM,
 ) -> str:
     """The batch script of one proxy run on *scheduler*: its header, then the measured
-    command and the post-run step, which are the same whatever the scheduler."""
+    command and the post-run step, which are the same whatever the scheduler. Both
+    import the ``mimir`` package under *mimir_parent* (``cluster.node_runtime``)."""
     log_file = procs.run_log_path(run_dir)
     cmd_str  = shlex.join(shlex.split(
         _expand_cmd_template(entry, run_dir, extra_params, param_overrides)))
@@ -186,7 +187,7 @@ def build_batch_script(
     # The post-run step runs on the node too, so the Python is chosen there, not here
     # (see job_script.node_python_lines).
     lines += [""] + node_python_lines(explicit=python_exe)
-    load = f"import sys; sys.path.insert(0, {PACKAGE_PARENT!r}); from mimir.servers.proxy._lib.measure import main"
+    load = f"import sys; sys.path.insert(0, {mimir_parent!r}); from mimir.servers.proxy._lib.measure import main"
     lines += [
         f'if [ -n "$_MIMIR_PY" ] && "$_MIMIR_PY" -c {shlex.quote(load)} >/dev/null 2>&1; then',
         f'  "$_MIMIR_PY" -c {shlex.quote(load + "; sys.exit(main(sys.argv[1:]))")} {shlex.quote(run_dir)} {cmd_str}',
@@ -205,7 +206,7 @@ def build_batch_script(
     fmt        = entry.get("output_format", "npz")
     postrun_script = (
         "import sys, os\n"
-        f"sys.path.insert(0, {PACKAGE_PARENT!r})\n"
+        f"sys.path.insert(0, {mimir_parent!r})\n"
         "from mimir.servers.proxy._lib.execute import _post_run_finalize\n"
         "_post_run_finalize(\n"
         f"    run_dir={run_dir!r},\n"

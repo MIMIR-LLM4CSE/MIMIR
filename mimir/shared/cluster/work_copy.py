@@ -17,12 +17,14 @@ from ..paths.extensions import MIMIR_DIRNAME, MIMIR_MD_FILENAME
 from ..paths.moved import moved
 from ..paths.protected import PROXY_STORE_DIRNAME
 from ..paths.state import ensure_private_dir, workspace_id
+from .node_runtime import RUNTIME_DIRNAME
 
 MARKER = os.path.join(MIMIR_DIRNAME, "work_copy.json")
 
-# What a store's copy leaves behind: runs and sessions belong to where they ran, and an
-# optimisation's baseline measured elsewhere describes elsewhere.
-_STORE_SKIPPED = ("runs", "opt_runs", "history")
+# What a store's copy leaves behind: runs and sessions belong to where they ran, an
+# optimisation's baseline measured elsewhere describes elsewhere, and the staged node
+# code is staged again where the copy submits.
+_STORE_SKIPPED = ("runs", "opt_runs", "history", RUNTIME_DIRNAME)
 
 _CLONE_TIMEOUT = 1800
 

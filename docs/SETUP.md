@@ -632,12 +632,19 @@ does not know a node's CPU model, SIMD flags or native `-march`. MIMIR reads the
 the node with a short job (a few seconds, one approval). It keeps the result until
 Slurm's description of that node changes.
 
-The job, and the proxy's batch runs, need a MIMIR Python that starts on the node.
-They try, in order: `~/.mimir/bin/python` (the launcher `install.sh` writes), then
-`.venv-<os>-<arch>` in the checkout, then the server's own interpreter. A node with
-another OS or CPU than the login node needs its own install: run `install.sh` once
-from that kind of node. Without one, the probe still reads CPU, `-march`, GPU and OS
-through the shell, but not toolchains or Python environments.
+The job, and the proxy's batch runs, need a Python 3.10 or later that starts on the
+node. They try, in order: `~/.mimir/bin/python` (the launcher `install.sh` writes),
+then `.venv-<os>-<arch>` in the checkout, then the server's own interpreter, then the
+`python3.X` and `python3` on the job's `PATH` (a `module load` before MIMIR starts
+reaches the job, which inherits the environment). Without one, the probe still reads
+CPU, `-march`, GPU and OS through the shell, but not toolchains or Python environments.
+
+The proxy's batch runs do not need the nodes to see MIMIR's installation. What runs on
+the node needs the standard library alone, so each submission runs a copy of MIMIR's
+node-side code (the `mimir` package without the extension and the tests, about ten
+megabytes), staged in the proxy store under `.mimir-runtime/`, which the job writes
+into anyway. A copy is made once per content of the package, and a queued job keeps the
+code it was submitted with when MIMIR is updated meanwhile.
 
 A `srun` that MIMIR runs from a login node counts as a job submission. It asks for
 approval, and waits until a local check has passed if MIMIR edited code this session.
@@ -698,10 +705,12 @@ A workspace on an automount only the login nodes have (`/appli_RD/...` mounted b
 does not give up there:
 
 1. `slurm_probe_node` records, from a node, whether the workspace, the proxy store,
-   MIMIR itself and the usual shared directories (`mimir.hpc.sharedDir`, `$WORK`,
+   MIMIR's installation and the usual shared directories (`mimir.hpc.sharedDir`, `$WORK`,
    `$STORE`, `$SCRATCH` and their per-site names, `$HOME`) are there;
    `slurm_node_profile` reports it (`paths_seen`). A batch submission a probe showed the
-   nodes cannot start is refused before the queue wait.
+   nodes cannot start is refused before the queue wait: the workspace or the proxy store
+   out of their sight. MIMIR's installation out of their sight is no obstacle to the
+   proxy's runs, which take their copy of MIMIR along in the store.
 2. `cluster_workspace(op='copy', root=...)` copies the project to a directory the nodes
    see, refused only when it would not fit (the reply carries the free space, inodes and
    what the site's quota tools print): a git clone on a

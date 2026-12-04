@@ -7,8 +7,8 @@ import os
 import shlex
 from datetime import datetime, timezone
 
-from ....shared.launcher import PACKAGE_PARENT, launch_argv
-from ....shared.cluster import shared_roots
+from ....shared.launcher import launch_argv
+from ....shared.cluster import node_runtime, shared_roots
 from . import with_next, err, ok
 from .._lib import build as build_mod
 from .._lib import placement
@@ -50,17 +50,24 @@ def _resolve_scheduler(scheduler: str) -> tuple[str, dict | None]:
     return host, (err(refusal) if refusal else None)
 
 
-def _node_view_refusal(host: str, partitions: list[str]) -> tuple[dict | None, str]:
-    """``(refusal, notice)``: whether the nodes of *partitions* reach what the job reads
-    there — the workspace, the proxy store and MIMIR's runner (``shared_roots``).
-
-    Only for this machine's scheduler: one reached over ssh has filesystems of its own.
+def _node_side(host: str, partitions: list[str]) -> tuple[dict | None, str, str]:
+    """``(refusal, notice, mimir_parent)``: whether the nodes of *partitions* reach what
+    the job reads there, the workspace and the proxy store (``shared_roots``; only for
+    this machine's scheduler, one reached over ssh has filesystems of its own), and the
+    copy of MIMIR's node-side code staged in the store for the job to run.
     """
-    if host:
-        return None, ""
-    refusal, hint, notice = shared_roots.submission_check(
-        name_of(host), partitions, [workspace_root(), cache_dir(), PACKAGE_PARENT])
-    return (err(refusal, hint=hint) if refusal else None), notice
+    if not host:
+        refusal, hint, notice = shared_roots.submission_check(
+            name_of(host), partitions, [workspace_root(), cache_dir()])
+        if refusal:
+            return err(refusal, hint=hint), "", ""
+    else:
+        notice = ""
+    parent, why_not = node_runtime.stage(cache_dir())
+    if why_not:
+        return err(why_not, hint="The job runs this copy on the node; free room in "
+                   "the proxy store, or point MIMIR_PROXY_BENCH_DIR elsewhere."), "", ""
+    return None, notice, parent
 
 
 def _run_background_descriptor(run_dir: str) -> dict:
@@ -96,7 +103,7 @@ def submit_run(
     host, refusal = _resolve_scheduler(scheduler)
     if refusal:
         return refusal
-    refusal, notice = _node_view_refusal(host, [partition])
+    refusal, notice, mimir_parent = _node_side(host, [partition])
     if refusal:
         return refusal
 
@@ -127,7 +134,7 @@ def submit_run(
         job_name=job_name or f"proxy_{proxy_name}",
         compare_to_reference=compare_to_reference,
         param_overrides=param_overrides,
-        target=target, comment=comment, scheduler=sched,
+        target=target, comment=comment, scheduler=sched, mimir_parent=mimir_parent,
     )
     job_id, error = submit_batch(
         run_dir, script,
@@ -168,7 +175,7 @@ def submit_suite(
     host, refusal = _resolve_scheduler(scheduler)
     if refusal:
         return refusal
-    refusal, notice = _node_view_refusal(host, [partition])
+    refusal, notice, mimir_parent = _node_side(host, [partition])
     if refusal:
         return refusal
     sched = scheduler_for(host)
@@ -225,6 +232,7 @@ def submit_suite(
                 compare_to_reference=reference_name,
                 param_overrides=sweep_overrides,
                 target=target, comment=comment, scheduler=sched,
+                mimir_parent=mimir_parent,
             )
 
             # Record pointer before submission
@@ -273,10 +281,11 @@ def _build_log_stdout_path(run_dir: str) -> str:
 
 def _runner_script(
     place: dict, *, job_name: str, log_file: str, run_dir: str,
-    python_executable: str, phase: str, host: str, after_ok: str = "",
+    python_executable: str, phase: str, host: str, mimir_parent: str, after_ok: str = "",
 ) -> str:
     """One batch script that runs _proxy_runner.py over *run_dir* for one phase, on
-    *host*'s scheduler; *after_ok* is the job it waits for."""
+    *host*'s scheduler, from the ``mimir`` package under *mimir_parent*; *after_ok* is
+    the job it waits for."""
     lines = batch_header_lines(
         scheduler=scheduler_for(host),
         job_name=job_name,
@@ -294,7 +303,7 @@ def _runner_script(
         comment=place.get("comment", ""),
         after_ok=after_ok,
     )
-    argv = launch_argv(_OPT_RUNNER, "--run-dir", run_dir)
+    argv = launch_argv(_OPT_RUNNER, "--run-dir", run_dir, parent=mimir_parent)
     if phase != "all":
         argv += ["--phase", phase]
     # The runner starts on the node, so the interpreter is chosen there: the server's
@@ -302,7 +311,9 @@ def _runner_script(
     return "\n".join(
         lines + [""]
         + node_python_lines(explicit=python_executable)
-        + ['[ -n "$_MIMIR_PY" ] || { echo "[proxy] no MIMIR Python runs on this node" >&2; exit 127; }',
+        + ['[ -n "$_MIMIR_PY" ] || { echo "[proxy] no Python >= 3.10 runs on this node: '
+           'load one in the job environment (module load ...) or register the proxy with '
+           'python_executable" >&2; exit 127; }',
            '"$_MIMIR_PY" ' + shlex.join(argv), ""]) + "\n"
 
 
@@ -339,7 +350,8 @@ def submit_eval(
     # partition is the call's or the registration's.
     named = resolve_proxy_name(proxy_name) or ""
     registered_build = ((load_registry() or {}).get(named) or {}).get("build_partition", "")
-    refusal, notice = _node_view_refusal(host, [partition, build_partition or registered_build])
+    refusal, notice, mimir_parent = _node_side(
+        host, [partition, build_partition or registered_build])
     if refusal:
         return refusal
     cfg, error, run_dir, resume_notice = prepare_run(proxy_name, axis, beyond_ceiling=beyond_ceiling)
@@ -387,7 +399,7 @@ def submit_eval(
         build_log = _build_log_stdout_path(run_dir)
         build_script = _runner_script(
             build_place, job_name=f"{job_name}_build"[:60], log_file=build_log,
-            run_dir=run_dir, phase="build", host=host,
+            run_dir=run_dir, phase="build", host=host, mimir_parent=mimir_parent,
             python_executable=cfg.get("python_executable", ""),
         )
         build_job_id, error = submit_batch(
@@ -409,6 +421,7 @@ def submit_eval(
         run_place, job_name=job_name, log_file=log_file, run_dir=run_dir,
         python_executable=cfg.get("python_executable", ""),
         phase="run" if build_place is not None else "all", host=host,
+        mimir_parent=mimir_parent,
         after_ok=str(build_job_id) if build_job_id is not None else "",
     )
     job_id, error = submit_batch(

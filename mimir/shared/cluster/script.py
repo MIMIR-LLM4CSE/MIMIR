@@ -109,19 +109,23 @@ def sbatch_header(
 
 
 def node_python_lines(var: str = "_MIMIR_PY", explicit: str = "") -> list[str]:
-    """Shell lines setting ``$var`` to a MIMIR Python that starts on the compute node.
+    """Shell lines setting ``$var`` to a Python >= 3.10 that starts on the compute node.
 
-    Tried in order: ``~/.mimir/bin/python``, ``.venv-<os>-<arch>``, the server's own; or
-    *explicit* as given.
+    Tried in order: ``~/.mimir/bin/python``, ``.venv-<os>-<arch>``, the server's own,
+    then the ``python3.X`` and ``python3`` on the job's PATH (what runs on the node
+    needs the standard library alone); or *explicit* as given.
     """
     if explicit:
         return [f"{var}={shlex.quote(explicit)}"]
     launcher = '"${MIMIR_STATE_HOME:-$HOME/.mimir}/bin/python"'
     portable = (shlex.quote(os.path.join(MIMIR_ROOT, ".venv-")) +
                 "\"$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)\"/bin/python")
+    on_path = ("$(command -v python3.14 python3.13 python3.12 python3.11 python3.10 "
+               "python3 2>/dev/null)")
+    recent = shlex.quote("import sys; sys.exit(sys.version_info < (3, 10))")
     return [
         f'{var}=""',
-        f"for _c in {launcher} {portable} {shlex.quote(sys.executable)}; do",
-        f'  if [ -x "$_c" ] && "$_c" -c "import sys" >/dev/null 2>&1; then {var}="$_c"; break; fi',
+        f"for _c in {launcher} {portable} {shlex.quote(sys.executable)} {on_path}; do",
+        f'  if [ -x "$_c" ] && "$_c" -c {recent} >/dev/null 2>&1; then {var}="$_c"; break; fi',
         "done",
     ]

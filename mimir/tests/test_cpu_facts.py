@@ -171,6 +171,30 @@ class SbatchHeaderTests(unittest.TestCase):
         self.assertEqual(job_script.node_python_lines(explicit="/opt/py"),
                          ["_MIMIR_PY=/opt/py"])
 
+    def test_node_python_falls_back_to_a_recent_one_on_the_path(self) -> None:
+        # Nothing of MIMIR's is on the node: neither the launcher, the checkout's venv,
+        # nor the server's own interpreter. A python3.X on the job's PATH runs it, and
+        # one older than 3.10 is passed over.
+        import os
+        import subprocess
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = os.path.join(tmp, "bin")
+            os.makedirs(bin_dir)
+            old = os.path.join(bin_dir, "python3.14")
+            with open(old, "w") as fh:
+                fh.write("#!/bin/sh\nexit 1\n")
+            os.chmod(old, 0o755)
+            os.symlink(sys.executable, os.path.join(bin_dir, "python3.11"))
+            with mock.patch.object(job_script.sys, "executable", "/nonexistent/python"):
+                lines = job_script.node_python_lines()
+            out = subprocess.run(
+                ["bash", "-c", "\n".join(lines + ['echo "$_MIMIR_PY"'])],
+                capture_output=True, text=True, check=True,
+                env={"HOME": tmp, "PATH": f"{bin_dir}:/usr/bin:/bin"}).stdout.strip()
+        self.assertEqual(out, os.path.join(bin_dir, "python3.11"))
+
 
 class ShellAllocationTests(unittest.TestCase):
     """`srun` outside an allocation is a submission; inside one it is a job step."""

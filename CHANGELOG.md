@@ -133,6 +133,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the read-only exemption, and the counters reset for nudges that no longer exist.
 
 ### Fixed
+- A proxy batch run (`proxy_cluster`) no longer needs the compute nodes to see MIMIR's
+  installation. Its job ran the runner, the measuring launcher and the post-run step from
+  there, so on a site whose nodes mount only the scratch area it died at once, and copying
+  the project, which the refusal advised, did not help. Each submission now runs a copy of
+  MIMIR's node-side code staged in the proxy store (`.mimir-runtime/`, about ten
+  megabytes, once per content of the package), and the node's Python is looked for on the
+  job's `PATH` too (`python3.X`, `python3`, 3.10 or later). A queued job keeps the code it
+  was submitted with when MIMIR is updated meanwhile.
 - Two waits on the user overlapping in one loop and ending out of order could leave the
   human-time count stuck, and the next tool budget read crashed; the pause is now counted.
 - A compaction inside a query kept "the last four messages": after a step of four calls
