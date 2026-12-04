@@ -44,6 +44,30 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A sub-agent's proxy store is its caller's, the one the caller's servers were given:
   a workspace below the repository's root no longer sends the child to the wrong store.
 
+### Fixed
+- A compaction inside a query kept "the last four messages": after a step of four calls
+  or more that tail held only results, whose assistant turn went into the summary, and the
+  pairing repair then deleted them, the newest evidence of the run. The kept tail now
+  starts at a pair boundary, and the query's own message is never summarised.
+- An identical call that had failed three times was refused for the rest of the query,
+  so the test run after a fix could not be made. A successful write, file or shell, makes
+  it a new attempt; it also clears the "will not return anything else" count, and a
+  write that failed is no longer refused as "already applied".
+- A file only read was kept for `/undo`, which then wrote it back over any later change
+  made outside the turn; only writes are snapshotted now.
+- "Not installed" was decided by this process's PATH, so `module load gcc && gcc …` or a
+  virtualenv's `pytest` read as missing and their failures were never charged. It is read
+  from the run's own shell: exit 127, or `name: command not found`.
+- `cannot import name` (a circular import, a moved API) was reported as a missing module.
+- The mandatory check rejected valid Rust (`fn f<'a>(x: &'a str)`) and C macros
+  (`#define OPEN (`); preprocessor lines past the first line of a file were never skipped.
+- Three mid-loop reminders carried their "automated reminder" tag twice; the ledger
+  handed back before a conclusion could be an empty list.
+- The cross-file grep after a rename named `bash_run` instead of the shell tool, and was
+  credited to the model as its own search.
+- An annotated failed call kept its arguments in the window; with Anthropic, arguments
+  and text the budget had cut were still sent whole, while the budget counted them cut.
+
 ## [1.28.0] — 2026-12-03
 
 ### Added

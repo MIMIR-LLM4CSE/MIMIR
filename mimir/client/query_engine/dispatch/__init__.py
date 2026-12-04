@@ -22,6 +22,7 @@ from ..skill_invocation import joined_skill_block, skill_folded
 from ...context.execution_context import ExecutionContext
 from ...core.ports import DispatchAgent
 from ...protocol.event_sink import emit
+from ...tools.bash_classify import call_may_write
 from ...tools.exec_preview import exec_input_preview
 from ...tools.display import (
     dedup_row_detail,
@@ -111,14 +112,25 @@ class ToolDispatcher:
 
     def account_repeats(self, calls: list[Call], results: list[str]) -> None:
         """Count identical calls across steps: failures toward the guards, successes
-        toward the IDENTICAL_REPEAT note. Writes have their own dedup; refused calls
-        never ran."""
+        toward the IDENTICAL_REPEAT note; a successful write starts the counts again.
+        Writes have their own dedup; refused calls never ran."""
         lc = self.ec.bookkeeping.loop_control
         for i, (call, result) in enumerate(zip(calls, results)):
-            if call.refused is not None or is_write(self.agent, call.name):
+            if call.refused is not None:
                 continue
             key = call.key
             ok, _summary = summarize_tool_result(call.name, result, self.agent.tool_caps)
+            if ok and call_may_write(call.name, call.args, self.agent.tool_caps):
+                # The workspace changed: an identical call is a new attempt now, its
+                # earlier answers no evidence of the next, and an identical write a new edit.
+                lc.call_fails.clear()
+                lc.repeat_warned.clear()
+                lc.call_results.clear()
+                lc.write_calls.intersection_update({key})
+            if is_write(self.agent, call.name):
+                if not ok:
+                    lc.write_calls.discard(key)  # not applied: the write policy judges a retry
+                continue
             if ok:
                 # The same call returning the same answer for the third time is spin, and
                 # nothing later in the turn will notice it: the failing-call guard counts

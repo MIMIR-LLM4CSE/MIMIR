@@ -16,14 +16,14 @@ async def auto_validate_written_file(
     *,
     path: str,
     execution_context: ExecutionContext | None,
-    tool_owner: dict[str, str],
+    shell: tuple[str, str],
     run_tool: Callable[[str, dict[str, Any], ExecutionContext | None], Awaitable[str]],
     is_code_filepath: Callable[[str], bool],
     absolute_workspace_path_fn: Callable[[str], str],
 ) -> str:
     """The completeness checks of an edit: a leftover ``old_text``, stale cross-file references.
 
-    The mandatory check runs at the conclusion gate (``guardrails.verification.builtin_check``), not here.
+    *shell* is ``(tool, argument)`` of the tool that runs a shell command, empty without one. The mandatory check runs at the conclusion gate (``guardrails.verification.builtin_check``), not here.
     """
     if execution_context is None or not path or not is_code_filepath(path):
         return ""
@@ -41,7 +41,7 @@ async def auto_validate_written_file(
     cross_file_warning = await _check_cross_file_references(
         edited_path=absolute_path,
         execution_context=execution_context,
-        tool_owner=tool_owner,
+        shell=shell,
         run_tool=run_tool,
     )
     if cross_file_warning:
@@ -122,19 +122,21 @@ async def _check_cross_file_references(
     *,
     edited_path: str,
     execution_context: ExecutionContext | None,
-    tool_owner: dict[str, str],
+    shell: tuple[str, str],
     run_tool: Callable[[str, dict[str, Any], ExecutionContext | None], Awaitable[str]],
 ) -> str:
     """After ``replace_all_in_file``, grep the other workspace files for the old symbol.
 
-    Through the bash server's ``grep`` (read-only, so exempt from approval); a no-op without
-    it or for anything but a plain identifier.
+    Through the *shell* tool's ``grep`` (read-only, so exempt from approval); a no-op without
+    one or for anything but a plain identifier. Run without the execution context: the
+    search is the machine's, and the model's discovery record is the model's.
     """
     if execution_context is None:
         return ""
     old_text = execution_context.take("cross_file_grep_old_text")
     source_file = execution_context.take("cross_file_grep_source")
-    if not old_text or "bash_run" not in tool_owner:
+    tool, argument = shell
+    if not old_text or not tool:
         return ""
     if "\n" in old_text or not _CROSS_FILE_SAFE_RE.fullmatch(old_text):
         return ""
@@ -142,7 +144,7 @@ async def _check_cross_file_references(
     excludes = " ".join(f"--exclude-dir={d}" for d in _CROSS_FILE_GREP_EXCLUDES)
     command = f"grep -rnI -F {excludes} -- {shlex.quote(old_text)} ."
     try:
-        grep_result_str = await run_tool("bash_run", {"command": command}, execution_context)
+        grep_result_str = await run_tool(tool, {argument: command}, None)
     except Exception:
         logger.debug("_check_cross_file_references: a best-effort step failed and was skipped", exc_info=True)
         return ""

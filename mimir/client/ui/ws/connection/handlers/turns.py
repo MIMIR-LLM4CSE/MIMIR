@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from .....protocol.messages import reconcile_tool_pairs
+from .....protocol.messages import pair_safe_tail_start, reconcile_tool_pairs
 from .....session.conversation import trim_front
 from .....config import paths
 from ......shared import run_channel
@@ -59,7 +59,8 @@ class TurnHandlers(Handlers):
     async def _compact_history(self) -> bool:
         """Summarize the middle of the window on the worker thread; True when it shrank. Never raises."""
         history = self.screen.conv.history
-        middle = history[1:-4]
+        end = pair_safe_tail_start(history, 4)
+        middle = history[1:end]
         if len(middle) < 3:
             return False
         await self.out.send({"type": "output",
@@ -72,9 +73,7 @@ class TurnHandlers(Handlers):
         # compact_messages returns its input unchanged when summarization failed.
         if not summary or len(summary) >= len(middle):
             return False
-        history[1:-4] = summary
-        # Slicing across a turn boundary can strand an assistant tool call or its
-        # result; strict backends reject that outright.
+        history[1:end] = summary
         history[:] = reconcile_tool_pairs(history)
         self.screen.conv.window_rewritten()
         self.pool.bus.record_client_event(self.screen.session_id, {

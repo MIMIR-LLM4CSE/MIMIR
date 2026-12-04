@@ -672,7 +672,9 @@ The state layer carries this on both sides of an attempt:
   the run green, and it must be claimed: an unclaimed red exit drives the repair ladder. The question is put in-band by an `IMPUTATION_DUE` annotation
   on the failing result.
 
-The only wall the machine names by itself is a command that is not installed. Everything
+The only wall the machine names by itself is a command that is not installed, read from the
+run's own shell (exit 127, or its `name: command not found`): the shell that ran the command,
+after its `module load` and its `source`, is the one that knows what exists. Everything
 else — a build to configure, a dataset, an allocation — needs the model to say so, because
 deciding it means reading output, which MIMIR never does.
 

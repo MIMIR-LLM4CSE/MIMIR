@@ -54,6 +54,16 @@ class MissingModuleObserverTests(unittest.TestCase):
         ))
         self.assertIn("numpy", ctx.env.unresolved_modules)
 
+    def test_a_name_the_module_lacks_is_the_codes_defect(self) -> None:
+        # The module imported; the name it lacks is a circular import or a moved API.
+        ctx = build_execution_context()
+        payload = {"stderr": "ImportError: cannot import name 'solve' from 'pkg.core'"}
+        runtime.env.missing_module(Call(
+            agent=_agent(), tool_name="code_run", payload=payload, status="error",
+            execution_context=ctx,
+        ))
+        self.assertEqual(ctx.env.unresolved_modules, set())
+
     def test_success_never_flags(self) -> None:
         ctx = build_execution_context()
         payload = {"stdout": "ModuleNotFoundError mentioned in a file we read"}

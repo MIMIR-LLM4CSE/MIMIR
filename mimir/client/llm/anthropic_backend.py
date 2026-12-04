@@ -94,6 +94,40 @@ def _tools_to_anthropic(tools: list[dict]) -> list[dict]:
     return out
 
 
+def _replayed(raw: list, text: Any, tool_calls: list[dict]) -> list:
+    """A response's raw blocks, holding the text and tool inputs the history holds now.
+
+    The raw blocks carry the signed thinking a tool-use turn must replay unchanged; the
+    text and the inputs beside it are what the budget may have cut since, and what it
+    counted as cut. Blocks the history did not change go back as they came.
+    """
+    raw_text = "".join(getattr(b, "text", "") or "" for b in raw
+                       if getattr(b, "type", None) == "text")
+    text_changed = isinstance(text, str) and text != raw_text
+    inputs = {}
+    for tc in tool_calls:
+        fn = tc.get("function")
+        if isinstance(fn, dict) and isinstance(fn.get("arguments"), dict):
+            inputs[tc.get("id")] = fn["arguments"]
+    out: list = []
+    text_put = False
+    for block in raw:
+        kind = getattr(block, "type", None)
+        if kind == "text" and text_changed:
+            if not text_put and text.strip():
+                out.append({"type": "text", "text": text})
+            text_put = True
+            continue
+        if kind == "tool_use":
+            args = inputs.get(getattr(block, "id", None))
+            if args is not None and args != getattr(block, "input", None):
+                out.append({"type": "tool_use", "id": block.id, "name": block.name,
+                            "input": args})
+                continue
+        out.append(block)
+    return out
+
+
 def _mark_last_block_cacheable(conv: list[dict]) -> None:
     """Add a cache breakpoint to the last content block of the last turn.
 
@@ -256,7 +290,8 @@ class AnthropicBackend(LLMBackend):
                 tool_calls = [tc for tc in (msg.get("tool_calls") or []) if isinstance(tc, dict)]
                 cached = self._raw_assistant_blocks.get(self._tc_key(tool_calls)) if tool_calls else None
                 if cached is not None:
-                    out.append({"role": "assistant", "content": cached})
+                    out.append({"role": "assistant",
+                                "content": _replayed(cached, msg.get("content"), tool_calls)})
                     continue
                 blocks: list[dict] = []
                 text = msg.get("content")

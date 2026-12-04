@@ -8,7 +8,6 @@ import os
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest import mock
 
 from mimir.client.prompt import system_prompt
 from mimir.client.query_engine.dispatch import execution

@@ -36,7 +36,7 @@ import mimir.client.context.execution_context as execution_context_module
 import mimir.client.ui.cli.chat_session as chat_session_module
 from mimir.client.agent_core import MimirAgent
 from mimir.client.tool_execution.validation import auto_validate_written_file
-from mimir.client.tools.capabilities import path_args
+from mimir.client.tools.capabilities import EDIT, ToolCaps, path_args
 from mimir.tests.support.golden_caps import build_declared_registry
 import mimir.client.query_engine.loop_base as loop_base_module
 import mimir.client.query_engine.turn as turn_module
@@ -1289,7 +1289,7 @@ class ClientHelperTests(unittest.TestCase):
         import tempfile
 
         class _WriteAgent(FakeAgent):
-            tool_caps = {}
+            tool_caps = {"write_file": ToolCaps(name="write_file", capabilities=frozenset({EDIT}))}
 
 
             @staticmethod
@@ -1532,13 +1532,37 @@ class ClientHelperTests(unittest.TestCase):
             auto_validate_written_file(
                 path="src/module.py",
                 execution_context=build_execution_context(workflow_state="validate"),
-                tool_owner={},
+                shell=("", ""),
                 run_tool=lambda tool, args, context: None,
                 is_code_filepath=lambda path: True,
                 absolute_workspace_path_fn=lambda path: path,
             )
         )
         self.assertEqual(result, "")
+
+    def test_the_cross_file_grep_is_the_machines_not_the_models(self) -> None:
+        # The search runs through whichever tool takes a shell command, and without the
+        # execution context, so it never counts as discovery the model did.
+        seen: list = []
+
+        async def run_tool(tool, args, context):
+            seen.append((tool, args, context))
+            return json.dumps({"status": "ok", "stdout": "other.py:3:old_name()\n"})
+
+        ec = build_execution_context()
+        ec.edits.cross_file_grep_old_text = "old_name"
+        ec.edits.cross_file_grep_source = "src/module.py"
+        result = asyncio.run(auto_validate_written_file(
+            path="src/module.py", execution_context=ec, shell=("sh_run", "cmd"),
+            run_tool=run_tool, is_code_filepath=lambda path: True,
+            absolute_workspace_path_fn=lambda path: path,
+        ))
+        self.assertEqual(len(seen), 1)
+        tool, args, context = seen[0]
+        self.assertEqual(tool, "sh_run")
+        self.assertIn("old_name", args["cmd"])
+        self.assertIsNone(context)
+        self.assertIn("other.py", result)
 
     def test_creation_nudge_fires_when_query_signals_creation_but_nothing_written(self) -> None:
         import importlib

@@ -56,6 +56,18 @@ EVICTED_TOOL_RESULT = json_error_payload(
 )
 
 
+def pair_safe_tail_start(messages: list[dict], keep: int) -> int:
+    """Where the last *keep* messages begin, moved back so the tail opens on no tool result.
+
+    A tail cut between an assistant's tool calls and their results strands the results,
+    and the pairing repair then drops them: the newest evidence of the run.
+    """
+    start = max(0, len(messages) - keep)
+    while start > 0 and messages[start].get("role") == "tool":
+        start -= 1
+    return start
+
+
 def _declared_call_ids(assistant: dict) -> list[str | None]:
     """Ids of an assistant turn's tool calls; ``None`` where the model emitted none.
 

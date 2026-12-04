@@ -19,7 +19,9 @@ from ....shared.paths.protected import PROTECTED_TAG, boundary_tag, is_protected
 from ....shared.paths.trusted_read_roots import trusted_read_roots
 from ...config import paths
 from ...config.servers import SKILL_LOAD_TOOL
-from ...tools.bash_classify import bash_command_is_readonly, segment_program, shell_segments
+from ...tools.bash_classify import (
+    call_may_write, segment_program, shell_segments,
+)
 from ...tools.capabilities import (
     CLUSTER_SUBMIT,
     EDIT,
@@ -195,15 +197,6 @@ def links_then_continues(agent: PolicyAgent, tool_name: str, arguments: dict) ->
     return any(h == "ln" for h in heads[:-1])
 
 
-def _call_writes(agent: PolicyAgent, tool_name: str, arguments: dict) -> bool:
-    """Whether this call may write what it names: a file tool that writes, or a shell
-    command that is not read-only."""
-    if agent.is_write_tool(tool_name) or has_cap(tool_name, EDIT, agent.tool_caps):
-        return True
-    command = shell_command_of(tool_name, arguments, agent.tool_caps)
-    return bool(command) and not bash_command_is_readonly(command)
-
-
 def out_of_workspace_targets(agent: PolicyAgent, tool_name: str, arguments: dict) -> list[str]:
     """Absolute target paths of this call outside the workspace and not yet approved.
 
@@ -229,7 +222,7 @@ def out_of_workspace_targets(agent: PolicyAgent, tool_name: str, arguments: dict
             if not is_protected(root, full):
                 continue
             if writes is None:
-                writes = _call_writes(agent, tool_name, arguments)
+                writes = call_may_write(tool_name, arguments, agent.tool_caps)
             if not writes or agent.approvals.paths.covers(full):
                 continue
             if full not in out:

@@ -11,7 +11,7 @@ import time
 
 from ...protocol import human_pause
 from ...config.limits import AUTO_VALIDATION_TIMEOUT_SECS as _AUTO_VALIDATION_TIMEOUT_SECS
-from ...tools.capabilities import moves_code_map, moves_work_root, timeout_for
+from ...tools.capabilities import is_write, moves_code_map, moves_work_root, timeout_for
 from ...context.execution_context import ExecutionContext
 from ...core.ports import DispatchAgent
 from ...protocol.event_sink import emit
@@ -236,7 +236,9 @@ async def run_call(agent: DispatchAgent, call: Call, execution_context: Executio
     # The wall is the tool's: a budget calibrated on a search cannot bound an agent run.
     budget = timeout_for(name, agent.tool_caps)
     try:
-        targets = agent.get_tool_file_targets(name, args)
+        # A read changes nothing to put back: only a write is snapshotted for the diff
+        # and for the batch's undo, which would otherwise restore files it never touched.
+        targets = agent.get_tool_file_targets(name, args) if is_write(name, agent.tool_caps) else []
         before_by_path = _snapshot(agent, targets)
         result = await _execute(agent, call, execution_context, budget)
         ok, summary = summarize_tool_result(name, result, agent.tool_caps)

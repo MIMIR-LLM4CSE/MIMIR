@@ -1,7 +1,6 @@
 """What tool calls say about the environment: missing modules, probes, mutations."""
 from __future__ import annotations
 
-from __future__ import annotations
 import re as _re
 from ...tools.capabilities import CODE_EXEC, ENV_DISCOVERY, ENV_MUTATE, has_cap
 from .call import Call
@@ -9,9 +8,11 @@ from .call import Call
 
 # Signals that a check/run failed for lack of an importable module rather than a
 # code defect. Matches both Python's runtime "ModuleNotFoundError: No module named
-# 'x'" and the static import-resolver's "unresolved import: x" phrasing.
+# 'x'" and the static import-resolver's "unresolved import: x" phrasing. "cannot import
+# name" is not one: the module was found, and the name it lacks is the code's business
+# (a circular import, an API that moved).
 _MODULE_NOT_FOUND_RE = _re.compile(
-    r"ModuleNotFoundError|No module named|unresolved import|cannot import name|"
+    r"ModuleNotFoundError|No module named|unresolved import|"
     r"could not be resolved",
     _re.IGNORECASE,
 )
@@ -20,7 +21,7 @@ _MODULE_NOT_FOUND_RE = _re.compile(
 # Extracts the offending module name (when the message names it) so the
 # env-resolution nudge can quote it. Runs only after detection matched.
 _MODULE_NAME_RE = _re.compile(
-    r"(?:No module named|unresolved import|cannot import name)[:\s]*['\"]?([\w.]+)",
+    r"(?:No module named|unresolved import)[:\s]*['\"]?([\w.]+)",
     _re.IGNORECASE,
 )
 

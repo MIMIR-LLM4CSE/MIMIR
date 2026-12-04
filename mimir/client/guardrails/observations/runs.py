@@ -1,7 +1,6 @@
 """Runs of the project: their ledger, their outcome, and the runs left unwatched."""
 from __future__ import annotations
 
-from __future__ import annotations
 import os
 from typing import Any
 from ..verification.ladder import (

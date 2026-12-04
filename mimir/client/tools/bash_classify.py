@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import os
 import re
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 # Tokenization, command groups and path-operand extraction all come from the module
 # the bash *server* validates with, so classification tracks what the server
 # actually permits and confines — one implementation, no drift (see its docstring).
 from ...shared.shell.operands import path_operand_tokens, write_value_operands
+from .capabilities import ToolCaps, is_write, shell_command_of
 from ...shared.shell.quoting import unquoted_shell_char
 from ...shared.shell.syntax import (
     allocates_cluster,
@@ -712,6 +713,15 @@ def bash_command_is_readonly(command: str) -> bool:
     if segments is None:
         return False
     return all(seg.kind in READONLY_KINDS for seg in segments)
+
+
+def call_may_write(name: str, arguments: dict[str, Any], registry: dict[str, ToolCaps] | None = None) -> bool:
+    """Whether this call may change the workspace: a write tool, or a shell command that
+    is not read-only."""
+    if is_write(name, registry):
+        return True
+    command = shell_command_of(name, arguments, registry)
+    return bool(command) and not bash_command_is_readonly(command)
 
 
 # Wrappers are unwrapped by the shared ``unwrap_argv`` — the one the bash validator

@@ -1,7 +1,6 @@
 """What searches, listings and existence checks tell the guardrails."""
 from __future__ import annotations
 
-from __future__ import annotations
 from ..workflow import (
     set_workflow_state,
 )

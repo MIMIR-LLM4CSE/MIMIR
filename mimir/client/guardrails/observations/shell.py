@@ -1,8 +1,8 @@
 """What a shell command did: the checks it ran, the files it touched or read."""
 from __future__ import annotations
 
-from __future__ import annotations
 import os
+import re
 from typing import Any
 from ...context import (
     VALIDATION_TIERS,
@@ -25,7 +25,6 @@ from ..workflow import (
 from ...tools.capabilities import shell_command_args
 from ...context.paths import is_python_test_filepath
 from ....shared.jobs import launched
-from ....shared.shell.syntax import any_command_on_path
 from ....shared.shell.vocabulary import (
     EFFECT_BUILD,
     EFFECT_RUN,
@@ -105,24 +104,24 @@ def _call_was_refused(status: Any, payload: dict[str, Any]) -> bool:
 
 def bash_validation_scan(
     agent: ObserverAgent, command: str,
-) -> tuple[list[str], bool, str, str, str, bool]:
-    """Scan a command: ``(targets, whole_project, tier, execution, missing_head, exit_is_the_run_s)``.
+) -> tuple[list[str], bool, str, str, tuple[str, ...], bool]:
+    """Scan a command: ``(targets, whole_project, tier, execution, run_heads, exit_is_the_run_s)``.
 
     Targets are the files EXEC segments name (a leading ``cd`` rebases them); *execution* is
-    ``EFFECT_RUN`` or ``EFFECT_BUILD`` from ``shell.vocabulary.EXEC_EFFECTS``; *missing_head* is
-    the first command that is not installed. An unreadable command still reports execution.
+    ``EFFECT_RUN`` or ``EFFECT_BUILD``; *run_heads* name the commands that run, build or
+    check. An unreadable command still reports execution.
     """
     segments = classify_bash_command(command)
     if not segments:
         # Opaque: something may have run, but which segment produced the status is
         # exactly what could not be parsed, so the status is not attributable.
-        return [], False, "", EFFECT_RUN if opaque_command_executes(command) else "", "", False
+        return [], False, "", EFFECT_RUN if opaque_command_executes(command) else "", (), False
     rel_base = ""
     targets: list[str] = []
     whole_project = False
     tier_rank = -1
     execution = ""
-    missing_head = ""
+    run_heads: list[str] = []
     for seg in segments:
         if seg.kind == Kind.CHDIR:
             new_dir = seg.operands[0] if seg.operands else ""
@@ -136,13 +135,11 @@ def bash_validation_scan(
         if seg.kind not in (Kind.EXEC, Kind.UNKNOWN):
             continue
         if (
-            not missing_head
-            and seg.effect in (EFFECT_RUN, EFFECT_BUILD, EFFECT_VALIDATE)
+            seg.effect in (EFFECT_RUN, EFFECT_BUILD, EFFECT_VALIDATE)
             and seg.argv
             and not is_path_like_command(seg.argv[0])
-            and not any_command_on_path((seg.argv[0],))
         ):
-            missing_head = seg.argv[0]
+            run_heads.append(seg.argv[0])
         for op in seg.operands:
             based = op if (os.path.isabs(op) or not rel_base) else os.path.join(rel_base, op)
             path = agent.normalize_workspace_path(based)
@@ -171,7 +168,26 @@ def bash_validation_scan(
     # The shell hands back the last segment's status. It is the run's exactly when the
     # last thing in the chain is the thing that did the work.
     exit_is_the_run_s = segments[-1].effect in (EFFECT_RUN, EFFECT_BUILD, EFFECT_VALIDATE)
-    return targets, whole_project, tier, execution, missing_head, exit_is_the_run_s
+    return targets, whole_project, tier, execution, tuple(run_heads), exit_is_the_run_s
+
+
+# The shell's own word for a command it could not find, and the status it exits with.
+_NOT_FOUND_RE = r"(?m)(?:^|[\s:])%s: (?:command )?not found"
+_EXIT_NOT_FOUND = 127
+
+
+def missing_command(run_heads: tuple[str, ...], returncode: Any, output: str) -> str:
+    """The command this failed run could not find, read from the shell's own report; "" otherwise.
+
+    The evidence is the run's: the shell that ran it (after its ``module load`` and its
+    ``source``) is the one that knows whether the command exists.
+    """
+    for head in run_heads:
+        if re.search(_NOT_FOUND_RE % re.escape(head), output):
+            return head
+    if returncode == _EXIT_NOT_FOUND and run_heads:
+        return run_heads[-1]
+    return ""
 
 
 def _record_test_failure_signatures(
@@ -230,7 +246,7 @@ def bash_validation(call: Call) -> None:
         # observe in either direction: no check ran, and no run failed.
         return
     command = str(call.arguments.get(command_args[0], "") or "")
-    explicit, whole_project, tier, execution, missing_head, exit_is_the_run_s = (
+    explicit, whole_project, tier, execution, run_heads, exit_is_the_run_s = (
         bash_validation_scan(call.agent, command)
     )
     # `execution` (not just a named target) is what catches `python -c …` and a bare
@@ -265,6 +281,8 @@ def bash_validation(call: Call) -> None:
         for target in list(pending_validation_paths(execution_context)):
             mark_file_validated(execution_context, target, tier)
     if execution:
+        missing_head = "" if completed else missing_command(
+            run_heads, call.payload.get("returncode"), out)
         record_run_outcome(
             execution_context, command, completed, call.call_id, reason,
             effect=execution, missing_head=missing_head,

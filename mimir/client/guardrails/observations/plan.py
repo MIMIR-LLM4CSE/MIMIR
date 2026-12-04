@@ -1,7 +1,6 @@
 """What the task checklist tells the guardrails: its flags and the declared edit set."""
 from __future__ import annotations
 
-from __future__ import annotations
 import re as _re
 from ...context import (
     SOURCE_FILE_EXTENSIONS,

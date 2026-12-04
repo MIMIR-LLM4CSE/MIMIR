@@ -374,14 +374,6 @@ class BashValidationObservationTests(unittest.TestCase):
     reading. ``cd`` rebases relative operands to match the dirty paths.
     """
 
-    def setUp(self):
-        # These cases are about the check/run split, never about a missing toolchain, so
-        # whether this host happens to have `make` or `gfortran` must not decide them.
-        # The missing-command imputation has its own class below.
-        patcher = patch.object(runtime.shell, "any_command_on_path", lambda cmds: True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
     def _agent(self):
         from mimir.client.tools.capabilities import ToolCaps
         reg = {"bash_run": ToolCaps(
@@ -660,13 +652,6 @@ class BashValidationObservationTests(unittest.TestCase):
 class RedTestRunObservationTests(unittest.TestCase):
     """A test runner's own failure report outranks the exit code of a pipe or ``; echo``."""
 
-    def setUp(self):
-        # Whether this host has `pytest` on PATH must not decide these cases; the
-        # missing-command imputation has its own class.
-        patcher = patch.object(runtime.shell, "any_command_on_path", lambda cmds: True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
     def _agent(self):
         from mimir.client.tools.capabilities import ToolCaps
         reg = {"bash_run": ToolCaps(
@@ -852,8 +837,7 @@ class ExitAttributionTests(unittest.TestCase):
             is_code_filepath=lambda p: str(p).endswith(".py"),turn=TurnState())
 
     def _attributable(self, command):
-        with patch.object(runtime.shell, "any_command_on_path", lambda cmds: True):
-            return runtime.shell.bash_validation_scan(self._agent(), command)[-1]
+        return runtime.shell.bash_validation_scan(self._agent(), command)[-1]
 
     def test_a_pipeline_tail_owns_the_status(self):
         self.assertFalse(self._attributable("pytest tests/t.py -q 2>&1 | tail -15"))
@@ -869,14 +853,13 @@ class ExitAttributionTests(unittest.TestCase):
     def test_a_piped_build_is_denied_the_auto_pass(self):
         # `make` green auto-settles because a build's exit code IS the finding — but
         # only when that exit code is the build's. Behind a pager it is not.
-        with patch.object(runtime.shell, "any_command_on_path", lambda cmds: True):
-            for cmd, settled in (("make", "pass"), ("make 2>&1 | tail -20", "")):
-                ec = build_execution_context()
-                runtime.record_tool_observation(
-                    self._agent(), "bash_run", {"command": cmd},
-                    json.dumps({"status": "ok", "stdout": "built\n"}), ec)
-                run = next(iter(ec.execution.runs.values()))
-                self.assertEqual(run["verdict"], settled, cmd)
+        for cmd, settled in (("make", "pass"), ("make 2>&1 | tail -20", "")):
+            ec = build_execution_context()
+            runtime.record_tool_observation(
+                self._agent(), "bash_run", {"command": cmd},
+                json.dumps({"status": "ok", "stdout": "built\n"}), ec)
+            run = next(iter(ec.execution.runs.values()))
+            self.assertEqual(run["verdict"], settled, cmd)
 
 
 class RunLedgerKeyTests(unittest.TestCase):
@@ -1263,24 +1246,20 @@ class MissingCommandImputationTests(unittest.TestCase):
             normalize_workspace_path=lambda p: os.path.normpath(p) if p else "",
             is_code_filepath=lambda p: str(p).endswith(".py"),turn=TurnState())
 
-    def _red(self, command, dirty={"solver.c"}, absent=()):
-        """Run *command* red, with *absent* commands taken off PATH."""
+    def _red(self, command, dirty={"solver.c"}, stderr="boom", returncode=1):
+        """Run *command* red, with what the shell reported."""
         ec = build_execution_context()
         ec.edits.dirty_written_files = set(dirty)
         ec.edits.code_mutation_started = True
-        real = runtime.shell.any_command_on_path
-        runtime.shell.any_command_on_path = lambda cmds: not any(c in absent for c in cmds)
-        try:
-            runtime.record_tool_observation(
-                self._agent(), "bash_run", {"command": command},
-                json.dumps({"status": "error", "stdout": "", "stderr": "boom"}), ec,
-            )
-        finally:
-            runtime.shell.any_command_on_path = real
+        runtime.record_tool_observation(
+            self._agent(), "bash_run", {"command": command},
+            json.dumps({"status": "error", "stdout": "", "stderr": stderr,
+                        "returncode": returncode}), ec,
+        )
         return ec
 
     def test_a_command_that_is_not_installed_is_not_a_defect_in_the_patch(self):
-        ec = self._red("make", absent=("make",))
+        ec = self._red("make", stderr="bash: make: command not found", returncode=127)
         run = ec.execution.runs["make"]
         self.assertEqual(run["blocked"], "make is not installed here")
         self.assertEqual(run["failures"], 0)
@@ -1294,28 +1273,30 @@ class MissingCommandImputationTests(unittest.TestCase):
         self.assertEqual(ec.execution.runs["make"]["failures"], 1)
         self.assertEqual(ec.workflow_state, "edit")
 
-    def test_a_stdlib_module_head_is_never_read_as_a_missing_command(self):
-        # `_exec_head` reports the *module* for `python -m X`, and `py_compile` has no
-        # command of its own — reading `head` here would mark the REQUIRED check axis
-        # as uninstallable on every box.
-        ec = self._red("python -m py_compile foo.py", dirty={"foo.py"},
-                       absent=("py_compile",))
-        self.assertEqual(ec.execution.runs.get("python -m py_compile foo.py", {}).get("blocked", ""), "")
+    def test_the_shell_that_ran_it_decides_what_is_installed(self):
+        # `module load` puts gcc on the PATH of the run's shell, never on this process's:
+        # a compile error after it is the code's, whatever this process can find.
+        ec = self._red("module load gcc && make",
+                       stderr="solver.c:3: error: expected ';'", returncode=2)
+        run = next(iter(ec.execution.runs.values()))
+        self.assertEqual(run["blocked"], "")
+        self.assertEqual(run["failures"], 1)
 
     def test_a_missing_local_executable_is_a_missed_build(self):
         # `./solver` absent is a build that did not happen — attributable, not a wall.
-        ec = self._red("./solver", absent=("./solver",))
+        ec = self._red("./solver", stderr="bash: ./solver: No such file or directory",
+                       returncode=127)
         self.assertEqual(ec.execution.runs["./solver"]["blocked"], "")
         self.assertEqual(ec.execution.runs["./solver"]["failures"], 1)
 
-    def test_an_env_setup_segment_is_not_tested_against_path(self):
-        # `source` is a shell builtin: without the effect filter every chain that sets
-        # up an environment would read as blocked.
-        ec = self._red("source env.sh && make", absent=("source",))
+    def test_an_env_setup_segment_is_never_the_missing_command(self):
+        # The missing command is one that runs, builds or checks: `source` failing to
+        # find its file is not `make` missing.
+        ec = self._red("source env.sh && make", stderr="bash: env.sh: not found")
         self.assertEqual(ec.execution.runs["source env.sh && make"]["blocked"], "")
 
     def test_a_blocked_run_closes_the_advisory_axis(self):
-        ec = self._red("make", absent=("make",))
+        ec = self._red("make", stderr="bash: make: command not found", returncode=127)
         self.assertTrue(ec.execution.exercise_advice_closed)
         self.assertEqual(ec.execution.exercise_blocked_reason, "make is not installed here")
 

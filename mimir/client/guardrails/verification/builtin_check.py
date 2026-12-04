@@ -63,7 +63,8 @@ class _Profile:
     backslash_escapes: bool = True
     doubled_quote_escape: bool = False
     delimiters: str = ""            # which opener/closer pairs to balance, "" = none
-    skip_preproc: bool = False      # ignore #if/#else/#endif lines when balancing
+    skip_preproc: bool = False      # ignore preprocessor directive lines when balancing
+    lifetimes: bool = False         # `'` opens a char literal only where one closes: `'a` is a lifetime
     keyword_pairs: tuple[tuple[str, str], ...] = ()
     regex_literals: bool = False    # `/.../` is a literal, and its brackets are not code
     heredocs: bool = False          # `<<WORD` swallows the lines up to WORD
@@ -75,6 +76,15 @@ _C_FAMILY = _Profile(
     strings=('"', "'", "`"),
     delimiters="()[]{}",
     skip_preproc=True,
+)
+# Rust: `'` is a char literal (`'x'`, `'\n'`) or a lifetime and loop label (`'a`) that never
+# closes; read as a string, `fn f<'a>(x: &'a str)` balances nothing.
+_RUST = _Profile(
+    line_comments=("//",),
+    block_comment=("/*", "*/"),
+    strings=('"',),
+    delimiters="()[]{}",
+    lifetimes=True,
 )
 # ECMAScript and its descendants: same grammar, plus a regular-expression literal whose
 # character classes would otherwise read as unbalanced brackets. Six of this repo's own
@@ -112,10 +122,11 @@ _PROFILE_BY_EXTENSION: dict[str, _Profile] = {
         for ext in (
             ".c", ".h", ".cc", ".cpp", ".cxx", ".c++", ".hh", ".hpp", ".hxx", ".h++",
             ".cu", ".cuh", ".java",
-            ".rs", ".go", ".cs", ".swift", ".kt", ".kts", ".scala", ".php", ".dart",
+            ".go", ".cs", ".swift", ".kt", ".kts", ".scala", ".php", ".dart",
             ".glsl", ".cl", ".proto", ".css", ".scss",
         )
     },
+    ".rs": _RUST,
     **{
         ext: _JS_FAMILY
         for ext in (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx")
@@ -135,7 +146,13 @@ _PROFILE_BY_EXTENSION: dict[str, _Profile] = {
 
 _OPEN_TO_CLOSE = {"(": ")", "[": "]", "{": "}"}
 _CONFLICT_MARKERS = ("<<<<<<< ", ">>>>>>> ")
-_PREPROC_RE = re.compile(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b")
+# A directive's text is the preprocessor's, not the language's: `#define OPEN (` opens
+# nothing. Named, because a CSS `#id {` shares the profile and is code. Matched from a
+# line's first character, without `^`, which ``match(text, pos)`` never satisfies past 0.
+_PREPROC_RE = re.compile(
+    r"\s*#\s*(if|ifdef|ifndef|elif|else|endif|define|undef|include|pragma|error|warning"
+    r"|line)\b")
+_CHAR_LITERAL_RE = re.compile(r"'(?:[^'\\\n]|\\(?:u\{[0-9a-fA-F]{1,6}\}|x[0-9a-fA-F]{2}|.))'")
 _WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _HEREDOC_RE = re.compile(r"<<-?\s*([\"\']?)([A-Za-z_][A-Za-z0-9_]*)\1")
 # After these, a `/` opens a regular expression; after an identifier or a closing
@@ -171,8 +188,9 @@ def _structural_scan(text: str, profile: _Profile) -> str:
         ch = text[i]
         if ch == "\n":
             line_no += 1
+            # A directive continued with a trailing backslash goes on to the next line.
+            skip_line = skip_line and i > 0 and text[i - 1] == "\\"
             i += 1
-            skip_line = False
             at_line_start = True
             continue
         if at_line_start:
@@ -209,6 +227,11 @@ def _structural_scan(text: str, profile: _Profile) -> str:
                 i = end
                 regex_allowed = False
                 continue
+
+        if profile.lifetimes and ch == "'":
+            literal = _CHAR_LITERAL_RE.match(text, i)
+            i = literal.end() if literal else i + 1
+            continue
 
         if ch in profile.strings:
             regex_allowed = False

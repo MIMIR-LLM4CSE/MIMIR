@@ -176,12 +176,14 @@ class AgentLoop(StepLoop):
             # the ledger its summary is about to contradict.
             if not self.ec.nudges.evidence_handback_used:
                 self.ec.nudges.evidence_handback_used = True
-                inject_reminder(self.messages, evidence_handback_message(self.ec),
-                                category="evidence_handback", tagged=False,
-                                execution_context=self.ec, step=self.step)
-                if hold:
-                    hold.discard()
-                return None
+                handback = evidence_handback_message(self.ec)
+                if handback:
+                    inject_reminder(self.messages, handback,
+                                    category="evidence_handback", tagged=False,
+                                    execution_context=self.ec, step=self.step)
+                    if hold:
+                        hold.discard()
+                    return None
             answer = finalize_incomplete_answer(answer, self.ec)
         answer = await self.finalize(answer)
         return _review_batch(self.agent, answer, self.messages)

@@ -418,9 +418,11 @@ def evidence_handback_message(execution_context: ContextView) -> str:
     """The machine-recorded state, handed to the model before it writes its conclusion.
 
     The completion report comes after the summary, so without this the model never sees
-    the ledger it may contradict. Sent once per query.
+    the ledger it may contradict. Sent once per query; "" when the record holds no gap.
     """
     issues, _ = collect_completion_issues(execution_context)
+    if not issues:
+        return ""
     return (
         "Before you conclude, here is what this run actually recorded:\n- "
         + "\n- ".join(issues)
@@ -553,7 +555,6 @@ def empty_turn_retry_message(
 def repeat_corrective_message(tool_name: str, fails: int) -> str:
     """One-time mid-loop reminder when a non-write call keeps failing identically."""
     return (
-        f"[automated workflow reminder — not from the user; advisory, apply judgment]\n\n"
         f"The same operation has now failed {fails} times with identical arguments. "
         "Repeating it unchanged will keep failing. Change something concrete — different "
         "arguments, a different tool, or fix the underlying precondition (e.g. resolve the "
@@ -569,7 +570,6 @@ def moving_test_corrective_message(test_path: str) -> str:
     the test whole and say which side is wrong before touching either.
     """
     return (
-        "[automated workflow reminder — not from the user; advisory, apply judgment]\n\n"
         f"The set of failing tests in {test_path} has changed between runs — you are fixing "
         "a different failure each time rather than the same one. That usually means the "
         "test's own oracle is wrong, not the code it exercises. Before editing this file "
@@ -584,7 +584,6 @@ def handback_corrective_message(refusals: list[dict]) -> str:
     """Stop: refusals reached the end of the denial ladder. Lists what was refused."""
     what = ", ".join(item.get("scope") or item.get("tool", "that action") for item in refusals[:3])
     return (
-        "[automated workflow reminder — not from the user; advisory, apply judgment]\n\n"
         f"The user has refused this repeatedly ({what}) and will not be asked to approve it "
         "again. That is no longer a hint to find another way — it is the end of this line of "
         "work. Stop calling tools toward it now and end your turn: report what you completed, "

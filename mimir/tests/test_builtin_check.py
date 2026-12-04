@@ -110,6 +110,7 @@ class BuiltinCheckTests(unittest.TestCase):
             ("a.c", "int main(){\n  if (a) {\n"),
             ("a.f90", "program p\n  x = (a + b\nend program\n"),
             ("a.rs", 'fn main() { println!("hi");\n'),
+            ("a.rs", "fn main() { let c = ')';\n"),
             ("a.ts", "function f() {\n"),
             ("a.java", "class A {\n"),
             ("a.sh", "if [ -f x ]; then\n  echo hi\n"),
@@ -130,6 +131,10 @@ class BuiltinCheckTests(unittest.TestCase):
             ("a.ts", "const r = /[a-z)]/g;\nconst t = `a ${b} c`;\n"),
             ("a.js", "const x = a / b / c;\nfunction f() { return 1; }\n"),
             ("a.md", "Its (unbalanced parenthesis and an apostrophe\n"),
+            ("a.rs", "fn f<'a>(x: &'a str) -> char { let c = '('; 'outer: loop { break 'outer; } c }\n"),
+            ("a.rs", "fn g() -> char { '\\u{29}' }\n"),
+            ("a.c", "#define OPEN (\n#define BODY(x) \\\n  do { (x) \\\n\nint m(){ return 0; }\n"),
+            ("a.css", "#main {\n  color: red;\n}\n"),
         ):
             with self.subTest(file=name, content=content[:20]):
                 self.assertEqual(self._status(name, content), "ok")

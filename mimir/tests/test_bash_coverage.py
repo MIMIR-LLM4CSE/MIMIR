@@ -9,13 +9,11 @@ import json
 import os
 import types
 import unittest
-from unittest.mock import patch
 
 from mimir.client.context import SOURCE_FILE_EXTENSIONS
 from mimir.client.tools.capabilities import ToolCaps
 from mimir.client.context.execution_context import unsettled_runs
 from mimir.tests.support.context import build_execution_context
-from mimir.client.guardrails import observations as _observations
 from mimir.client.guardrails.observations import record_tool_observation
 from mimir.client.tools.bash_classify import classify_bash_command
 from mimir.client.core.turn_state import TurnState
@@ -58,15 +56,6 @@ def _run(command: str, *, status: str = "ok", stdout: str = "out",
     payload = json.dumps({"status": status, "stdout": stdout})
     record_tool_observation(_stub_agent(), BASH_TOOL, {"command": command}, payload, ec)
     return ec
-
-
-def _head_installed(present: bool):
-    """Pin whether the command's head counts as installed, for one assertion.
-
-    A run of a missing command is blocked, not charged, so leaving this to the host's PATH
-    would make the outcome machine-dependent.
-    """
-    return patch.object(_observations.shell, "any_command_on_path", lambda heads: present)
 
 
 # ── What a credited command must have taught the blackboard ───────────────────
@@ -252,9 +241,8 @@ class CorpusCreditTests(unittest.TestCase):
 
     def test_a_failed_run_is_charged_to_the_run(self) -> None:
         """A red run owes no file its failure; it charges the repair ladder instead."""
-        with _head_installed(True):
-            ec = _run("pytest tests/test_solver.py", status="error",
-                      dirty=("tests/test_solver.py",))
+        ec = _run("pytest tests/test_solver.py", status="error",
+                  dirty=("tests/test_solver.py",))
         self.assertEqual(ec.checks.validation_fail_count_by_file, {})
         self.assertEqual(ec.execution.runs["pytest tests/test_solver.py"]["failures"], 1)
 
@@ -264,9 +252,8 @@ class CorpusCreditTests(unittest.TestCase):
         A command that is not installed here reported nothing about the code: charging
         it would send the model round the repair ladder over the environment.
         """
-        with _head_installed(False):
-            ec = _run("pytest tests/test_solver.py", status="error",
-                      dirty=("tests/test_solver.py",))
+        ec = _run("pytest tests/test_solver.py", status="error",
+                  stdout="bash: pytest: command not found", dirty=("tests/test_solver.py",))
         run = ec.execution.runs["pytest tests/test_solver.py"]
         self.assertEqual(run["failures"], 0)
         self.assertIn("not installed", run.get("blocked", ""))

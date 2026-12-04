@@ -45,6 +45,7 @@ from .tools.capabilities import (
     TASK_PLANNING,
     ToolCaps,
     fallbacks,
+    shell_tool,
     is_write,
     names_with_cap,
     path_args,
@@ -297,7 +298,7 @@ class MimirAgent:
         return await auto_validate_written_file(
             path=path,
             execution_context=execution_context,
-            tool_owner=self.tool_owner,
+            shell=shell_tool(self.tool_caps),
             run_tool=lambda tool, args, context: self.run_tool(tool, args, execution_context=context),
             is_code_filepath=self.is_code_filepath,
             absolute_workspace_path_fn=absolute_workspace_path,

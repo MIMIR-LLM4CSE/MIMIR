@@ -262,6 +262,12 @@ class FailedCallDigestTests(unittest.TestCase):
         self.assertEqual(messages[1]["tool_calls"][0]["function"]["arguments"]["content"],
                          "x" * 2_000)
 
+    def test_an_annotated_failure_is_still_a_failure(self) -> None:
+        # The executor appends hints after the payload; the call failed all the same.
+        messages = self._history()
+        messages[2]["content"] += "\n\nIMPUTATION_DUE: this failed."
+        self.assertEqual(_digest_failed_call_args(messages), 1)
+
     def test_digesting_twice_is_stable(self) -> None:
         messages = self._history()
         self.assertEqual(_digest_failed_call_args(messages), 1)

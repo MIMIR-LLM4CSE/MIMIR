@@ -567,6 +567,16 @@ def shell_command_args(name: str, registry: dict[str, ToolCaps] | None = None
     return tuple(spec.get("args") or ("command",))
 
 
+def shell_tool(registry: dict[str, ToolCaps] | None = None) -> tuple[str, str]:
+    """``(tool, argument)`` of a tool that runs a raw shell command, ``("", "")`` without one."""
+    reg = _registry(registry)
+    for name in sorted(reg):
+        args = shell_command_args(name, reg)
+        if args:
+            return name, args[0]
+    return "", ""
+
+
 def shell_command_of(name: str, arguments: dict[str, Any],
                      registry: dict[str, ToolCaps] | None = None) -> str:
     """The shell command this call carries, or "" when it carries none."""

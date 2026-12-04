@@ -30,8 +30,10 @@ from ..context.execution_context import ExecutionContext
 from ..protocol.event_sink import emit
 from ..protocol.messages import (
     message_wire_form,
+    pair_safe_tail_start,
     reconcile_tool_pairs,
 )
+from ..protocol.tool_result import parse_tool_payload
 from .context_budget import context_budget_for
 
 logger = logging.getLogger(__name__)
@@ -242,6 +244,31 @@ def _carve_out_pinned(
     return summarizable, kept
 
 
+# The newest messages a compaction keeps verbatim, before the tail is moved back to a pair
+# boundary: the step being worked on and the one before it.
+_COMPACT_KEEP_TAIL = 4
+
+
+def _compactable_span(messages: list[dict], opening: dict | None,
+                      size: Any) -> tuple[int, int] | None:
+    """``(start, end)`` of the messages a compaction summarises, or ``None``.
+
+    The system message, this query's opening message and the tail are kept. Of the
+    history before the opening and the steps after it, the heavier span of at least three
+    messages is the one summarised; the opening itself is never paraphrased.
+    """
+    tail = pair_safe_tail_start(messages, _COMPACT_KEEP_TAIL)
+    at = next((i for i, m in enumerate(messages) if m is opening), None)
+    if at is None:
+        spans = [(2, tail)]  # no opening known: the first message stands in for it
+    else:
+        spans = [(1, at), (at + 1, tail)]
+    spans = [(a, b) for a, b in spans if b - a >= 3]
+    if not spans:
+        return None
+    return max(spans, key=lambda ab: sum(_message_tokens(m, size) for m in messages[ab[0]:ab[1]]))
+
+
 def _maybe_compact_intra_query(
     messages: list[dict],
     system_content: str,
@@ -249,11 +276,13 @@ def _maybe_compact_intra_query(
     compact_fn: Any | None,
     token_counter: Any | None = None,
     token_budget: int | None = None,
+    opening: dict | None = None,
 ) -> None:
-    """Replace the middle of the messages with a summary when they exceed the budget.
+    """Replace a span of the messages with a summary when they exceed the budget.
 
-    Keeps the system message, the first user message and the last four; pinned results are
-    carved out and put back after the summary.
+    Keeps the system message, this query's *opening* message and the newest step whole
+    (see ``_compactable_span``); pinned results are carved out and put back after the
+    summary.
     """
     if compact_fn is None:
         return
@@ -266,14 +295,11 @@ def _maybe_compact_intra_query(
     if total_size <= budget:
         return
 
-    # Need at least: [system, user, ..., last4] — compact only if there's a
-    # meaningful middle section (at least 3 messages between head and tail).
-    if len(messages) < 8:
+    span = _compactable_span(messages, opening, _size)
+    if span is None:
         return
-
-    middle = messages[2:-4]  # messages[0]=system, messages[1]=first user msg
-    if not middle:
-        return
+    start, end = span
+    middle = messages[start:end]
 
     # A pinned result sits in this slice like any other and would be summarised away
     # with it — the one pass that could silently drop a skill's instructions without
@@ -298,13 +324,11 @@ def _maybe_compact_intra_query(
 
     # Kept pairs go after the summary: they are the methodology the following steps
     # act on, and the summary stands for the work that happened around them.
-    messages[2:-4] = list(summary_messages) + kept
+    messages[start:end] = list(summary_messages) + kept
     after = sum(_message_tokens(m, _size) for m in messages)
     emit({"type": "status", "context": {"kind": "compact", "before": total_size,
                                         "after": after, "summarised": True},
           "text": f"  ⚡ Context: {total_size:,} → {after:,} after the summary."})
-    # The task checklist lives in messages[0], which this slice does not touch, so
-    # compaction of the middle never disturbs it — nothing to refresh.
 
 
 def _truncate_text_to_tokens(text: str, max_tokens: int, token_counter: Any) -> str:
@@ -489,11 +513,9 @@ def _tool_result_failed(m: dict) -> bool:
     content = m.get("content")
     if not isinstance(content, str) or "error" not in content:
         return False
-    try:
-        payload = json.loads(content)
-    except (ValueError, TypeError):
-        return False
-    return isinstance(payload, dict) and payload.get("status") == "error"
+    # The leading object: an annotation appended after it is still a failed call's.
+    payload = parse_tool_payload(content)
+    return payload is not None and payload.get("status") == "error"
 
 
 def _digest_failed_call_args(messages: list[dict]) -> int:
@@ -625,10 +647,12 @@ def enforce_context_budget(
     compact_fn: Any | None,
     token_counter: Any,
     context_ceiling: int | None = None,
+    opening: dict | None = None,
 ) -> None:
     """Make the next prompt fit the window, tools schema included.
 
-    Evict old tool results, compact the middle, force-fit, then repair the pairing. Raises
+    Evict old tool results, compact a span, force-fit, then repair the pairing; *opening*
+    (this query's opening message) is never summarised. Raises
     :class:`ContextOverflowError` (after the repair) when the core alone does not fit.
     """
     overflow: ContextOverflowError | None = None
@@ -649,7 +673,8 @@ def enforce_context_budget(
     _trim_tool_history(messages, execution_context=execution_context,
                        token_counter=token_counter, token_budget=trim_budget)
     _maybe_compact_intra_query(messages, system_content, execution_context, compact_fn,
-                               token_counter=token_counter, token_budget=compact_budget)
+                               token_counter=token_counter, token_budget=compact_budget,
+                               opening=opening)
     # Hard backstop, reached only when eviction + summarization still didn't fit: keeps
     # a margin for chat-template scaffolding and a minimal answer allocation the
     # per-message estimate omits. Destructive, so the user is notified when it drops

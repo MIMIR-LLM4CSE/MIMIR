@@ -24,6 +24,7 @@ import mimir.client.query_engine.dispatch as dispatch_module
 import mimir.client.query_engine.plan_loop as plan_loop_module
 import mimir.client.protocol.event_sink as event_sink_module
 from mimir.client.tools.capabilities import (
+    EDIT,
     PLAN_BLOCKED,
     PLAN_READONLY,
     TASK_PLANNING,
@@ -158,6 +159,38 @@ class MaybeCompactIntraQueryTests(unittest.TestCase):
         snapshot = [dict(m) for m in messages]
         history_module._maybe_compact_intra_query(messages, "S", build_execution_context(), None, token_counter=len)
         self.assertEqual(messages, snapshot)
+
+    def test_newest_step_kept_with_its_calls(self) -> None:
+        """A last step of five calls keeps its assistant turn: no result is stranded."""
+        calls = [{"id": f"c{i}", "type": "function",
+                  "function": {"name": "read_file", "arguments": "{}"}} for i in range(5)]
+        last = {"role": "assistant", "content": "", "tool_calls": calls}
+        results = [{"role": "tool", "tool_call_id": f"c{i}", "content": f"r{i}"} for i in range(5)]
+        messages = self._messages(n_middle=4)[:-4] + [last, *results]
+        with patch.object(history_module, "_INTRA_QUERY_COMPACT_TOKENS", 1):
+            history_module._maybe_compact_intra_query(
+                messages, "S", build_execution_context(),
+                lambda m: [{"role": "user", "content": "SUMMARY"}], token_counter=len,
+            )
+        self.assertEqual(messages[-6:], [last, *results])
+        self.assertEqual(messages[2], {"role": "user", "content": "SUMMARY"})
+
+    def test_opening_message_never_summarised(self) -> None:
+        """The query's own message stays verbatim; the steps after it are summarised."""
+        opening = {"role": "user", "content": "the task"}
+        messages = [{"role": "system", "content": "S"}, {"role": "user", "content": "old"},
+                    {"role": "assistant", "content": "old answer"}, opening,
+                    *[{"role": "assistant", "content": f"step{i}" * 5} for i in range(4)],
+                    *[{"role": "assistant", "content": f"tail{i}"} for i in range(4)]]
+        with patch.object(history_module, "_INTRA_QUERY_COMPACT_TOKENS", 1):
+            history_module._maybe_compact_intra_query(
+                messages, "S", build_execution_context(),
+                lambda m: [{"role": "user", "content": "SUMMARY"}], token_counter=len,
+                opening=opening,
+            )
+        self.assertIs(messages[3], opening)
+        self.assertEqual(messages[4], {"role": "user", "content": "SUMMARY"})
+        self.assertEqual(len(messages), 9)
 
 
 class CommitmentTests(unittest.TestCase):
@@ -2067,6 +2100,28 @@ class RepeatedFailingCallGuardTests(unittest.TestCase):
         self.assertEqual(msgs[0]["role"], "tool")
         self.assertIn("blocked", msgs[0]["content"].lower())
 
+    def test_a_write_makes_the_failed_call_a_new_attempt(self) -> None:
+        """Test, fix, test: the re-run after an edit is never refused as a repeat."""
+        calls = {"n": 0}
+
+        async def run_tool(name, args, execution_context=None, run_auto_validation=True, call_id=""):
+            calls["n"] += 1
+            if name == "write_file":
+                return '{"status": "ok"}'
+            return '{"status": "error", "error": "1 failed"}'
+
+        agent = self._agent(run_tool)
+        agent.tool_caps["write_file"] = ToolCaps(name="write_file", capabilities=frozenset({EDIT}))
+        ec = build_execution_context()
+        for _ in range(HARD_REPEAT_LIMIT):
+            self._dispatch(agent, ec)
+        asyncio.run(dispatch_module.dispatch_tool_calls(
+            [_tool_call("write_file", '{"path": "a.py"}')], agent, [], ec, bound=list))
+        executed = calls["n"]
+        msgs = self._dispatch(agent, ec)
+        self.assertEqual(calls["n"], executed + 1, "the re-run after the fix was refused")
+        self.assertNotIn("blocked", msgs[0]["content"].lower())
+
     def test_raised_exception_becomes_tool_error_not_turn_crash(self) -> None:
         """A tool whose MCP call *raises* (e.g. the server subprocess died and the
         session broke) must be converted into a normal tool-error message. The
@@ -2130,7 +2185,8 @@ class WriteDiffEmitTests(unittest.TestCase):
             record_snapshot=record_snapshot, snapshots=snapshots))
         return fake_agent(
             is_write_tool=lambda n: n == "replace_in_file",
-            tool_caps={"replace_in_file": ToolCaps(name="replace_in_file")},
+            tool_caps={"replace_in_file": ToolCaps(name="replace_in_file",
+                                                   capabilities=frozenset({EDIT}))},
             get_tool_file_targets=lambda n, a: [a["path"]],
             approvals=approvals,
             run_tool=run_tool,
@@ -2181,6 +2237,26 @@ class WriteDiffEmitTests(unittest.TestCase):
             diffs = [e for e in events if e.get("type") == "diff"]
             self.assertEqual(len(diffs), 1)
             self.assertIn("new content", diffs[0]["patch"])
+
+    def test_a_read_is_never_snapshotted_for_undo(self) -> None:
+        """Undo puts back what the turn wrote; a file it only read is not its to restore."""
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "wave.py")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("content\n")
+            snapshots: dict[str, str | None] = {}
+
+            async def run_tool(name, args, execution_context=None, run_auto_validation=True, call_id=""):
+                return '{"status": "ok", "content": "content"}'
+
+            agent = self._agent(run_tool, snapshots)
+            agent.tool_caps["read_file"] = ToolCaps(name="read_file")
+            events: list[dict] = []
+            tc = [_tool_call("read_file", json.dumps({"path": path}))]
+            with event_sink_module.event_sink(events.append):
+                asyncio.run(dispatch_module.dispatch_tool_calls(
+                    tc, agent, [], build_execution_context(), bound=list))
+            self.assertEqual(snapshots, {})
 
     def test_slow_post_write_validation_never_fails_the_write(self) -> None:
         """A slow post-write validator drops its advisory; the write stays ``ok`` and its diff

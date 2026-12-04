@@ -1105,6 +1105,12 @@ resolves it back to an index by **identity**, not equality, so two byte-identica
 are not confused. A stale boundary re-archives whatever the rewrite shifted past, drops
 whatever it shifted over, and cuts through an assistant↔tool pair on the way.
 
+**What a compaction keeps.** The system message, the query's opening message and the newest
+step stay verbatim. The tail starts at a pair boundary (`protocol.messages.pair_safe_tail_start`,
+shared with the WebSocket front-end's compaction), so a step of many calls keeps its assistant
+turn and never loses its results to the pairing repair. Of the history before the opening and
+the steps after it, the heavier span is the one summarised.
+
 **The compaction marker's count is cumulative.** `compacted_exchanges()` reads the count out
 of the summary a second pass is about to swallow and adds to it, rather than counting that
 message as one exchange. It is what the model reads to judge how much of its own past it

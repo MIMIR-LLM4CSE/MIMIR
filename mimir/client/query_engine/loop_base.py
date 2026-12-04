@@ -336,7 +336,7 @@ class StepLoop:
         enforce_context_budget(
             self.messages, self.system_content, tools, self.ec,
             self.turn.model, self.context_mode, self.compact_fn, self.turn.count_tokens,
-            context_ceiling=self.context_ceiling,
+            context_ceiling=self.context_ceiling, opening=self.agent.turn.opening_message,
         )
 
     async def _off_loop(self, fn: Any, *args: Any, **kwargs: Any) -> Any:

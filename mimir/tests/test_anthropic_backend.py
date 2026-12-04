@@ -107,6 +107,27 @@ class MessagePrepareTests(unittest.TestCase):
         ])
         self.assertEqual(conv[0], {"role": "assistant", "content": raw})
 
+    def test_replay_carries_what_the_budget_cut(self) -> None:
+        # The signed thinking goes back untouched; the text and the input the history
+        # has since elided go back elided, as the budget counted them.
+        from types import SimpleNamespace as NS
+        thinking = NS(type="thinking", thinking="t", signature="sig")
+        raw = [thinking, NS(type="text", text="long prose"),
+               NS(type="tool_use", id="toolu_7", name="w", input={"content": "x" * 50})]
+        self.backend._raw_assistant_blocks[("toolu_7",)] = raw
+        msg = {"role": "assistant", "content": "cut", "tool_calls": [
+            {"id": "toolu_7", "function": {"name": "w", "arguments": {"content": "[elided]"}}}]}
+        _, conv = self.backend._prepare([msg])
+        blocks = conv[0]["content"]
+        self.assertIs(blocks[0], thinking)
+        self.assertEqual(blocks[1], {"type": "text", "text": "cut"})
+        self.assertEqual(blocks[2]["input"], {"content": "[elided]"})
+        # Untouched, every block is the one the API returned.
+        msg = {"role": "assistant", "content": "long prose", "tool_calls": [
+            {"id": "toolu_7", "function": {"name": "w", "arguments": {"content": "x" * 50}}}]}
+        _, conv = self.backend._prepare([msg])
+        self.assertEqual(conv[0]["content"], raw)
+
 
 class CacheBreakpointTests(unittest.TestCase):
     def test_last_dict_block_gets_cache_control(self) -> None:

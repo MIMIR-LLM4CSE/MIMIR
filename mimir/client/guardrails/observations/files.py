@@ -1,7 +1,6 @@
 """What edits, deletions and reads tell the guardrails about files."""
 from __future__ import annotations
 
-from __future__ import annotations
 import json
 import os
 from typing import Any
