@@ -17,22 +17,22 @@ from typing import Any
 from ...shared import build_progress
 from ...shared.cluster import site as cluster_site
 from ...shared.jobs import (SLURM_JOB_ID, is_terminal, record_terminal_state, recorded_terminal_state,
-                            slurm_descriptor)
+                            batch_descriptor)
 from ...shared.cluster.schedulers import UNKNOWN_JOB, JobState
 from ...shared.cluster.site import (
     job_state,
     scheduler_for,
     HOST_FILE as _HOST_FILE,
     LOCAL as _LOCAL_HOST,
-    hosts as slurm_hosts,
+    hosts as scheduler_hosts,
     job_host as _job_host,
     jobs_dir as _hpc_jobs_dir,
     name_of as _host_name,
     new_job_dir,
     record_host,
-    queued_by_host as slurm_queued_by_host,
-    unwatched_by_host as slurm_unwatched_by_host,
-    unwatched_hint as slurm_unwatched_hint,
+    queued_by_host,
+    unwatched_by_host,
+    unwatched_hint,
 )
 from . import cli
 from .cli import (
@@ -51,13 +51,13 @@ def add_unwatched(payload: dict) -> None:
     Only on submission and adoption, where the model holds ids; never on the watcher's
     poll. Best-effort.
     """
-    by_host = slurm_unwatched_by_host(slurm_queued_by_host(TIMEOUT_READ))
+    by_host = unwatched_by_host(queued_by_host(TIMEOUT_READ))
     if not by_host:
         return
     # Flat, and in inventory order: the client's nudge reads a list of ids, and the
     # hint is what says which scheduler to name when there is more than one.
     payload["unwatched"] = [job_id for ids in by_host.values() for job_id in ids]
-    payload["unwatched_hint"] = slurm_unwatched_hint(by_host)
+    payload["unwatched_hint"] = unwatched_hint(by_host)
 
 
 def find_job_dir(job_id: str) -> tuple[str, str]:
@@ -141,12 +141,12 @@ def locate_job(job_id: str, requested: str = "",
         job_dir, _ = find_job_dir(job_id)
     hint = _job_host(job_dir) if job_dir else None
     order = [hint] if hint is not None else []
-    order += [host for host in slurm_hosts() if host != hint]
+    order += [host for host in scheduler_hosts() if host != hint]
     for host in order:
         found = normalized_job_state(job_id, host=host)
         if found.state != "unknown":
             # Found, so the next poll of this job is one call rather than a sweep. A
-            # recorded host is never replaced: it is what slurm_cancel trusts.
+            # recorded host is never replaced: it is what cluster_cancel trusts.
             if job_dir and hint is None:
                 record_job_host(job_dir, host)
             return host, found
@@ -161,41 +161,29 @@ def normalized_job_state(job_id: str, *, host: str = _LOCAL_HOST) -> JobState:
 
 
 # A job, or one task of a job array. Anything wider — a user, a partition, a name — is
-# what `scancel` would also take, and is not something to approve from one card.
-JOB_ID_RE = re.compile(r"\d+(_\d+)?")
+# what `scancel` or `bkill` would also take, and is not something to approve from one card.
+# An array task is Slurm's ``1234_5`` or LSF's ``1234[5]``.
+JOB_ID_RE = re.compile(r"\d+(_\d+|\[\d+\])?")
 
 
-def salloc_argv(partition: str, account: str, qos: str, nodes: int, ntasks: int,
-                 cpus_per_task: int, mem: str, time: str, gres: str, constraint: str,
-                 job_name: str, extra_args: str,
-                 comment: str = "") -> tuple[list[str], dict | None]:
-    """Build a validated salloc argv, or return the rejection."""
+def interactive_argv(host: str, partition: str, account: str, qos: str, nodes: int,
+                     ntasks: int, cpus_per_task: int, mem: str, time: str, gres: str,
+                     constraint: str, job_name: str, extra_args: str,
+                     comment: str = "") -> tuple[list[str], dict | None]:
+    """The validated argv of an interactive allocation on *host*'s scheduler (``salloc``,
+    or ``bsub -I``), or the rejection."""
     if not partition.strip():
-        return [], err("partition is required.", hint="Use slurm_partitions() to list them.")
+        return [], err("partition is required.", hint="Use cluster_partitions() to list them.")
     if nodes < 1 or ntasks < 1 or cpus_per_task < 1:
         return [], err("nodes, ntasks, and cpus_per_task must be >= 1")
     if time and not validate_time(time):
-        return [], err("Invalid Slurm time format", hint="Use HH:MM:SS or D-HH:MM:SS")
+        return [], err("Invalid time format", hint="Use HH:MM:SS or D-HH:MM:SS")
     if mem and not validate_mem(mem):
         return [], err("Invalid mem format", hint="Use values like 8G, 32000M, 1T")
     comment_err = validate_comment(comment)
     if comment_err:
         return [], err(comment_err)
-
-    argv = [
-        "salloc",
-        f"--partition={partition}",
-        f"--nodes={nodes}",
-        f"--ntasks={ntasks}",
-        f"--cpus-per-task={cpus_per_task}",
-        f"--time={time}",
-        f"--job-name={job_name}",
-    ]
-    for flag, value in (("account", account), ("qos", qos), ("mem", mem),
-                        ("gres", gres), ("constraint", constraint),
-                        ("comment", comment)):
-        if value:
-            argv.append(f"--{flag}={value}")
+    extra: list[str] = []
     if extra_args:
         # argv never reaches a shell, so metacharacters cannot inject; requiring a
         # leading dash is what stops extra_args smuggling in a *command* to allocate for.
@@ -204,9 +192,15 @@ def salloc_argv(partition: str, account: str, qos: str, nodes: int, ntasks: int,
         except ValueError as exc:
             return [], err(f"Could not parse extra_args: {exc}")
         if any(not tok.startswith("-") for tok in extra):
-            return [], err("extra_args accepts salloc flags only.",
+            return [], err("extra_args accepts the allocation command's flags only.",
                            hint="Every token must start with '-'; pass resources via the named arguments.")
-        argv += extra
+    try:
+        argv = scheduler_for(host).interactive_argv(
+            partition=partition, job_name=job_name, nodes=nodes, ntasks=ntasks,
+            cpus_per_task=cpus_per_task, time=time, account=account, qos=qos, mem=mem,
+            gres=gres, constraint=constraint, comment=comment, extra=extra)
+    except ValueError as exc:
+        return [], err(str(exc))
     return argv, None
 
 
@@ -276,9 +270,9 @@ def submit_batch(host: str, work_dir: str, command: str, header: list[str], *,
         "partition":    partition,
         "scheduler":    _host_name(host),
         "comment":      comment or None,
-        "note":         f"Slurm job {job_id} submitted to '{partition}' on "
+        "note":         f"{scheduler_for(host).label} job {job_id} submitted to '{partition}' on "
                         f"{_host_name(host)}.",
-        "background_job": slurm_descriptor(job_id),
+        "background_job": batch_descriptor(job_id),
     }
     # The submission is the other moment the model holds job ids: what else of the
     # user's is running unaccounted for can be acted on here, in the same turn.
@@ -325,7 +319,7 @@ def _add_placement(payload: dict, found: JobState) -> None:
 
 
 def status(job_id: str, scheduler: str = "") -> dict:
-    """The normalized status of *job_id*, settling its directory when it has ended (``slurm_job_status``)."""
+    """The normalized status of *job_id*, settling its directory when it has ended (``cluster_job_status``)."""
     if not str(job_id).strip():
         return err("job_id is required.")
     job_id = str(job_id).strip()
@@ -367,25 +361,26 @@ def status(job_id: str, scheduler: str = "") -> dict:
                 payload["log_missing"] = (
                     f"The job wrote no log at {log}. A job writes its output from the "
                     "node it ran on, so that directory was not one that node could "
-                    "write — pass work_dir to sbatch_submit and the log lands beside "
+                    "write — pass work_dir to cluster_submit and the log lands beside "
                     "the work, where it is certain to be reachable.")
     # A handle for a job of this conversation still in flight, so asking re-arms its watcher;
     # never for another session's job (its wake would land here).
     if state in ("running", "pending") and not from_session:
-        payload["background_jobs"] = [slurm_descriptor(job_id)]
+        payload["background_jobs"] = [batch_descriptor(job_id)]
     return ok(payload)
 
 
 def adopt(job_id: str, note: str = "", scheduler: str = "") -> dict:
-    """Record *job_id*, submitted outside MIMIR, as this conversation's, for its watcher (``slurm_watch``)."""
+    """Record *job_id*, submitted outside MIMIR, as this conversation's, for its watcher (``cluster_watch``)."""
     job_id = str(job_id or "").strip()
     if not job_id:
         return err("job_id is required.",
-                   hint="Use the id the submission printed, or slurm_queue() to list "
+                   hint="Use the id the submission printed, or cluster_queue() to list "
                         "what is running.")
     if not JOB_ID_RE.fullmatch(job_id):
-        return err(f"{job_id!r} is not a Slurm job id.",
-                   hint="One job, or one array task: 15306620 or 15306621_3.")
+        return err(f"{job_id!r} is not a job id.",
+                   hint="One job, or one array task: 15306620, 15306621_3 (Slurm) "
+                        "or 15306621[3] (LSF).")
 
     # The disk first, and the scheduler only on the path that writes something. An id
     # already recorded is the common answer when a model adopts an array task by task,
@@ -401,14 +396,14 @@ def adopt(job_id: str, note: str = "", scheduler: str = "") -> dict:
             "note": (f"Job {job_id} is already recorded ({settled}); nothing to adopt."
                      if settled else
                      f"Job {job_id} is already recorded; nothing to adopt. "
-                     "slurm_job_status(job_id) for where it is at."),
+                     "cluster_job_status(job_id) for where it is at."),
         }
         if settled:
             payload["state"] = settled
         # Recorded is not watched: hand the descriptor over so a lost watcher is put back (the
-        # client dedups). Withheld for a sibling's job, as in slurm_job_status.
+        # client dedups). Withheld for a sibling's job, as in cluster_job_status.
         if not settled and not from_session:
-            payload["background_jobs"] = [slurm_descriptor(job_id)]
+            payload["background_jobs"] = [batch_descriptor(job_id)]
         return ok(payload)
 
     # Asked before anything is written, because a descriptor for a job no scheduler has
@@ -421,10 +416,10 @@ def adopt(job_id: str, note: str = "", scheduler: str = "") -> dict:
     if state == "unknown":
         known = ", ".join(cluster_site.name_of(h) for h in cluster_site.hosts()) or "none reachable"
         return err(f"No scheduler this workspace reaches knows job {job_id} ({known}).",
-                   hint="Check the id with slurm_queue(). A job its scheduler has "
+                   hint="Check the id with cluster_queue(). A job its scheduler has "
                         "already forgotten cannot be watched, and one on a "
                         "scheduler not listed above needs it added — "
-                        "slurm_schedulers(add=\"<host>\").")
+                        "cluster_schedulers(add=\"<host>\").")
 
     try:
         # The host beside the id, so the watcher's polls go straight to it. A cache,
@@ -463,7 +458,7 @@ def adopt(job_id: str, note: str = "", scheduler: str = "") -> dict:
     # nothing, it hands over a run already going. Singular says "this call started it",
     # which is what gates it behind BACKGROUNDABLE — a capability an adopter has no
     # business claiming, and whose absence here is why nothing ever read the descriptor.
-    payload["background_jobs"] = [slurm_descriptor(job_id)]
+    payload["background_jobs"] = [batch_descriptor(job_id)]
     # What is still unaccounted for, named here because this is the moment the model is
     # holding the ids: a launcher prints a server job and a client array, and adopting
     # the first is the usual place to stop.
@@ -472,7 +467,7 @@ def adopt(job_id: str, note: str = "", scheduler: str = "") -> dict:
 
 
 def cancel(job_id: str, scheduler: str = "") -> dict:
-    """Cancel *job_id* when this conversation or its sub-agents submitted it (``slurm_cancel``)."""
+    """Cancel *job_id* when this conversation or its sub-agents submitted it (``cluster_cancel``)."""
     # Same Unix user is not ownership: other conversations and workspaces share it.
     owned = cluster_site.owned_job_hosts(job_id)
     if scheduler:
@@ -502,7 +497,7 @@ def cancel(job_id: str, scheduler: str = "") -> dict:
     if located.state == "unknown":
         return err(f"{cluster_site.name_of(host)} no longer knows job {job_id}, "
                    "so there is nothing to cancel.",
-                   hint="List what is running with slurm_queue(scheduler=...).")
+                   hint="List what is running with cluster_queue(scheduler=...).")
 
     sched = scheduler_for(host)
     q = cli.run_argv(shlex.split(sched.owner_command(job_id)), TIMEOUT_READ, host=host)

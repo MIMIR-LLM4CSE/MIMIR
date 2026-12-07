@@ -63,7 +63,7 @@ def _node_side(st: Store, host: str, partitions: list[str]) -> tuple[dict | None
 def _run_background_descriptor(run_dir: str) -> dict:
     """The watcher handle of a plain submitted run (always attached: a submission returns at once)."""
     return background_descriptor(
-        run_dir, kind="proxy-slurm-run",
+        run_dir, kind="proxy-batch-run",
         status_op={"tool": "proxy_runs", "args": {"op": "status", "run_id": run_dir}},
         summary_op={"tool": "proxy_runs",
                     "args": {"op": "logs", "run_id": run_dir, "tail": 40}},

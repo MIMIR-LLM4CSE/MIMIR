@@ -132,6 +132,22 @@ class Slurm:
         return UNKNOWN_JOB
 
     @staticmethod
+    def interactive_argv(*, partition: str, job_name: str, nodes: int, ntasks: int,
+                         cpus_per_task: int, time: str, account: str = "", qos: str = "",
+                         mem: str = "", gres: str = "", constraint: str = "",
+                         comment: str = "", extra: list[str] | tuple = ()) -> list[str]:
+        """``salloc`` for an interactive allocation of these resources, *extra* flags last."""
+        argv = ["salloc", f"--partition={partition}", f"--nodes={nodes}",
+                f"--ntasks={ntasks}", f"--cpus-per-task={cpus_per_task}",
+                f"--time={time}", f"--job-name={job_name}"]
+        for flag, value in (("account", account), ("qos", qos), ("mem", mem),
+                            ("gres", gres), ("constraint", constraint),
+                            ("comment", comment)):
+            if value:
+                argv.append(f"--{flag}={value}")
+        return argv + list(extra)
+
+    @staticmethod
     def owner_command(job_id: str) -> str:
         """Prints ``user|STATE`` per element of a queued job, nothing once it has left."""
         return f"squeue -h -j {shlex.quote(job_id)} -o '%u|%T'"
@@ -152,7 +168,7 @@ _LSF_CRASH = ("EXIT", "ZOMBI")
 _LSF_NO_JOB = "No unfinished job found"
 
 
-def _lsf_quiet(command: str) -> str:
+def lsf_quiet(command: str) -> str:
     """*command* (a bjobs listing) exiting 0 with nothing printed when no job matches."""
     return (f"out=$({command} 2>&1); rc=$?; "
             f'case "$out" in *"{_LSF_NO_JOB}"*) exit 0;; esac; '
@@ -188,6 +204,16 @@ def _lsf_mem(mem: str) -> str:
 def _lsf_select(constraint: str) -> str:
     """A Slurm feature expression as an LSF ``select[]``: ``a&b`` is ``a && b``."""
     return re.sub(r"\s*([&|])\s*", lambda m: f" {m.group(1) * 2} ", constraint).strip()
+
+
+def lsf_gpu(gres: str) -> str:
+    """Slurm's ``gpu:2`` or ``gpu:a100:2`` as LSF's ``-gpu`` value (``num=2:gmodel=a100``);
+    ValueError for a resource that is not GPUs."""
+    bits = (gres or "").strip().split(":")
+    if bits[0] != "gpu" or len(bits) > 3 or (len(bits) > 1 and not bits[-1].isdigit()):
+        raise ValueError(f"LSF takes GPUs only, as 'gpu:N' or 'gpu:<model>:N', not {gres!r}.")
+    value = f"num={bits[-1] if len(bits) > 1 else 1}"
+    return value + (f":gmodel={bits[1]}" if len(bits) == 3 else "")
 
 
 def bsub_header(
@@ -278,9 +304,9 @@ class Lsf:
     submit_command = "bsub"
     cancel_command = "bkill"
     job_id_env = "LSB_JOBID"
-    queued_ids_command = _lsf_quiet("bjobs -noheader -u $USER -o jobid")
+    queued_ids_command = lsf_quiet("bjobs -noheader -u $USER -o jobid")
     queued_submissions_command = (
-        _lsf_quiet("bjobs -noheader -u $USER -o \"jobid submit_time delimiter='|'\"")
+        lsf_quiet("bjobs -noheader -u $USER -o \"jobid submit_time delimiter='|'\"")
         + " | while IFS='|' read -r job at; "
         'do echo "$job|$(date -d "$at" +%s)"; done')
     printed_id = re.compile(r"Job <(\d+)> is submitted")
@@ -327,6 +353,33 @@ class Lsf:
             return JobState("running", raw, [], partitions)
         ended = _lsf_ended("".join(run_lines(f"bhist -l -n 0 {shlex.quote(job_id)}")))
         return JobState(ended, ended.upper()) if ended else UNKNOWN_JOB
+
+    @staticmethod
+    def interactive_argv(*, partition: str, job_name: str, nodes: int, ntasks: int,
+                         cpus_per_task: int, time: str, account: str = "", qos: str = "",
+                         mem: str = "", gres: str = "", constraint: str = "",
+                         comment: str = "", extra: list[str] | tuple = ()) -> list[str]:
+        """``bsub -I`` of a shell, the allocation salloc takes, *extra* flags before the
+        shell; ValueError for what LSF has no word for (a QOS, a resource other than GPUs)."""
+        if qos:
+            raise ValueError("LSF has no QOS: the queue (partition) is what sets the priority.")
+        argv = ["bsub", "-I", "-J", job_name, "-q", partition,
+                "-n", str(max(1, ntasks) * max(1, cpus_per_task))]
+        if nodes == 1:
+            argv += ["-R", "span[hosts=1]"]
+        minutes = lsf_minutes(time)
+        argv += ["-W", f"{minutes // 60}:{minutes % 60:02d}"]
+        if mem:
+            argv += ["-M", _lsf_mem(mem)]
+        if gres:
+            argv += ["-gpu", lsf_gpu(gres)]
+        if account:
+            argv += ["-P", account]
+        if constraint:
+            argv += ["-R", f"select[{_lsf_select(constraint)}]"]
+        if comment:
+            argv += ["-Jd", comment]
+        return argv + list(extra) + ["/bin/bash"]
 
     @staticmethod
     def owner_command(job_id: str) -> str:

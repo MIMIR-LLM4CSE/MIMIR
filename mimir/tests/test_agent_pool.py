@@ -581,13 +581,13 @@ class OpeningAConversationCostsNothingTests(_PoolCase):
         worker.call_session_tool = _call
         sess = bare_session(pool, active="s1")
         sess.panel._request_panel = lambda **_kw: None
-        sess.panel._offered = {json.dumps(["slurm_schedulers", {"forget": "hpc1"}],
+        sess.panel._offered = {json.dumps(["cluster_schedulers", {"forget": "hpc1"}],
                                           sort_keys=True)}
-        await sess.panel.on_panel_call({"tool": "slurm_schedulers", "args": {"forget": "hpc2"}})
+        await sess.panel.on_panel_call({"tool": "cluster_schedulers", "args": {"forget": "hpc2"}})
         await sess.panel.on_panel_call({"tool": "bash", "args": {"forget": "hpc1"}})
         self.assertEqual(calls, [])
-        await sess.panel.on_panel_call({"tool": "slurm_schedulers", "args": {"forget": "hpc1"}})
-        self.assertEqual(calls, [("slurm_schedulers", {"forget": "hpc1"})])
+        await sess.panel.on_panel_call({"tool": "cluster_schedulers", "args": {"forget": "hpc1"}})
+        self.assertEqual(calls, [("cluster_schedulers", {"forget": "hpc1"})])
 
     async def test_a_map_ask_does_not_hold_the_read_loop(self) -> None:
         """The map is built beside the read loop: picking another proxy while one map is

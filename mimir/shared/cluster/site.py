@@ -244,11 +244,6 @@ def scheduler_is_local() -> bool:
     return bool(local_kind())
 
 
-def slurm_is_local() -> bool:
-    """Whether the scheduler answering on this host is Slurm."""
-    return local_kind() == schedulers.SLURM.kind
-
-
 def name_of(host: str) -> str:
     """How to spell *host* back to a caller: ``local``, or the hostname itself.
 
@@ -350,7 +345,7 @@ def resolve_host(requested: str = "") -> tuple[str, str]:
         return "", ("No scheduler answers on this host and none has been reached over "
                     "ssh yet. Read a queue through the shell once — "
                     "ssh <host> \"squeue -u $USER\" (or \"bjobs\" under LSF) — and it "
-                    "is learned, or name one with slurm_schedulers(add=\"<host>\").")
+                    "is learned, or name one with cluster_schedulers(add=\"<host>\").")
     return "", (f"This workspace reaches more than one scheduler ({_listed(known)}), "
                 "so where this goes is a choice rather than a default: pass "
                 "scheduler=. "
@@ -530,7 +525,7 @@ def covered_by(job_id: str, recorded: set[tuple[str | None, str]],
 _UNWATCHED_HINT = (
     "Nothing is watching these: they were not submitted through the cluster tools, so "
     "no wake is owed when they end and this workspace's server does not stay alive "
-    "for them. slurm_watch(job_id) adopts one — an array's base id covers every task.")
+    "for them. cluster_watch(job_id) adopts one — an array's base id covers every task.")
 
 
 def unwatched(queued_ids, *, host: str) -> list[str]:
@@ -576,7 +571,7 @@ def unwatched_hint(by_host: dict[str, list[str]]) -> str:
         return _UNWATCHED_HINT
     named = "; ".join(f"{name_of(host)}: {', '.join(ids)}" for host, ids in live.items())
     return (_UNWATCHED_HINT + " These are on more than one scheduler — " + named
-            + " — so name it: slurm_watch(job_id, scheduler=...).")
+            + " — so name it: cluster_watch(job_id, scheduler=...).")
 
 
 # ── A job's state, read into the run words ─────────────────────────────────────

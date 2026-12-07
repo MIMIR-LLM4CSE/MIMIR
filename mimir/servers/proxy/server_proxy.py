@@ -34,9 +34,10 @@ from ...shared.capabilities import (
 from ...shared.responses import err, ok
 from ._lib.execute import DEFAULT_MAX_OUTPUT_MB, REF_RUN_TIMEOUT
 from ._lib.store import Store
-from ._lib.procs import validate_slurm_args, validate_slurm_comment, validate_slurm_token
+from ._lib.procs import validate_batch_args, validate_batch_comment, validate_batch_token
 from ...shared.cluster.script import validate_target
 from ._ops import (
+    batch,
     efficiency,
     eval_ceiling,
     fork as fork_ops,
@@ -52,7 +53,6 @@ from ._ops import (
     requests_ops,
     runs,
     scaffold as scaffold_ops,
-    slurm,
     suites,
 )
 from ._ops._eval_ratchet import judge_run
@@ -1215,7 +1215,7 @@ Parameters in detail:
     scheduler: Which scheduler to submit to — 'local' for this machine's own, or
         a hostname. With more than one reachable this is required: the choice
         follows the job's resources and the filesystem holding the run
-        directory. slurm_schedulers() lists them.
+        directory. cluster_schedulers() lists them.
     root: The directory the proxy lives in: the tree it measures, with its
         proxy_bench/ as its store. Empty: this workspace. Any directory works, from
         any session: a proxy is where it lives, not where the agent is, and every
@@ -1313,7 +1313,7 @@ def proxy_cluster(
         exclusive: Reserve the whole node; defaults to True for 'eval' and 'suite',
             False for 'run'.
         scheduler: 'local' or a hostname; required with more than one reachable
-            (slurm_schedulers() lists them).
+            (cluster_schedulers() lists them).
         confirm: Must be True to submit.
     """
     st = Store.at(root)
@@ -1321,10 +1321,10 @@ def proxy_cluster(
         return _unknown_op(op, _SLURM_OPS)
     if not confirm:
         return err("Not confirmed.", hint="Set confirm=True to submit.")
-    slurm_err = (validate_slurm_args(partition, gpus, cpus_per_task, mem, wall_time)
+    batch_err = (validate_batch_args(partition, gpus, cpus_per_task, mem, wall_time)
                  or validate_target(constraint, nodelist, ntasks=ntasks))
-    if slurm_err:
-        return err(slurm_err)
+    if batch_err:
+        return err(batch_err)
     target = {
         "ntasks": ntasks, "constraint": constraint, "nodelist": nodelist,
         "exclusive": (op != "run") if exclusive is None else bool(exclusive),
@@ -1335,16 +1335,16 @@ def proxy_cluster(
     # caller's choosing.
     for value, field in ((build_partition, "build_partition"),
                          (build_constraint, "build_constraint")):
-        token_err = validate_slurm_token(value, field)
+        token_err = validate_batch_token(value, field)
         if token_err:
             return err(token_err)
     # A comment is free text, so it gets the looser check: no control characters
     # (a newline would forge a directive line) and a length Slurm will store.
-    comment_err = validate_slurm_comment(comment)
+    comment_err = validate_batch_comment(comment)
     if comment_err:
         return err(comment_err)
     if build_partition or build_mem or build_wall_time or build_cpus_per_task:
-        build_err = validate_slurm_args(
+        build_err = validate_batch_args(
             build_partition or partition, build_gpus,
             build_cpus_per_task or cpus_per_task, build_mem or mem,
             build_wall_time or wall_time)
@@ -1353,21 +1353,21 @@ def proxy_cluster(
 
     if op == "run":
         return (_missing_args(op, proxy_name=proxy_name)
-                or slurm.submit_run(st, proxy_name, partition, extra_params,
+                or batch.submit_run(st, proxy_name, partition, extra_params,
                                     param_overrides, compare_to_reference,
                                     gpus, cpus_per_task, mem, wall_time,
                                     account, job_name, target=target,
                                     comment=comment, scheduler=scheduler))
     if op == "suite":
         return (_missing_args(op, suite_name=suite_name)
-                or slurm.submit_suite(st, suite_name, partition, gpus, cpus_per_task,
+                or batch.submit_suite(st, suite_name, partition, gpus, cpus_per_task,
                                       mem, wall_time, account, target=target,
                                       comment=comment, scheduler=scheduler))
     # op == "eval"
     held = _missing_args(op, proxy_name=proxy_name) or merge.held_against(st, proxy_name)
     if held:
         return held
-    return slurm.submit_eval(st, partition, proxy_name, background, gpus, cpus_per_task,
+    return batch.submit_eval(st, partition, proxy_name, background, gpus, cpus_per_task,
                              mem, wall_time, account, job_name or "proxy_opt",
                              target=target, comment=comment,
                              build_partition=build_partition,

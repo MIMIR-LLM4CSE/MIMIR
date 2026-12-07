@@ -18,21 +18,23 @@ import time
 from typing import Any, Callable
 
 from ...shared.responses import ok
-from ...shared.cluster.site import hosts as slurm_hosts, name_of as host_name
+from ...shared.cluster.site import hosts as scheduler_hosts, name_of as host_name
 from .node_profiles import hardware_of, profile_host_dir, read_node_profile
-from .slurm_digest import (
+from .cluster_reads import (
     cached_cluster_digest as cluster_digest,
     cluster_load,
     forget_cluster_digest,
     usable_set,
 )
-from .slurm_nodes import HARDWARE_FIELDS, gpu_label, hardware_key, sum_room
+from .node_records import HARDWARE_FIELDS, gpu_label, hardware_key, sum_room
 
 # The panel refreshes on a timer while a turn runs, so every line below is served from
 # a cache. Two clocks, because the facts age at different speeds: the user's queue moves
-# between two refreshes; what is free on a cluster is a node listing and a squeue away.
+# between two refreshes; what is free on a cluster is a node listing and a queue read away.
 # The hardware itself is the digest's, kept for the life of the process.
 _QUEUE_TTL_SECS = 15
+# A running job, in Slurm's word or LSF's.
+_RUNNING = ("RUNNING", "RUN")
 _LOAD_TTL_SECS = 30
 _CACHE: dict = {}
 
@@ -40,7 +42,7 @@ _CACHE: dict = {}
 def _cached(key: str, ttl: int, produce):
     """*produce()* at most once every *ttl* seconds, per server process.
 
-    A failure serves the last good answer rather than a blank: a transient sinfo is a
+    A failure serves the last good answer rather than a blank: a transient listing is a
     reason to show what was true a minute ago, not to empty the section.
     """
     entry = _CACHE.get(key)
@@ -69,7 +71,7 @@ def _queue_line(read_queue: Callable[[], dict]) -> dict | None:
     return {
         "label": "your jobs",
         "value": ", ".join(f"{n} {state.lower()}" for state, n in order),
-        "state": "running" if counts.get("RUNNING") else "",
+        "state": "running" if any(counts.get(word) for word in _RUNNING) else "",
     }
 
 
@@ -77,8 +79,8 @@ def _node_kind_label(kind: dict) -> str:
     """A node kind as a person would name it: what you would say to pick one.
 
     The GPUs first when there are any, because that is what a kind is chosen for; then
-    the core count and the memory, which is what a job is sized against. Slurm's own
-    hardware signature is what grouped them, and it is unreadable.
+    the core count and the memory, which is what a job is sized against. The
+    scheduler's hardware signature is what grouped them, and it is unreadable.
     """
     parts = []
     gpu = _gpu_of(kind)
@@ -112,10 +114,10 @@ def _node_names_label(kind: dict) -> str:
 
 
 def _kind_spec_lines(kind: dict, gpu_mem: str = "") -> list[dict]:
-    """What Slurm says a node of this kind is, one fact per line.
+    """What the scheduler says a node of this kind is, one fact per line.
 
     The GPUs and the sizes are already in the row's label; these are the rest.
-    *gpu_mem* comes from a probe: Slurm's gres names GPUs but never their memory.
+    *gpu_mem* comes from a probe: the scheduler names GPUs but never their memory.
     """
     lines = []
     cpu = [kind.get("arch") or "arch unknown"]
@@ -156,7 +158,7 @@ _TABLE_COLUMNS = ["Partition", "Idle nodes", "Free CPUs", "Free GPUs", "Waiting"
 def _partition_table(digest: dict, load: dict) -> dict:
     """One row per usable partition: what is free on it now, and how many jobs wait for it.
 
-    In the site's own order (sinfo's), so a row stays where it was from one refresh to
+    In the site's own order (sinfo's or bqueues'), so a row stays where it was from one refresh to
     the next. A partition with no GPU node says "–" rather than 0.
     """
     queue = load.get("queue")
@@ -261,7 +263,7 @@ def _host_tree() -> list[dict]:
     not be a cluster at all, and a row for it says nothing worth reading. A kind whose
     nodes are all out of service is left out and counted; one with room comes first.
     """
-    hosts = slurm_hosts()
+    hosts = scheduler_hosts()
     # Every host at once. Each miss is an ssh away and waits on a scheduler rather than
     # on this process, so one after another the drawer cost the sum of the clusters it
     # reaches; together it costs the slowest of them.
@@ -320,7 +322,7 @@ def _host_tree() -> list[dict]:
                          if digest.get("private_jobs") else
                          "Waiting: jobs of all users queued for that partition."))
             if load.get("queue") is None:
-                detail += " squeue did not answer, so what waits is unknown."
+                detail += " The queue did not answer, so what waits is unknown."
         else:
             group["value"] = hardware_of(host).get("hardware", "")
             group["lines"].append({"label": "free", "value": "unknown: the node listing "
@@ -354,17 +356,17 @@ def _host_tree() -> list[dict]:
 
 
 def _forget_call(name: str) -> dict:
-    """The row's own button: drop *name* and everything held about it (``slurm_schedulers``).
+    """The row's own button: drop *name* and everything held about it (``cluster_schedulers``).
 
-    The local scheduler has none: it is this host answering sbatch, not a record.
+    The local scheduler has none: it is this host answering sbatch or bsub, not a record.
     """
     return {
         "label": "Forget this cluster",
-        "tool": "slurm_schedulers",
+        "tool": "cluster_schedulers",
         "args": {"forget": name},
         "confirm": (f"Forget {name}? It leaves this workspace's schedulers, with its "
                     "cached hardware and its node profiles. It comes back the next "
-                    "time a Slurm command succeeds over ssh to it."),
+                    "time a scheduler command succeeds over ssh to it."),
     }
 
 
@@ -417,7 +419,7 @@ def _kind_entry(host: str, name: str, kind: dict, room: dict | None, label: str,
 
 def _host_tree_cached() -> list[dict]:
     """The host tree, rebuilt when the registry or a profile directory changes."""
-    hosts = slurm_hosts()
+    hosts = scheduler_hosts()
     stamps = []
     for host in hosts:
         try:

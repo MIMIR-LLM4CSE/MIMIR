@@ -15,6 +15,27 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Everything MIMIR does on Slurm, it does on LSF.** The partitions (an LSF scheduler's
+  queues, from `bqueues -l`, kept to those whose `USERS` take you, user and host groups
+  expanded), the node inventory (`lshosts`, `bhosts`, `lshosts -gpu`: architecture,
+  cores, memory, GPUs, resources, and what is free), the queue (`bjobs`, array tasks as
+  `1234[5]`) and its load per queue, the Cluster drawer, the node profiles and their
+  probe job (a `#BSUB` script), and the interactive allocation (`bsub -I`). An LSF host's
+  state reads in the words a Slurm node's does (`IDLE`, `MIXED`, `ALLOCATED`, `DRAIN`,
+  `DOWN`), its own `bhosts` status beside it. `cluster_cancel` and `cluster_watch` take
+  an LSF array task. The Machine profile names the local scheduler and its version
+  (`lsid` under LSF).
+
+### Changed
+- **The cluster tools are named for the cluster, not for Slurm:** `cluster_schedulers`,
+  `cluster_partitions`, `cluster_nodes`, `cluster_queue`, `cluster_submit` (was
+  `sbatch_submit`), `cluster_allocate` (was `salloc_submit`), `cluster_job_status`,
+  `cluster_watch`, `cluster_cancel`, `cluster_probe_node` and `cluster_node_profile`;
+  their activity rows carry the `cluster` family, and a submitted job's run reads
+  "Batch job". Nothing stored changes: the state files keep their names, and a node
+  profile read before keeps its freshness.
+
 ## [1.29.0] — 2026-12-07
 
 ### Added

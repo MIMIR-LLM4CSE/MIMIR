@@ -178,7 +178,7 @@ describe("which sections the panel shows", () => {
 
 describe("the heading of an opened badge", () => {
   it("reads the kind the server gave, in words", () => {
-    expect(kindLabel(run({ kind: "slurm-batch" }))).toBe("Slurm batch");
+    expect(kindLabel(run({ kind: "batch-job" }))).toBe("Batch job");
     expect(kindLabel(run({ kind: "proxy-optimization" }))).toBe("Proxy optimization");
     expect(kindLabel(run())).toBe("Run");
   });

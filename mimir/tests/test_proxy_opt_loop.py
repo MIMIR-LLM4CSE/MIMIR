@@ -663,7 +663,7 @@ class ProxySlurmScriptTests(_RatchetFixture):
             self.assertIn(want, aimed)
 
     def test_eval_job_picks_its_python_on_the_node_and_is_exclusive(self) -> None:
-        from mimir.servers.proxy._ops import slurm as slurm_ops
+        from mimir.servers.proxy._ops import batch as batch_ops
         self._init()
         seen = {}
 
@@ -671,13 +671,13 @@ class ProxySlurmScriptTests(_RatchetFixture):
             seen["script"] = script
             return "321", None
 
-        orig = slurm_ops.submit_batch
-        slurm_ops.submit_batch = fake_submit
+        orig = batch_ops.submit_batch
+        batch_ops.submit_batch = fake_submit
         try:
             res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="cpu", constraint="icelake",
                                            confirm=True)
         finally:
-            slurm_ops.submit_batch = orig
+            batch_ops.submit_batch = orig
         self.assertEqual(res.get("status"), "ok")
         script = seen["script"]
         self.assertIn("#SBATCH --exclusive", script)          # a timing: default on
@@ -686,7 +686,7 @@ class ProxySlurmScriptTests(_RatchetFixture):
         self.assertIn('"$_MIMIR_PY" ', script)
 
     def test_single_run_is_not_exclusive_by_default(self) -> None:
-        from mimir.servers.proxy._ops import slurm as slurm_ops
+        from mimir.servers.proxy._ops import batch as batch_ops
         self._register()
         seen = {}
 
@@ -694,12 +694,12 @@ class ProxySlurmScriptTests(_RatchetFixture):
             seen["s"] = script
             return "1", None
 
-        orig = slurm_ops.submit_batch
-        slurm_ops.submit_batch = fake_submit
+        orig = batch_ops.submit_batch
+        batch_ops.submit_batch = fake_submit
         try:
             server_proxy.proxy_cluster(op="run", partition="cpu", proxy_name="tiny", confirm=True)
         finally:
-            slurm_ops.submit_batch = orig
+            batch_ops.submit_batch = orig
         self.assertNotIn("--exclusive", seen["s"])
         self.assertIn('"$_MIMIR_PY"', seen["s"])              # post-run step on the node
 

@@ -1,4 +1,4 @@
-"""MCP Platform Server: what this host is (CPU, memory, GPU, Slurm, modules, toolchains,
+"""MCP Platform Server: what this host is (CPU, memory, GPU, scheduler, modules, toolchains,
 Python environments). Facts only, probed on demand.
 
 The probes are ``host_probe``; the module tree's searchable index is ``module_catalogue``,
@@ -47,7 +47,7 @@ def _build_profile() -> dict:
         "digest": host_probe.build_digest(),
         "memory": host_probe.collect_memory(),
         "gpu": gpu,
-        "slurm": host_probe.collect_slurm(),
+        "scheduler": host_probe.collect_scheduler(),
         "modules": module_catalogue.collect_modules(),
         "toolchains": host_probe.collect_toolchains(),
         "conda_envs": host_probe.collect_conda_envs(),
@@ -78,7 +78,7 @@ def platform_probe() -> dict:
 
 @mcp.tool(**tool_caps(kind="modules", caps=[ENV_DISCOVERY]))
 def platform_get_profile() -> dict:
-    """Return a fresh profile of THIS host, with live sinfo data.
+    """Return a fresh profile of THIS host, with its scheduler's partitions read live.
 
     On a login node this describes the login node, not the compute nodes jobs run on;
     see `execution_context` in the result.
@@ -87,7 +87,7 @@ def platform_get_profile() -> dict:
     remembered. Like platform_probe, it reports the module catalogue's summary
     without building it.
     """
-    return ok({"profile": _build_profile(), "sinfo": host_probe.collect_sinfo()})
+    return ok({"profile": _build_profile(), "partitions": host_probe.collect_partitions()})
 
 
 @mcp.tool(**tool_caps(kind="modules",
@@ -202,7 +202,7 @@ def _build_panel_profile() -> dict:
         "cpu": host_probe.collect_cpu(),
         "gpu": host_probe.collect_gpu(),
         "memory": host_probe.collect_memory(),
-        "slurm": host_probe.collect_slurm(),
+        "scheduler": host_probe.collect_scheduler(),
     }
 
 
@@ -256,7 +256,7 @@ def _platform_panel_report(refresh: bool) -> dict:
     cpu = profile.get("cpu") or {}
     gpu = profile.get("gpu") or {}
     mem = profile.get("memory") or {}
-    slurm = profile.get("slurm") or {}
+    scheduler = profile.get("scheduler") or {}
     devices = gpu.get("devices") or []
     lines = [
         {"label": "host", "value": str(profile.get("hostname", "?"))},
@@ -273,12 +273,12 @@ def _platform_panel_report(refresh: bool) -> dict:
                       "value": f"{len(devices)} × {first}" if len(devices) > 1 else first})
     elif gpu.get("available"):
         lines.append({"label": "gpu", "value": ", ".join(gpu.get("vendors") or ["present"])})
-    # No Slurm line here any more: the partitions, the queue and the hardware of the
+    # No scheduler line here: the partitions, the queue and the hardware of the
     # nodes work actually runs on are a section of their own, filled by the server that
     # can read them (hpc_panel_report). Repeating the partition names here said nothing
     # about them and invited the login node's CPU to be read as the cluster's.
     detail = "The host MIMIR runs on."
-    if slurm.get("available"):
+    if scheduler.get("available"):
         detail += " Submitted work runs on the cluster's nodes, not here — see Cluster."
     return ok({"title": "Machine", "lines": lines,
                "detail": f"{detail} Probed {profile.get('timestamp', '?')}."})
@@ -286,7 +286,7 @@ def _platform_panel_report(refresh: bool) -> dict:
 
 if __name__ == "__main__":
     # --profile-json: print this machine's profile and exit, without serving MCP. A
-    # Slurm probe job runs this on a compute node, so the node is described by the
+    # node probe job runs this on a compute node, so the node is described by the
     # very collectors that describe the login node — never by a second, thinner probe.
     if "--profile-json" in sys.argv[1:]:
         json.dump(_build_profile(), sys.stdout, ensure_ascii=False)

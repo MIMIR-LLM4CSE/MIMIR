@@ -1188,9 +1188,9 @@ class AChildWatchesItsOwnRunsTests(unittest.TestCase):
             watcher.register(_bash_descriptor())
             # A Slurm job needs no qualifying: its state lives in a controller that
             # answers any session, which is why this keys on run_dir and not on a name.
-            watcher.register({"server": "hpc", "kind": "slurm-batch",
+            watcher.register({"server": "hpc", "kind": "batch-job",
                               "job_key": "15306620",
-                              "status_op": {"tool": "slurm_job_status",
+                              "status_op": {"tool": "cluster_job_status",
                                             "args": {"job_id": "15306620"}}})
             await asyncio.sleep(0.02)
             handed = {d["job_key"]: d for d in watcher.handover()}

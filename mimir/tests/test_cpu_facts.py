@@ -231,7 +231,7 @@ class ProfileJsonTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr[-500:])
         profile = json.loads(res.stdout)
         for key in ("execution_context", "machine_signature", "os", "cpu", "march",
-                    "memory", "gpu", "slurm", "modules", "toolchains", "conda_envs",
+                    "memory", "gpu", "scheduler", "modules", "toolchains", "conda_envs",
                     "virtualenvs"):
             self.assertIn(key, profile)
         self.assertIn(profile["execution_context"]["context"],

@@ -124,7 +124,7 @@ TOOL_KINDS = (
     # calculation
     "eval", "symbolic", "string", "date",
     # cluster & environment
-    "slurm", "env", "modules",
+    "cluster", "env", "modules",
     # the proxy harness
     "proxy", "proxy eval",
     # agent state. `plan` is a saved, titled plan in prose; `todo` is the ordered

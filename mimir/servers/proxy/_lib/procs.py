@@ -31,7 +31,7 @@ from ....shared.cluster.site import (
     HOST_FILE as _SLURM_HOST_FILE,
     LOCAL as _SLURM_LOCAL,
     exec_argv as _slurm_exec_argv,
-    hosts as _slurm_hosts,
+    hosts as _scheduler_hosts,
     name_of as _slurm_name,
     owned_job_hosts as _owned_job_hosts,
     owned_jobs as _owned_slurm_jobs,
@@ -169,7 +169,7 @@ def _locate_batch_job(run_dir: str, job_id: int) -> tuple[str, dict]:
             return _UNKNOWN_JOB
 
     hint = _read_slurm_host(run_dir)
-    hosts = _slurm_hosts()
+    hosts = _scheduler_hosts()
     host, found = _locate_on_schedulers(hint, hosts, state_on)
     if host is not None:
         if host != hint:
@@ -345,7 +345,7 @@ def run_state(run_dir: str) -> dict:
         # reached its directory. Any verdict saying the nodes see it is then suspect.
         out["log_missing"] = True
         out["hint"] = (f"The job ended without writing its log: the compute nodes most "
-                       f"likely do not see {run_dir}. slurm_probe_node checks it; "
+                       f"likely do not see {run_dir}. cluster_probe_node checks it; "
                        "load_skill('run-on-cluster') says how to move the work where "
                        "they do (\"When the compute nodes do not see the workspace\").")
         shared_roots.forget_view(run_dir)
@@ -543,7 +543,7 @@ def cancel_run(run_dir: str) -> dict:
         if len(hosts) > 1:
             return {"error": f"Job {job_id} of {run_dir} was submitted here on "
                              "several schedulers (" + ", ".join(sorted(hosts))
-                             + "); cancel it with slurm_cancel(scheduler=...)."}
+                             + "); cancel it with cluster_cancel(scheduler=...)."}
         host = next(iter(hosts))
         jids = ([build_job_id] if build_job_id is not None else []) + [job_id]
         # All or nothing: never leave half of a split submission cancelled.
@@ -589,7 +589,7 @@ def cancel_run(run_dir: str) -> dict:
     return {"cancelled": "sigkill", "pid": pid}
 
 
-def validate_slurm_args(
+def validate_batch_args(
     partition: str, gpus: int, cpus_per_task: int, mem: str, wall_time: str,
 ) -> str | None:
     """Return an error message for bad Slurm resource args, or None when valid."""
@@ -612,7 +612,7 @@ def validate_slurm_args(
 _SLURM_TOKEN_RE = re.compile(r"[A-Za-z0-9_,:.&|()\[\]*+-]+")
 
 
-def validate_slurm_token(value: str, field: str) -> str | None:
+def validate_batch_token(value: str, field: str) -> str | None:
     """Return why *value* cannot go in a #SBATCH directive, or None when it can."""
     if not value:
         return None
@@ -630,7 +630,7 @@ def validate_slurm_token(value: str, field: str) -> str | None:
 _SLURM_COMMENT_MAX = 512
 
 
-def validate_slurm_comment(value: str, field: str = "comment") -> str | None:
+def validate_batch_comment(value: str, field: str = "comment") -> str | None:
     """Return why *value* cannot be a --comment, or None when it can."""
     if not value:
         return None

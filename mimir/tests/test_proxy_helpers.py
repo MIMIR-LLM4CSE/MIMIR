@@ -471,7 +471,7 @@ class CancelHasThreeCallersTests(unittest.TestCase):
                    for word in ('["scancel"', '["bkill"', "cancel_command"))
         )
         self.assertEqual(callers, ["hpc/jobs.py", "proxy/_lib/procs.py",
-                                   "workspace/bash_slurm.py"])
+                                   "workspace/bash_batch_jobs.py"])
 
 
 class FieldNormsTests(unittest.TestCase):

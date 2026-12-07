@@ -1,8 +1,9 @@
-"""MCP HPC Server: Slurm queries, batch submission, cancellation, node profiles.
+"""MCP HPC Server: cluster queries, batch submission, cancellation, node profiles, for
+Slurm and LSF alike (an LSF queue is where a partition is asked for).
 
 Submitters build the command from arguments and run it as argv (``CLUSTER_SUBMIT``);
-``sbatch_submit`` returns a ``background_job`` the client polls through
-``slurm_job_status``; ``slurm_cancel`` takes one job the user owns. Modules go through
+``cluster_submit`` returns a ``background_job`` the client polls through
+``cluster_job_status``; ``cluster_cancel`` takes one job the user owns. Modules go through
 the bash server.
 """
 
@@ -24,8 +25,8 @@ from ...shared.capabilities import (
 from ...shared.responses import err, ok
 from ...shared.cluster import site as cluster_site
 from ...shared.cluster import shared_roots
-from . import slurm_digest
-from .slurm_nodes import aggregate_node_types, out_of_service, parse_pipe_table, usable_nodes
+from . import cluster_reads
+from .node_records import aggregate_node_types, out_of_service, usable_nodes
 from ...shared.cluster.script import validate_target
 from ...shared.cluster import cpu_facts as cpu_facts
 from . import cli
@@ -42,7 +43,7 @@ from . import jobs
 from .jobs import (
     JOB_ID_RE,
     LOG_NAME,
-    salloc_argv,
+    interactive_argv,
 )
 from . import node_profiles, panel
 from .node_profiles import (
@@ -65,8 +66,8 @@ mcp = FastMCP(
 # ``slurm_argv``/``slurm_exec_argv``.
 
 
-@mcp.tool(**tool_caps(kind="slurm"))
-def slurm_schedulers(add: str = "", forget: str = "") -> dict:
+@mcp.tool(**tool_caps(kind="cluster"))
+def cluster_schedulers(add: str = "", forget: str = "") -> dict:
     """The schedulers this workspace can submit to — read this before choosing one.
 
     A machine reaches more than one: its own Slurm when it has it, plus any host a
@@ -81,9 +82,9 @@ def slurm_schedulers(add: str = "", forget: str = "") -> dict:
 
     Each entry therefore carries what its machines *are* — architectures, GPUs, the
     kinds of node, how many partitions — because that is half the decision and a model
-    that must spend a slurm_nodes call per candidate before it can choose will choose
+    that must spend a cluster_nodes call per candidate before it can choose will choose
     without looking. What is *free right now* is deliberately not here: that changes
-    between two reads and belongs to slurm_nodes(scheduler=...), which this is the
+    between two reads and belongs to cluster_nodes(scheduler=...), which this is the
     companion of rather than a substitute for.
 
     Built once per host for the life of this server, so the first call pays a round
@@ -116,7 +117,7 @@ def slurm_schedulers(add: str = "", forget: str = "") -> dict:
                             "poll. Keys and ports belong in ~/.ssh/config.")
         cluster_site.record_host(host, kind[0])
         # The explicit re-probe: a host named again is one the user may have changed.
-        slurm_digest.forget_cluster_digest(host)
+        cluster_reads.forget_cluster_digest(host)
         added = {"scheduler": host, "kind": kind[0],
                  "note": f"{cluster_site.scheduler_for(host).submit_command} answers on "
                          f"{host}; added."}
@@ -131,7 +132,7 @@ def slurm_schedulers(add: str = "", forget: str = "") -> dict:
                                "the next call."}
         else:
             gone = cluster_site.forget_host(host)
-            slurm_digest.forget_cluster_digest(host)
+            cluster_reads.forget_cluster_digest(host)
             node_profiles.forget_node_profiles(host)
             panel.forget(host)
             dropped = {"scheduler": host,
@@ -156,7 +157,7 @@ def slurm_schedulers(add: str = "", forget: str = "") -> dict:
         payload["note"] = (
             "None. No Slurm command answers here, and no other host has been reached. "
             "Read a queue through the shell once — ssh <host> \"squeue -u $USER\" — "
-            "and it is learned, or name it with slurm_schedulers(add=\"<host>\").")
+            "and it is learned, or name it with cluster_schedulers(add=\"<host>\").")
     elif len(known) == 1:
         payload["note"] = (f"One, so scheduler= can be omitted: "
                            f"{cluster_site.name_of(known[0])}.")
@@ -168,9 +169,10 @@ def slurm_schedulers(add: str = "", forget: str = "") -> dict:
 
 
 # ── What this user can submit to ──────────────────────────────────────────────
-# The rule the Cluster drawer applies, from the same digest: the partitions sinfo lists
-# without --all, up, not root-only and open to one of the user's accounts, and the
-# nodes in one of them. Unknown access (the digest did not answer) filters nothing.
+# The rule the Cluster drawer applies, from the same digest: the partitions the
+# scheduler lists that are up and open to this user (Slurm: not root-only, open to one
+# of their accounts; LSF: an open queue whose USERS name them), and the nodes in one of
+# them. Unknown access (the digest did not answer) filters nothing.
 
 _PRIVATE_JOBS_NOTE = ("Only your own jobs are visible on this scheduler (PrivateData=jobs): "
                       "other users' pending jobs are not counted.")
@@ -179,8 +181,8 @@ _PRIVATE_JOBS_NOTE = ("Only your own jobs are visible on this scheduler (Private
 def _access_rule(nodes: list[dict], host: str, *,
                  keep_out_of_service: bool = False) -> tuple[list[dict], dict]:
     """*nodes* narrowed to where this user can submit, and what that left out."""
-    digest = slurm_digest.cached_cluster_digest(host)
-    kept = usable_nodes(nodes, slurm_digest.usable_set(digest))
+    digest = cluster_reads.cached_cluster_digest(host)
+    kept = usable_nodes(nodes, cluster_reads.usable_set(digest))
     left_out: dict = {}
     if len(nodes) - len(kept):
         left_out["outside_your_partitions"] = len(nodes) - len(kept)
@@ -200,38 +202,42 @@ def _partition_refusal(partition: str, left_out: dict) -> str:
     return f"Partition '{partition}' is not usable by you: {why}." if why else ""
 
 
-@mcp.tool(**tool_caps(skill="run-on-cluster", kind="slurm"))
-def slurm_partitions(scheduler: str = "", all_partitions: bool = False) -> dict:
-    """List the Slurm partitions this user can submit to, and what already waits on each.
+@mcp.tool(**tool_caps(skill="run-on-cluster", kind="cluster"))
+def cluster_partitions(scheduler: str = "", all_partitions: bool = False) -> dict:
+    """List the partitions this user can submit to — an LSF scheduler's queues — and
+    what already waits on each.
 
-    Only the partitions sinfo lists without --all, up, not root-only and open to one of
-    the user's accounts; `left_out` names the others and why. `queue` is squeue's
-    reading per partition, every user: `waiting` jobs (pending on Resources or
-    Priority, with the cpus and GPUs they ask), `held` ones (a dependency, a limit),
+    Only the partitions that are up and open to the user (Slurm: listed by sinfo
+    without --all, not root-only, open to one of their accounts; LSF: an open queue
+    whose USERS name them); `left_out` names the others and why. `queue` is the
+    reading per partition, every user: `waiting` jobs (in line for the room, with the
+    cpus and, under Slurm, the GPUs they ask), `held` ones (a dependency, a limit),
     `running`. Where PrivateData hides other users' jobs, `note` says so: the counts
     are then the user's own.
 
     Args:
         scheduler: Which scheduler to ask — 'local' for this machine's own, or
             a hostname. Omitted is fine when this workspace reaches only one;
-            slurm_schedulers() lists them.
-        all_partitions: List every partition sinfo shows, usable or not.
+            cluster_schedulers() lists them.
+        all_partitions: List every partition the scheduler shows, usable or not.
     """
     host, refusal = chosen_host(scheduler)
     if refusal:
         return refusal
-    rows = slurm_digest.read_partitions(host, TIMEOUT_READ, states=True)
+    reads = cluster_reads.reads_for(host)
+    rows = cluster_reads.read_partitions(host, TIMEOUT_READ, states=True)
     if rows is None:
-        return err(f"sinfo did not answer on {cluster_site.name_of(host)}.", hint=no_scheduler_hint(host))
-    digest = slurm_digest.cached_cluster_digest(host)
-    payload: dict = {"scheduler": cluster_site.name_of(host)}
-    usable = slurm_digest.usable_set(digest)
+        return err(f"{reads.partitions_tool} did not answer on {cluster_site.name_of(host)}.",
+                   hint=no_scheduler_hint(host))
+    digest = cluster_reads.cached_cluster_digest(host)
+    payload: dict = {"scheduler": cluster_site.name_of(host), "kind": reads.label}
+    usable = cluster_reads.usable_set(digest)
     if not all_partitions and usable is not None:
         rows = [row for row in rows if row["partition"] in usable]
         if digest["left_out"]["partitions"]:
             payload["left_out"] = digest["left_out"]["partitions"]
     payload.update({"partitions": rows, "count": len(rows)})
-    queued = slurm_digest.read_queue_load(host, TIMEOUT_READ)
+    queued = cluster_reads.read_queue_load(host, TIMEOUT_READ)
     if queued is not None:
         names = {row["partition"] for row in rows}
         payload["queue"] = {name: q for name, q in queued.items() if name in names}
@@ -240,14 +246,15 @@ def slurm_partitions(scheduler: str = "", all_partitions: bool = False) -> dict:
     return ok(payload)
 
 
-@mcp.tool(**tool_caps(kind="slurm"))
-def slurm_nodes(partition: str = "", states: str = "", node: str = "",
+@mcp.tool(**tool_caps(kind="cluster"))
+def cluster_nodes(partition: str = "", states: str = "", node: str = "",
                 detail: bool = False, scheduler: str = "",
                 all_nodes: bool = False) -> dict:
     """Inventory the cluster's compute nodes: hardware, GPUs, and what is free right now.
 
-    Read-only and instant — it reads Slurm's own node database, which is what actually
-    governs placement, so it allocates nothing. Use it before a submission to pick the
+    Read-only and instant — it reads the scheduler's own node database (Slurm's
+    scontrol, LSF's lshosts and bhosts), which is what actually governs placement, so
+    it allocates nothing. Use it before a submission to pick the
     partition and resources that fit: note that **architecture varies between nodes** on
     a mixed cluster, so a binary built on the login node will not necessarily run on the
     node you submit to.
@@ -257,27 +264,29 @@ def slurm_nodes(partition: str = "", states: str = "", node: str = "",
     cluster is mostly noise.
 
     Only the nodes a job of this user can land on: in a partition they can submit to
-    (listed by sinfo, up, not root-only, open to one of their accounts) and in service
-    (not down, drained, reserved or unresponsive — kept when `states` asks for them).
+    (an LSF host: in a queue whose HOSTS take it) and in service (not down, drained,
+    reserved or unresponsive — kept when `states` asks for them). An LSF host's
+    `state` reads as Slurm's (IDLE, MIXED, ALLOCATED, DRAIN, DOWN), its own word in
+    `status`.
     `left_out` counts the rest; a named node is always described.
 
     Args:
-        partition: Only nodes in this partition.
-        states: Comma-separated state filter, e.g. 'idle,mix,alloc'.
+        partition: Only nodes in this partition (LSF: queue).
+        states: Comma-separated state filter, e.g. 'idle,mixed,allocated'.
         node: A single node name; implies detail.
         detail: List every matching node individually instead of aggregating.
         scheduler: Which scheduler to ask — 'local' for this machine's own, or
             a hostname. Omitted is fine when this workspace reaches only one;
-            slurm_schedulers() lists them.
-        all_nodes: Every node Slurm knows, usable or not.
+            cluster_schedulers() lists them.
+        all_nodes: Every node the scheduler knows, usable or not.
     """
     host, refusal = chosen_host(scheduler)
     if refusal:
         return refusal
-    read, source = slurm_digest.read_nodes(host, TIMEOUT_READ)
+    read, source = cluster_reads.read_nodes(host, TIMEOUT_READ)
     if not read:
-        return err(f"Neither scontrol nor sinfo listed nodes on {cluster_site.name_of(host)}.",
-                   hint=no_scheduler_hint(host))
+        return err(f"{cluster_reads.reads_for(host).nodes_tools} listed nodes on "
+                   f"{cluster_site.name_of(host)}.", hint=no_scheduler_hint(host))
     nodes = read
 
     left_out: dict = {}
@@ -309,41 +318,35 @@ def slurm_nodes(partition: str = "", states: str = "", node: str = "",
         }
     if left_out:
         payload["left_out"] = left_out
-    if source == "sinfo":
-        payload["degraded"] = slurm_digest.DEGRADED
+    if cluster_reads.degraded_of(source):
+        payload["degraded"] = cluster_reads.degraded_of(source)
     payload["scheduler"] = cluster_site.name_of(host)
     return ok(payload)
 
 
-@mcp.tool(**tool_caps(kind="slurm"))
-def slurm_queue(user_only: bool = True, states: str = "", scheduler: str = "") -> dict:
-    """List jobs from Slurm queue.
+@mcp.tool(**tool_caps(kind="cluster"))
+def cluster_queue(user_only: bool = True, states: str = "", scheduler: str = "") -> dict:
+    """List jobs from the scheduler's queue (Slurm's squeue, LSF's bjobs).
 
     One scheduler's queue, because that is what a queue is. What this workspace runs
-    elsewhere is in ``unwatched`` when nothing is tracking it, and slurm_schedulers()
-    says where else to look.
+    elsewhere is in ``unwatched`` when nothing is tracking it, and cluster_schedulers()
+    says where else to look. Each row's `state` is the scheduler's own word.
 
     Args:
         user_only: If true, show only jobs for the current user. Where PrivateData
             hides other users' jobs, false lists the same jobs and `note` says so.
-        states: Optional state filter (e.g. 'R,PD').
+        states: Optional state filter, Slurm's words or LSF's (e.g. 'R,PD' or
+            'RUN,PEND'); under LSF a finished state lists recent ended jobs too.
         scheduler: Which scheduler to ask — 'local' for this machine's own, or
             a hostname. Omitted is fine when this workspace reaches only one;
-            slurm_schedulers() lists them.
+            cluster_schedulers() lists them.
     """
     host, refusal = chosen_host(scheduler)
     if refusal:
         return refusal
-    user_flag = " -u $USER" if user_only else ""
-    state_flag = f" -t {shlex.quote(states)}" if states else ""
-    cmd = f"squeue -h{user_flag}{state_flag} -o '%i|%u|%T|%M|%l|%D|%R|%j'"
-    result = cli.run_bash(cmd, TIMEOUT_READ, host=host)
-    if result["status"] != "ok":
-        return cli.failed(result, "squeue", host)
-    rows = parse_pipe_table(
-        result.get("stdout", ""),
-        ["job_id", "user", "state", "elapsed", "time_limit", "nodes", "reason_or_node", "name"],
-    )
+    rows, result = cluster_reads.read_jobs(host, user_only, states, TIMEOUT_READ)
+    if rows is None:
+        return cli.failed(result, cluster_reads.reads_for(host).queue_tool, host)
     # Which rows this workspace watches: a job is tracked by its descriptor, keyed by host
     # (ids are per cluster). The unwatched set goes to the client for its end-of-turn nudge.
     recorded = cluster_site.recorded_jobs()
@@ -351,7 +354,7 @@ def slurm_queue(user_only: bool = True, states: str = "", scheduler: str = "") -
     for row, job_id in zip(rows, ids):
         row["watched"] = cluster_site.covered_by(job_id, recorded, host)
     payload = {"jobs": rows, "count": len(rows), "scheduler": cluster_site.name_of(host)}
-    if not user_only and slurm_digest.cached_cluster_digest(host).get("private_jobs"):
+    if not user_only and cluster_reads.cached_cluster_digest(host).get("private_jobs"):
         payload["note"] = _PRIVATE_JOBS_NOTE
     # Per row above, by array here: eight task rows name one descriptor to write, and
     # listing them one by one would ask for eight calls that all land on "already
@@ -363,11 +366,11 @@ def slurm_queue(user_only: bool = True, states: str = "", scheduler: str = "") -
     return ok(payload)
 
 
-@mcp.tool(**tool_caps(skill="run-on-cluster", kind="slurm",
+@mcp.tool(**tool_caps(skill="run-on-cluster", kind="cluster",
     caps=[PLAN_BLOCKED, CLUSTER_SUBMIT], reversibility=IRREVERSIBLE, non_batch=True,
-    risk_note="requests Slurm resource allocation",
+    risk_note="requests an interactive allocation from the cluster's scheduler",
 ))
-def salloc_submit(
+def cluster_allocate(
     partition: str,
     account: str = "",
     qos: str = "",
@@ -385,36 +388,40 @@ def salloc_submit(
     extra_args: str = "",
     scheduler: str = "",
 ) -> dict:
-    """Request an interactive Slurm allocation (sensitive, synchronous).
+    """Request an interactive allocation (sensitive, synchronous): Slurm's ``salloc``,
+    or LSF's ``bsub -I`` of a shell, where `partition` is the queue.
 
-    Takes the resources as arguments and builds the salloc command itself, so what is
+    Takes the resources as arguments and builds the command itself, so what is
     validated is what runs. Call with confirm=False first to see the exact command
-    without executing it. For a non-blocking run use sbatch_submit instead.
+    without executing it. For a non-blocking run use cluster_submit instead.
 
     Args:
-        partition: Slurm partition (required).
-        account: Slurm account to charge (optional).
-        qos: Quality of service (optional).
+        partition: Partition, or LSF queue (required).
+        account: Account to charge — LSF's project (optional).
+        qos: Quality of service (optional; Slurm only).
         nodes: Nodes to allocate.
         ntasks: Tasks to run.
         cpus_per_task: CPU cores per task.
         mem: Memory in Slurm format (e.g. '8G'); empty = scheduler default.
         time: Wall-clock limit HH:MM:SS or D-HH:MM:SS.
-        gres: Generic resources, e.g. 'gpu:2'.
-        constraint: Node feature constraint.
-        comment: Free-text label stored with the allocation and read back by
-            `sacct -j <id> -o Comment`. Single line, under 512 characters.
-        job_name: Slurm job name.
+        gres: Generic resources, e.g. 'gpu:2' (LSF: GPUs only, 'gpu:N' or 'gpu:<model>:N').
+        constraint: Node feature constraint (LSF: a select[] over host resources).
+        comment: Free-text label stored with the allocation (Slurm's Comment, LSF's
+            job description). Single line, under 512 characters.
+        job_name: Job name.
         confirm: Must be True to execute; False returns the command as a preview.
         timeout_seconds: Max time to wait for the allocation response.
-        extra_args: Additional salloc flags; every token must start with '-'.
+        extra_args: Additional salloc or bsub flags; every token must start with '-'.
         scheduler: Which scheduler to allocate on. 'local' only: an interactive
             allocation needs a terminal on the host that has the scheduler, which
-            ssh does not give — for a remote one, use sbatch_submit.
+            ssh does not give — for a remote one, use cluster_submit.
     """
-    argv, error = salloc_argv(partition, account, qos, nodes, ntasks, cpus_per_task,
-                               mem, time, gres, constraint, job_name, extra_args,
-                               comment)
+    host, refusal = chosen_host(scheduler)
+    if refusal:
+        return refusal
+    argv, error = interactive_argv(host, partition, account, qos, nodes, ntasks,
+                                   cpus_per_task, mem, time, gres, constraint, job_name,
+                                   extra_args, comment)
     if error:
         return error
     preview = shlex.join(argv)
@@ -424,17 +431,14 @@ def salloc_submit(
                    command=preview)
 
     # An interactive allocation wants a terminal on the host that has the scheduler,
-    # and over ``ssh`` there is none: ``salloc`` would take the allocation, find no
-    # shell to run in it, and give it straight back — spending the request and
-    # reporting success at having done nothing. Refused rather than attempted, because
-    # a silent no-op is worse than a plain no.
-    host, refusal = chosen_host(scheduler)
-    if refusal:
-        return refusal
+    # and over ``ssh`` there is none: the allocation would be taken, find no shell to
+    # run in, and be given straight back — spending the request and reporting success
+    # at having done nothing. Refused rather than attempted, because a silent no-op is
+    # worse than a plain no.
     if host:
         return err(f"{host} is reached over ssh, and an interactive allocation needs a "
                    "terminal on the host that has the scheduler.",
-                   hint="Submit the work as a batch job instead — sbatch_submit(..., "
+                   hint="Submit the work as a batch job instead — cluster_submit(..., "
                         f"scheduler='{host}') returns a handle this session watches to "
                         "completion.",
                    command=preview)
@@ -448,10 +452,10 @@ def salloc_submit(
             "returncode": result.get("returncode", 0),
         })
     return err(
-        result.get("stderr") or result.get("error", "salloc submission failed"),
+        result.get("stderr") or result.get("error", f"{argv[0]} failed"),
         hint=(
             "Allocation may be pending/denied. Check partitions, account/qos, and requested resources. "
-            "Use slurm_partitions() and slurm_queue() for diagnostics."
+            "Use cluster_partitions() and cluster_queue() for diagnostics."
         ),
         command=preview,
     )
@@ -460,12 +464,13 @@ def salloc_submit(
 # ── async batch submission (backgroundable) ──────────────────────────────────
 
 
-@mcp.tool(**tool_caps(kind="slurm"))
-def slurm_job_status(job_id: str, scheduler: str = "") -> dict:
-    """Normalized status of a single Slurm job (poll target for background jobs).
+@mcp.tool(**tool_caps(kind="cluster"))
+def cluster_job_status(job_id: str, scheduler: str = "") -> dict:
+    """Normalized status of a single batch job (poll target for background jobs).
 
-    Returns ``state`` in running|pending|done|crashed|unknown (squeue for active
-    jobs, sacct for finished ones) plus the raw Slurm state string.
+    Returns ``state`` in running|pending|done|crashed|unknown (Slurm: squeue for active
+    jobs, sacct for finished ones; LSF: bjobs, then bhist) plus the scheduler's raw
+    state string.
 
     A terminal answer also settles the submission's directory, so that the readers which
     cannot ask Slurm stop reading the job as live — see :func:`record_terminal_state`.
@@ -476,18 +481,18 @@ def slurm_job_status(job_id: str, scheduler: str = "") -> dict:
     which has nothing but the id to poll with.
 
     Args:
-        job_id: The Slurm job ID to poll, as returned when the job was submitted.
+        job_id: The job ID to poll, as returned when the job was submitted.
         scheduler: Only to skip the search, when the caller already knows which one is
             running it. Omitted is the normal case.
     """
     return jobs.status(job_id, scheduler)
 
 
-@mcp.tool(**tool_caps(kind="slurm"))
-def slurm_watch(job_id: str, note: str = "", scheduler: str = "") -> dict:
-    """Watch a Slurm job that was submitted outside MIMIR, so its end reaches you.
+@mcp.tool(**tool_caps(kind="cluster"))
+def cluster_watch(job_id: str, note: str = "", scheduler: str = "") -> dict:
+    """Watch a batch job (Slurm or LSF) that was submitted outside MIMIR, so its end reaches you.
 
-    The counterpart of sbatch_submit for every job this server did not launch: one
+    The counterpart of cluster_submit for every job this server did not launch: one
     started by a site launcher, by a script of the user's, or from a shell. Those are
     invisible here — a job is tracked by the descriptor its submission writes, and a
     submission MIMIR never made writes none — so nothing watches them, nothing is owed
@@ -498,7 +503,7 @@ def slurm_watch(job_id: str, note: str = "", scheduler: str = "") -> dict:
     one id is one thing to be told about. An array id covers all of its tasks.
 
     Args:
-        job_id: The Slurm job id to adopt — ``15306620``, or one array task
+        job_id: The job id to adopt — ``15306620``, or one array task
             ``15306621_3``. An array's base id watches the whole array.
         note: What this job is, for whoever reads the directory later. Optional.
         scheduler: Which scheduler is running it, when known. Omitted, every one this
@@ -508,13 +513,13 @@ def slurm_watch(job_id: str, note: str = "", scheduler: str = "") -> dict:
     return jobs.adopt(job_id, note, scheduler)
 
 
-@mcp.tool(**tool_caps(kind="slurm",
+@mcp.tool(**tool_caps(kind="cluster",
     caps=[PLAN_BLOCKED], reversibility=IRREVERSIBLE, non_batch=True,
-    risk_note="Cancels a Slurm job; whatever it had not written yet is lost.",
-    label="Slurm cancel {job_id}",
+    risk_note="Cancels a batch job; whatever it had not written yet is lost.",
+    label="Cancel job {job_id}",
 ))
-def slurm_cancel(job_id: str, confirm: bool = False, scheduler: str = "") -> dict:
-    """Cancel a Slurm job this conversation submitted, pending or running (sensitive).
+def cluster_cancel(job_id: str, confirm: bool = False, scheduler: str = "") -> dict:
+    """Cancel a batch job (Slurm or LSF) this conversation submitted, pending or running (sensitive).
 
     For a job that is wrong or no longer needed: a bad submission, a run superseded by
     a fix, a hung job burning allocation hours. A running job stops where it is, so its
@@ -528,7 +533,7 @@ def slurm_cancel(job_id: str, confirm: bool = False, scheduler: str = "") -> dic
     there is nothing to poll after cancelling it.
 
     Args:
-        job_id: The Slurm job ID, as sbatch_submit or slurm_queue gave it.
+        job_id: The job ID, as cluster_submit or cluster_queue gave it.
         confirm: Must be True to cancel.
         scheduler: Only when the same id was submitted here on two schedulers, to
             say which. Omitted is the normal case — a cancellation goes to the
@@ -536,8 +541,8 @@ def slurm_cancel(job_id: str, confirm: bool = False, scheduler: str = "") -> dic
     """
     job_id = str(job_id or "").strip()
     if not JOB_ID_RE.fullmatch(job_id):
-        return err("job_id must be one Slurm job ID, e.g. '1234' or '1234_5'.",
-                   hint="List your jobs with slurm_queue().")
+        return err("job_id must be one job ID, e.g. '1234', '1234_5' or '1234[5]'.",
+                   hint="List your jobs with cluster_queue().")
     if not confirm:
         return err("Cancellation not confirmed.",
                    hint="Set confirm=True only after user approval.")
@@ -545,12 +550,12 @@ def slurm_cancel(job_id: str, confirm: bool = False, scheduler: str = "") -> dic
     return jobs.cancel(job_id, scheduler)
 
 
-@mcp.tool(**tool_caps(skill="run-on-cluster", kind="slurm",
+@mcp.tool(**tool_caps(skill="run-on-cluster", kind="cluster",
     caps=[PLAN_BLOCKED, CLUSTER_SUBMIT, BACKGROUNDABLE], reversibility=IRREVERSIBLE, non_batch=True,
-    risk_note="Submits a Slurm batch job that consumes cluster allocation hours.",
-    label="Slurm sbatch submit",
+    risk_note="Submits a batch job that consumes cluster allocation hours.",
+    label="Batch submit",
 ))
-def sbatch_submit(
+def cluster_submit(
     command: str,
     partition: str,
     cpus_per_task: int = 1,
@@ -572,10 +577,10 @@ def sbatch_submit(
     """Submit *command* as a non-blocking batch job (sensitive, backgroundable): Slurm's
     ``sbatch``, or ``bsub`` when the scheduler is LSF (`partition` is then the queue).
 
-    Unlike salloc_submit (synchronous, interactive), this returns immediately with a
+    Unlike cluster_allocate (synchronous, interactive), this returns immediately with a
     ``job_id`` and a ``background_job`` descriptor so the run can be tracked off the
     critical path: when the result says the run is being watched, end your turn and
-    you are auto-resumed when the job finishes; otherwise poll slurm_job_status(job_id).
+    you are auto-resumed when the job finishes; otherwise poll cluster_job_status(job_id).
 
     The job runs on a compute node, in the workspace directory, with the environment
     this server started with — not the modules a previous shell command loaded, so
@@ -583,25 +588,25 @@ def sbatch_submit(
     the kind of node it is for (``constraint``/``nodelist``) with ``exclusive=True``:
     a neighbour's job on the same node is measured along with the code. The job's
     output lands in ``log`` and is not recorded as a measurement: a timing meant to
-    count goes through ``srun`` in the shell or through ``proxy_cluster``.
+    count goes through ``srun``/``blaunch`` in the shell or through ``proxy_cluster``.
 
     Args:
         command: The shell command line to run inside the batch job.
-        partition: Slurm partition (required).
+        partition: Partition, or LSF queue (required).
         cpus_per_task: CPU cores to allocate (default 1).
         gpus: GPUs per node (0 = CPU-only).
         mem: Memory in Slurm format (e.g. '8G'); empty = scheduler default.
         wall_time: Wall-clock limit HH:MM:SS or D-HH:MM:SS (default '01:00:00').
-        account: Slurm account to charge (optional).
-        comment: Free-text label stored with the job and read back by
-            `sacct -j <id> -o Comment` or `scontrol show job <id>` — what this
-            job was for, for whoever reads the queue later. Single line, under
-            512 characters.
-        job_name: Slurm job name (default 'mimir-batch').
+        account: Account to charge — LSF's project (optional).
+        comment: Free-text label stored with the job (Slurm's Comment, LSF's job
+            description) — what this job was for, for whoever reads the queue
+            later. Single line, under 512 characters.
+        job_name: Job name (default 'mimir-batch').
         nodes: Nodes to allocate (0 = scheduler default).
         ntasks: Tasks to run, e.g. MPI ranks (0 = scheduler default).
-        constraint: Slurm feature expression selecting the kind of node.
-        nodelist: Specific node(s), as a Slurm hostlist.
+        constraint: Feature expression selecting the kind of node ('a&b', 'a|b'; LSF:
+            host resources, as a select[]).
+        nodelist: Specific node(s), as a Slurm hostlist ('n[01-04]'), for LSF too.
         exclusive: Reserve whole nodes (for timings).
         work_dir: Where the job runs and writes its output (default: the workspace).
             Pass the directory the work belongs to — a scratch filesystem, say — and
@@ -613,7 +618,7 @@ def sbatch_submit(
             hostname. With more than one reachable this is required, and the choice is
             about the work: the partitions and GPUs it needs, and the filesystem
             holding its inputs and work_dir — a job is submitted to the cluster that
-            can see its files. slurm_schedulers() lists them; ask the user when the
+            can see its files. cluster_schedulers() lists them; ask the user when the
             task does not settle it.
     """
     if not command.strip():
@@ -621,7 +626,7 @@ def sbatch_submit(
     if not partition.strip():
         return err("partition is required.")
     if wall_time and not validate_time(wall_time):
-        return err("Invalid Slurm time format.", hint="Use HH:MM:SS or D-HH:MM:SS")
+        return err("Invalid time format.", hint="Use HH:MM:SS or D-HH:MM:SS")
     if mem and not validate_mem(mem):
         return err("Invalid mem format.", hint="Use values like 8G, 32000M, 1T")
     if cpus_per_task < 1 or gpus < 0:
@@ -689,26 +694,27 @@ def sbatch_submit(
 
 # ── compute-node profiles ─────────────────────────────────────────────────────
 # What only the node can say (CPU model, ISA, ``-march=native``, caches, OS), read there by
-# a short job with server_platform's collectors and kept until Slurm's description changes.
+# a short job with server_platform's collectors and kept until the scheduler's description
+# of the node changes.
 
 
-@mcp.tool(**tool_caps(kind="slurm",
+@mcp.tool(**tool_caps(kind="cluster",
     caps=[BACKGROUNDABLE], reversibility=IRREVERSIBLE, non_batch=True,
-    risk_note="Submits a short Slurm job (a few seconds on one node) to read the node's hardware.",
-    label="Slurm node probe",
+    risk_note="Submits a short batch job (a few seconds on one node) to read the node's hardware.",
+    label="Node probe",
 ))
-def slurm_probe_node(partition: str, constraint: str = "", nodelist: str = "",
+def cluster_probe_node(partition: str, constraint: str = "", nodelist: str = "",
                      account: str = "", scheduler: str = "",
                      confirm: bool = False) -> dict:
     """Read a compute node's full profile ON the node, with a short batch job.
 
-    Slurm cannot say what a node's CPU model, vector ISA, native -march, caches, GPU
+    The scheduler cannot say what a node's CPU model, vector ISA, native -march, caches, GPU
     compute capability, OS/glibc, toolchains or Python environments are — only the node
     can. This submits a job of a few seconds that collects exactly what the host
     profile shows for this machine, on one node of *partition* (optionally narrowed by
     ``constraint`` or ``nodelist``), and returns a background-job handle: end your turn;
     when you are resumed, read the result with the node-profile tool. Each node is
-    probed once and kept until Slurm's description of it changes, so check the
+    probed once and kept until the scheduler's description of it changes, so check the
     node-profile tool first — a node already profiled needs no job. Unnecessary when
     MIMIR itself runs inside an allocation on the node: its own profile is the node's.
 
@@ -717,10 +723,10 @@ def slurm_probe_node(partition: str, constraint: str = "", nodelist: str = "",
     user rather than guess.
 
     Args:
-        partition: Slurm partition whose node to probe (required).
-        constraint: Slurm feature expression selecting the kind of node.
+        partition: Partition, or LSF queue, whose node to probe (required).
+        constraint: Feature expression selecting the kind of node (LSF: host resources).
         nodelist: A specific node, when one kind of node in a mixed partition matters.
-        account: Slurm account to charge (optional).
+        account: Account to charge — LSF's project (optional).
         scheduler: Which scheduler to submit to; name it when the workspace reaches
             more than one. The profile is filed under that scheduler, because a node
             name means nothing without the cluster it is on.
@@ -741,14 +747,14 @@ def slurm_probe_node(partition: str, constraint: str = "", nodelist: str = "",
     return node_profiles.submit_probe(host, partition, constraint, nodelist, account)
 
 
-@mcp.tool(**tool_caps(skill="run-on-cluster", kind="slurm"))
-def slurm_node_profile(partition: str = "", node: str = "",
+@mcp.tool(**tool_caps(skill="run-on-cluster", kind="cluster"))
+def cluster_node_profile(partition: str = "", node: str = "",
                        scheduler: str = "") -> dict:
     """What the compute nodes are, as the machines code will be built for and run on.
 
-    Read-only and instant. For each kind of node (Slurm's hardware signature) in
-    *partition* — or just *node* — among the partitions this user can submit to
-    (`left_out` counts the rest), returns Slurm's facts plus, when a node of that
+    Read-only and instant. For each kind of node (the scheduler's hardware signature)
+    in *partition* (LSF: queue) — or just *node* — among the partitions this user can
+    submit to (`left_out` counts the rest), returns the scheduler's facts plus, when a node of that
     kind has been profiled, its full profile read on the node: CPU model, vector ISA,
     caches, the name `-march=native` resolves to there, GPUs with compute capability,
     OS and glibc, toolchains and Python environments. A kind with no profiled node
@@ -783,16 +789,20 @@ def slurm_node_profile(partition: str = "", node: str = "",
     sched_host, refusal = chosen_host(scheduler)
     if refusal:
         return refusal
-    read, source = slurm_digest.read_nodes(sched_host, TIMEOUT_READ)
-    # The hardware is the question, and only scontrol gives the architecture.
-    if read is None or source != "scontrol":
-        return err(f"scontrol did not list the nodes on {cluster_site.name_of(sched_host)}.",
-                   hint=f"Needs Slurm's scontrol on {cluster_site.name_of(sched_host)}.")
+    read, source = cluster_reads.read_nodes(sched_host, TIMEOUT_READ)
+    # The hardware is the question, and a listing without the architecture cannot answer it.
+    reads = cluster_reads.reads_for(sched_host)
+    if read is None or cluster_reads.degraded_of(source):
+        return err(f"{reads.nodes_tools} described the nodes on "
+                   f"{cluster_site.name_of(sched_host)}"
+                   + (f": {cluster_reads.degraded_of(source)}" if read is not None else "."),
+                   hint=no_scheduler_hint(sched_host))
     all_nodes = read
     by_name = {n["node"]: n for n in all_nodes}
     pending = harvest_probes(by_name, sched_host)
 
-    ctx = cpu_facts.execution_context(has_slurm=True)
+    kind = cluster_site.kind_of(sched_host)
+    ctx = cpu_facts.execution_context(has_slurm=kind == "slurm", has_lsf=kind == "lsf")
     if ctx["context"] == "in_allocation":
         node_profiles.refresh_own_profile(by_name, sched_host)
 
@@ -836,7 +846,7 @@ def slurm_node_profile(partition: str = "", node: str = "",
 # ── where the work lives, for the compute nodes to see it ─────────────────────
 
 
-@mcp.tool(**tool_caps(kind="slurm",
+@mcp.tool(**tool_caps(kind="cluster",
     caps=[PANEL_REPORT],
     read_only=True,
     panel={"section": "Cluster", "order": 30, "refresh_arg": "refresh"},
@@ -847,14 +857,14 @@ async def hpc_panel_report(refresh: bool = False) -> dict:
 
     The lines are the user's own jobs; the groups are every scheduler the workspace
     reaches, each with the room on the partitions this user may submit to — free cores
-    and GPUs from the node listing, crossed with what squeue says already waits — and
+    and GPUs from the node listing, crossed with what the queue says already waits — and
     the kinds of node it is made of, down, drained, reserved or closed partitions left
     out and counted. A nested shape because the question is nested: which cluster, then
     which kind of machine on it, then what that machine actually is.
 
     Everything is served from the panel's caches, so a panel refreshing on a timer costs
-    one ``squeue`` of the user's jobs every few seconds at most, one node listing and
-    one ``squeue`` per scheduler every half minute, and one digest per scheduler for the
+    one read of the user's jobs every few seconds at most, one node listing and one
+    queue read per scheduler every half minute, and one digest per scheduler for the
     life of the server. A host with nothing to say returns
     neither lines nor groups, and the client then shows no section — a laptop should not
     grow an empty cluster panel.
@@ -869,13 +879,13 @@ async def hpc_panel_report(refresh: bool = False) -> dict:
         refresh: Drop every cache first and read the clusters again. The reader's own
             refresh; a panel on a timer leaves it alone.
     """
-    # Off the server's loop: a cold read is seconds of ssh/sinfo, and a sync tool holds
+    # Off the server's loop: a cold read is seconds of ssh and listings, and a sync tool holds
     # every other call to this server for that long.
     return await asyncio.to_thread(_hpc_panel_report, refresh)
 
 
 def _hpc_panel_report(refresh: bool) -> dict:
-    return panel.report(refresh, read_queue=lambda: slurm_queue(user_only=True))
+    return panel.report(refresh, read_queue=lambda: cluster_queue(user_only=True))
 
 
 

@@ -37,7 +37,7 @@ class HumanizeToolNameTest(unittest.TestCase):
 
     def test_trailing_verb_reordered(self):
         self.assertEqual(
-            _humanize_tool_name("salloc_submit"), "Submitting salloc"
+            _humanize_tool_name("cluster_allocate"), "Allocating cluster"
         )
         self.assertEqual(
             _humanize_tool_name("platform_get_profile"), "Getting platform profile"
@@ -48,7 +48,7 @@ class HumanizeToolNameTest(unittest.TestCase):
         self.assertEqual(_humanize_tool_name("ft_config_set"), "Setting ft config")
 
     def test_no_verb_plain_humanize(self):
-        self.assertEqual(_humanize_tool_name("slurm_partitions"), "Slurm partitions")
+        self.assertEqual(_humanize_tool_name("cluster_partitions"), "Cluster partitions")
         self.assertEqual(_humanize_tool_name("github_repo_info"), "Github repo info")
 
     def test_empty(self):
@@ -59,8 +59,8 @@ class HumanizeToolNameTest(unittest.TestCase):
             tool_status_message("delete_file", {}), "Deleting file"
         )
         self.assertEqual(
-            tool_status_message("salloc_submit", {"partition": "compute"}),
-            "Submitting salloc",
+            tool_status_message("cluster_allocate", {"partition": "compute"}),
+            "Allocating cluster",
         )
 
 

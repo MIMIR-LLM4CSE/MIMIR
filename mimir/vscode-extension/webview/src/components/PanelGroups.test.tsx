@@ -66,7 +66,7 @@ describe("a closed tree", () => {
 describe("a call a row offers", () => {
   const forgettable: PanelGroup = {
     ...host,
-    call: { label: "Forget this cluster", tool: "slurm_schedulers",
+    call: { label: "Forget this cluster", tool: "cluster_schedulers",
             args: { forget: "hpc1" }, confirm: "Forget hpc1?" },
   };
 
@@ -104,7 +104,7 @@ describe("an opened scheduler", () => {
 describe("the runs on a machine", () => {
   const run: WatchedRun = {
     job_key: "15306620",
-    kind: "slurm-batch",
+    kind: "batch-job",
     state: "running",
     job_id: "15306620",
     command: "mpirun -n 64 ./solve",

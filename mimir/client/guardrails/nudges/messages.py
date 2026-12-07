@@ -148,7 +148,7 @@ def unwatched_run_nudge_message(execution_context: ContextView) -> str:
         "were not submitted through this server. So nothing polls them, nobody is woken "
         "when they end, and this process does not stay alive for them — it stops on its "
         "idle timer with your run still going, and the result reaches no one.\n\n"
-        "Adopt each one now — slurm_watch(job_id, note=\"what it is\") for a Slurm job, "
+        "Adopt each one now — cluster_watch(job_id, note=\"what it is\") for a batch job, "
         "bash_watch(pid) for a process on this host — then end your turn: you are resumed "
         "when they finish. If one of them is deliberately not yours to follow (another "
         "user's work, a job you only looked at), say so in your answer and leave it."

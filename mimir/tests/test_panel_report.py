@@ -282,7 +282,7 @@ def test_a_refresh_drops_the_digest_that_outlives_every_other_cache():
 
     with mock.patch.object(panel, "forget_cluster_digest",
                            side_effect=lambda *a: forgotten.append(a)), \
-         mock.patch.object(panel, "slurm_hosts", return_value=[]), \
+         mock.patch.object(panel, "scheduler_hosts", return_value=[]), \
          mock.patch.object(panel, "_queue_line", return_value=None):
         with mock.patch.object(panel, "_host_tree", return_value=[{"id": "host:stale"}]):
             _report(hpc)
@@ -302,7 +302,7 @@ def test_a_profile_landing_shows_without_a_refresh(tmp_path):
     host_dir = tmp_path / "local"
     host_dir.mkdir()
 
-    with mock.patch.object(panel, "slurm_hosts", return_value=[""]), \
+    with mock.patch.object(panel, "scheduler_hosts", return_value=[""]), \
          mock.patch.object(panel, "profile_host_dir", return_value=str(host_dir)), \
          mock.patch.object(panel, "_queue_line", return_value=None):
         with mock.patch.object(panel, "_host_tree", return_value=[{"id": "before"}]):
@@ -316,7 +316,7 @@ def test_a_profile_landing_shows_without_a_refresh(tmp_path):
 def test_a_host_that_did_not_answer_is_asked_again_soon():
     hpc = _load("server_hpc_retry", SERVERS_DIR / "hpc" / "server_hpc.py")
     panel.forget()
-    with mock.patch.object(panel, "slurm_hosts", return_value=[]), \
+    with mock.patch.object(panel, "scheduler_hosts", return_value=[]), \
          mock.patch.object(panel, "_queue_line", return_value=None):
         with mock.patch.object(panel, "_host_tree",
                                return_value=[{"id": "h", "state": "warn"}]):
@@ -437,7 +437,7 @@ _LOAD = {"source": "scontrol", "read_at": "2026-10-13T09:41:00Z",
 def _tree(hosts, digests, profiles=None, loads=None):
     """Build the host tree against canned digests, loads and profiles — no scheduler is asked."""
     panel.forget()
-    with mock.patch.object(panel, "slurm_hosts", return_value=hosts), \
+    with mock.patch.object(panel, "scheduler_hosts", return_value=hosts), \
          mock.patch.object(panel, "cluster_digest", side_effect=lambda h: digests[h]), \
          mock.patch.object(panel, "cluster_load",
                            side_effect=lambda h, usable=None: (loads or {}).get(h, _LOAD)), \
@@ -468,7 +468,7 @@ def test_the_schedulers_are_all_reached_at_once():
             probed.add(host)
         return _DIGEST
 
-    with mock.patch.object(panel, "slurm_hosts", return_value=hosts), \
+    with mock.patch.object(panel, "scheduler_hosts", return_value=hosts), \
          mock.patch.object(panel, "cluster_digest", side_effect=_slow), \
          mock.patch.object(panel, "cluster_load", return_value=None), \
          mock.patch.object(panel, "read_node_profile", return_value=None):
@@ -485,7 +485,7 @@ def test_a_host_that_could_not_be_read_is_left_out():
 def test_a_remote_cluster_offers_to_be_forgotten_and_the_local_one_does_not():
     local, remote = _tree(["", "hpc1"], {"": _DIGEST, "hpc1": _DIGEST})
     assert "call" not in local
-    assert remote["call"]["tool"] == "slurm_schedulers"
+    assert remote["call"]["tool"] == "cluster_schedulers"
     assert remote["call"]["args"] == {"forget": "hpc1"}
     assert "node profiles" in remote["call"]["confirm"]
 
@@ -498,11 +498,11 @@ def test_forgetting_a_cluster_drops_its_record_its_digest_and_its_profiles(tmp_p
     panel._CACHE["load:hpc1"] = {"at": 0, "value": {}}
     panel._CACHE["load:hpc2"] = {"at": 0, "value": {}}
     with mock.patch.object(hpc.cluster_site, "forget_host", return_value=True) as dropped, \
-         mock.patch.object(hpc.slurm_digest, "forget_cluster_digest") as digest, \
+         mock.patch.object(hpc.cluster_reads, "forget_cluster_digest") as digest, \
          mock.patch.object(hpc.cluster_site, "hosts", return_value=[]), \
          mock.patch.object(hpc.node_profiles, "profile_host_dir",
                            return_value=str(host_dir)):
-        payload = hpc.slurm_schedulers(forget="hpc1")
+        payload = hpc.cluster_schedulers(forget="hpc1")
     assert payload["dropped"]["note"] == "hpc1 dropped."
     dropped.assert_called_once_with("hpc1")
     digest.assert_called_once_with("hpc1")
@@ -561,7 +561,7 @@ def test_a_kind_spread_over_many_partitions_names_the_first_two():
 def test_a_queue_that_did_not_answer_is_a_question_mark_not_a_zero():
     host = _tree(["hpc1"], {"hpc1": _DIGEST}, loads={"hpc1": {**_LOAD, "queue": None}})[0]
     assert host["table"]["rows"][0][-1] == "?"
-    assert "squeue did not answer" in host["detail"]
+    assert "The queue did not answer" in host["detail"]
 
 
 def test_what_the_tree_leaves_out_is_said():
@@ -655,11 +655,11 @@ def _sections_with_hosts():
 
 def test_the_panel_runs_only_the_calls_its_rows_offered():
     from mimir.client.ui.ws.connection.panel_runs import offered_calls
-    call = {"label": "Forget", "tool": "slurm_schedulers", "args": {"forget": "hpc1"}}
+    call = {"label": "Forget", "tool": "cluster_schedulers", "args": {"forget": "hpc1"}}
     sections = [{"groups": [{"id": "host:hpc1", "call": call,
                              "groups": [{"id": "k", "call": {"tool": "t", "args": {}}}]}]}]
     assert offered_calls(sections) == {
-        json.dumps(["slurm_schedulers", {"forget": "hpc1"}], sort_keys=True),
+        json.dumps(["cluster_schedulers", {"forget": "hpc1"}], sort_keys=True),
         json.dumps(["t", {}], sort_keys=True),
     }
     assert offered_calls([{"groups": [{"id": "x"}]}]) == set()
@@ -681,7 +681,7 @@ def test_a_shell_run_lands_on_this_machine():
 def test_a_cluster_run_lands_on_its_host_and_on_its_node():
     """Two questions, two places: which cluster is busy, and which machine is."""
     from mimir.client.ui.ws.connection.panel_runs import attach_runs
-    run = {"job_key": "15306620", "kind": "slurm-batch", "state": "running",
+    run = {"job_key": "15306620", "kind": "batch-job", "state": "running",
            "scheduler": "hpc1", "nodes": ["gpu007"], "job_id": "15306620"}
     sections, unplaced = attach_runs(_sections_with_hosts(), [run])
     hosts = {g["label"]: g for g in sections[0]["groups"]}
@@ -764,7 +764,7 @@ def test_the_worker_reports_what_its_poll_learned():
 
     worker.jobs.watches = {"15306620": _Watch(
         _Task(),
-        {"job_key": "15306620", "kind": "slurm-batch", "server": "hpc",
+        {"job_key": "15306620", "kind": "batch-job", "server": "hpc",
          "origin": {"kind": "main", "label": "", "session": "s1"}},
     )}
     worker.jobs.watches["15306620"].status = {
@@ -807,7 +807,7 @@ def test_a_host_without_a_scheduler_reports_no_cluster_at_all():
     # rather than left to whatever this test host happens to have installed.
     with mock.patch.object(hpc.cli, "run_bash",
                            return_value={"status": "error", "error": "no sinfo here"}), \
-         mock.patch.object(panel, "slurm_hosts", return_value=[]):
+         mock.patch.object(panel, "scheduler_hosts", return_value=[]):
         out = _report(hpc)
     assert out["status"] == "ok"
     assert out["lines"] == []

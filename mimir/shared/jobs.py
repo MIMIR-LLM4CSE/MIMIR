@@ -61,7 +61,7 @@ def recorded_terminal_state(job_dir: str) -> str:
     return word if is_terminal(word) else ""
 
 
-def follows_open_slurm_job(job_dir: str) -> bool:
+def follows_open_batch_job(job_dir: str) -> bool:
     """Whether the shell job in *job_dir* started a batch job no poll has settled yet."""
     try:
         with open(os.path.join(job_dir, SHELL_SLURM_JOBS), encoding="utf-8") as fh:
@@ -128,11 +128,11 @@ def shell_descriptor(job_key: str, job_dir: str) -> dict:
                       cancel_op=cancel)
 
 
-def slurm_descriptor(job_id: str) -> dict:
+def batch_descriptor(job_id: str) -> dict:
     """A batch job of this workspace, polled by the HPC server."""
-    return descriptor(server="hpc", kind="slurm-batch", job_key=job_id,
-                      status_op=op("slurm_job_status", job_id=job_id),
-                      cancel_op=op("slurm_cancel", job_id=job_id, confirm=True))
+    return descriptor(server="hpc", kind="batch-job", job_key=job_id,
+                      status_op=op("cluster_job_status", job_id=job_id),
+                      cancel_op=op("cluster_cancel", job_id=job_id, confirm=True))
 
 
 def job_key_of(desc: dict) -> str:

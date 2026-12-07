@@ -16,7 +16,7 @@ from mimir.shared.cluster import site as cluster_site  # noqa: F401
 
 from mimir.tests.support.scheduler import local_slurm
 from mimir.servers.proxy._lib import build, procs, ratchet, store, tree_snapshot  # noqa: F401
-from mimir.servers.proxy._ops import _eval_ratchet, _eval_validate, eval_common, eval_observe, eval_profile, eval_runs, eval_session, references, registry, runs, scaffold, slurm, suites  # noqa: F401
+from mimir.servers.proxy._ops import _eval_ratchet, _eval_validate, eval_common, eval_observe, eval_profile, eval_runs, eval_session, references, batch, registry, runs, scaffold, suites  # noqa: F401
 
 
 def pin_local_scheduler(case: unittest.TestCase) -> None:

@@ -18,11 +18,10 @@ same modules loaded, and do not have the same devices.
    scheduler is — for the whole workspace, so a cluster another conversation reached is
    one you can submit to without reaching it again. Only a site where neither answers is
    one where this skill does not apply; run the work locally and say so. Under LSF
-   (`execution_context.scheduler` is `lsf`, or `bjobs` answers over ssh) the same
-   tools submit, watch and cancel with `bsub`, `bjobs` and `bkill`; `partition` is
-   the queue. `slurm_partitions` and `slurm_nodes` read Slurm only: on LSF, read
-   `bqueues -l` and `bhosts` through the shell instead.
-2. `slurm_schedulers()` — which clusters this workspace can submit to, and what each
+   (`execution_context.scheduler` is `lsf`, or `bjobs` answers over ssh) every tool
+   below works the same, with `bsub`, `bjobs`, `bqueues`, `lshosts`/`bhosts` and
+   `bkill` behind it; `partition` is the queue, `account` the project.
+2. `cluster_schedulers()` — which clusters this workspace can submit to, and what each
    one is **made of**: how many node types, their architectures, the GPU models, how
    many partitions. One reachable and there is nothing to choose; the calls below may
    omit `scheduler=`. Several and every one of them takes it — they refuse rather than
@@ -31,10 +30,10 @@ same modules loaded, and do not have the same devices.
    run where its files are. Ask the user when the task does not settle it. The hardware
    is on each entry so that choosing costs no extra call — what is free *right now* is
    step 4's question, not this one.
-3. `slurm_partitions(scheduler=...)` — the queues, their limits and their defaults. A
+3. `cluster_partitions(scheduler=...)` — the queues, their limits and their defaults. A
    wall time above the partition maximum is rejected at submission; a job with no
    account on a partition that requires one pends with a reason you have to go read.
-4. `slurm_nodes(partition=..., scheduler=...)` — the hardware you will actually get,
+4. `cluster_nodes(partition=..., scheduler=...)` — the hardware you will actually get,
    collapsed onto node types with a free count per state. This is the sizing input:
    `cpus_per_task` that exceeds a node's cores, a `mem` above its memory, or a `gres`
    no node offers does not fail — **it pends forever**, and a job that never starts
@@ -69,17 +68,17 @@ one, or the login node when the architectures match. Burning a GPU allocation on
 - `scheduler=` on every one of these when the workspace reaches more than one — the
   same name step 2 settled. They refuse an unnamed submission rather than sending it to
   whichever cluster came first.
-- `salloc_submit(..., confirm=False)` returns the exact command without executing it.
+- `cluster_allocate(..., confirm=False)` returns the exact command without executing it.
   Read it. The resources you *meant* and the resources you *typed* diverge silently. It
   is also the one tool that cannot go to a cluster behind `ssh`: an interactive
   allocation needs a terminal on that host, so it is refused there rather than taking
-  the allocation and handing it straight back. Use `sbatch_submit` on a remote
+  the allocation and handing it straight back. Use `cluster_submit` on a remote
   scheduler.
-- `sbatch_submit(command=..., partition=..., confirm=True)` for anything that is not
+- `cluster_submit(command=..., partition=..., confirm=True)` for anything that is not
   interactive. It returns immediately with a `job_id` and a `background_job`
   descriptor: when the result says the run is being watched, **end your turn** — you
   are resumed when the job finishes, and polling it meanwhile buys nothing. Otherwise
-  `slurm_job_status(job_id)`.
+  `cluster_job_status(job_id)`.
 - `wall_time` is a guess with two failure modes. Too short and the job is killed at
   the limit with its output half-written; too long and it sits behind every shorter
   job in the queue. Time the smallest case locally or interactively, multiply by the
@@ -94,7 +93,7 @@ one, or the login node when the architectures match. Burning a GPU allocation on
 
 ## A job you did not submit through MIMIR is not being watched
 
-Some work cannot go through `sbatch_submit`: a site launcher that submits a server plus
+Some work cannot go through `cluster_submit`: a site launcher that submits a server plus
 a client array with its own dependencies, a submission script of the user's, a `cd` and
 a wrapper on a shared filesystem. Those are submitted from a shell and they are the
 right answer — but nothing of MIMIR's is involved, and tracking is a *descriptor* a
@@ -113,12 +112,12 @@ not found.
 So for **every id that was printed and not reported in `slurm_jobs`**, the server job
 and the client array alike:
 
-- `slurm_watch(job_id, note="what this is")` — adopts it. An array's base id covers all
+- `cluster_watch(job_id, note="what this is")` — adopts it. An array's base id covers all
   of its tasks. It refuses an id Slurm has never heard of, so it is also the check that
   the submission actually landed.
 - If what you started is a *process* on this host rather than a scheduler job — a driver
   a script left running in the background — the same applies with `bash_watch(pid)`.
-- Then **end your turn**, exactly as after `sbatch_submit` — once the result says a
+- Then **end your turn**, exactly as after `cluster_submit` — once the result says a
   watcher is holding the job (`[background] Now tracking '<id>'`). That note is the only
   promise of a resume there is, and the client appends it when it has actually armed
   one. Without it nothing is polling the job: say that, rather than end the turn on a
@@ -135,9 +134,9 @@ the login nodes have is one no job can start from: the submission is refused onc
 probe saw it missing there, and a job sent anyway ends with no log at all. The work is
 still possible — never report it as impossible. It moves to where the nodes see it.
 
-1. **Where.** `slurm_node_profile(partition=...)` lists under `paths_seen` what a probe
+1. **Where.** `cluster_node_profile(partition=...)` lists under `paths_seen` what a probe
    found on the nodes: the workspace and the usual shared directories, `rw`, `ro` or
-   `no`. No probe yet: `slurm_probe_node(partition=...)`. Take a directory the nodes
+   `no`. No probe yet: `cluster_probe_node(partition=...)`. Take a directory the nodes
    write to: `mimir.hpc.sharedDir` when the user set it, else `$WORK` (or the site's
    durable name for it) before `$SCRATCH`, which the site purges. Check it has room:
    `du -sh` the project, `df -h` the directory, and the site's quota tool (`lfs quota
@@ -180,7 +179,7 @@ still possible — never report it as impossible. It moves to where the nodes se
 
 ## When the work belongs to a registered proxy
 
-A proxy under measurement does not go through `sbatch_submit`. `proxy_cluster` submits it
+A proxy under measurement does not go through `cluster_submit`. `proxy_cluster` submits it
 instead, and the difference is not convenience — it is whether the result counts.
 
 - `proxy_cluster(op='eval', partition=..., confirm=True)` for an optimization-session run:
@@ -238,6 +237,6 @@ run was wrong. A crashed job: read the tail of the log before resubmitting, beca
 same submission will fail the same way, and a resubmission costs another wait.
 
 An allocation you hold and a job you queued are obligations, not artefacts. Before
-concluding, say what is still running or still allocated, and `slurm_cancel(job_id)`
+concluding, say what is still running or still allocated, and `cluster_cancel(job_id)`
 what should not outlive the task — ask first; a job you did not submit is never yours
 to cancel.

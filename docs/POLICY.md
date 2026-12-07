@@ -1275,10 +1275,10 @@ The only guidance row whose fact comes from outside the client. A job submitted 
 site launcher, a submission script or a shell on another host writes no descriptor — so
 nothing polls it, no wake is owed when it ends, and the server stops on its idle TTL with
 the run still going. The queue is what knows those jobs exist and the disk is what knows
-nothing covers them, so the HPC server answers both (`slurm_queue` marks each row
+nothing covers them, so the HPC server answers both (`cluster_queue` marks each row
 `watched`) and the observer records the set. Deliberately not a pattern over the command
 text: that fires on a `grep sbatch` and misses every wrapper. Its message names the ids and
-both ways to hand one over — `slurm_watch(job_id)` for a scheduler job, `bash_watch(pid)`
+both ways to hand one over — `cluster_watch(job_id)` for a scheduler job, `bash_watch(pid)`
 for a process on this host — and leaves the exit for work that is genuinely somebody
 else's, so a reminder is never silenced by adopting another user's run.
 

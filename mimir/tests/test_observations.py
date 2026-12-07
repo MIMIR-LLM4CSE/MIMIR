@@ -1244,7 +1244,7 @@ class UnwatchedRunObservationTests(unittest.TestCase):
             is_code_filepath=lambda p: False,
             tool_caps={},turn=TurnState())
 
-    def _run(self, payload: dict, *, tool="slurm_queue", ec=None, args=None):
+    def _run(self, payload: dict, *, tool="cluster_queue", ec=None, args=None):
         ec = ec if ec is not None else build_execution_context()
         runtime.record_tool_observation(
             self._agent(), tool, args or {}, json.dumps(payload), ec)
@@ -1262,7 +1262,7 @@ class UnwatchedRunObservationTests(unittest.TestCase):
         ec = self._run({"status": "ok", "unwatched": ["15306620", "15306621"]})
         self._run({"status": "ok", "job_id": "15306620",
                    "background_job": {"server": "hpc", "job_key": "15306620"}},
-                  tool="slurm_watch", ec=ec)
+                  tool="cluster_watch", ec=ec)
         self.assertEqual(ec.execution.unwatched_runs, {"15306621"})
 
     def test_adopting_an_array_clears_its_tasks(self):
@@ -1272,7 +1272,7 @@ class UnwatchedRunObservationTests(unittest.TestCase):
                         "unwatched": ["15306621_1", "15306621_2", "15306999"]})
         self._run({"status": "ok", "job_id": "15306621",
                    "background_job": {"server": "hpc", "job_key": "15306621"}},
-                  tool="slurm_watch", ec=ec)
+                  tool="cluster_watch", ec=ec)
         self.assertEqual(ec.execution.unwatched_runs, {"15306999"})
 
     def test_a_re_arming_answer_also_clears(self):

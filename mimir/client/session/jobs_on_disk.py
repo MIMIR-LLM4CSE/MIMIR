@@ -22,8 +22,8 @@ from ...shared.jobs import (
     exit_code_state,
     recorded_terminal_state,
     shell_descriptor,
-    follows_open_slurm_job,
-    slurm_descriptor,
+    follows_open_batch_job,
+    batch_descriptor,
 )
 from ...shared.atomic import read_json
 from ...shared.processes import is_running
@@ -40,7 +40,7 @@ class DetachedJob:
 
     session_id: str
     job_key: str
-    kind: str                     # "shell" | "slurm"
+    kind: str                     # "shell" | "batch" | "proxy"
     live: bool                    # still going, as far as this machine can tell
     exit_code: int | None         # what it recorded, when it recorded one
     command: str = ""
@@ -50,7 +50,7 @@ class DetachedJob:
     # a bare key reads as "no such job", i.e. ``unknown``, i.e. terminal. A run read
     # through the wrong session would be announced as lost while it is still going.
     run_dir: str = ""
-    # The handle of a run whose own server watches it — a proxy run is a Slurm job of
+    # The handle of a run whose own server watches it — a proxy run is a batch job of
     # this workspace and that server's state machine both. Re-arming it with the stock
     # poll instead would put a second watcher on it under a different key, which no
     # dedup catches and which wakes the conversation twice for one result.
@@ -75,8 +75,8 @@ class DetachedJob:
         recorded one, else the stock shape of its kind."""
         if self.watcher:
             return dict(self.watcher)
-        if self.kind == "slurm":
-            return slurm_descriptor(self.job_key)
+        if self.kind == "batch":
+            return batch_descriptor(self.job_key)
         return shell_descriptor(self.job_key, self.run_dir)
 
     def status_op(self) -> dict:
@@ -89,13 +89,13 @@ def _read_json(path: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-# How long an unsettled Slurm submission reads as running: far past any wall-time, since
+# How long an unsettled batch submission reads as running: far past any wall-time, since
 # a live watcher settles a finished job within a poll. Only an unwatched submission is
 # bounded by it; erring short would stop a server that still owes a wake.
 _DEFAULT_SLURM_STALE_AFTER = 7 * 24 * 3600.0
 
 
-def _slurm_stale_after() -> float:
+def _batch_stale_after() -> float:
     try:
         return max(3600.0, float(os.environ.get("MIMIR_SLURM_STALE_AFTER", "")
                                  or _DEFAULT_SLURM_STALE_AFTER))
@@ -103,7 +103,7 @@ def _slurm_stale_after() -> float:
         return _DEFAULT_SLURM_STALE_AFTER
 
 
-def _read_slurm_state(job_dir: str) -> str | None:
+def _read_batch_state(job_dir: str) -> str | None:
     """The terminal state recorded for this submission, or None while it has none."""
     return recorded_terminal_state(job_dir) or None
 
@@ -121,7 +121,7 @@ def _older_than(path: str, age: float) -> bool:
 
 
 def _written_at(path: str) -> float | None:
-    """When *path* was last written. The submission time of a Slurm job, since the file
+    """When *path* was last written. The submission time of a batch job, since the file
     that carries its id is written once, as the job is submitted."""
     try:
         return os.path.getmtime(path)
@@ -161,7 +161,7 @@ def _scan_shell_jobs(session_id: str) -> list[DetachedJob]:
         # The recorded status wins: the trap writes it as the shell leaves, so a run
         # that got there is finished whatever its pid now looks like.
         live = ((code is None and is_running(meta.get("pid"), meta.get("pid_starttime")))
-                or follows_open_slurm_job(job_dir))
+                or follows_open_batch_job(job_dir))
         found.append(DetachedJob(
             session_id=session_id,
             job_key=str(meta.get("job_key") or name),
@@ -175,10 +175,10 @@ def _scan_shell_jobs(session_id: str) -> list[DetachedJob]:
     return found
 
 
-def _scan_slurm_jobs(session_id: str) -> list[DetachedJob]:
-    """Slurm jobs, live until a poll has written their state (``slurm_job_status``).
+def _scan_batch_jobs(session_id: str) -> list[DetachedJob]:
+    """Batch jobs, live until a poll has written their state (``cluster_job_status``).
 
-    Nothing local can conclude a Slurm job ended. A submission nothing settles reads as
+    Nothing local can conclude a batch job ended. A submission nothing settles reads as
     over after :data:`_DEFAULT_SLURM_STALE_AFTER`.
     """
     root = os.path.join(_sessions_root(), session_id, "hpc_jobs")
@@ -192,7 +192,7 @@ def _scan_slurm_jobs(session_id: str) -> list[DetachedJob]:
             with open(id_path, encoding="utf-8") as fh:
                 job_id = fh.read().strip()
         except Exception:
-            logger.debug("_scan_slurm_jobs: a best-effort step failed and was skipped", exc_info=True)
+            logger.debug("_scan_batch_jobs: a best-effort step failed and was skipped", exc_info=True)
             continue
         if not job_id:
             continue
@@ -201,9 +201,9 @@ def _scan_slurm_jobs(session_id: str) -> list[DetachedJob]:
         watcher = _read_json(os.path.join(job_dir, WATCHER_FILE))
         if not isinstance(watcher, dict) or not watcher.get("job_key"):
             watcher = None
-        state = _read_slurm_state(job_dir)
-        if state is None and _older_than(id_path, _slurm_stale_after()):
-            logger.info("job scan: Slurm submission %s of session %s has gone "
+        state = _read_batch_state(job_dir)
+        if state is None and _older_than(id_path, _batch_stale_after()):
+            logger.info("job scan: batch submission %s of session %s has gone "
                         "unsettled past the horizon; reading it as untrackable",
                         job_id, session_id)
             state = "unknown"
@@ -213,7 +213,7 @@ def _scan_slurm_jobs(session_id: str) -> list[DetachedJob]:
         found.append(DetachedJob(
             session_id=session_id,
             job_key=str(watcher["job_key"]) if watcher else job_id,
-            kind="slurm",
+            kind="batch",
             live=state is None,
             exit_code={"done": 0, "crashed": 1}.get(state or ""),
             started_at=_written_at(id_path),
@@ -229,30 +229,30 @@ def _scan_slurm_jobs(session_id: str) -> list[DetachedJob]:
 
 
 def _job_dir(session_id: str, job_key: str, kind: str = "shell") -> str:
-    """The directory a run's markers belong in (a Slurm key is resolved to its submission dir)."""
-    if kind == "slurm":
-        return _slurm_job_dir(session_id, job_key)
+    """The directory a run's markers belong in (a batch job key is resolved to its submission dir)."""
+    if kind == "batch":
+        return _batch_job_dir(session_id, job_key)
     if kind == "proxy":
-        # A proxy run is filed among the Slurm descriptors when it submitted a job, and
+        # A proxy run is filed among the batch descriptors when it submitted a job, and
         # nowhere but its own tree when it ran locally. Resolved rather than assumed, so
         # a marker written by the live watcher and one written by a late scan of the
         # same run land in the same directory — otherwise the run is announced twice.
-        found = _slurm_job_dir(session_id, job_key, invent=False)
+        found = _batch_job_dir(session_id, job_key, invent=False)
         if found:
             return found
     return os.path.join(_sessions_root(), session_id, "jobs", job_key)
 
 
-def _slurm_hpc_root(session_id: str) -> str:
+def _batch_hpc_root(session_id: str) -> str:
     return os.path.join(_sessions_root(), session_id, "hpc_jobs")
 
 
-def _slurm_job_dir(session_id: str, job_id: str, *, invent: bool = True) -> str:
+def _batch_job_dir(session_id: str, job_id: str, *, invent: bool = True) -> str:
     """Where this session recorded *job_id*, else ``hpc_jobs/<job id>`` (when *invent*).
 
     The twin of ``server_hpc._find_job_dir``, narrowed to one session.
     """
-    root = _slurm_hpc_root(session_id)
+    root = _batch_hpc_root(session_id)
     try:
         names = sorted(os.listdir(root))
     except OSError:
@@ -265,7 +265,7 @@ def _slurm_job_dir(session_id: str, job_id: str, *, invent: bool = True) -> str:
                     return job_dir
         except OSError:
             continue
-        # A run watched by its own server is keyed by that watcher, not by the Slurm
+        # A run watched by its own server is keyed by that watcher, not by the batch
         # id, and its marker belongs beside the descriptor all the same.
         watcher = _read_json(os.path.join(job_dir, WATCHER_FILE))
         if isinstance(watcher, dict) and str(watcher.get("job_key") or "") == job_id:
@@ -311,7 +311,7 @@ def establish_baseline(session_id: str, jobs: list[DetachedJob]) -> None:
 def was_reported(job: DetachedJob) -> bool:
     """Whether this run's ending has already been announced.
 
-    Both candidate directories are checked for a Slurm job: markers written before its id
+    Both candidate directories are checked for a batch job: markers written before its id
     was resolved to a descriptor sit under the id itself, and reading only the resolved
     directory would announce every one of those runs a second time.
     """
@@ -321,8 +321,8 @@ def was_reported(job: DetachedJob) -> bool:
         # spelling of its directory.
         candidates.append(os.path.join(_sessions_root(), job.session_id, "jobs",
                                        job.job_key))
-    if job.kind == "slurm":
-        candidates.append(os.path.join(_slurm_hpc_root(job.session_id), job.job_key))
+    if job.kind == "batch":
+        candidates.append(os.path.join(_batch_hpc_root(job.session_id), job.job_key))
     return any(os.path.exists(os.path.join(base, REPORTED))
                for base in dict.fromkeys(candidates))
 
@@ -355,7 +355,7 @@ def mark_job_reported(session_id: str | None, job_key: str | None,
         return
     mark_reported(DetachedJob(
         session_id=session_id, job_key=job_key,
-        kind={"hpc": "slurm", "proxy": "proxy"}.get(server or "", "shell"),
+        kind={"hpc": "batch", "proxy": "proxy"}.get(server or "", "shell"),
         live=False, exit_code=None))
 
 
@@ -386,7 +386,7 @@ def wake_reported(ev: dict) -> bool:
     try:
         return was_reported(DetachedJob(
             session_id=session_id, job_key=str(job_key),
-            kind={"hpc": "slurm", "proxy": "proxy"}.get(ev.get("server") or "", "shell"),
+            kind={"hpc": "batch", "proxy": "proxy"}.get(ev.get("server") or "", "shell"),
             live=False, exit_code=None))
     except Exception:
         logger.debug("wake_reported: a best-effort step failed and was skipped", exc_info=True)
@@ -404,7 +404,7 @@ def scan_session(session_id: str, *, include_reported: bool = False
     if not session_id:
         return []
     try:
-        found = _scan_shell_jobs(session_id) + _scan_slurm_jobs(session_id)
+        found = _scan_shell_jobs(session_id) + _scan_batch_jobs(session_id)
     except Exception:
         logger.warning("job scan: session %s could not be read", session_id,
                        exc_info=True)

@@ -576,7 +576,7 @@ groups are not), up, not root-only and open to one of the user's accounts
 drained, reserved or not responding is counted rather than offered, and a kind with none
 in service is left out. A scheduler whose digest could not be read gets no row: a name
 that never answered may not be a cluster at all. Each remote one offers **Forget this
-cluster**, `slurm_schedulers(forget=…)`, which drops it from the registry with its digest,
+cluster**, `cluster_schedulers(forget=…)`, which drops it from the registry with its digest,
 the panel's cache of it and its node profiles; it comes back the next time a Slurm command
 succeeds over ssh to it. The scheduler's row says what is free now — cores and GPUs no
 job holds, a node whose memory is all allocated giving none — and opens onto a table, one

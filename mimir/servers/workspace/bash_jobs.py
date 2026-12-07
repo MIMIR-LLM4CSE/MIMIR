@@ -20,7 +20,7 @@ from ...shared import build_progress
 from ...shared.jobs import EXIT_CODE, META, is_terminal, shell_descriptor
 from ...shared.responses import err, ok
 from ...shared.processes import is_running, proc_starttime
-from . import bash_slurm
+from . import bash_batch_jobs
 
 def jobs_root() -> str:
     """This session's job root, resolved per call (the session-less fallback can move)."""
@@ -321,13 +321,13 @@ def _meta(job_key: str, run_dir: str = "") -> dict:
 
 
 def state(job_key: str, run_dir: str = "") -> dict:
-    """The job's status, followed onto the Slurm jobs it started (``bash_slurm``)."""
+    """The job's status, followed onto the Slurm jobs it started (``bash_batch_jobs``)."""
     payload = _process_state(job_key, run_dir)
     meta = _meta(job_key, run_dir)
     if not meta or meta.get("ephemeral"):
         return payload
     text, _ = _clip(log_path(job_key, run_dir), _SLURM_SCAN_BYTES, "ends")
-    bash_slurm.follow(payload, _job_dir(job_key, run_dir), meta, text)
+    bash_batch_jobs.follow(payload, _job_dir(job_key, run_dir), meta, text)
     return payload
 
 
@@ -457,7 +457,7 @@ def listing() -> list[dict]:
 
 def stop(job_key: str, run_dir: str = "") -> dict:
     """Cancel the Slurm jobs the run started, then stop its process."""
-    cancelled = bash_slurm.cancel(_job_dir(job_key, run_dir))
+    cancelled = bash_batch_jobs.cancel(_job_dir(job_key, run_dir))
     out = _stop_process(job_key, run_dir)
     if not cancelled:
         return out

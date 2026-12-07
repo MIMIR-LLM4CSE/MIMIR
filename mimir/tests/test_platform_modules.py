@@ -16,12 +16,12 @@ _ROOT = Path(__file__).resolve().parents[2]
 _SHARED = _ROOT / "mimir" / "shared"
 
 from mimir.shared import embed
-from mimir.servers.hpc import slurm_nodes
+from mimir.servers.hpc import node_records, slurm_nodes
 
 # Flat, the way the server under test imports them: reached through the package these
 # would be different module objects, and a stub on one would leave the other probing a
 # real scheduler.
-from mimir.servers.hpc import slurm_digest
+from mimir.servers.hpc import cluster_reads
 
 from mimir.tests.support.scheduler import local_slurm
 from mimir.tests.support.modules import spec_for
@@ -559,8 +559,8 @@ class DigestTests(CatalogueTestCase):
         stub_attr(self, hpc_cli, "capture",
                   lambda script, timeout, *, host="": self._capture(script, host, timeout))
         local_slurm(self)
-        slurm_digest.forget_cluster_digest()
-        self.addCleanup(slurm_digest.forget_cluster_digest)
+        cluster_reads.forget_cluster_digest()
+        self.addCleanup(cluster_reads.forget_cluster_digest)
 
     def _capture(self, script, host, timeout):
         if script.startswith("scontrol"):
@@ -584,14 +584,14 @@ class DigestTests(CatalogueTestCase):
     def test_a_machine_without_slurm_runs_nothing_to_find_that_out(self):
         """A workstation is the common case and must not pay a login shell to be told.
 
-        ``slurm_is_local`` is already memoised and already paid for by the inventory,
+        ``scheduler_is_local`` is already memoised and already paid for by the inventory,
         so the local branch is settled before any probe. The assertion that matters is
         not the empty digest but the empty list of commands.
         """
         asked = []
         stub_attr(self, hpc_cli, "capture", lambda script, timeout, *, host="": asked.append(script))
         local_slurm(self, False)
-        slurm_digest.forget_cluster_digest()
+        cluster_reads.forget_cluster_digest()
         digest = host_probe.build_digest()
         self.assertEqual(digest["node_types"], [])
         self.assertEqual(digest["partitions"], [])
@@ -601,7 +601,7 @@ class DigestTests(CatalogueTestCase):
     def test_a_restricted_scontrol_degrades_rather_than_emptying(self):
         """The gap this closes: a site that locks scontrol down had no digest at all."""
         self.scontrol = None
-        slurm_digest.forget_cluster_digest()
+        cluster_reads.forget_cluster_digest()
         stub_attr(self, hpc_cli, "capture", lambda script, timeout, *, host="": (
             "cn001|compute*|idle|64|256000|200000|(null)|2|32|1\n"
             if script.startswith("sinfo -N") else None))
@@ -633,14 +633,14 @@ class SharedSlurmNodesTests(unittest.TestCase):
         self.assertEqual([n["node"] for n in nodes], ["cn001", "gn001"])
         self.assertEqual(nodes[1]["gres"], "gpu:a100:8")
         self.assertEqual(nodes[0]["features"], "")
-        types = slurm_nodes.aggregate_node_types(nodes)
+        types = node_records.aggregate_node_types(nodes)
         self.assertEqual(len(types), 2)
         self.assertEqual(sum(t["nodes_total"] for t in types), 2)
 
     def test_stable_types_drops_occupancy(self):
-        types = slurm_nodes.aggregate_node_types(
+        types = node_records.aggregate_node_types(
             slurm_nodes.parse_scontrol_nodes(SCONTROL_TWO_TYPES))
-        for stable in slurm_nodes.stable_types(types):
+        for stable in node_records.stable_types(types):
             self.assertNotIn("by_state", stable)
             self.assertNotIn("cpus_free_total", stable)
             self.assertNotIn("example_nodes", stable)

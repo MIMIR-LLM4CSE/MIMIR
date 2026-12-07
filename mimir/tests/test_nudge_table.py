@@ -143,7 +143,7 @@ class UnwatchedRunNudgeTest(unittest.TestCase):
         self.assertIn("15306620", text)
         self.assertIn("15306621", text)
         # Both kinds, because the set is kind-agnostic by construction.
-        self.assertIn("slurm_watch", text)
+        self.assertIn("cluster_watch", text)
         self.assertIn("bash_watch", text)
         # And the way out, so a job that is deliberately somebody else's is not adopted
         # to silence a reminder.

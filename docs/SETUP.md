@@ -615,7 +615,7 @@ allocate nodes to connect. On a cluster, start your vLLM, Ray Serve or Ollama se
 as usual, then give MIMIR the address of the node serving it (§3).
 
 Scheduling is instead something the **agent** can do on your behalf: the `hpc` MCP
-server exposes `salloc_submit`, `sbatch_submit`, `slurm_cancel` and job-inspection
+server exposes `cluster_allocate`, `cluster_submit`, `cluster_cancel` and job-inspection
 tools, so you can ask MIMIR to submit, monitor and cancel *your* jobs. See
 [SERVERS_DETAILED.md](SERVERS_DETAILED.md) for that tool catalog.
 
@@ -657,17 +657,22 @@ MIMIR recognises LSF the same way: `bjobs` on the `PATH` makes a host `login`, a
 `execution_context` says `scheduler: lsf`.
 
 From a login node, the agent submits to LSF through the same tools as to Slurm.
-`proxy_cluster` sends the optimization loop's runs, and `sbatch_submit` sends any
-other command. Both write a `#BSUB` script and pass it to `bsub`. `slurm_job_status`,
-`slurm_watch` and `slurm_cancel` follow the job with `bjobs` and `bhist`, and cancel
+`proxy_cluster` sends the optimization loop's runs, and `cluster_submit` sends any
+other command. Both write a `#BSUB` script and pass it to `bsub`. `cluster_job_status`,
+`cluster_watch` and `cluster_cancel` follow the job with `bjobs` and `bhist`, and cancel
 it with `bkill`. The arguments keep Slurm's names: `partition` is the queue,
 `constraint` becomes a `select[]`, `account` a project (`-P`), and `wall_time` is
 rounded up to the minute. A build sent to its own queue runs ahead of the measurement:
 the run job waits on `-w "done(<build>)"`, and `-ti` kills it if the build fails. A
 remote LSF login node is learned like a Slurm one, after one `ssh <host> bjobs`, or
-with `slurm_schedulers(add=...)`. The partition and node listings (`slurm_partitions`,
-`slurm_nodes`, node profiles) read Slurm only. On LSF, the agent reads `bqueues` and
-`bhosts` through the shell. In the shell, `bsub` and `bkill` are refused, like
+with `cluster_schedulers(add=...)`. The listings read LSF too: `cluster_partitions`
+lists the queues (`bqueues -l`) open to the user (their `USERS`, groups expanded with
+`bugroup`), `cluster_nodes` the batch hosts (`lshosts`, `bhosts`, `lshosts -gpu`) in the
+queues whose `HOSTS` take them (host groups expanded with `bmgroup`), `cluster_queue`
+the jobs (`bjobs`), and the Cluster drawer and the node profiles read the same.
+`cluster_allocate` opens an interactive `bsub -I`. A host's state is given in Slurm's
+words (`IDLE`, `MIXED`, `ALLOCATED`, `DRAIN`, `DOWN`), its own `bhosts` status beside it.
+In the shell, `bsub` and `bkill` are refused, like
 `sbatch` and `scancel`, so every submission is tracked.
 
 You can also work from an allocation you open, with MIMIR started inside it:
@@ -704,10 +709,10 @@ A workspace on an automount only the login nodes have (`/appli_RD/...` mounted b
 `autofs`) is one no job can start from: the job dies before writing its log. MIMIR
 does not give up there:
 
-1. `slurm_probe_node` records, from a node, whether the workspace, the proxy store,
+1. `cluster_probe_node` records, from a node, whether the workspace, the proxy store,
    MIMIR's installation and the usual shared directories (`mimir.hpc.sharedDir`, `$WORK`,
    `$STORE`, `$SCRATCH` and their per-site names, `$HOME`) are there;
-   `slurm_node_profile` reports it (`paths_seen`). A batch submission a probe showed the
+   `cluster_node_profile` reports it (`paths_seen`). A batch submission a probe showed the
    nodes cannot start is refused before the queue wait: the workspace or the proxy store
    out of their sight. MIMIR's installation out of their sight is no obstacle to the
    proxy's runs, which take their copy of MIMIR along in the store.

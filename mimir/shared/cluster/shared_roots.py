@@ -221,7 +221,7 @@ def submission_check(host_name: str, partitions: list[str], paths: list[str],
             if mount:
                 note = (f"{path} is under {mount}, an automount the compute nodes of "
                         f"'{partition}' may lack, and no probe has checked it "
-                        f"(slurm_probe_node(partition='{partition}') does). A job that ends "
+                        f"(cluster_probe_node(partition='{partition}') does). A job that ends "
                         "with no log at all is the sign they lack it.")
                 if note not in notes:
                     notes.append(note)

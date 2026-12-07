@@ -64,9 +64,9 @@ describe("the tool row", () => {
     expect(asRead([row({ kind: "web", doing: "fetching the solver docs",
                          detail: "api.github.com/repos/foo/bar/x.py" })]))
       .toBe("🌐 Web fetching the solver docs api.github.com/repos/foo/bar/x.py 12ms");
-    expect(asRead([row({ kind: "slurm", doing: "cancelling the stuck allocation",
+    expect(asRead([row({ kind: "cluster", doing: "cancelling the stuck allocation",
                          detail: "12345" })]))
-      .toBe("🛰️ Slurm cancelling the stuck allocation 12345 12ms");
+      .toBe("🛰️ Cluster cancelling the stuck allocation 12345 12ms");
   });
 
   it("never says on the line what the panel below carries in full", () => {

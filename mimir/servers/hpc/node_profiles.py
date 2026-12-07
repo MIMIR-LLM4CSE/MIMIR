@@ -11,25 +11,26 @@ import socket
 import sys
 import time
 from ...shared.atomic import read_json, write_json
-from ...shared.jobs import slurm_descriptor
+from ...shared.jobs import batch_descriptor
 from ...shared.responses import err, ok
 from ...shared.launcher import launch_argv
 from ...shared.paths.state import state_dir
 from ...shared.cluster.site import (
     LOCAL as _LOCAL_HOST,
+    scheduler_for as _scheduler_for,
     LOCAL_NAME as _LOCAL_NAME,
     name_of as _host_name,
     jobs_dir as _hpc_jobs_dir,
 )
-from .slurm_digest import (
+from .cluster_reads import (
     cached_cluster_digest as _cluster_digest,
 )
-from .slurm_nodes import (
+from .node_records import (
     HARDWARE_FIELDS as _HARDWARE_FIELDS,
     as_int as _as_int,
     hardware_key,
 )
-from ...shared.cluster.script import node_python_lines, sbatch_header
+from ...shared.cluster.script import node_python_lines
 from ...shared.cluster import cpu_facts as cpu_facts
 from ...shared.cluster import shared_roots
 from . import cli
@@ -91,7 +92,9 @@ def probe_script(work_dir: str, header: list[str], *, make_dir: bool = False,
         "",
         *([f"mkdir -p {q(work_dir)} || exit 1"] if make_dir else []),
         f"cd {q(work_dir)} || exit 1",
-        'echo "${SLURMD_NODENAME:-$(hostname -s)}" > node',
+        # The node's name as its scheduler spells it: Slurm's, else LSF's first host.
+        'name="${SLURMD_NODENAME:-${LSB_HOSTS%% *}}"',
+        'echo "${name:-$(hostname -s)}" > node',
         *shared_roots.probe_path_lines(paths or []),
         *node_python_lines(),
         f'if [ -n "$_MIMIR_PY" ] && "$_MIMIR_PY" {shlex.join(_PLATFORM_PROFILE)}'
@@ -178,8 +181,14 @@ def _fallback_profile(text: str) -> dict:
     }
 
 
-def slurm_facts(node: dict) -> dict:
+def scheduler_facts(node: dict) -> dict:
+    """What the scheduler says of *node*'s hardware: a profile is fresh while it says the same."""
     return {k: node.get(k) for k in _HARDWARE_FIELDS}
+
+
+def _facts_of(record: dict) -> dict | None:
+    """The scheduler's facts a profile was read against: ``facts``, ``slurm`` in an older profile."""
+    return record.get("facts", record.get("slurm"))
 
 
 def write_node_profile(node: str, record: dict, host: str = _LOCAL_HOST) -> None:
@@ -250,7 +259,7 @@ def harvest_probes(nodes_by_name: dict[str, dict],
                 "node": node, "probed_at": meta.get("submitted_at", ""),
                 "job_id": meta.get("job_id"), "source": "probe job",
                 "scheduler": _host_name(probe_host),
-                "slurm": slurm_facts(nodes_by_name.get(node, {})),
+                "facts": scheduler_facts(nodes_by_name.get(node, {})),
                 "partial": partial, "profile": profile,
             }
             if partial:
@@ -281,7 +290,7 @@ def local_profile_record(node: dict) -> dict | None:
     except ValueError:
         return None
     return {"node": node.get("node", ""), "probed_at": profile.get("timestamp", ""),
-            "source": "this host (inside the allocation)", "slurm": slurm_facts(node),
+            "source": "this host (inside the allocation)", "facts": scheduler_facts(node),
             "partial": False, "profile": profile}
 
 
@@ -382,7 +391,7 @@ def submit_probe(host: str, partition: str, constraint: str, nodelist: str,
     else:
         work_dir = job_dir
     log_file = os.path.join(work_dir, "slurm.log")
-    header = sbatch_header(
+    header = _scheduler_for(host).header(
         job_name="mimir-probe", partition=partition, cpus_per_task=1,
         wall_time="00:05:00", log_file=log_file, account=account, nodes=1, ntasks=1,
         constraint=constraint, nodelist=nodelist,
@@ -416,7 +425,7 @@ def submit_probe(host: str, partition: str, constraint: str, nodelist: str,
         "partition": partition,
         "note": f"Probe job {job_id} submitted to '{partition}'. Its result is read "
                 "with the node-profile tool once the job ends.",
-        "background_job": slurm_descriptor(job_id),
+        "background_job": batch_descriptor(job_id),
     })
 
 
@@ -428,7 +437,7 @@ def refresh_own_profile(by_name: dict[str, dict], host: str) -> None:
     here = by_name.get(socket.gethostname().split(".")[0])
     if here:
         cached = read_node_profile(here["node"], host)
-        if not cached or cached.get("slurm") != slurm_facts(here):
+        if not cached or _facts_of(cached) != scheduler_facts(here):
             record = local_profile_record(here)
             if record:
                 write_node_profile(here["node"], record, host)
@@ -439,7 +448,7 @@ def describe_node_types(nodes: list[dict], types: list[dict], sched_host: str,
     """Each kind in *types* (the kinds *nodes* fall into), with what a fresh profile of
     one of its nodes says it is.
 
-    A profile is fresh while Slurm still describes its node the same way. *full* gives
+    A profile is fresh while the scheduler still describes its node the same way. *full* gives
     each kind its whole profile rather than a summary.
     """
     members: dict[tuple, list[dict]] = {}
@@ -454,14 +463,14 @@ def describe_node_types(nodes: list[dict], types: list[dict], sched_host: str,
             rec = read_node_profile(n["node"], sched_host)
             if not rec:
                 continue
-            (fresh if rec.get("slurm") == slurm_facts(n) else stale).append(rec)
+            (fresh if _facts_of(rec) == scheduler_facts(n) else stale).append(rec)
         entry = {k: t.get(k) for k in ("arch", "cpus", "mem_gb", "gres", "sockets",
                                        "cores_per_socket", "threads_per_core", "features",
                                        "partitions", "nodes_total", "by_state", "example_nodes")}
         if not fresh:
             entry["profiled"] = False
             entry["note"] = ("No node of this kind profiled"
-                             + (" since Slurm's description of it changed" if stale else "")
+                             + (" since the scheduler's description of it changed" if stale else "")
                              + "; probe one to know its CPU, ISA and -march.")
         else:
             rec = fresh[0]
@@ -482,7 +491,7 @@ def describe_node_types(nodes: list[dict], types: list[dict], sched_host: str,
                 entry["cpu_models_differ"] = sorted(models)
             if len(fresh) < len(group):
                 entry["unprofiled_nodes"] = len(group) - len(fresh)
-                entry["caveat"] = ("Slurm's signature does not include the CPU model: "
+                entry["caveat"] = ("The scheduler's signature does not include the CPU model: "
                                    "the unprofiled nodes of this kind are assumed, not "
                                    "known, to be the same machine.")
         out.append(entry)

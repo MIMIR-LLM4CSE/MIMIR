@@ -246,9 +246,9 @@ instead of `proxy_eval(op='run')`. The job builds, runs the cases and times them
 the node. A baseline measured on the login node describes the login node.
 
 - **Pick the node kind first.** Use the partition the user named, or the one the code
-  calls for; ask when it is not clear. `slurm_node_profile(partition=...)` shows each
+  calls for; ask when it is not clear. `cluster_node_profile(partition=...)` shows each
   kind of node, with its CPU model, SIMD and `-march` once a node of that kind has
-  been probed (`slurm_probe_node`).
+  been probed (`cluster_probe_node`).
 - **Stay on one kind of node.** Pass `constraint` or `nodelist` when the partition
   mixes several. `exclusive` is on by default for `eval`.
 - **The session is pinned to the baseline's machine.** Each run records where it ran.

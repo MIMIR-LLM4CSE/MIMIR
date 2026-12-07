@@ -188,7 +188,7 @@ through `servers/_launch.py` (`shared/launcher.launch_argv`), which keeps the us
 workspace off `sys.path`; a server of `.mimir/servers/` still starts by its path.
 
 - `shared` holds what two domains or more use, or what the client reads too; a module one
-  domain uses lives in its package (`hpc/slurm_digest`, `workspace/lsp_client`,
+  domain uses lives in its package (`hpc/cluster_reads`, `workspace/lsp_client`,
   `agent_state/model_catalog`).
 - Only `agent_state` (the sub-agent server builds a `MimirAgent`) imports the client,
   and only its public names. The sub-agent is the

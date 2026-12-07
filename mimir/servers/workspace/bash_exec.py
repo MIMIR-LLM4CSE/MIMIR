@@ -361,7 +361,7 @@ def launch_background(command: str, cwd: str, preamble: str) -> dict:
         "scheduler": scheduler,
         # Said, because the pid above is not where the work is.
         "where": f"Slurm on {scheduler}: the process here is the ssh session, and the "
-                 f"job itself is in {scheduler}'s queue (slurm_queue(scheduler="
+                 f"job itself is in {scheduler}'s queue (cluster_queue(scheduler="
                  f"'{scheduler}')).",
     } if scheduler else {}
     return ok({

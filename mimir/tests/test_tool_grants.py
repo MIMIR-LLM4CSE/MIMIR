@@ -27,7 +27,7 @@ _TOOLS = {
     "memory_add": ("memory", {"main_only"}),
     "memory_search": ("memory", set()),
     "spawn_agent": ("agent", {"delegate"}),
-    "sbatch_submit": ("hpc", {"cluster_submit", "plan_blocked"}),
+    "cluster_submit": ("hpc", {"cluster_submit", "plan_blocked"}),
     "string_op": ("strings", set()),
 }
 
@@ -54,7 +54,7 @@ class TestReservedForMain:
 
     def test_cluster_submission_is_not_reserved(self):
         """The rung decides it (TestSubAgentLevels), not the reservation."""
-        assert "sbatch_submit" not in reserved_for_main(_agent().tool_caps)
+        assert "cluster_submit" not in reserved_for_main(_agent().tool_caps)
 
     def test_a_working_checklist_is_not_reserved(self):
         """A sub-agent working one axis keeps a checklist — in its own session, so the
@@ -109,17 +109,17 @@ class TestSubAgentLevels:
         assert "write_file" in grantable_tools(_agent(level="build"))
 
     def test_build_may_give_cluster_submission(self):
-        assert "sbatch_submit" in grantable_tools(_agent(level="build"))
+        assert "cluster_submit" in grantable_tools(_agent(level="build"))
 
     def test_explore_never_gives_cluster_submission(self):
-        assert "sbatch_submit" not in grantable_tools(_agent(level="explore"))
+        assert "cluster_submit" not in grantable_tools(_agent(level="explore"))
 
     def test_a_submitter_not_declared_plan_blocked_is_still_withheld_at_explore(self):
         """Allocation hours are read off CLUSTER_SUBMIT itself, not off the write cap."""
         agent = _agent(level="explore")
-        agent.tool_caps["sbatch_submit"] = ToolCaps(
-            name="sbatch_submit", capabilities=frozenset({"cluster_submit"}))
-        assert "sbatch_submit" not in grantable_tools(agent)
+        agent.tool_caps["cluster_submit"] = ToolCaps(
+            name="cluster_submit", capabilities=frozenset({"cluster_submit"}))
+        assert "cluster_submit" not in grantable_tools(agent)
 
     def test_an_agent_with_no_rung_is_treated_as_explore(self):
         """The absence of a choice is the cautious answer, not the permissive one."""

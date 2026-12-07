@@ -516,7 +516,7 @@ _DERIVED_KINDS: tuple[tuple[str, str], ...] = (
     (REMOVE, "delete"),
     (EDIT, "edit"),
     (CONTENT_WRITE, "write"),
-    (CLUSTER_SUBMIT, "slurm"),
+    (CLUSTER_SUBMIT, "cluster"),
     (ENV_MUTATE, "env"),
     (CODE_EXEC, "shell"),
     (DELEGATE, "agent"),

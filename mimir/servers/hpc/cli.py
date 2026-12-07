@@ -13,8 +13,8 @@ from ...shared.secret_env import without_secrets
 from ...shared.cluster.site import (
     LOCAL as _LOCAL_HOST,
     InvalidHost,
-    hosts as slurm_hosts,
-    kind_of,
+    hosts as scheduler_hosts,
+    scheduler_for,
     name_of as _host_name,
     resolve_host as _resolve_host,
     argv_for as slurm_argv,
@@ -33,30 +33,22 @@ TIMEOUT_SUBMIT = 30
 MAX_OUTPUT = 128 * 1024
 
 
-# A submission's own bookkeeping (script, id, settled state), per session and resolved
-# per call (env-overridable for tests); the job's output goes where it runs. Other
-# sessions find it read-only through jobs.find_job_dir.
 def no_scheduler_hint(host: str = _LOCAL_HOST) -> str:
-    """What to do when a Slurm command did not answer: check the named host, or reach a
-    scheduler over ``ssh`` once, which adds it.
+    """What to do when a scheduler command did not answer: check the named host, or reach
+    a scheduler over ``ssh`` once, which adds it.
     """
-    known = slurm_hosts()
-    if kind_of(host) == "lsf":
-        return (f"{_host_name(host)} runs LSF: the partition, node and queue listings "
-                "here read Slurm. Read 'bqueues -l', 'bhosts' and 'bjobs' through the "
-                "shell; sbatch_submit, slurm_job_status, slurm_watch and slurm_cancel work "
-                "there as on Slurm.")
+    known = scheduler_hosts()
     if host:
-        return (f"That went to {host}; check the host answers — "
-                "slurm_schedulers() lists what this workspace reaches.")
+        return (f"That went to {host}, which runs {scheduler_for(host).label}; check the "
+                "host answers — cluster_schedulers() lists what this workspace reaches.")
     if known:
-        return ("No Slurm command answered on this host. Reachable instead: "
+        return ("No scheduler command answered on this host. Reachable instead: "
                 + ", ".join(_host_name(h) for h in known)
                 + " — pass one as scheduler=.")
-    return ("No Slurm command answered on this host, and no other scheduler has been "
-            "reached yet. If one lives elsewhere, read its queue through the shell "
-            "once — ssh <host> \"squeue -u $USER\" — and it joins this workspace's "
-            "schedulers, or name it with slurm_schedulers(add=\"<host>\").")
+    return ("No Slurm or LSF command answered on this host, and no other scheduler has "
+            "been reached yet. If one lives elsewhere, read its queue through the shell "
+            "once — ssh <host> \"squeue -u $USER\" (or \"bjobs\") — and it joins this "
+            "workspace's schedulers, or name it with cluster_schedulers(add=\"<host>\").")
 
 
 def chosen_host(scheduler: str) -> tuple[str, dict | None]:
@@ -132,7 +124,7 @@ def command_result(res: subprocess.CompletedProcess) -> dict:
 
 
 def failed(result: dict, what: str, host: str) -> dict:
-    """A read that did not answer, as a tool answer: Slurm's own words, and what to check."""
+    """A read that did not answer, as a tool answer: the scheduler's own words, and what to check."""
     return err(result.get("stderr") or result.get("error", f"{what} failed"), hint=no_scheduler_hint(host))
 
 
@@ -145,7 +137,7 @@ def current_user() -> str:
 
 
 def validate_time(value: str) -> bool:
-    # Accept Slurm-like forms: MM, MM:SS, HH:MM:SS, D-HH, D-HH:MM, D-HH:MM:SS
+    # Slurm's forms, which the LSF header converts: MM, MM:SS, HH:MM:SS, D-HH, D-HH:MM, D-HH:MM:SS
     return bool(re.fullmatch(r"\d+(-\d{1,2}(:\d{2}(:\d{2})?)?|(:\d{2}){0,2})", value))
 
 
@@ -158,7 +150,7 @@ COMMENT_MAX = 512
 
 
 def validate_comment(value: str) -> str | None:
-    """Why *value* cannot be a Slurm ``--comment`` (too long, or several lines), else None."""
+    """Why *value* cannot be a job's comment (too long, or several lines), else None."""
     if not value:
         return None
     if len(value) > COMMENT_MAX:

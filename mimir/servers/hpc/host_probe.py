@@ -1,6 +1,6 @@
-"""What this host is, probed on demand: CPU, ``-march=native``, memory, GPU, Slurm's tools,
-toolchains, Python environments, and the digest of the stable facts (the cluster half
-from ``slurm_digest``). Probes run in the C locale, never on the server's MCP pipe.
+"""What this host is, probed on demand: CPU, ``-march=native``, memory, GPU, the scheduler's
+tools (Slurm or LSF), toolchains, Python environments, and the digest of the stable facts
+(the cluster half from ``cluster_reads``). Probes run in the C locale, never on the server's MCP pipe.
 """
 
 import json
@@ -24,8 +24,8 @@ from ...shared.cluster.cpu_facts import (
     parse_march,
     parse_nvidia_csv,
 )
-from ...shared.cluster.site import hosts as slurm_hosts, name_of as _host_name
-from .slurm_digest import cached_cluster_digest
+from ...shared.cluster.site import LOCAL, hosts as scheduler_hosts, local_kind, name_of as _host_name
+from .cluster_reads import cached_cluster_digest, read_partitions
 
 
 def cmd_exists(name: str) -> bool:
@@ -108,8 +108,8 @@ def collect_memory() -> dict:
 
 # Only the NVIDIA output is parsed into devices; the others are detected and reported
 # as such, because claiming "no GPU" on a machine whose accelerator this probe cannot
-# read is worse than saying so. Cluster-wide GPU truth comes from Slurm GRES
-# (slurm_nodes), which is vendor-neutral. Query strings and fields: cpu_facts.
+# read is worse than saying so. Cluster-wide GPU truth comes from the scheduler (Slurm's
+# GRES, LSF's lshosts -gpu), which is vendor-neutral. Query strings and fields: cpu_facts.
 
 
 @lru_cache(maxsize=1)
@@ -121,7 +121,7 @@ def collect_gpu() -> dict:
         return {
             "available": True, "vendors": present, "devices": [],
             "note": "Accelerator detected but not enumerated: only the NVIDIA probe is "
-                    "parsed here. Ask Slurm (slurm_nodes) for GPU type and count.",
+                    "parsed here. Ask the scheduler (cluster_nodes) for GPU type and count.",
         }
     out = run_shell(GPU_QUERY)
     fields: tuple[str, ...] = GPU_FIELDS
@@ -137,11 +137,17 @@ def collect_gpu() -> dict:
     return {"available": bool(gpus), "vendors": present, "count": len(gpus), "devices": gpus}
 
 
+# How each scheduler says its version, first line kept.
+_VERSION_COMMANDS = {"slurm": ["sinfo", "--version"], "lsf": ["lsid"]}
+
+
 @lru_cache(maxsize=1)
-def collect_slurm() -> dict:
-    """Whether Slurm's tools are on this host, plus the schedulers this workspace is known to reach."""
-    if not cmd_exists("sinfo"):
-        elsewhere = [_host_name(host) for host in slurm_hosts() if host]
+def collect_scheduler() -> dict:
+    """Which scheduler's tools are on this host (``kind``, ``version``), plus the
+    schedulers this workspace is known to reach."""
+    kind = local_kind()
+    if not kind:
+        elsewhere = [_host_name(host) for host in scheduler_hosts() if host]
         if elsewhere:
             return {
                 "available": False,
@@ -151,39 +157,21 @@ def collect_slurm() -> dict:
                          "them by name; this profile describes this machine only."),
             }
         return {"available": False}
-    out = run(["sinfo", "--version"])
+    out = run(_VERSION_COMMANDS[kind])
     if not out["ok"]:
-        return {"available": False, "error": out["stderr"].strip()}
-    version = out["stdout"].strip() or out["stderr"].strip()
-    return {"available": True, "version": version}
+        return {"available": False, "kind": kind, "error": out["stderr"].strip()}
+    text = out["stdout"].strip() or out["stderr"].strip()
+    return {"available": True, "kind": kind, "version": (text.splitlines() or [""])[0]}
 
 
-def collect_sinfo() -> dict:
-    if not cmd_exists("sinfo"):
+def collect_partitions() -> dict:
+    """This host's scheduler's partitions (LSF: queues), read live."""
+    if not local_kind():
         return {"available": False}
-    out = run(
-        ["sinfo", "--format=%P %.5a %.10l %.6D %.6t %N", "--noheader"],
-        timeout=10,
-    )
-    if not out["ok"] or not out["stdout"].strip():
-        return {"available": True, "error": out["stderr"].strip() or "no output"}
-    rows = []
-    for line in out["stdout"].strip().splitlines():
-        parts = line.split()
-        if len(parts) >= 6:
-            rows.append({
-                "partition": parts[0].rstrip("*"),
-                "avail":     parts[1],
-                "timelimit": parts[2],
-                "nodes":     parts[3],
-                "state":     parts[4],
-                "nodelist":  parts[5],
-            })
-        elif parts:
-            rows.append({"raw": line.strip()})
+    rows = read_partitions(LOCAL, 10, states=True)
+    if rows is None:
+        return {"available": True, "error": "the partition listing did not answer"}
     return {"available": True, "partitions": rows}
-
-
 
 
 @lru_cache(maxsize=1)
@@ -212,9 +200,9 @@ def collect_toolchains() -> dict:
 # ── the digest ────────────────────────────────────────────────────────────────
 
 def build_digest() -> dict:
-    """The stable facts that fit in a context: this host, and the cluster from ``slurm_digest``.
+    """The stable facts that fit in a context: this host, and the cluster from ``cluster_reads``.
 
-    No occupancy, which is volatile and ``slurm_nodes``'s.
+    No occupancy, which is volatile and the node listing's.
     """
     cpu = collect_cpu()
     cluster = cached_cluster_digest()

@@ -17,7 +17,7 @@ from ...shared.cluster import schedulers as schedulers
 from ...shared.cluster import site as cluster_site
 from ...shared.jobs import (EXIT_CODE, SHELL_SLURM_JOBS, WATCHER_FILE, is_terminal, launched,
                             record_terminal_state, recorded_terminal_state, shell_descriptor,
-                            slurm_descriptor)
+                            batch_descriptor)
 from ...shared.processes import session_argvs
 from ...shared.shell.syntax import ShellParseError, parse_segments
 from ...shared.shell.vocabulary import unwrap_argv
@@ -155,7 +155,7 @@ def hand_over(result: dict, command: str, cwd: str, started: float) -> None:
     if not job_ids:
         return
     result["slurm_jobs"] = job_ids
-    result["background_jobs"] = [slurm_descriptor(job_id) for job_id in job_ids]
+    result["background_jobs"] = [batch_descriptor(job_id) for job_id in job_ids]
     result["where"] = (f"This command started batch job(s) {', '.join(job_ids)}: they run on "
                        "the cluster, not here, and are handed over to be watched.")
 
@@ -256,7 +256,7 @@ def follow(payload: dict, job_dir: str, meta: dict, text: str) -> None:
     payload["state"] = ("" if len(known) < len(words)
                         else _overall(str(payload.get("state") or "unknown"), known))
     payload["where"] = (f"Batch job(s) {', '.join(jobs)} started by this command run on "
-                        f"{payload['scheduler']}, not here; slurm_job_status(job_id) reads "
+                        f"{payload['scheduler']}, not here; cluster_job_status(job_id) reads "
                         "each one's log.")
 
 

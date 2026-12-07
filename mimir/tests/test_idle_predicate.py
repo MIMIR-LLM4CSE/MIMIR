@@ -82,7 +82,7 @@ class _IdleCase(unittest.TestCase):
 
     def _slurm_job(self, session_id: str, job_id: str, state: str | None = None,
                    dir_name: str = "20261008T190000Z-ab12") -> str:
-        """A Slurm submission as ``sbatch_submit`` leaves it: a directory and an id."""
+        """A Slurm submission as ``cluster_submit`` leaves it: a directory and an id."""
         job_dir = os.path.join(self._tmp.name, "sessions", session_id,
                                "hpc_jobs", dir_name)
         os.makedirs(job_dir, exist_ok=True)

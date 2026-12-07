@@ -10,7 +10,7 @@ const TOOL_KINDS = [
   "write", "edit", "delete",
   "bash", "shell", "job", "verdict",
   "eval", "symbolic", "string", "date",
-  "slurm", "env", "modules",
+  "cluster", "env", "modules",
   "proxy", "proxy eval",
   "memory", "plan", "todo", "skill", "agent", "ask",
   "web", "github", "system",

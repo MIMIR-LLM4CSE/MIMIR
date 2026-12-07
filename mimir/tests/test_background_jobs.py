@@ -284,7 +284,7 @@ class LiveRegistrySeamTests(unittest.TestCase):
         self.assertIn(job_key, out)
 
     def test_an_adopted_run_is_handed_over_without_the_launch_cap(self) -> None:
-        """An adopter (``slurm_watch``, ``bash_watch``) answers with the plural key, which is
+        """An adopter (``cluster_watch``, ``bash_watch``) answers with the plural key, which is
         read with no capability gate: it hands over a run already going.
         """
         import subprocess
@@ -1035,9 +1035,9 @@ class ProxySlurmBackgroundTests(_TmpStorageTest):
 
     def test_eval_background_attaches_descriptor(self) -> None:
         from unittest import mock
-        from mimir.tests.support.proxy import slurm as slurm_ops
+        from mimir.tests.support.proxy import batch as batch_ops
         self._init_session()
-        with mock.patch.object(slurm_ops, "submit_batch", return_value=(4242, None)):
+        with mock.patch.object(batch_ops, "submit_batch", return_value=(4242, None)):
             res = server_proxy.proxy_cluster(op="eval", partition="cpu",
                                            proxy_name="fast", background=True,
                                            confirm=True)
@@ -1051,9 +1051,9 @@ class ProxySlurmBackgroundTests(_TmpStorageTest):
     def test_eval_without_background_still_attaches_descriptor(self) -> None:
         """A submission is detached whatever the flag says, so it is watched either way."""
         from unittest import mock
-        from mimir.tests.support.proxy import slurm as slurm_ops
+        from mimir.tests.support.proxy import batch as batch_ops
         self._init_session()
-        with mock.patch.object(slurm_ops, "submit_batch", return_value=(4243, None)):
+        with mock.patch.object(batch_ops, "submit_batch", return_value=(4243, None)):
             res = server_proxy.proxy_cluster(op="eval", partition="cpu",
                                            proxy_name="fast", confirm=True)
         self.assertEqual(res.get("status"), "ok")
@@ -1068,9 +1068,9 @@ class ProxySlurmBackgroundTests(_TmpStorageTest):
         shape the watcher tests for a terminal value.
         """
         from unittest import mock
-        from mimir.tests.support.proxy import slurm as slurm_ops
+        from mimir.tests.support.proxy import batch as batch_ops
         self._init_session()
-        with mock.patch.object(slurm_ops, "submit_batch", return_value=(4244, None)):
+        with mock.patch.object(batch_ops, "submit_batch", return_value=(4244, None)):
             res = server_proxy.proxy_cluster(op="run", partition="cpu",
                                            proxy_name="fast", confirm=True)
         self.assertEqual(res.get("status"), "ok")
@@ -1259,14 +1259,14 @@ class WakeTextTests(unittest.TestCase):
         self.assertIn("proxy_eval_status(op='results')", out)
 
     def test_a_job_with_no_summary_points_at_its_own_status_op(self) -> None:
-        # sbatch_submit declares no summary_op. The descriptor's own status tool is
+        # cluster_submit declares no summary_op. The descriptor's own status tool is
         # registry data travelling on the event, so naming it is not the client
         # choosing a tool — and it is the only thing left to point at.
-        out = self._wake({"job_key": "9001", "kind": "slurm-batch", "state": "crashed",
-                          "status_op": {"tool": "slurm_job_status", "args": {}},
+        out = self._wake({"job_key": "9001", "kind": "batch-job", "state": "crashed",
+                          "status_op": {"tool": "cluster_job_status", "args": {}},
                           "summary": {}})
         self.assertIn("crashed", out)
-        self.assertIn("slurm_job_status", out)
+        self.assertIn("cluster_job_status", out)
 
     def test_a_job_that_cannot_be_tracked_says_so(self) -> None:
         out = self._wake({"job_key": "j", "kind": "shell-command", "state": "unknown",
@@ -2367,9 +2367,9 @@ class CancelOpTests(unittest.TestCase):
             self.assertNotIn("cancel_op", shared_jobs.shell_descriptor("k1", job_dir))
 
     def test_a_slurm_job_is_cancelled_confirmed(self) -> None:
-        desc = shared_jobs.slurm_descriptor("1234")
+        desc = shared_jobs.batch_descriptor("1234")
         self.assertEqual(desc["cancel_op"], {
-            "tool": "slurm_cancel", "args": {"job_id": "1234", "confirm": True}})
+            "tool": "cluster_cancel", "args": {"job_id": "1234", "confirm": True}})
 
     def test_a_woken_poll_reads_again_without_waiting_its_interval(self) -> None:
         agent = _ScriptedAgent(states=["running", "done"], summary={})

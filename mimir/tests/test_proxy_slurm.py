@@ -22,14 +22,14 @@ from mimir.shared.atomic import read_json
 
 class ValidateSlurmArgsTests(unittest.TestCase):
     def test_valid_args_pass(self) -> None:
-        self.assertIsNone(procs.validate_slurm_args("gpu", 1, 8, "32G", "04:00:00"))
-        self.assertIsNone(procs.validate_slurm_args("cpu", 0, 1, "64000M", "1-12:00:00"))
+        self.assertIsNone(procs.validate_batch_args("gpu", 1, 8, "32G", "04:00:00"))
+        self.assertIsNone(procs.validate_batch_args("cpu", 0, 1, "64000M", "1-12:00:00"))
 
     def test_invalid_args_rejected(self) -> None:
-        self.assertIn("partition", procs.validate_slurm_args("", 0, 8, "32G", "04:00:00"))
-        self.assertIn("gpus", procs.validate_slurm_args("p", -1, 8, "32G", "04:00:00"))
-        self.assertIn("mem", procs.validate_slurm_args("p", 0, 8, "lots", "04:00:00"))
-        self.assertIn("wall_time", procs.validate_slurm_args("p", 0, 8, "32G", "4 hours"))
+        self.assertIn("partition", procs.validate_batch_args("", 0, 8, "32G", "04:00:00"))
+        self.assertIn("gpus", procs.validate_batch_args("p", -1, 8, "32G", "04:00:00"))
+        self.assertIn("mem", procs.validate_batch_args("p", 0, 8, "lots", "04:00:00"))
+        self.assertIn("wall_time", procs.validate_batch_args("p", 0, 8, "32G", "4 hours"))
 
 
 class ValidateSlurmTokenTests(unittest.TestCase):
@@ -38,17 +38,17 @@ class ValidateSlurmTokenTests(unittest.TestCase):
     def test_real_feature_expressions_pass(self) -> None:
         for value in ("", "a100", "bigmem&avx512", "gpu|cpu", "node[01-04]",
                       "(a100|v100)&nvlink", "skylake*2"):
-            self.assertIsNone(procs.validate_slurm_token(value, "constraint"), value)
+            self.assertIsNone(procs.validate_batch_token(value, "constraint"), value)
 
     def test_a_newline_cannot_smuggle_in_another_directive(self) -> None:
-        bad = procs.validate_slurm_token(
+        bad = procs.validate_batch_token(
             "a100\n#SBATCH --partition=everything", "constraint")
         self.assertIsNotNone(bad)
         self.assertIn("constraint", bad)
 
     def test_shell_punctuation_is_refused(self) -> None:
         for value in ("a100;rm -rf /", "$(hostname)", "a 100", "a100`id`"):
-            self.assertIsNotNone(procs.validate_slurm_token(value, "nodelist"), value)
+            self.assertIsNotNone(procs.validate_batch_token(value, "nodelist"), value)
 
 
 class ValidateSlurmCommentTests(unittest.TestCase):
@@ -57,20 +57,20 @@ class ValidateSlurmCommentTests(unittest.TestCase):
     def test_real_comments_pass(self) -> None:
         for value in ("", "ratchet iter 12", "GEOS-X / seismic #4 (baseline)",
                       "why: comparing against ref_2024 — 50% mesh"):
-            self.assertIsNone(procs.validate_slurm_comment(value), value)
+            self.assertIsNone(procs.validate_batch_comment(value), value)
 
     def test_a_newline_cannot_smuggle_in_another_directive(self) -> None:
-        bad = procs.validate_slurm_comment(
+        bad = procs.validate_batch_comment(
             "baseline\n#SBATCH --partition=everything")
         self.assertIsNotNone(bad)
         self.assertIn("comment", bad)
 
     def test_other_control_characters_are_refused(self) -> None:
         for value in ("a\tb", "a\rb", "a\x00b", "a\x7fb"):
-            self.assertIsNotNone(procs.validate_slurm_comment(value), value)
+            self.assertIsNotNone(procs.validate_batch_comment(value), value)
 
     def test_an_overlong_comment_is_refused(self) -> None:
-        bad = procs.validate_slurm_comment("x" * 513)
+        bad = procs.validate_batch_comment("x" * 513)
         self.assertIsNotNone(bad)
         self.assertIn("too long", bad)
 
@@ -284,7 +284,7 @@ class SubmitEvalTests(_FakeSbatchTest):
         self.assertEqual(self._submitted_scripts(), [])
 
     def test_a_refused_argument_submits_nothing(self) -> None:
-        """validate_slurm_token covers the refusal; this covers its timing."""
+        """validate_batch_token covers the refusal; this covers its timing."""
         self._session()
         res = server_proxy.proxy_cluster(proxy_name="tiny", 
             op="eval", partition="debug",

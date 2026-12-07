@@ -1,5 +1,5 @@
-"""HPC batch submission (``sbatch_submit``) and normalized job status
-(``slurm_job_status``). ``_run_bash`` is stubbed; no scheduler is touched.
+"""HPC batch submission (``cluster_submit``) and normalized job status
+(``cluster_job_status``). ``_run_bash`` is stubbed; no scheduler is touched.
 """
 
 import json
@@ -18,7 +18,7 @@ from mimir.tests.support.stubs import stub_attr
 from mimir.servers.hpc import node_profiles as hpc_node_profiles
 from mimir.servers.hpc import jobs as hpc_jobs
 from mimir.servers.hpc import cli as hpc_cli
-from mimir.servers.hpc import slurm_digest
+from mimir.servers.hpc import cluster_reads
 from mimir.shared import shell_activity
 from mimir.shared.cluster import site as cluster_site
 from mimir.shared.cluster.schedulers import UNKNOWN_JOB, JobState
@@ -142,19 +142,19 @@ class SlurmJobStatusToolTests(unittest.TestCase):
 
     def test_returns_normalized_state(self) -> None:
         stub_attr(self, hpc_cli, "run_bash", _canned({"squeue": ("ok", "RUNNING")}))
-        res = server_hpc.slurm_job_status(job_id="7")
+        res = server_hpc.cluster_job_status(job_id="7")
         self.assertEqual(res["status"], "ok")
         self.assertEqual(res["state"], "running")
         self.assertEqual(res["job_id"], "7")
 
     def test_empty_job_id_errors(self) -> None:
-        self.assertEqual(server_hpc.slurm_job_status(job_id="").get("status"), "error")
+        self.assertEqual(server_hpc.cluster_job_status(job_id="").get("status"), "error")
 
     def test_the_status_says_where_the_job_runs(self) -> None:
         """What the watcher keeps and the panel's badge says: partition and nodes."""
         stub_attr(self, hpc_cli, "run_bash",
                   _canned({"squeue": ("ok", "RUNNING|gpu007|gpu_a100")}))
-        res = server_hpc.slurm_job_status(job_id="7")
+        res = server_hpc.cluster_job_status(job_id="7")
         self.assertEqual(res["partitions"], ["gpu_a100"])
         self.assertEqual(res["nodes"], ["gpu007"])
 
@@ -167,7 +167,7 @@ class SbatchSubmitTests(unittest.TestCase):
         # What else of the user's is running is asked through the shared seam, not
         # through this module's _run_bash — so it is stubbed separately or every case
         # here shells out to a real scheduler and waits out its timeout.
-        stub_attr(self, hpc_jobs, "slurm_queued_by_host", lambda *_a, **_k: {"": []})
+        stub_attr(self, hpc_jobs, "queued_by_host", lambda *_a, **_k: {"": []})
         # One scheduler, this machine's own, so resolution has nothing to refuse and
         # the real cluster_site.resolve_host is what runs. Forced rather than mocked: the
         # probe is a fact about the developer's machine, which a test may not inherit.
@@ -200,7 +200,7 @@ class SbatchSubmitTests(unittest.TestCase):
 
 
     def _submit(self, **kwargs) -> dict:
-        return server_hpc.sbatch_submit(
+        return server_hpc.cluster_submit(
             command=kwargs.pop("command", "echo hi"),
             partition=kwargs.pop("partition", "cpu"),
             confirm=True, **kwargs)
@@ -231,7 +231,7 @@ class SbatchSubmitTests(unittest.TestCase):
             submitted = self._submit()["job_dir"]
         stub_attr(self, hpc_jobs, "normalized_job_state", lambda jid, *, host="": JobState("running", "RUNNING", ["gpu007"]))
         with patch.dict(os.environ, {"MIMIR_SESSION_ID": "session-b"}):
-            status = server_hpc.slurm_job_status(job_id="4242")
+            status = server_hpc.cluster_job_status(job_id="4242")
         self.assertEqual(status["job_dir"], submitted)
         self.assertEqual(status["submitted_by_another_session"], "session-a")
 
@@ -239,14 +239,14 @@ class SbatchSubmitTests(unittest.TestCase):
         stub_attr(self, hpc_jobs, "normalized_job_state", lambda jid, *, host="": JobState("running", "RUNNING", ["gpu007"]))
         with patch.dict(os.environ, {"MIMIR_SESSION_ID": "session-a"}):
             submitted = self._submit()["job_dir"]
-            status = server_hpc.slurm_job_status(job_id="4242")
+            status = server_hpc.cluster_job_status(job_id="4242")
         self.assertEqual(status["job_dir"], submitted)
         self.assertNotIn("submitted_by_another_session", status)
 
     def _status_as(self, state: str, job_id: str = "4242") -> dict:
         stub_attr(self, hpc_jobs, "normalized_job_state", lambda jid, *, host="": JobState(state, state.upper(),
                                      ["gpu007"] if state == "running" else []))
-        return server_hpc.slurm_job_status(job_id=job_id)
+        return server_hpc.cluster_job_status(job_id=job_id)
 
     def test_a_terminal_poll_settles_the_submission_directory(self) -> None:
         """The counterpart of a shell job's exit-code trap.
@@ -285,7 +285,7 @@ class SbatchSubmitTests(unittest.TestCase):
             job_dir = self._submit()["job_dir"]
             self._status_as("crashed")
             stub_attr(self, hpc_jobs, "normalized_job_state", lambda jid, *, host="": UNKNOWN_JOB)
-            server_hpc.slurm_job_status(job_id="4242")
+            server_hpc.cluster_job_status(job_id="4242")
         with open(os.path.join(job_dir, "slurm_state")) as fh:
             self.assertEqual(fh.read().strip(), "crashed")
 
@@ -307,7 +307,7 @@ class SbatchSubmitTests(unittest.TestCase):
         self.assertEqual(status["state"], "done")
 
     def test_requires_confirm(self) -> None:
-        res = server_hpc.sbatch_submit(command="echo hi", partition="cpu")
+        res = server_hpc.cluster_submit(command="echo hi", partition="cpu")
         self.assertEqual(res.get("status"), "error")
         self.assertIn("confirm", res.get("hint", ""))
 
@@ -315,13 +315,13 @@ class SbatchSubmitTests(unittest.TestCase):
         stub_attr(self, hpc_cli, "run_argv", lambda argv, t, host='': {
             "status": "ok", "stdout": "Submitted batch job 4242",
             "stderr": "", "returncode": 0})
-        res = server_hpc.sbatch_submit(command="echo hi", partition="cpu", confirm=True)
+        res = server_hpc.cluster_submit(command="echo hi", partition="cpu", confirm=True)
         self.assertEqual(res.get("status"), "ok")
         self.assertEqual(res["job_id"], "4242")
         job = res["background_job"]
         self.assertEqual(job["server"], "hpc")
         self.assertEqual(job["job_key"], "4242")
-        self.assertEqual(job["status_op"]["tool"], "slurm_job_status")
+        self.assertEqual(job["status_op"]["tool"], "cluster_job_status")
         self.assertEqual(job["status_op"]["args"]["job_id"], "4242")
         self.assertTrue(os.path.isfile(res["batch_script"]))
         with open(res["batch_script"]) as fh:
@@ -332,12 +332,12 @@ class SbatchSubmitTests(unittest.TestCase):
     def test_unparseable_sbatch_output_errors(self) -> None:
         stub_attr(self, hpc_cli, "run_bash", lambda script, t, stdin=None, host='': {
             "status": "ok", "stdout": "no id here", "stderr": "", "returncode": 0})
-        res = server_hpc.sbatch_submit(command="x", partition="cpu", confirm=True)
+        res = server_hpc.cluster_submit(command="x", partition="cpu", confirm=True)
         self.assertEqual(res.get("status"), "error")
         self.assertIn("job id", res.get("error", ""))
 
     def test_invalid_walltime_rejected(self) -> None:
-        res = server_hpc.sbatch_submit(command="x", partition="cpu",
+        res = server_hpc.cluster_submit(command="x", partition="cpu",
                                        wall_time="notatime", confirm=True)
         self.assertEqual(res.get("status"), "error")
 
@@ -346,7 +346,7 @@ class SbatchSubmitTests(unittest.TestCase):
         stub_attr(self, hpc_cli, "run_argv", lambda argv, t, host='': {
             "status": "ok", "stdout": "Submitted batch job 7", "stderr": "",
             "returncode": 0})
-        res = server_hpc.sbatch_submit(command="echo hi", partition="cpu",
+        res = server_hpc.cluster_submit(command="echo hi", partition="cpu",
                                        comment="mimir ratchet iter 12", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
         self.assertEqual(res["comment"], "mimir ratchet iter 12")
@@ -357,7 +357,7 @@ class SbatchSubmitTests(unittest.TestCase):
         stub_attr(self, hpc_cli, "run_argv", lambda argv, t, host='': {
             "status": "ok", "stdout": "Submitted batch job 8", "stderr": "",
             "returncode": 0})
-        res = server_hpc.sbatch_submit(command="echo hi", partition="cpu", confirm=True)
+        res = server_hpc.cluster_submit(command="echo hi", partition="cpu", confirm=True)
         with open(res["batch_script"]) as fh:
             self.assertNotIn("--comment", fh.read())
 
@@ -367,15 +367,15 @@ class SbatchSubmitTests(unittest.TestCase):
         stub_attr(self, hpc_cli, "run_argv", lambda argv, t, host='': called.append(argv) or {
             "status": "ok", "stdout": "Submitted batch job 9", "stderr": "",
             "returncode": 0})
-        res = server_hpc.sbatch_submit(
+        res = server_hpc.cluster_submit(
             command="echo hi", partition="cpu", confirm=True,
             comment="baseline\n#SBATCH --partition=everything")
         self.assertEqual(res.get("status"), "error", msg=res)
         self.assertEqual(called, [])
 
 
-class SallocSubmitTests(unittest.TestCase):
-    """``salloc_submit`` takes resources as arguments and validates them on the path that
+class ClusterAllocateTests(unittest.TestCase):
+    """``cluster_allocate`` takes resources as arguments and validates them on the path that
     executes.
     """
 
@@ -387,7 +387,7 @@ class SallocSubmitTests(unittest.TestCase):
 
 
     def test_unconfirmed_returns_the_exact_command_as_preview(self) -> None:
-        res = server_hpc.salloc_submit(partition="cpu", nodes=2, mem="8G")
+        res = server_hpc.cluster_allocate(partition="cpu", nodes=2, mem="8G")
         self.assertEqual(res.get("status"), "error")
         self.assertIn("--partition=cpu", res["command"])
         self.assertIn("--nodes=2", res["command"])
@@ -395,31 +395,31 @@ class SallocSubmitTests(unittest.TestCase):
 
     def test_invalid_time_and_mem_are_rejected_on_the_executing_path(self) -> None:
         for kwargs in ({"time": "notatime"}, {"mem": "lots"}):
-            res = server_hpc.salloc_submit(partition="cpu", confirm=True, **kwargs)
+            res = server_hpc.cluster_allocate(partition="cpu", confirm=True, **kwargs)
             self.assertEqual(res.get("status"), "error", kwargs)
 
     def test_partition_is_required(self) -> None:
-        res = server_hpc.salloc_submit(partition="", confirm=True)
+        res = server_hpc.cluster_allocate(partition="", confirm=True)
         self.assertEqual(res.get("status"), "error")
 
     def test_shell_metacharacters_stay_one_argv_token(self) -> None:
         # No shell is involved, so a metacharacter is just a bad partition name.
-        res = server_hpc.salloc_submit(partition="cpu; rm -rf ~", confirm=True)
+        res = server_hpc.cluster_allocate(partition="cpu; rm -rf ~", confirm=True)
         self.assertEqual(res.get("status"), "ok")
         self.assertIn("'--partition=cpu; rm -rf ~'", res["command"])
 
     def test_comment_is_one_argv_token_and_validated(self) -> None:
-        accepted = server_hpc.salloc_submit(partition="cpu", comment="debug session",
+        accepted = server_hpc.cluster_allocate(partition="cpu", comment="debug session",
                                             confirm=True)
         self.assertEqual(accepted.get("status"), "ok", msg=accepted)
         self.assertIn("'--comment=debug session'", accepted["command"])
-        rejected = server_hpc.salloc_submit(partition="cpu", comment="a\nb", confirm=True)
+        rejected = server_hpc.cluster_allocate(partition="cpu", comment="a\nb", confirm=True)
         self.assertEqual(rejected.get("status"), "error")
 
     def test_extra_args_takes_flags_only(self) -> None:
-        rejected = server_hpc.salloc_submit(partition="cpu", extra_args="--x=1 rm -rf /", confirm=True)
+        rejected = server_hpc.cluster_allocate(partition="cpu", extra_args="--x=1 rm -rf /", confirm=True)
         self.assertEqual(rejected.get("status"), "error")
-        accepted = server_hpc.salloc_submit(partition="cpu", extra_args="--exclusive", confirm=True)
+        accepted = server_hpc.cluster_allocate(partition="cpu", extra_args="--exclusive", confirm=True)
         self.assertEqual(accepted.get("status"), "ok")
         self.assertIn("--exclusive", accepted["command"])
 
@@ -447,10 +447,10 @@ def _digest(partitions=None, left_out=None, private_jobs=None) -> dict:
 
 def stub_digest(case: unittest.TestCase, **kwargs) -> None:
     """Answer the tools' access rule from a canned digest, with no scheduler asked."""
-    stub_attr(case, slurm_digest, "cached_cluster_digest", lambda host: _digest(**kwargs))
+    stub_attr(case, cluster_reads, "cached_cluster_digest", lambda host: _digest(**kwargs))
 
 
-class SlurmNodesTests(unittest.TestCase):
+class ClusterNodesTests(unittest.TestCase):
     """Node inventory read from Slurm's own database — no allocation, so it can be
     consulted *before* choosing where to submit. Architecture is the field that earns
     the tool: on a mixed cluster a binary built on the login node does not run on an
@@ -465,29 +465,29 @@ class SlurmNodesTests(unittest.TestCase):
 
     def test_only_the_partitions_the_user_can_submit_to_are_described(self) -> None:
         stub_digest(self, partitions=["cpu"], left_out={"gpu": "root only"})
-        res = server_hpc.slurm_nodes()
+        res = server_hpc.cluster_nodes()
         self.assertEqual(res["nodes_total"], 2)
         self.assertEqual(res["left_out"]["outside_your_partitions"], 1)
         self.assertEqual(res["left_out"]["partitions"], {"gpu": "root only"})
-        refused = server_hpc.slurm_nodes(partition="gpu")
+        refused = server_hpc.cluster_nodes(partition="gpu")
         self.assertEqual(refused["count"], 0)
         self.assertIn("root only", refused["note"])
-        self.assertEqual(server_hpc.slurm_nodes(all_nodes=True)["nodes_total"], 3)
-        self.assertEqual(server_hpc.slurm_nodes(node="gpu-n01")["count"], 1)
+        self.assertEqual(server_hpc.cluster_nodes(all_nodes=True)["nodes_total"], 3)
+        self.assertEqual(server_hpc.cluster_nodes(node="gpu-n01")["count"], 1)
 
     def test_a_node_out_of_service_is_counted_not_offered(self) -> None:
         drained = _SCONTROL.replace("State=MIXED", "State=MIXED+DRAIN")
         stub_attr(self, hpc_cli, "run_argv", lambda argv, t, host='': {
             "status": "ok", "stdout": drained, "stderr": "", "returncode": 0})
-        res = server_hpc.slurm_nodes()
+        res = server_hpc.cluster_nodes()
         self.assertEqual(res["nodes_total"], 2)
         self.assertEqual(res["left_out"]["out_of_service"], 1)
         # Asked for by state, it is there.
-        self.assertEqual(server_hpc.slurm_nodes(states="drain")["nodes_total"], 1)
+        self.assertEqual(server_hpc.cluster_nodes(states="drain")["nodes_total"], 1)
 
 
     def test_aggregates_nodes_onto_hardware_types(self) -> None:
-        res = server_hpc.slurm_nodes()
+        res = server_hpc.cluster_nodes()
         self.assertEqual(res["nodes_total"], 3)
         self.assertEqual(res["type_count"], 2)
         self.assertEqual(res["architectures"], ["aarch64", "x86_64"])
@@ -498,7 +498,7 @@ class SlurmNodesTests(unittest.TestCase):
         self.assertEqual(first["by_state"], {"idle": 2})
 
     def test_reports_live_occupancy_and_gpu_type(self) -> None:
-        node = server_hpc.slurm_nodes(node="gpu-n01")["nodes"][0]
+        node = server_hpc.cluster_nodes(node="gpu-n01")["nodes"][0]
         self.assertEqual(node["arch"], "aarch64")
         self.assertEqual(node["gres"], "gpu:gh200:1")   # socket affinity stripped
         self.assertEqual(node["cpus_allocated"], 8)
@@ -508,14 +508,14 @@ class SlurmNodesTests(unittest.TestCase):
         self.assertEqual(node["features"], "gpu-node")
 
     def test_null_gres_and_features_become_empty(self) -> None:
-        node = server_hpc.slurm_nodes(node="cpu-n01")["nodes"][0]
+        node = server_hpc.cluster_nodes(node="cpu-n01")["nodes"][0]
         self.assertEqual(node["gres"], "")
         self.assertEqual(node["features"], "")
 
     def test_filters_by_partition_and_state(self) -> None:
-        self.assertEqual(server_hpc.slurm_nodes(partition="gpu")["nodes_total"], 1)
-        self.assertEqual(server_hpc.slurm_nodes(states="idle")["nodes_total"], 2)
-        self.assertEqual(server_hpc.slurm_nodes(partition="nope")["count"], 0)
+        self.assertEqual(server_hpc.cluster_nodes(partition="gpu")["nodes_total"], 1)
+        self.assertEqual(server_hpc.cluster_nodes(states="idle")["nodes_total"], 2)
+        self.assertEqual(server_hpc.cluster_nodes(partition="nope")["count"], 0)
 
     def test_falls_back_to_sinfo_without_scontrol(self) -> None:
         """A cluster that restricts scontrol still gets an answer — minus what only
@@ -525,7 +525,7 @@ class SlurmNodesTests(unittest.TestCase):
         orig_bash = hpc_cli.run_bash
         stub_attr(self, hpc_cli, "run_bash", lambda s, t, host='': {"status": "ok", "stdout": rows, "stderr": "", "returncode": 0})
         try:
-            res = server_hpc.slurm_nodes()
+            res = server_hpc.cluster_nodes()
             self.assertEqual(res["nodes_total"], 1)   # one node in two partitions, not two nodes
             self.assertEqual(res["architectures"], [])
             self.assertIn("architecture", res["degraded"])
@@ -550,20 +550,20 @@ class PartitionAndQueueAccessTests(unittest.TestCase):
 
     def test_partitions_are_the_usable_ones_with_what_waits_on_them(self) -> None:
         stub_digest(self, partitions=["cpu"], left_out={"gpu": "not open to your accounts"})
-        res = server_hpc.slurm_partitions()
+        res = server_hpc.cluster_partitions()
         self.assertEqual([r["partition"] for r in res["partitions"]], ["cpu"])
         self.assertEqual(res["left_out"], {"gpu": "not open to your accounts"})
         self.assertEqual(list(res["queue"]), ["cpu"])
         self.assertEqual(res["queue"]["cpu"]["waiting_cpus"], 4)
         self.assertNotIn("note", res)
-        self.assertEqual(server_hpc.slurm_partitions(all_partitions=True)["count"], 2)
+        self.assertEqual(server_hpc.cluster_partitions(all_partitions=True)["count"], 2)
 
     def test_a_site_hiding_other_users_jobs_is_said(self) -> None:
         stub_digest(self, partitions=["cpu", "gpu"], private_jobs=True)
-        self.assertIn("PrivateData=jobs", server_hpc.slurm_partitions()["note"])
+        self.assertIn("PrivateData=jobs", server_hpc.cluster_partitions()["note"])
         self.assertIn("PrivateData=jobs",
-                      server_hpc.slurm_queue(user_only=False)["note"])
-        self.assertNotIn("note", server_hpc.slurm_queue())
+                      server_hpc.cluster_queue(user_only=False)["note"])
+        self.assertNotIn("note", server_hpc.cluster_queue())
 
 
 class SbatchTargetingTests(unittest.TestCase):
@@ -571,7 +571,7 @@ class SbatchTargetingTests(unittest.TestCase):
         # A submission runs everything through _run_bash — the script goes to sbatch's
         # stdin — so that is the seam to stub: left alone, each case shells out to a
         # real scheduler. The piped script is what these cases are about.
-        stub_attr(self, hpc_jobs, "slurm_queued_by_host", lambda *_a, **_k: {"": []})
+        stub_attr(self, hpc_jobs, "queued_by_host", lambda *_a, **_k: {"": []})
         local_slurm(self)
         self.piped: list[str] = []
 
@@ -595,7 +595,7 @@ class SbatchTargetingTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_constraint_nodelist_exclusive_reach_the_script(self) -> None:
-        res = server_hpc.sbatch_submit(command="./bench", partition="cpu", constraint="icelake",
+        res = server_hpc.cluster_submit(command="./bench", partition="cpu", constraint="icelake",
                                        nodelist="n[01-02]", exclusive=True, ntasks=4,
                                        confirm=True)
         self.assertEqual(res.get("status"), "ok", res.get("error"))
@@ -607,7 +607,7 @@ class SbatchTargetingTests(unittest.TestCase):
         self.assertIn("--chdir=", script)
 
     def test_bad_constraint_rejected(self) -> None:
-        res = server_hpc.sbatch_submit(command="x", partition="cpu", constraint="a b",
+        res = server_hpc.cluster_submit(command="x", partition="cpu", constraint="a b",
                                        confirm=True)
         self.assertEqual(res.get("status"), "error")
 
@@ -665,7 +665,7 @@ class NodeProfileTests(unittest.TestCase):
 
     def test_a_kind_outside_the_user_s_partitions_is_not_described(self) -> None:
         stub_digest(self, partitions=["cpu"])
-        res = server_hpc.slurm_node_profile()
+        res = server_hpc.cluster_node_profile()
         self.assertEqual(res["type_count"], 1)
         self.assertEqual(res["left_out"], {"outside_your_partitions": 1})
 
@@ -675,7 +675,7 @@ class NodeProfileTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def _submit(self, **kw) -> str:
-        res = server_hpc.slurm_probe_node(partition="cpu", confirm=True, **kw)
+        res = server_hpc.cluster_probe_node(partition="cpu", confirm=True, **kw)
         self.assertEqual(res.get("status"), "ok")
         self.assertEqual(res["background_job"]["status_op"]["args"]["job_id"], "900")
         return res["job_dir"]
@@ -686,8 +686,8 @@ class NodeProfileTests(unittest.TestCase):
                 fh.write(text)
 
     def test_probe_requires_confirm_and_valid_target(self) -> None:
-        self.assertIn("confirm", server_hpc.slurm_probe_node(partition="cpu").get("hint", ""))
-        bad = server_hpc.slurm_probe_node(partition="cpu", constraint="x;y", confirm=True)
+        self.assertIn("confirm", server_hpc.cluster_probe_node(partition="cpu").get("hint", ""))
+        bad = server_hpc.cluster_probe_node(partition="cpu", constraint="x;y", confirm=True)
         self.assertEqual(bad.get("status"), "error")
 
     def test_probe_runs_the_platform_profile_on_the_node(self) -> None:
@@ -702,7 +702,7 @@ class NodeProfileTests(unittest.TestCase):
 
     def test_unprobed_kind_says_so_and_pending_probe_is_listed(self) -> None:
         self._submit()
-        res = server_hpc.slurm_node_profile(partition="cpu")
+        res = server_hpc.cluster_node_profile(partition="cpu")
         kind = res["node_types"][0]
         self.assertFalse(kind["profiled"])
         self.assertEqual(res["pending_probes"][0]["job_id"], "900")
@@ -719,7 +719,7 @@ class NodeProfileTests(unittest.TestCase):
             "conda_envs": {}, "virtualenvs": {},
         }
         self._finish(job_dir, "cpu-n01", "full", **{"profile.json": json.dumps(profile)})
-        res = server_hpc.slurm_node_profile(partition="cpu")
+        res = server_hpc.cluster_node_profile(partition="cpu")
         kind = res["node_types"][0]
         self.assertTrue(kind["profiled"])
         self.assertEqual(kind["profiled_on"], "cpu-n01")
@@ -732,7 +732,7 @@ class NodeProfileTests(unittest.TestCase):
         # cpu-n02 shares Slurm's signature but was not read.
         self.assertEqual(kind["unprofiled_nodes"], 1)
         # Harvested once: a second read neither re-harvests nor loses it.
-        again = server_hpc.slurm_node_profile(partition="cpu")
+        again = server_hpc.cluster_node_profile(partition="cpu")
         self.assertTrue(again["node_types"][0]["profiled"])
         self.assertNotIn("pending_probes", again)
 
@@ -742,7 +742,7 @@ class NodeProfileTests(unittest.TestCase):
                     "==march\n  -march=  \ticelake-server\n==gpu\n==os\nID=rhel\nVERSION_ID=8.10\n"
                     "==ldd\nldd (GNU libc) 2.28\n==nproc\n64\n")
         self._finish(job_dir, "cpu-n01", "partial", **{"fallback.txt": fallback})
-        kind = server_hpc.slurm_node_profile(node="cpu-n01")["node_types"][0]
+        kind = server_hpc.cluster_node_profile(node="cpu-n01")["node_types"][0]
         self.assertIn("did not run on this node", kind["partial"])
         prof = kind["profile"]
         self.assertEqual(prof["cpu"]["model"], "Intel(R) Xeon(R) Platinum 8358")
@@ -754,11 +754,11 @@ class NodeProfileTests(unittest.TestCase):
         job_dir = self._submit()
         self._finish(job_dir, "cpu-n01", "full",
                      **{"profile.json": json.dumps({"cpu": {"model": "old"}})})
-        server_hpc.slurm_node_profile(partition="cpu")
+        server_hpc.cluster_node_profile(partition="cpu")
         # The node came back from maintenance with more memory: a different machine.
         stub_attr(self, hpc_cli, "run_argv", _fake_scontrol(_SCONTROL.replace("RealMemory=773500",
                                                                 "RealMemory=1547000")))
-        kind = server_hpc.slurm_node_profile(node="cpu-n01")["node_types"][0]
+        kind = server_hpc.cluster_node_profile(node="cpu-n01")["node_types"][0]
         self.assertFalse(kind["profiled"])
         self.assertIn("changed", kind["note"])
 
@@ -771,7 +771,7 @@ class NodeProfileTests(unittest.TestCase):
         """
         job_dir = self._submit()
         self._finish(job_dir, "cpu001", "full", **{"profile.json": '{"cpu": {}}'})
-        server_hpc.slurm_node_profile(partition="cpu")
+        server_hpc.cluster_node_profile(partition="cpu")
         filed = os.path.join(hpc_node_profiles.NODE_PROFILES_DIR, "local", "cpu001.json")
         self.assertTrue(os.path.exists(filed), filed)
         with open(filed) as fh:
@@ -806,7 +806,7 @@ class NodeProfileTests(unittest.TestCase):
         the state home the rest of the toolkit already uses there.
         """
         hpc_cli.run_bash.calls.clear()
-        res = server_hpc.slurm_probe_node(partition="cpu", scheduler="hpc1",
+        res = server_hpc.cluster_probe_node(partition="cpu", scheduler="hpc1",
                                           confirm=True)
         self.assertEqual(res.get("status"), "ok")
         script, stdin, host = next(c for c in hpc_cli.run_bash.calls
@@ -823,7 +823,7 @@ class NodeProfileTests(unittest.TestCase):
         self.assertIn("node_probes", marker["work_dir"])
 
     def test_a_local_probe_still_writes_in_its_own_submission_directory(self) -> None:
-        res = server_hpc.slurm_probe_node(partition="cpu", confirm=True)
+        res = server_hpc.cluster_probe_node(partition="cpu", confirm=True)
         with open(os.path.join(res["job_dir"], "probe.json")) as fh:
             marker = json.load(fh)
         self.assertEqual(marker["host"], "")
@@ -832,7 +832,7 @@ class NodeProfileTests(unittest.TestCase):
     def test_a_remote_result_is_read_back_over_one_round_trip(self) -> None:
         """Four files, one connection: a call per file would be four ssh handshakes
         per probe, per panel refresh."""
-        server_hpc.slurm_probe_node(partition="cpu", scheduler="hpc1",
+        server_hpc.cluster_probe_node(partition="cpu", scheduler="hpc1",
                                confirm=True)
         far_side = {"mode": "partial", "node": "cpu001",
                     "fallback.txt": "==uname\nx86_64\n==nproc\n64\n"}
@@ -850,7 +850,7 @@ class NodeProfileTests(unittest.TestCase):
         fake.reads = []
         stub_attr(self, hpc_cli, "run_bash", fake)
 
-        server_hpc.slurm_node_profile(partition="cpu", scheduler="hpc1")
+        server_hpc.cluster_node_profile(partition="cpu", scheduler="hpc1")
         self.assertEqual(fake.reads, ["hpc1"], "one read, on the right scheduler")
         filed = os.path.join(hpc_node_profiles.NODE_PROFILES_DIR, "hpc1", "cpu001.json")
         self.assertTrue(os.path.exists(filed), filed)
@@ -871,12 +871,12 @@ class NodeProfileTests(unittest.TestCase):
         def local(node):
             calls.append(node["node"])
             return {"node": node["node"], "probed_at": "now", "source": "this host",
-                    "slurm": hpc_node_profiles.slurm_facts(node), "partial": False,
+                    "facts": hpc_node_profiles.scheduler_facts(node), "partial": False,
                     "profile": {"cpu": {"model": "Intel(R) Xeon(R) Platinum 8358"}}}
 
         stub_attr(self, hpc_node_profiles, "local_profile_record", local)
         with unittest.mock.patch.object(server_hpc.socket, "gethostname", lambda: "cpu-n02"):
-            res = server_hpc.slurm_node_profile(partition="cpu")
+            res = server_hpc.cluster_node_profile(partition="cpu")
         self.assertEqual(res["execution_context"]["context"], "in_allocation")
         self.assertEqual(calls, ["cpu-n02"])
         self.assertTrue(res["node_types"][0]["profiled"])
@@ -928,19 +928,19 @@ class SlurmCancelTests(unittest.TestCase):
         return [a for a in self.argvs if a[0] == "scancel"]
 
     def _refused(self, job_id: str, **kwargs) -> dict:
-        res = server_hpc.slurm_cancel(job_id=job_id, confirm=True, **kwargs)
+        res = server_hpc.cluster_cancel(job_id=job_id, confirm=True, **kwargs)
         self.assertEqual(res["status"], "error")
         self.assertEqual(self._cancels(), [])
         return res
 
     def test_an_own_running_job_is_cancelled_by_id_alone(self) -> None:
-        res = server_hpc.slurm_cancel(job_id="1234", confirm=True)
+        res = server_hpc.cluster_cancel(job_id="1234", confirm=True)
         self.assertEqual(res["status"], "ok")
         self.assertEqual(res["was"], "RUNNING")
         self.assertEqual(self._cancels(), [["scancel", "1234"]])
 
     def test_an_array_task_is_one_job(self) -> None:
-        server_hpc.slurm_cancel(job_id="1234_5", confirm=True)
+        server_hpc.cluster_cancel(job_id="1234_5", confirm=True)
         self.assertEqual(self._cancels(), [["scancel", "1234_5"]])
 
     def test_another_sessions_job_of_the_same_user_is_refused(self) -> None:
@@ -968,7 +968,7 @@ class SlurmCancelTests(unittest.TestCase):
         # adopted: its own, recognised by when it was submitted.
         self._submit("9000", adopted="\n")
         self._ran_command("s-a", self.submitted_at - 30, self.submitted_at + 30)
-        res = server_hpc.slurm_cancel(job_id="9000", confirm=True)
+        res = server_hpc.cluster_cancel(job_id="9000", confirm=True)
         self.assertEqual(res["status"], "ok")
         self.assertEqual(self._cancels(), [["scancel", "9000"]])
 
@@ -995,7 +995,7 @@ class SlurmCancelTests(unittest.TestCase):
 
     def test_a_parent_cancels_its_sub_agents_job(self) -> None:
         self._submit("7000", session="s-a/subagents/sub-1/subagents/sub-2")
-        res = server_hpc.slurm_cancel(job_id="7000", confirm=True)
+        res = server_hpc.cluster_cancel(job_id="7000", confirm=True)
         self.assertEqual(res["status"], "ok")
         self.assertEqual(self._cancels(), [["scancel", "7000"]])
 
@@ -1008,18 +1008,18 @@ class SlurmCancelTests(unittest.TestCase):
     def test_anything_wider_than_one_job_is_refused_before_slurm(self) -> None:
         for job_id in ("", "-u alice", "1234 1235", "1234,1235", "--partition=gpu", "abc"):
             with self.subTest(job_id=job_id):
-                res = server_hpc.slurm_cancel(job_id=job_id, confirm=True)
+                res = server_hpc.cluster_cancel(job_id=job_id, confirm=True)
                 self.assertEqual(res["status"], "error")
         self.assertEqual(self.argvs, [])
 
     def test_nothing_happens_without_confirm(self) -> None:
-        res = server_hpc.slurm_cancel(job_id="1234")
+        res = server_hpc.cluster_cancel(job_id="1234")
         self.assertEqual(res["status"], "error")
         self.assertEqual(self.argvs, [])
 
     def test_someone_elses_job_is_refused(self) -> None:
         self.queue = "bob|PENDING"
-        res = server_hpc.slurm_cancel(job_id="1234", confirm=True)
+        res = server_hpc.cluster_cancel(job_id="1234", confirm=True)
         self.assertEqual(res["status"], "error")
         self.assertIn("bob", res["error"])
         self.assertEqual(self._cancels(), [])
@@ -1027,7 +1027,7 @@ class SlurmCancelTests(unittest.TestCase):
     def test_a_job_out_of_the_queue_says_how_it_ended(self) -> None:
         self.queue = ""
         stub_attr(self, hpc_cli, "run_bash", _canned({"squeue": ("ok", ""), "sacct": ("ok", "COMPLETED")}))
-        res = server_hpc.slurm_cancel(job_id="1234", confirm=True)
+        res = server_hpc.cluster_cancel(job_id="1234", confirm=True)
         self.assertEqual(res["status"], "error")
         self.assertIn("COMPLETED", res.get("hint", ""))
         self.assertEqual(self._cancels(), [])
@@ -1043,7 +1043,7 @@ class SlurmCancelTests(unittest.TestCase):
             infer_tool_caps,
         )
         tools = asyncio.run(server_hpc.mcp.list_tools())
-        caps = infer_tool_caps(next(t for t in tools if t.name == "slurm_cancel")).capabilities
+        caps = infer_tool_caps(next(t for t in tools if t.name == "cluster_cancel")).capabilities
         self.assertIn(SENSITIVE, caps)
         self.assertIn(PLAN_BLOCKED, caps)
         self.assertNotIn(CLUSTER_SUBMIT, caps)
@@ -1069,7 +1069,7 @@ class WhereAJobsOutputGoesTests(unittest.TestCase):
         # What else of the user's is running is asked through the shared seam, not
         # through this module's _run_bash — so it is stubbed separately or every case
         # here shells out to a real scheduler and waits out its timeout.
-        stub_attr(self, hpc_jobs, "slurm_queued_by_host", lambda *_a, **_k: {"": []})
+        stub_attr(self, hpc_jobs, "queued_by_host", lambda *_a, **_k: {"": []})
         # One scheduler, this machine's own, so resolution has nothing to refuse and
         # the real cluster_site.resolve_host is what runs. Forced rather than mocked: the
         # probe is a fact about the developer's machine, which a test may not inherit.
@@ -1087,7 +1087,7 @@ class WhereAJobsOutputGoesTests(unittest.TestCase):
 
 
     def _submit(self, **kwargs) -> dict:
-        return server_hpc.sbatch_submit(command="echo hi", partition="cpu",
+        return server_hpc.cluster_submit(command="echo hi", partition="cpu",
                                         confirm=True, **kwargs)
 
     def _script(self) -> str:
@@ -1150,14 +1150,14 @@ class WhereAJobsOutputGoesTests(unittest.TestCase):
     def test_the_status_answer_names_the_log_the_submission_recorded(self) -> None:
         res = self._submit(work_dir=self._work)
         stub_attr(self, hpc_cli, "run_bash", _canned({"squeue": ("ok", "RUNNING")}))
-        status = server_hpc.slurm_job_status(job_id="4242")
+        status = server_hpc.cluster_job_status(job_id="4242")
         self.assertEqual(status["log"], res["log"])
 
     def test_a_finished_job_with_no_log_says_what_that_means(self) -> None:
         self._submit(work_dir=self._work)
         stub_attr(self, hpc_cli, "run_bash", _canned({"squeue": ("ok", ""),
                                         "sacct": ("ok", "COMPLETED")}))
-        status = server_hpc.slurm_job_status(job_id="4242")
+        status = server_hpc.cluster_job_status(job_id="4242")
         self.assertEqual(status["state"], "done")
         self.assertIn("work_dir", status["log_missing"])
         # Not a setting to go and change.
@@ -1225,18 +1225,18 @@ class HowACommandReachesItsSchedulerTests(unittest.TestCase):
         host, refusal = cluster_site.resolve_host(bad)
         self.assertEqual(host, "")
         self.assertIn("cannot start with", refusal)
-        self.assertEqual(server_hpc.slurm_schedulers(add=bad)["status"], "error")
+        self.assertEqual(server_hpc.cluster_schedulers(add=bad)["status"], "error")
         self.assertEqual(hpc_cli.run_bash("squeue", 5, host=bad)["status"], "error")
 
     def test_an_interactive_allocation_is_refused_over_ssh(self) -> None:
         """``salloc`` over ssh is refused: with no terminal it would give the allocation straight
         back and report success.
         """
-        res = server_hpc.salloc_submit(partition="cpu", confirm=True,
+        res = server_hpc.cluster_allocate(partition="cpu", confirm=True,
                                        scheduler="host-a")
         self.assertEqual(res["status"], "error")
         self.assertIn("terminal", res["error"])
-        self.assertIn("sbatch_submit", res["hint"])
+        self.assertIn("cluster_submit", res["hint"])
 
     def test_an_interactive_allocation_is_allowed_where_slurm_is(self) -> None:
         # The other half: naming the local scheduler is not an ssh, so nothing is
@@ -1245,7 +1245,7 @@ class HowACommandReachesItsSchedulerTests(unittest.TestCase):
         ran: list[list[str]] = []
         stub_attr(self, hpc_cli, "run_argv", lambda argv, t, host='': ran.append(argv) or {
             "status": "ok", "stdout": "granted", "stderr": "", "returncode": 0})
-        res = server_hpc.salloc_submit(partition="cpu", confirm=True,
+        res = server_hpc.cluster_allocate(partition="cpu", confirm=True,
                                        scheduler="local")
         self.assertEqual(res["status"], "ok")
         self.assertEqual(ran[0][0], "salloc")
@@ -1321,13 +1321,13 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
                                       "MIMIR_STATE_DIR": self._tmp.name}, clear=False)
         env.start()
         self.addCleanup(env.stop)
-        stub_attr(self, hpc_jobs, "slurm_queued_by_host", lambda *_a, **_k: {})
+        stub_attr(self, hpc_jobs, "queued_by_host", lambda *_a, **_k: {})
         # The inventory describes each host's hardware, so no real scheduler is asked.
         self._hardware: dict[str, str | None] = {}
         stub_attr(self, hpc_cli, "capture",
                   lambda script, timeout, *, host="": self._capture(script, host, timeout))
-        slurm_digest.forget_cluster_digest()
-        self.addCleanup(slurm_digest.forget_cluster_digest)
+        cluster_reads.forget_cluster_digest()
+        self.addCleanup(cluster_reads.forget_cluster_digest)
 
     def _capture(self, script, host, timeout):
         answer = self._hardware.get(host, _SCONTROL)
@@ -1369,7 +1369,7 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
         to the first.
         """
         self._reaching("", "host-b")
-        res = server_hpc.sbatch_submit(command="echo hi", partition="cpu",
+        res = server_hpc.cluster_submit(command="echo hi", partition="cpu",
                                        confirm=True)
         self.assertEqual(res["status"], "error")
         self.assertIn("local", res["error"])
@@ -1380,7 +1380,7 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
         # The ordinary site: nothing to choose between, so nothing to say.
         self._reaching("")
         self._answers({})
-        res = server_hpc.sbatch_submit(command="echo hi", partition="cpu",
+        res = server_hpc.cluster_submit(command="echo hi", partition="cpu",
                                        confirm=True, work_dir=self._tmp.name)
         self.assertEqual(res["status"], "error")  # the fake sbatch prints no id
         self.assertNotIn("scheduler=", res.get("error", ""))
@@ -1388,13 +1388,13 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
     def test_a_job_is_found_on_the_scheduler_that_knows_it(self) -> None:
         """An id alone is enough, which is what the wake needs.
 
-        A watcher re-armed after a window reload polls slurm_job_status(job_id) with
+        A watcher re-armed after a window reload polls cluster_job_status(job_id) with
         no host — it has none to pass. So the answer has to be found: the descriptor's
         record first, and failing that every reachable scheduler.
         """
         self._reaching("", "host-b")
         asked = self._answers({"host-b": "RUNNING"})
-        res = server_hpc.slurm_job_status(job_id="7001")
+        res = server_hpc.cluster_job_status(job_id="7001")
         self.assertEqual(res["state"], "running")
         self.assertEqual(res["scheduler"], "host-b")
         # In inventory order, and each host asked out before the next is tried: a
@@ -1406,12 +1406,12 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
         # Polls run on a timer for the life of a run, so the sweep must be paid once.
         self._reaching("", "host-b")
         adopt = self._answers({"host-b": "RUNNING"})
-        watched = server_hpc.slurm_watch(job_id="7001")
+        watched = server_hpc.cluster_watch(job_id="7001")
         self.assertEqual(watched["scheduler"], "host-b")
         with open(os.path.join(watched["job_dir"], "slurm_host")) as fh:
             self.assertEqual(fh.read().strip(), "host-b")
         asked = self._answers({"host-b": "RUNNING"})
-        server_hpc.slurm_job_status(job_id="7001")
+        server_hpc.cluster_job_status(job_id="7001")
         self.assertEqual({host for host, _ in asked}, {"host-b"},
                          "the recorded host is a cache, and a poll that has one does "
                          "not sweep")
@@ -1426,21 +1426,21 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
         """
         self._reaching("", "host-b")
         self._answers({"host-b": "RUNNING"})
-        res = server_hpc.slurm_watch(job_id="7001")
+        res = server_hpc.cluster_watch(job_id="7001")
         self.assertEqual(res["background_jobs"][0]["status_op"],
-                         {"tool": "slurm_job_status", "args": {"job_id": "7001"}})
+                         {"tool": "cluster_job_status", "args": {"job_id": "7001"}})
 
     def test_a_job_no_scheduler_knows_is_refused_naming_the_ones_asked(self) -> None:
         self._reaching("", "host-b")
         self._answers({})
-        res = server_hpc.slurm_watch(job_id="7001")
+        res = server_hpc.cluster_watch(job_id="7001")
         self.assertEqual(res["status"], "error")
         self.assertIn("host-b", res["error"])
         self.assertIn("local", res["error"])
 
     def test_the_inventory_lists_what_can_be_submitted_to(self) -> None:
         self._reaching("", "host-b")
-        res = server_hpc.slurm_schedulers()
+        res = server_hpc.cluster_schedulers()
         self.assertEqual([entry["scheduler"] for entry in res["schedulers"]],
                          ["local", "host-b"])
         self.assertEqual([entry["local"] for entry in res["schedulers"]],
@@ -1450,11 +1450,11 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
     def test_each_entry_says_what_its_machines_are(self) -> None:
         """Half the choice is hardware, and it has to be here to be made here.
 
-        A model that must spend a slurm_nodes call per candidate before it can pick
+        A model that must spend a cluster_nodes call per candidate before it can pick
         one picks without looking.
         """
         self._reaching("", "host-b")
-        entries = server_hpc.slurm_schedulers()["schedulers"]
+        entries = server_hpc.cluster_schedulers()["schedulers"]
         self.assertIn("node type", entries[0]["hardware"])
         self.assertIn("x86_64", entries[0]["hardware"])
         self.assertEqual(len(entries[1]["node_types"]), 2)
@@ -1463,7 +1463,7 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
         """Unknown hardware is not absent hardware, and neither is an error."""
         self._hardware["host-b"] = None
         self._reaching("", "host-b")
-        entries = server_hpc.slurm_schedulers()["schedulers"]
+        entries = server_hpc.cluster_schedulers()["schedulers"]
         self.assertIn("node type", entries[0]["hardware"])
         self.assertEqual(entries[1]["hardware"], "")
         self.assertIn("unknown, not absent", entries[1]["hardware_note"])
@@ -1475,17 +1475,17 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
         stub_attr(self, hpc_cli, "run_bash", lambda script, t, stdin=None, host="": {
             "status": "error", "stderr": "ssh: Could not resolve hostname",
             "returncode": 255})
-        res = server_hpc.slurm_schedulers(add="unreachable-host")
+        res = server_hpc.cluster_schedulers(add="unreachable-host")
         self.assertEqual(res["status"], "error")
         self.assertNotIn("unreachable-host", cluster_site.hosts())
 
     def test_a_host_that_answers_is_added_and_can_be_dropped(self) -> None:
         self._reaching("")
         self._answers({})
-        added = server_hpc.slurm_schedulers(add="host-b")
+        added = server_hpc.cluster_schedulers(add="host-b")
         self.assertIn("host-b", cluster_site.hosts())
         self.assertIn("added", added["added"]["note"])
-        dropped = server_hpc.slurm_schedulers(forget="host-b")
+        dropped = server_hpc.cluster_schedulers(forget="host-b")
         self.assertNotIn("host-b", cluster_site.hosts())
         self.assertIn("dropped", dropped["dropped"]["note"])
 
@@ -1494,14 +1494,14 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
         self._reaching("")
         stub_attr(self, hpc_cli, "run_bash", lambda script, timeout, stdin=None, *, host="": {
             "status": "ok", "stdout": "lsf\n", "stderr": "", "returncode": 0})
-        added = server_hpc.slurm_schedulers(add="lsf-login")
+        added = server_hpc.cluster_schedulers(add="lsf-login")
         self.assertEqual(added["added"]["kind"], "lsf")
         self.assertEqual(cluster_site.kind_of("lsf-login"), "lsf")
         self.assertIn("bsub answers", added["added"]["note"])
 
     def test_the_local_scheduler_is_not_a_record_to_drop(self) -> None:
         self._reaching("")
-        res = server_hpc.slurm_schedulers(forget="local")
+        res = server_hpc.cluster_schedulers(forget="local")
         self.assertIn("not a record", res["dropped"]["note"])
         self.assertEqual(cluster_site.hosts(), [""])
 
@@ -1539,13 +1539,13 @@ class TheQueueSaysWhatIsWatchedTests(unittest.TestCase):
 
     def _queue(self, *rows: str, scheduler: str = "") -> dict:
         stub_attr(self, hpc_cli, "run_bash", _canned({"squeue": ("ok", "\n".join(rows))}))
-        return server_hpc.slurm_queue(scheduler=scheduler)
+        return server_hpc.cluster_queue(scheduler=scheduler)
 
     def test_a_job_with_no_descriptor_is_reported_unwatched(self) -> None:
         res = self._queue("15306620|me|RUNNING|0:23|1:00:00|1|node1|smoke,rom")
         self.assertEqual(res["jobs"][0]["watched"], False)
         self.assertEqual(res["unwatched"], ["15306620"])
-        self.assertIn("slurm_watch", res["unwatched_hint"])
+        self.assertIn("cluster_watch", res["unwatched_hint"])
 
     def test_a_recorded_job_is_not_in_the_set(self) -> None:
         self._recorded("15306620")
@@ -1613,7 +1613,7 @@ class SlurmWatchTests(unittest.TestCase):
         # What else of the user's is running is asked through the shared seam, not
         # through this module's _run_bash — so it is stubbed separately or every case
         # here shells out to a real scheduler and waits out its timeout.
-        stub_attr(self, hpc_jobs, "slurm_queued_by_host", lambda *_a, **_k: {"": []})
+        stub_attr(self, hpc_jobs, "queued_by_host", lambda *_a, **_k: {"": []})
         # One scheduler, this machine's own, so resolution has nothing to refuse and
         # the real cluster_site.resolve_host is what runs. Forced rather than mocked: the
         # probe is a fact about the developer's machine, which a test may not inherit.
@@ -1628,7 +1628,7 @@ class SlurmWatchTests(unittest.TestCase):
 
     def _watch(self, mapping: dict, job_id: str = "15306620", **kwargs) -> dict:
         stub_attr(self, hpc_cli, "run_bash", _canned(mapping))
-        return server_hpc.slurm_watch(job_id=job_id, **kwargs)
+        return server_hpc.cluster_watch(job_id=job_id, **kwargs)
 
     def test_a_running_job_is_recorded_and_watched(self) -> None:
         res = self._watch({"squeue": ("ok", "RUNNING")}, note="smoke ROM")
@@ -1637,12 +1637,12 @@ class SlurmWatchTests(unittest.TestCase):
         # The descriptor the scan reads, which is the whole point of the tool.
         with open(os.path.join(res["job_dir"], "slurm_job_id")) as fh:
             self.assertEqual(fh.read().strip(), "15306620")
-        # And the handle the client watcher arms on, in the shape sbatch_submit's has
+        # And the handle the client watcher arms on, in the shape cluster_submit's has
         # but under the plural key: this call launched nothing, it handed a run over,
         # and the singular key is only ever read from a tool that declares a launch.
         self.assertEqual(res["background_jobs"][0]["job_key"], "15306620")
         self.assertEqual(res["background_jobs"][0]["status_op"]["tool"],
-                         "slurm_job_status")
+                         "cluster_job_status")
         self.assertNotIn("background_job", res)
 
     def test_an_array_base_id_is_accepted(self) -> None:
@@ -1691,7 +1691,7 @@ class SlurmWatchTests(unittest.TestCase):
         """
         self._watch({"squeue": ("ok", "RUNNING")})
         self._refuse_slurm()          # the disk settles this, not two ssh round trips
-        again = server_hpc.slurm_watch(job_id="15306620")
+        again = server_hpc.cluster_watch(job_id="15306620")
         self.assertEqual(again["status"], "ok")
         self.assertEqual(again["background_jobs"][0]["job_key"], "15306620")
         self.assertEqual(again["recorded_by"], "this conversation")
@@ -1702,7 +1702,7 @@ class SlurmWatchTests(unittest.TestCase):
         res = self._watch({"squeue": ("ok", ""), "sacct": ("ok", "COMPLETED")})
         self.assertEqual(res["state"], "done")
         self._refuse_slurm()
-        again = server_hpc.slurm_watch(job_id="15306620")
+        again = server_hpc.cluster_watch(job_id="15306620")
         self.assertEqual(again["state"], "done")
         self.assertNotIn("background_jobs", again)
 

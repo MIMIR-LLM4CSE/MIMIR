@@ -15,7 +15,7 @@ from mimir.shared.cluster import site as cluster_site
 from mimir.shared.processes import session_argvs
 from mimir.shared.cluster.schedulers import JobState
 from mimir.tests.support.scheduler import local_slurm
-from mimir.servers.workspace import bash_exec, bash_jobs, bash_slurm, bash_validation, server_bash
+from mimir.servers.workspace import bash_exec, bash_jobs, bash_batch_jobs, bash_validation, server_bash
 
 
 class Cluster:
@@ -175,10 +175,10 @@ class ScriptJobTests(unittest.TestCase):
         key = self._launch(self._script('echo "Submitted batch job 42"'))["job_key"]
         self._status_once_exited(key)
         job_dir = bash_jobs.job_dir(key)
-        self.assertTrue(jobs.follows_open_slurm_job(job_dir))
+        self.assertTrue(jobs.follows_open_batch_job(job_dir))
         filed = json.loads(Path(job_dir, jobs.SHELL_SLURM_JOBS).read_text())
         jobs.record_terminal_state(filed["jobs"]["42"]["dir"], "done")
-        self.assertFalse(jobs.follows_open_slurm_job(job_dir))
+        self.assertFalse(jobs.follows_open_batch_job(job_dir))
         watcher = json.loads(Path(filed["jobs"]["42"]["dir"], jobs.WATCHER_FILE).read_text())
         self.assertEqual(watcher["job_key"], key)
 
@@ -191,7 +191,7 @@ class ScriptJobTests(unittest.TestCase):
 
     def test_a_scheduler_reached_through_ssh_is_learned(self):
         self.assertEqual(
-            bash_slurm._schedulers("ssh -p 22 login1 ./run.sh", ["front1"]),
+            bash_batch_jobs._schedulers("ssh -p 22 login1 ./run.sh", ["front1"]),
             ["", "login1", "front1"])
 
     def test_a_script_exec_ing_srun_over_ssh_is_found_through_its_process(self):
@@ -213,7 +213,7 @@ class ScriptJobTests(unittest.TestCase):
 
         seen = [["bash", "launch.sh"],
                 ["ssh", "front1", "/usr/bin/srun --partition='gpu' ./solver"]]
-        with patch.object(bash_slurm, "session_argvs", lambda pid: seen):
+        with patch.object(bash_batch_jobs, "session_argvs", lambda pid: seen):
             status = bash_jobs.state(key)
         self.assertEqual(status["job_id"], "777")
         self.assertEqual(status["scheduler"], "front1")
@@ -231,22 +231,22 @@ class ScriptJobTests(unittest.TestCase):
         self.assertEqual(session_argvs(999999999), [])
 
     def test_an_ssh_that_runs_no_slurm_reaches_no_scheduler(self):
-        with patch.object(bash_slurm, "session_argvs",
+        with patch.object(bash_batch_jobs, "session_argvs",
                           lambda pid: [["ssh", "host", "make -j8"], ["make"]]):
-            self.assertEqual(bash_slurm._running_slurm(1), [])
+            self.assertEqual(bash_batch_jobs._running_slurm(1), [])
 
     def test_a_local_srun_is_seen_in_its_process(self):
-        with patch.object(bash_slurm, "session_argvs",
+        with patch.object(bash_batch_jobs, "session_argvs",
                           lambda pid: [["/usr/bin/srun", "./a.out"]]):
-            self.assertEqual(bash_slurm._running_slurm(1), [""])
+            self.assertEqual(bash_batch_jobs._running_slurm(1), [""])
 
     def test_a_script_is_read_where_the_chain_runs_it(self):
         os.makedirs(os.path.join(self.work, "sub"))
         self._script("srun ./a.out", "sub/go.sh")
-        self.assertTrue(bash_slurm.runs_batch_script("cd sub && ./go.sh", self.work))
-        self.assertFalse(bash_slurm.runs_batch_script("./go.sh", self.work))
-        self.assertTrue(bash_slurm.runs_batch_script("timeout 60 ./sub/go.sh", self.work))
-        self.assertTrue(bash_slurm.runs_batch_script("python3 -u sub/go.sh", self.work))
+        self.assertTrue(bash_batch_jobs.runs_batch_script("cd sub && ./go.sh", self.work))
+        self.assertFalse(bash_batch_jobs.runs_batch_script("./go.sh", self.work))
+        self.assertTrue(bash_batch_jobs.runs_batch_script("timeout 60 ./sub/go.sh", self.work))
+        self.assertTrue(bash_batch_jobs.runs_batch_script("python3 -u sub/go.sh", self.work))
 
 
 class StateOnTests(unittest.TestCase):

@@ -186,7 +186,7 @@ class ScanTests(_ScanCase):
         # Its state is in the controller, not in a pid here, so the only honest reading
         # is "there is a job, ask Slurm" — the watcher's first poll settles it.
         self._slurm_job("s1", "run-1", "12345")
-        job = [j for j in scan_session("s1") if j.kind == "slurm"][0]
+        job = [j for j in scan_session("s1") if j.kind == "batch"][0]
         self.assertTrue(job.live)
         self.assertEqual(job.status_op()["args"]["job_id"], "12345")
 
@@ -195,15 +195,15 @@ class ScanTests(_ScanCase):
         # exist reads five unreadable answers, gives the run up, and settles nothing —
         # so the next scan re-arms it, for as long as the process lives.
         self._slurm_job("s1", "run-1", "12345")
-        job = [j for j in scan_session("s1") if j.kind == "slurm"][0]
-        self.assertEqual(job.status_op()["tool"], "slurm_job_status")
+        job = [j for j in scan_session("s1") if j.kind == "batch"][0]
+        self.assertEqual(job.status_op()["tool"], "cluster_job_status")
         self.assertIn(job.status_op()["tool"], _hpc_tool_names())
 
     def test_a_recorded_terminal_state_ends_a_slurm_job(self):
         # What the exit-code trap is to a shell job. Without it the directory says
         # "there is a job" for ever: an id never stops existing.
         self._slurm_job("s1", "run-1", "12345", state="done")
-        job = [j for j in scan_session("s1") if j.kind == "slurm"][0]
+        job = [j for j in scan_session("s1") if j.kind == "batch"][0]
         self.assertFalse(job.live)
         self.assertEqual(job.state, "done")
 
@@ -246,7 +246,7 @@ class ScanTests(_ScanCase):
         jobs_on_disk.mark_job_reported("s1", "12345", "hpc")
         self.assertTrue(os.path.exists(os.path.join(
             self._tmp.name, "sessions", "s1", "hpc_jobs", "run-1", "reported")))
-        self.assertEqual([j for j in scan_session("s1") if j.kind == "slurm"], [])
+        self.assertEqual([j for j in scan_session("s1") if j.kind == "batch"], [])
 
     def test_a_marker_written_under_the_bare_id_still_counts(self):
         # Where markers landed before the id was resolved. Reading only the resolved
@@ -256,7 +256,7 @@ class ScanTests(_ScanCase):
         os.makedirs(legacy, exist_ok=True)
         with open(os.path.join(legacy, "reported"), "w") as fh:
             fh.write("1")
-        self.assertEqual([j for j in scan_session("s1") if j.kind == "slurm"], [])
+        self.assertEqual([j for j in scan_session("s1") if j.kind == "batch"], [])
 
     def test_a_slurm_dir_with_no_id_is_skipped(self):
         os.makedirs(os.path.join(self._tmp.name, "sessions", "s1", "hpc_jobs", "x"))
@@ -664,7 +664,7 @@ class ARunWatchedByItsOwnServerTests(_ScanCase):
         job, = scan_session("s1")
         self.assertEqual(job.job_key, "9002")
         self.assertEqual(job.descriptor()["server"], "hpc")
-        self.assertEqual(job.status_op()["tool"], "slurm_job_status")
+        self.assertEqual(job.status_op()["tool"], "cluster_job_status")
 
     def test_its_end_is_still_settled_by_the_slurm_record(self):
         """Liveness comes from the descriptor, not from the watcher that owns it."""

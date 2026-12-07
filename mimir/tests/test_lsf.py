@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from mimir.servers.proxy._lib import measure
-from mimir.servers.workspace import bash_slurm
+from mimir.servers.workspace import bash_batch_jobs
 from mimir.shared.cluster import schedulers as schedulers
 from mimir.shared.cluster import site as cluster_site
 from mimir.shared.cluster.schedulers import LSF, SLURM, bsub_header, lsf_minutes
@@ -56,7 +56,7 @@ class LsfStateTests(unittest.TestCase):
         self.assertIsNone(LSF.submitted_id("Request aborted by esub."))
         self.assertEqual(schedulers.array_base("4242[3]"), "4242")
         self.assertEqual(schedulers.array_base("4242_3"), "4242")
-        self.assertEqual(bash_slurm.printed_ids("Job <9> is submitted to queue <q>.\n"
+        self.assertEqual(bash_batch_jobs.printed_ids("Job <9> is submitted to queue <q>.\n"
                                                 "Submitted batch job 10\n"), ["9", "10"])
 
 

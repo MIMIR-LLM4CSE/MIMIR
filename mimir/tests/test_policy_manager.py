@@ -97,7 +97,7 @@ class PolicyManagerTests(unittest.TestCase):
     def test_cluster_submit_is_held_while_a_written_file_fails_the_check(self) -> None:
         """The hold is the finding: retrying alone does not clear it, a repair does."""
         agent = _FakeAgent()
-        agent.tool_owner["salloc_submit"] = "hpc"
+        agent.tool_owner["cluster_allocate"] = "hpc"
         args = {"partition": "compute", "confirm": True}
         ctx: dict = build_execution_context(
             dirty_written_files={"job.py"},
@@ -105,7 +105,7 @@ class PolicyManagerTests(unittest.TestCase):
 
         def _submit():
             return asyncio.run(policy_manager_module.evaluate_tool_preconditions(
-                agent=agent, tool_name="salloc_submit", arguments=args, execution_context=ctx,
+                agent=agent, tool_name="cluster_allocate", arguments=args, execution_context=ctx,
             )).violation
 
         first = _submit()
@@ -120,9 +120,9 @@ class PolicyManagerTests(unittest.TestCase):
     def test_cluster_submit_over_unchecked_but_unfaulted_code_goes_ahead(self) -> None:
         """Nothing checked is not evidence of anything: only a finding holds the job."""
         agent = _FakeAgent()
-        agent.tool_owner["salloc_submit"] = "hpc"
+        agent.tool_owner["cluster_allocate"] = "hpc"
         result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
-            agent=agent, tool_name="salloc_submit",
+            agent=agent, tool_name="cluster_allocate",
             arguments={"partition": "compute", "confirm": True},
             execution_context=build_execution_context(dirty_written_files={"job.py"}),
         ))
@@ -133,10 +133,10 @@ class PolicyManagerTests(unittest.TestCase):
         approval prompt still applies.
         """
         agent = _FakeAgent()
-        agent.tool_owner["salloc_submit"] = "hpc"
+        agent.tool_owner["cluster_allocate"] = "hpc"
         result = asyncio.run(policy_manager_module.evaluate_tool_preconditions(
             agent=agent,
-            tool_name="salloc_submit",
+            tool_name="cluster_allocate",
             arguments={"partition": "compute", "confirm": True},
             execution_context=build_execution_context(),
         ))

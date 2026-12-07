@@ -25,15 +25,15 @@ from ...shared.capabilities import (
     DIVERTIBLE,
 )
 from ...shared.responses import err, ok
-from . import bash_exec, bash_jobs, bash_slurm
+from . import bash_exec, bash_jobs, bash_batch_jobs
 from ...shared.jobs import shell_descriptor
 from ...shared.cluster.site import (
     SCHEDULER_COMMANDS,
     scheduler_from_ssh,
-    queued_by_host as slurm_queued_by_host,
+    queued_by_host,
     record_host,
-    unwatched_by_host as slurm_unwatched_by_host,
-    unwatched_hint as slurm_unwatched_hint,
+    unwatched_by_host,
+    unwatched_hint,
 )
 from ...shared.shell.operands import normalize_path_arg as _normalize_path_arg
 from .bash_validation import WORKSPACE_ROOT, module_preamble, validate_command
@@ -163,7 +163,7 @@ def bash_run(command: str, timeout: int = _DEFAULT_TIMEOUT,
     timeout = max(1, min(timeout, _MAX_TIMEOUT))
     started_at = time.time()
     result = bash_exec.run_blocking(command, cwd, timeout, preamble=preamble, segments=validation["segments"])
-    bash_slurm.hand_over(result, command, cwd, started_at)
+    bash_batch_jobs.hand_over(result, command, cwd, started_at)
     if timeout != requested_timeout:
         result["timeout_clamped"] = True
         result["requested_timeout"] = requested_timeout
@@ -179,7 +179,7 @@ _QUEUE_EVERY = 60.0
 
 
 def _note_scheduler(segments: list[list[str]], result: dict) -> None:
-    """After a successful Slurm command (local or over ``ssh``), record its host and attach
+    """After a successful scheduler command (local or over ``ssh``), record its host and attach
     the jobs it reported that no descriptor covers.
 
     From the validator's parse and the exit status, never from command text.
@@ -202,11 +202,11 @@ def _note_scheduler(segments: list[list[str]], result: dict) -> None:
     # Asked of every scheduler this workspace reaches, through the same seam the
     # cluster tools use, so one answer and not two. A cluster that does not reply
     # contributes nothing rather than having its jobs reported as unwatched.
-    by_host = slurm_unwatched_by_host(slurm_queued_by_host())
+    by_host = unwatched_by_host(queued_by_host())
     if not by_host:
         return
     result["unwatched"] = [job_id for ids in by_host.values() for job_id in ids]
-    result["unwatched_hint"] = slurm_unwatched_hint(by_host)
+    result["unwatched_hint"] = unwatched_hint(by_host)
 
 
 def _reaches_slurm(argv: list[str]) -> bool:
@@ -316,7 +316,7 @@ def bash_watch(pid: int, what: str = "", log: str = "") -> dict:
     is told when it ends and it does not keep this workspace's server alive while it
     runs.
 
-    For a *Slurm* job use slurm_watch(job_id) instead: a job id is not a pid, its
+    For a batch job (Slurm or LSF) use cluster_watch(job_id) instead: a job id is not a pid, its
     liveness lives in the scheduler, and this tool can only watch a process on this
     host.
 

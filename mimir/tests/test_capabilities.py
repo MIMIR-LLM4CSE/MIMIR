@@ -135,7 +135,7 @@ class WorkFamilyTest(unittest.TestCase):
             ({caps.REMOVE, caps.READ}, "delete"),
             ({caps.CONTENT_WRITE}, "write"),
             ({caps.CODE_EXEC, caps.SEARCH}, "shell"),  # it executes; searching is incidental
-            ({caps.CLUSTER_SUBMIT, caps.CODE_EXEC}, "slurm"),
+            ({caps.CLUSTER_SUBMIT, caps.CODE_EXEC}, "cluster"),
             ({caps.SEARCH_WITH_PATH}, "search"),
             ({caps.CODE_NAV}, "search"),
             ({caps.INSPECT_DIR}, "list"),

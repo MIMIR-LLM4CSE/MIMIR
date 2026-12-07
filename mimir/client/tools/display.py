@@ -73,6 +73,7 @@ _VERBS: frozenset[str] = frozenset({
     "init", "initialize", "promote", "parse", "reset", "install", "show",
     "import", "export", "query", "build", "probe", "configure", "evaluate",
     "summarize", "clear", "create", "store", "fetch", "analyze", "retrieve",
+    "allocate", "watch",
 })
 
 # Irregular / spelling-sensitive gerunds that the generic rules below would get
@@ -115,8 +116,8 @@ def _gerund(verb: str) -> str:
 def _humanize_tool_name(name: str) -> str:
     """Turn a snake_case tool name into a readable gerund status phrase.
 
-    ``list_directory`` → "Listing directory"; ``salloc_submit`` →
-    "Submitting salloc"; ``slurm_partitions`` (no verb) → "Slurm
+    ``list_directory`` → "Listing directory"; ``cluster_allocate`` →
+    "Allocating cluster"; ``cluster_partitions`` (no verb) → "Cluster
     partitions". Purely name-derived — no per-tool table.
     """
     if not name:

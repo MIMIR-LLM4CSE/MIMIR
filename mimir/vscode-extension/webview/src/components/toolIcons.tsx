@@ -33,7 +33,7 @@ export const KIND_ICONS: Record<string, ReactNode> = {
   // calculation
   eval: "🧮", symbolic: "📐", string: "🔤", date: "📅",
   // cluster & environment
-  slurm: "🛰️", env: "📦", modules: "🧩",
+  cluster: "🛰️", env: "📦", modules: "🧩",
   // the proxy harness
   proxy: "🧪", "proxy eval": "⚡",
   // agent state

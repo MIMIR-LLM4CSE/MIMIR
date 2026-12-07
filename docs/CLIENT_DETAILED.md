@@ -1702,7 +1702,7 @@ directory, which grants exactly this session's runs and its children's.
 workspace and that server's state machine both, so it is filed among the Slurm descriptors
 — otherwise every reader asking "is anything watching this id" says no, and the remedy they
 offer puts a second watcher on it. But the watcher put back here has to be *its* watcher:
-re-armed with the stock `slurm_job_status` poll instead, the run would be held twice under
+re-armed with the stock `cluster_job_status` poll instead, the run would be held twice under
 two different keys, which no dedup catches, and one result would wake the conversation
 twice. So a descriptor may carry `watcher.json`, the owning server's own `background_job`,
 and the scan re-arms that under that key. Liveness still comes from the Slurm record beside
@@ -1716,7 +1716,7 @@ a pid here, so inspection cannot conclude anything: what the directory holds is 
 an id never stops existing. Read on its own that is "there is a job, ask Slurm" for ever —
 which is how a workspace that had submitted one job ended up with a server that could never be
 idle, since the same scan answers "does this workspace still have work running". So
-`slurm_job_status` writes the state into the submission's own directory the first time Slurm
+`cluster_job_status` writes the state into the submission's own directory the first time Slurm
 has let the job go, and that record is this path's equivalent of the exit-code trap: the first
 observation stands, because sacct's retention window expires and a later poll of the same job
 reads `unknown`. `unknown` is recorded too — the scheduler forgetting a job is an ending, and
@@ -1942,7 +1942,7 @@ something starts it stops once it has had nothing to do for the whole TTL. Condi
 purpose, and quiet rather than a warning — the click can land while a turn is one tool call
 away from submitting the very job that would keep the process alive, and a warning that is
 sometimes false is one the user learns to skip. What it names is the trap behind the whole
-failure: a job MIMIR did not submit itself is never watched, and `slurm_watch(job_id)` adopts
+failure: a job MIMIR did not submit itself is never watched, and `cluster_watch(job_id)` adopts
 one.
 
 **A card nobody can answer is set aside, not waited out.** The wait behind an approval

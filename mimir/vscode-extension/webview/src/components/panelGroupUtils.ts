@@ -123,7 +123,7 @@ export function elapsedLabel(run: WatchedRun): string {
   return `${Math.floor(secs / 3600)}h ${Math.floor((secs % 3600) / 60)}m`;
 }
 
-/** The run's kind as a heading: "slurm-batch" reads "Slurm batch". Read, not mapped. */
+/** The run's kind as a heading: "batch-job" reads "Batch job". Read, not mapped. */
 export function kindLabel(run: WatchedRun): string {
   const words = (run.kind || "run").replace(/[-_]+/g, " ").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
