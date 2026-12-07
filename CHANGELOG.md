@@ -45,6 +45,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   or a `python3` on the node's PATH, which may not start there. The node-Python test no
   longer depends on the machine it runs on: a deployed checkout's venv or a system
   `python3.12`/`3.13` made it fail on a cluster.
+- **The tests pass on a cluster's login node, Slurm or LSF.** The proxy fixture takes
+  the host for a workstation, since a login node refuses a measured run (`on_login`),
+  which a test now covers; the tests of Slurm's job states and of a fake `sbatch` pin a
+  local Slurm, so a host with LSF no longer sends them to `bsub`.
 
 ## [1.29.0] — 2026-12-07
 

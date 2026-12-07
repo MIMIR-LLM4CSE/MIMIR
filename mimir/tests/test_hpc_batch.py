@@ -46,7 +46,10 @@ def _canned(mapping: dict):
 
 
 class NormalizedStateTests(unittest.TestCase):
+    """Slurm's words read into run words, on this machine's Slurm whatever the host has."""
 
+    def setUp(self) -> None:
+        local_slurm(self)
 
     def _state(self, mapping: dict) -> str:
         stub_attr(self, hpc_cli, "run_bash", _canned(mapping))
@@ -1270,9 +1273,10 @@ class HowACommandReachesItsSchedulerTests(unittest.TestCase):
 
 
 class JobArraysTests(unittest.TestCase):
-    """A job array reports finished only when every element has."""
+    """A Slurm job array reports finished only when every element has."""
 
-
+    def setUp(self) -> None:
+        local_slurm(self)
 
     def _state(self, mapping: dict) -> tuple[str, str]:
         stub_attr(self, hpc_cli, "run_bash", _canned(mapping))

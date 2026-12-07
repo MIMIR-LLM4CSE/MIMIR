@@ -11,6 +11,7 @@ from mimir.tests.support.proxy import (
     _FakeSbatchTest,
     _TmpStorageTest,
     build,
+    pin_local_scheduler,
     procs,
     server_proxy,
 )
@@ -87,6 +88,7 @@ class SubmitSbatchTests(_TmpStorageTest):
         self.bin_dir = os.path.join(self.root, "bin")
         os.makedirs(self.bin_dir, exist_ok=True)
         self._saved_path = os.environ["PATH"]
+        pin_local_scheduler(self)
 
     def tearDown(self) -> None:
         os.environ["PATH"] = self._saved_path

@@ -100,6 +100,17 @@ class RootTests(_Elsewhere):
         self.assertEqual(job["status_op"]["args"], {"proxy_name": "far", "root": self.far})
         self.assertEqual(job["cancel_op"]["args"]["root"], self.far)
 
+    def test_a_login_node_measures_only_when_asked(self) -> None:
+        """A run there times a machine other users share: refused, unless on_login."""
+        from mimir.servers.proxy._ops import eval_runs
+        self._define()
+        with mock.patch.object(eval_runs, "execution_context", return_value={"context": "login"}):
+            refused = _eval(op="run", proxy_name="far", root=self.far, confirm=True)
+            self.assertEqual(refused.get("status"), "error", refused)
+            self.assertIn("login node", refused["error"])
+            res = _eval(op="run", proxy_name="far", root=self.far, on_login=True, confirm=True)
+        self.assertEqual(res.get("verdict"), "accept", res)
+
 
 class FoundFromAnywhereTests(_Elsewhere):
     """A proxy living elsewhere is offered where proxies are offered: the stores the user

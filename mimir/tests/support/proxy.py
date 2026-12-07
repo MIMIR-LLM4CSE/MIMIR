@@ -9,6 +9,7 @@ import inspect
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from mimir.servers.proxy._lib.store import Store
 from mimir.servers.proxy import server_proxy
@@ -16,7 +17,7 @@ from mimir.shared.cluster import site as cluster_site  # noqa: F401
 
 from mimir.tests.support.scheduler import local_slurm
 from mimir.servers.proxy._lib import build, procs, ratchet, store, tree_snapshot  # noqa: F401
-from mimir.servers.proxy._ops import _eval_ratchet, _eval_validate, eval_common, eval_observe, eval_profile, eval_runs, eval_session, references, batch, registry, runs, scaffold, suites  # noqa: F401
+from mimir.servers.proxy._ops import _eval_ratchet, _eval_validate, batch, eval_common, eval_observe, eval_profile, eval_runs, eval_session, references, registry, runs, scaffold, suites  # noqa: F401
 
 
 def pin_local_scheduler(case: unittest.TestCase) -> None:
@@ -54,8 +55,9 @@ def _script(path: str, body: str) -> str:
 class _TmpStorageTest(unittest.TestCase):
     """Base: the workspace (``MCP_FILES_ROOT``), its proxy store (``MIMIR_PROXY_BENCH_DIR``)
     and ``MIMIR_STATE_DIR`` all point into a per-test temp dir, so no test sees the real
-    workspace's state. ``self.st`` is that workspace's store, as a tool without ``root``
-    takes it.
+    workspace's state, and the host is a workstation: a cluster's login node, where the
+    suite may run, refuses a measured run. ``self.st`` is that workspace's store, as a
+    tool without ``root`` takes it.
     """
 
     def setUp(self) -> None:
@@ -68,6 +70,10 @@ class _TmpStorageTest(unittest.TestCase):
         self.st = Store.at()
         self._saved_state = os.environ.get("MIMIR_STATE_DIR")
         os.environ["MIMIR_STATE_DIR"] = os.path.join(self._tmp.name, ".mimir")
+        workstation = mock.patch.object(eval_runs, "execution_context",
+                                        return_value={"context": "none"})
+        workstation.start()
+        self.addCleanup(workstation.stop)
 
     def tearDown(self) -> None:
         if self._saved_store is None:

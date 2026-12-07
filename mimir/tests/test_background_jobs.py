@@ -41,14 +41,6 @@ def _eval(*args, **kwargs):
 # ── 1. Server: the launch op emits a background_job descriptor on demand ────────
 
 class BackgroundDescriptorTests(_TmpStorageTest):
-    def setUp(self) -> None:
-        super().setUp()
-        # A cluster's login node refuses the run; these tests are about its descriptor.
-        from mimir.servers.proxy._ops import eval_runs
-        pin = mock.patch.object(eval_runs, "execution_context", return_value={"context": "none"})
-        pin.start()
-        self.addCleanup(pin.stop)
-
     def _init_session(self) -> str:
         import sys
         exe = os.path.join(self.root, "fast.py")
