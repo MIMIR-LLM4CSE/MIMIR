@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.30.0] — 2026-12-07
+
 ### Added
 - **Everything MIMIR does on Slurm, it does on LSF.** The partitions (an LSF scheduler's
   queues, from `bqueues -l`, kept to those whose `USERS` take you, user and host groups
