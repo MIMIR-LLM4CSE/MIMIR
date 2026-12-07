@@ -11,10 +11,7 @@ import re
 import shlex
 import sys
 
-
-# The repository root: this file is mimir/shared/cluster/script.py.
-MIMIR_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                          "..", ".."))
+from ..launcher import PACKAGE_PARENT
 
 # A Slurm feature expression (`skylake&ib`, `[a100|h100]`, `gpu*2`) and a hostlist
 # (`n[01-04],gpu7`). Both land in a `#SBATCH` line, so anything outside these sets —
@@ -118,7 +115,7 @@ def node_python_lines(var: str = "_MIMIR_PY", explicit: str = "") -> list[str]:
     if explicit:
         return [f"{var}={shlex.quote(explicit)}"]
     launcher = '"${MIMIR_STATE_HOME:-$HOME/.mimir}/bin/python"'
-    portable = (shlex.quote(os.path.join(MIMIR_ROOT, ".venv-")) +
+    portable = (shlex.quote(os.path.join(PACKAGE_PARENT, ".venv-")) +
                 "\"$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)\"/bin/python")
     on_path = ("$(command -v python3.14 python3.13 python3.12 python3.11 python3.10 "
                "python3 2>/dev/null)")

@@ -164,17 +164,36 @@ class SbatchHeaderTests(unittest.TestCase):
         self.assertIsNotNone(job_script.validate_target(ntasks=0))
 
     def test_node_python_prefers_the_nodes_own_venv(self) -> None:
-        script = "\n".join(job_script.node_python_lines())
-        self.assertIn(".venv-", script)
-        self.assertIn("$(uname -m)", script)
-        self.assertIn(sys.executable, script)   # last resort, still tried
+        # The venv install.sh makes beside itself, for the node's OS and architecture,
+        # is taken before the server's own interpreter.
+        import os
+        import platform
+        import subprocess
+        import tempfile
+        from unittest import mock
+        self.assertTrue(os.path.isfile(os.path.join(job_script.PACKAGE_PARENT, "install.sh")))
+        with tempfile.TemporaryDirectory() as tmp:
+            venv_bin = os.path.join(tmp, f".venv-{platform.system().lower()}-{platform.machine()}", "bin")
+            os.makedirs(venv_bin)
+            os.symlink(sys.executable, os.path.join(venv_bin, "python"))
+            with mock.patch.object(job_script, "PACKAGE_PARENT", tmp):
+                lines = job_script.node_python_lines()
+            out = subprocess.run(
+                ["bash", "-c", "\n".join(lines + ['echo "$_MIMIR_PY"'])],
+                capture_output=True, text=True, check=True,
+                env={"HOME": tmp, "PATH": "/usr/bin:/bin"}).stdout.strip()
+        self.assertEqual(out, os.path.join(venv_bin, "python"))
+        self.assertIn(sys.executable, "\n".join(lines))   # last resort, still tried
         self.assertEqual(job_script.node_python_lines(explicit="/opt/py"),
                          ["_MIMIR_PY=/opt/py"])
 
     def test_node_python_falls_back_to_a_recent_one_on_the_path(self) -> None:
-        # Nothing of MIMIR's is on the node: neither the launcher, the checkout's venv,
-        # nor the server's own interpreter. A python3.X on the job's PATH runs it, and
-        # one older than 3.10 is passed over.
+        # Nothing of MIMIR's is on the node: neither the launcher, the checkout's venv
+        # (which install.sh makes on a deployed checkout, so the root is an empty one
+        # here), nor the server's own interpreter. A python3.X on the job's PATH runs it,
+        # and one that does not start or is older than 3.10 is passed over; the names
+        # tried before python3.11 are shadowed, so a machine's own python3.12 or 3.13
+        # in /usr/bin is not what answers.
         import os
         import subprocess
         import tempfile
@@ -182,12 +201,13 @@ class SbatchHeaderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir = os.path.join(tmp, "bin")
             os.makedirs(bin_dir)
-            old = os.path.join(bin_dir, "python3.14")
-            with open(old, "w") as fh:
-                fh.write("#!/bin/sh\nexit 1\n")
-            os.chmod(old, 0o755)
+            for name in ("python3.14", "python3.13", "python3.12"):
+                with open(os.path.join(bin_dir, name), "w") as fh:
+                    fh.write("#!/bin/sh\nexit 1\n")
+                os.chmod(os.path.join(bin_dir, name), 0o755)
             os.symlink(sys.executable, os.path.join(bin_dir, "python3.11"))
-            with mock.patch.object(job_script.sys, "executable", "/nonexistent/python"):
+            with mock.patch.object(job_script.sys, "executable", "/nonexistent/python"), \
+                    mock.patch.object(job_script, "PACKAGE_PARENT", os.path.join(tmp, "checkout")):
                 lines = job_script.node_python_lines()
             out = subprocess.run(
                 ["bash", "-c", "\n".join(lines + ['echo "$_MIMIR_PY"'])],

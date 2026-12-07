@@ -38,6 +38,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   "Batch job". Nothing stored changes: the state files keep their names, and a node
   profile read before keeps its freshness.
 
+### Fixed
+- **A job on a compute node runs MIMIR's portable Python again.** The node looked for
+  the `.venv-<os>-<arch>` that `install.sh` makes in the `mimir` package rather than
+  beside `install.sh`, so it never found it and fell back to the server's interpreter
+  or a `python3` on the node's PATH, which may not start there. The node-Python test no
+  longer depends on the machine it runs on: a deployed checkout's venv or a system
+  `python3.12`/`3.13` made it fail on a cluster.
+
 ## [1.29.0] — 2026-12-07
 
 ### Added
