@@ -1,5 +1,5 @@
-"""The tree a sub-agent works in, when it is not its caller's workspace: its copy; and
-the proxy store a tree has.
+"""The tree this process works in (the workspace, or a sub-agent's copy) and the proxy
+store a tree has.
 
 The servers read the work root from their environment; the session's own state (its
 transcript, memory, preferences) stays the workspace's.
@@ -9,6 +9,15 @@ from __future__ import annotations
 import os
 
 from .protected import PROXY_STORE_DIRNAME
+
+
+def workspace_root() -> str:
+    """The folder the agent operates on: ``MCP_FILES_ROOT``, else the process cwd.
+
+    The client resolves this once at startup and puts it in the server subprocesses'
+    environment, so both ends resolve ``.mimir`` to the same place.
+    """
+    return os.path.abspath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
 
 
 def store_dir_of(root: str) -> str:
@@ -29,5 +38,5 @@ def work_root_env(root: str, store_dir: str = "") -> dict[str, str]:
 def current_store_dir() -> str:
     """This process's proxy store: the one it was given, else its work root's."""
     return (os.environ.get("MIMIR_PROXY_BENCH_DIR")
-            or store_dir_of(os.environ.get("MCP_FILES_ROOT") or os.getcwd()))
+            or store_dir_of(workspace_root()))
 

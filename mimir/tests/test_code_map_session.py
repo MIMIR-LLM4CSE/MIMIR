@@ -100,7 +100,7 @@ class SessionTests(unittest.TestCase):
             mock.patch.object(Store, "opt_ledger_file", return_value=ledger),
             mock.patch.object(Store, "load_opt_config", return_value=cfg),
             mock.patch.object(session, "read_ledger", return_value=rows),
-            mock.patch.object(Store, "workspace_root", return_value=ws.root),
+            mock.patch.object(Store, "real_root", return_value=ws.root),
             mock.patch.object(Store, "opt_git_dir", return_value=ws.git),
             mock.patch.object(Store, "opt_session_runs_dir", return_value=runs),
         ]

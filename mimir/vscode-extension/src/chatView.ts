@@ -164,6 +164,11 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
     });
   }
 
+  /** This window's socket to the server, for the host's own requests (`stopFromCommand`). */
+  get serverLine(): Pick<ServerConnection, "dials" | "ask"> {
+    return this.connection;
+  }
+
   /**
    * Report the active editor's file + selected line range to the webview as an
    * ``active_editor`` message. The webview shows a click-to-attach chip. When no file

@@ -42,6 +42,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `slurm_node_profile` reports it (`paths_seen`).
 
 ### Changed
+- **MIMIR: Stop Server asks the server first.** When the window is connected to the
+  server, an idle server stops without a dialog, and a working one says what still runs
+  (a turn, a run, a card waiting) before the user stops it anyway. A window not connected
+  to it still confirms and signals it, as before.
 - **A proxy lives where its code is, not where the agent is.** Every proxy tool takes
   `root`, the directory the proxy lives in: its tree, with that directory's own
   `proxy_bench/` as its store. From any session in any workspace, the agent defines, runs
@@ -161,6 +165,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the read-only exemption, and the counters reset for nudges that no longer exist.
 
 ### Fixed
+- A `shutdown` from a client was always refused: the client asking counted as an
+  attachment, one of the reasons a server stays up.
+- The webview's toggle panel lists the nudges of the extension packs and switches them on
+  and off, as `/nudges` does; the server sent them, the panel never showed them.
+- Four proxy hints named the wrong tool: the verdict on a run, the diff of the last two
+  and the ratchet view are `proxy_eval_status`'s, the profile `proxy_eval`'s.
 - Copies of two repositories with the same name (a project and its clone elsewhere)
   shared one directory, and sweeping one's abandoned copies could delete a copy of the
   other that had no marker. Each repository's copies now have a directory of their own.

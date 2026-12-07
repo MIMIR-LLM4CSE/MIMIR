@@ -108,7 +108,7 @@ def _case_id(proxy: str, case_id: str) -> str:
 def _runs_here(st: Store) -> list[str]:
     """The sessions of this workspace with a run under way or queued: it measures the
     files on disk, which a switch of branch changes under it."""
-    here = st.workspace_root()
+    here = st.real_root()
     try:
         names = sorted(os.listdir(st.opt_runs_dir()))
     except OSError:
@@ -144,7 +144,7 @@ def _switch_refusal(st: Store) -> dict | None:
 def holder(st: Store) -> tuple[str, dict]:
     """The merge whose branch this workspace is on, with its state; ("", {}) when none.
     While one holds it, the files on disk are the merged code."""
-    here = st.workspace_root()
+    here = st.real_root()
     try:
         names = sorted(os.listdir(st.opt_runs_dir()))
     except OSError:
@@ -254,7 +254,7 @@ def start(st: Store, names: list[str], name: str = "") -> dict:
     in_workspace = not _in_copy()
     if in_workspace:
         if merge_sources.tracked(st, st.opt_runs_dir(), st.registry_path()):
-            return err(f"git tracks the proxy store {os.path.relpath(st.cache_dir(), st.workspace_root())}: a switch "
+            return err(f"git tracks the proxy store {os.path.relpath(st.dir, st.real_root())}: a switch "
                        "to the merge's branch would swap its runs and its registry along with the code.",
                        hint="Ask the user to add it to .gitignore and untrack it (git rm -r --cached), "
                             "then call proxy_merge again.")
@@ -266,7 +266,7 @@ def start(st: Store, names: list[str], name: str = "") -> dict:
         blocked = _switch_refusal(st)
         if blocked:
             return blocked
-    here = st.workspace_root()
+    here = st.real_root()
     configs = {s["proxy"]: st.load_opt_config(s["proxy"]) or {} for s in sources}
     roots = {p: merge_sources.root_of(st, c) for p, c in configs.items()}
     lost = [p for p, r in roots.items() if not r]
@@ -437,7 +437,7 @@ def _axes(st: Store, proxy: str) -> list[str]:
 def _hunks(st: Store, path: str) -> list[str]:
     """The conflicts git left in *path*, each with a few lines around it."""
     try:
-        with open(os.path.join(st.workspace_root(), path), encoding="utf-8", errors="replace") as fh:
+        with open(os.path.join(st.real_root(), path), encoding="utf-8", errors="replace") as fh:
             lines = fh.read().splitlines()
     except OSError:
         return []
@@ -464,7 +464,7 @@ def _with_markers(st: Store, paths: list[str]) -> list[str]:
     left = []
     for p in paths:
         try:
-            with open(os.path.join(st.workspace_root(), p), encoding="utf-8", errors="replace") as fh:
+            with open(os.path.join(st.real_root(), p), encoding="utf-8", errors="replace") as fh:
                 if marker.search(fh.read()):
                     left.append(p)
         except OSError:

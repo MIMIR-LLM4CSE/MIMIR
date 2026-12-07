@@ -374,8 +374,9 @@ The authoritative definition of policy, completion gating, and workflow-state ru
 - **Temperature** — `/temperature <0-2>|default`, or the ⚙ panel. Default sends none:
   the model's own recommended sampling applies. A value is kept per model, across
   restarts. vLLM, Ray and Ollama only.
-- **Server & skill toggles** — hide a server's tools or a skill from the model via the webview
-  panel or `/servers` / `/skills`; persisted in `<state-dir>/preferences.json`.
+- **Server, skill & nudge toggles** — hide a server's tools or a skill from the model, or
+  silence an extension pack's nudge, via the webview panel or `/servers` / `/skills` /
+  `/nudges`; persisted in `<state-dir>/preferences.json`.
 - **Approval & trust** — `/trust` / `/untrust` a tool for the session; `/batch on|off` batches
   write approvals into one diff review at turn end.
 - **Context management** — history is trimmed by token budget (not count), with intra-query

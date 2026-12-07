@@ -107,16 +107,16 @@ class StoreLocationTests(unittest.TestCase):
         wt = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, wt, True)
         os.environ["MCP_FILES_ROOT"] = wt
-        self.assertEqual(Store.at().cache_dir(), os.path.join(wt, "proxy_bench"))
+        self.assertEqual(Store.at().dir, os.path.join(wt, "proxy_bench"))
 
     def test_the_env_override_still_wins_for_the_workspace(self) -> None:
         os.environ["MIMIR_PROXY_BENCH_DIR"] = "/tmp/explicit_store"
-        self.assertEqual(Store.at().cache_dir(), "/tmp/explicit_store")
+        self.assertEqual(Store.at().dir, "/tmp/explicit_store")
 
     def test_a_root_has_its_own_store_whatever_the_workspace(self) -> None:
         os.environ["MIMIR_PROXY_BENCH_DIR"] = "/tmp/explicit_store"
         st = Store.at("/scratch/copy/")
-        self.assertEqual((st.root, st.cache_dir()), ("/scratch/copy", "/scratch/copy/proxy_bench"))
+        self.assertEqual((st.root, st.dir), ("/scratch/copy", "/scratch/copy/proxy_bench"))
 
 
 if __name__ == "__main__":

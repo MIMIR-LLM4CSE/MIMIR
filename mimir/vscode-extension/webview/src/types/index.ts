@@ -17,7 +17,7 @@ import type { JobCheckinMessage, JobCompleteMessage, JobProgressMessage } from "
 import type { CancelRunMessage, PanelCallMessage, CodeMapMessage, CodeMapRequestMessage, CodeMapStaleMessage, MapPromptMessage, RevealRequestMessage, ListPanelMessage, ListSubagentsMessage, PanelReportMessage, ReadSubagentMessage, SubAgentMessage, SubAgentsListMessage } from "./panels";
 import type { ApprovalMessage, ApprovalResponseMessage, BatchReviewAcceptFileMessage, BatchReviewAcceptMessage, BatchReviewRevertFileMessage, BatchReviewRevertMessage, BatchStatusMessage, PromptExpiredMessage, UserQuestionMessage, UserQuestionResponseMessage } from "./prompts";
 import type { ClearTodosMessage, CreateSessionMessage, DeleteSessionMessage, RenameSessionMessage, ReplayMessage, SessionLoadedMessage, SessionsListMessage, SwitchSessionMessage, TodoMessage, TranscriptMessage, TranscriptResyncMessage } from "./session";
-import type { AgentModeMessage, ApprovalModeMessage, ContextModeMessage, EnforcementModeMessage, ListTogglesMessage, StreamingStateMessage, SubAgentLevelMessage, TemperatureMessage, ThinkingDepthMessage, ToggleServerMessage, ToggleSkillMessage, TogglesListMessage } from "./settings";
+import type { AgentModeMessage, ApprovalModeMessage, ContextModeMessage, EnforcementModeMessage, ListTogglesMessage, StreamingStateMessage, SubAgentLevelMessage, TemperatureMessage, ThinkingDepthMessage, ToggleNudgeMessage, ToggleServerMessage, ToggleSkillMessage, TogglesListMessage } from "./settings";
 import type { DiffMessage, DivertToBackgroundMessage, FileProgressMessage, SubAgentEventMessage, ToolBackgroundedMessage, ToolCallMessage, ToolProgressMessage, ToolResultMessage, VerdictMessage } from "./tools";
 import type { AgentStartingMessage, AnswerMessage, AssistantTextMessage, CommandMessage, CommandOutputMessage, ContextUsageMessage, ErrorMessage, NudgeInjectedMessage, OutputMessage, QueryMessage, QueuedMessage, RewindMessage, RewindPlanMessage, RewindPreviewMessage, RewoundMessage, StatusMessage, SteerInjectedMessage, SteerMessage, StreamResetMessage, ThinkingEndMessage, ThinkingMessage, ThinkingStartMessage, TokenMessage } from "./turn";
 
@@ -116,6 +116,7 @@ export type ClientMessage =
   | ListResourcesMessage
   | ToggleServerMessage
   | ToggleSkillMessage
+  | ToggleNudgeMessage
   | SetModelMessage
   | ShutdownMessage
   | RewindPreviewMessage

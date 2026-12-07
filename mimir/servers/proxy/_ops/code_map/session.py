@@ -59,7 +59,7 @@ def session(st: Store, proxy_name: str = "") -> dict:
 def _build(st: Store, name: str) -> dict:
     cfg = st.load_opt_config(name) or {}
     rows = read_ledger(st, name)
-    root = st.workspace_root()
+    root = st.real_root()
     by_run = {r.get("run_id"): r for r in rows}
     memo: dict[str, dict] = {}
     baseline_run = cfg.get("baseline_run_id", "")

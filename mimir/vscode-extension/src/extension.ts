@@ -56,7 +56,7 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.commands.executeCommand("mimir.chatView.focus")
     ),
     vscode.commands.registerCommand("mimir.startServer", () => server.startOnFixedPort(context)),
-    vscode.commands.registerCommand("mimir.stopServer", () => server.stopFromCommand()),
+    vscode.commands.registerCommand("mimir.stopServer", () => server.stopFromCommand(provider.serverLine)),
   );
 
   // The server reads these settings once, at start: say so, once per burst of edits.
@@ -72,7 +72,7 @@ export function activate(context: vscode.ExtensionContext): void {
         "Stop Server"
       );
       noticeShown = false;
-      if (choice === "Stop Server") await server.stopFromCommand();
+      if (choice === "Stop Server") await server.stopFromCommand(provider.serverLine);
     })
   );
 }

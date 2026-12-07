@@ -138,13 +138,6 @@ export interface ShutdownMessage {
   force?: boolean;
 }
 
-export interface ConnectMessage {
-  type: "connect";
-  model: string;
-  backend?: string;
-  vllmBaseUrl?: string;
-}
-
 /** Switch the served model mid-session (no reconnect). */
 export interface SetModelMessage {
   type: "set_model";

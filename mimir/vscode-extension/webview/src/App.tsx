@@ -551,6 +551,7 @@ export const App: React.FC = () => {
             onSubAgentLevelChange={panels.changeSubAgentLevel}
             serverToggles={workspace.serverToggles}
             skillToggles={workspace.skillToggles}
+            nudgeToggles={workspace.nudgeToggles}
             send={send}
             detached={departure.detached}
             onDetach={departure.detach}

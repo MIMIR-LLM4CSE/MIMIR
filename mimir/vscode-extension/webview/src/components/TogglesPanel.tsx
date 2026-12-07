@@ -4,8 +4,10 @@ import type { ToggleItem } from "../types";
 interface Props {
   servers: ToggleItem[];
   skills: ToggleItem[];
+  nudges: ToggleItem[];
   onToggleServer: (name: string, enabled: boolean) => void;
   onToggleSkill: (name: string, enabled: boolean) => void;
+  onToggleNudge: (name: string, enabled: boolean) => void;
   onClose: () => void;
 }
 
@@ -26,16 +28,19 @@ const Row: React.FC<{ item: ToggleItem; onToggle: (name: string, enabled: boolea
 );
 
 /**
- * A scrollable popover listing every MCP server and skill as a clickable checkbox.
- * Ticked = active (a server's tools advertised to the model, a skill listed as loadable
- * and reachable by /<name>); unticked = soft-hidden. Hover a row for its description.
- * Mirrors the AgentSettings popover.
+ * A scrollable popover listing every MCP server, skill and extension-pack nudge as a
+ * clickable checkbox. Ticked = active (a server's tools advertised to the model, a skill
+ * listed as loadable and reachable by /<name>, a nudge allowed to fire); unticked =
+ * soft-hidden. The nudges show only when an extension pack registers some. Hover a row
+ * for its description. Mirrors the AgentSettings popover.
  */
 export const TogglesPanel: React.FC<Props> = ({
   servers,
   skills,
+  nudges,
   onToggleServer,
   onToggleSkill,
+  onToggleNudge,
   onClose,
 }) => {
   const ref = useRef<HTMLDivElement>(null);
@@ -71,6 +76,16 @@ export const TogglesPanel: React.FC<Props> = ({
           skills.map((s) => <Row key={s.name} item={s} onToggle={onToggleSkill} />)
         )}
       </div>
+
+      {nudges.length > 0 && (
+        <>
+          <div className="settings-divider" />
+          <div className="settings-section-label">Nudges</div>
+          <div className="toggles-list">
+            {nudges.map((n) => <Row key={n.name} item={n} onToggle={onToggleNudge} />)}
+          </div>
+        </>
+      )}
     </div>
   );
 };

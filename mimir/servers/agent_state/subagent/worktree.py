@@ -20,7 +20,7 @@ from ....shared.paths.state import ensure_private_dir, scratch_home, site_scratc
 from ....shared.cluster import shared_roots
 from ....shared.cluster.site import LOCAL_NAME
 from ....shared.git_project import PUT_UNDER_GIT, git
-from ....shared.paths.work_root import current_store_dir, store_dir_of
+from ....shared.paths.work_root import current_store_dir, store_dir_of, workspace_root
 
 
 def _copies_root() -> tuple[str, bool]:
@@ -61,7 +61,7 @@ _CONTINUED_LOCK = threading.Lock()
 def repo_root(root: str = "") -> str:
     """The git repository holding *root* (else the tree this agent works in), or "" when
     there is none."""
-    root = root or os.environ.get("MCP_FILES_ROOT") or os.getcwd()
+    root = root or workspace_root()
     if not os.path.isdir(root):
         return ""
     ok, out = git(["rev-parse", "--show-toplevel"], root)
@@ -299,7 +299,7 @@ def _within(path: str, root: str) -> bool:
 def create_worktree(child_key: str, session: str = "", root: str = "") -> tuple[dict | None, str]:
     """Add a worktree for this child, of the repository holding *root* (else the
     workspace's). Returns (descriptor, error message)."""
-    tree = os.path.abspath(os.path.expanduser(root or os.environ.get("MCP_FILES_ROOT") or os.getcwd()))
+    tree = os.path.abspath(os.path.expanduser(root)) if root else workspace_root()
     if root and not os.path.isdir(tree):
         return None, f"{root} is not a directory: there is no tree to copy."
     repo = repo_root(tree)

@@ -627,5 +627,59 @@ class DetachHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen, [self.sess.view.sub])
 
 
+
+class ShutdownHandlerTests(unittest.IsolatedAsyncioTestCase):
+    """The `shutdown` a client sends: refused with the reasons while work runs, unless
+    forced, and never refused because of the client asking."""
+
+    def setUp(self) -> None:
+        from mimir.client.ui.ws.connection.connection import Connection
+        from mimir.tests.support.pools import FakePool
+
+        self.sent: list[dict] = []
+
+        class _WS:
+            async def send(_self, payload):
+                self.sent.append(json.loads(payload))
+
+        self.pool = FakePool(active="s1", idle_reasons=[])
+        self.sess = Connection(_WS(), self.pool)
+        self.sess.view.sub = object()
+
+    def _reply(self) -> dict:
+        return [m for m in self.sent if m["type"] in ("shutting_down", "shutdown_refused")][0]
+
+    async def test_an_idle_server_stops(self):
+        await self.sess.detach.on_shutdown({"type": "shutdown"})
+        self.assertEqual(self._reply(), {"type": "shutting_down", "forced": False, "reasons": []})
+        self.assertEqual(len(self.pool.lifecycle.stops), 1)
+
+    async def test_a_working_server_says_why_and_keeps_going(self):
+        self.pool.idle_reasons = ["session s1 has a turn in flight"]
+        await self.sess.detach.on_shutdown({"type": "shutdown"})
+        self.assertEqual(self._reply(), {"type": "shutdown_refused",
+                                         "reasons": ["session s1 has a turn in flight"]})
+        self.assertEqual(self.pool.lifecycle.stops, [])
+
+    async def test_forced_it_stops_all_the_same(self):
+        self.pool.idle_reasons = ["session s1 has a turn in flight"]
+        await self.sess.detach.on_shutdown({"type": "shutdown", "force": True})
+        self.assertEqual(self._reply()["type"], "shutting_down")
+        self.assertTrue(self._reply()["forced"])
+        self.assertEqual(len(self.pool.lifecycle.stops), 1)
+
+    async def test_the_client_asking_is_not_a_reason(self):
+        seen: list = []
+        real = self.pool.lifecycle.idle_report
+
+        def _spy(*, excluding=None):
+            seen.append(excluding)
+            return real(excluding=excluding)
+
+        self.pool.lifecycle.idle_report = _spy
+        await self.sess.detach.on_shutdown({"type": "shutdown"})
+        self.assertEqual(seen, [self.sess.view.sub])
+
+
 if __name__ == "__main__":
     unittest.main()

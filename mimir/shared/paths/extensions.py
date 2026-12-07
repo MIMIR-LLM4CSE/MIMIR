@@ -6,6 +6,8 @@ stdlib only.
 
 import os
 
+from .work_root import workspace_root
+
 # The extensions directory itself, inside the workspace. Holds only what belongs with
 # the repo; the agent's runtime state lives elsewhere (see state_paths).
 MIMIR_DIRNAME = ".mimir"
@@ -24,15 +26,6 @@ MIMIR_MD_FILENAME = "MIMIR.md"
 
 SYSTEM_PROMPT_ENV = "MIMIR_SYSTEM_PROMPT_FILE"
 SYSTEM_PROMPT_FILENAME = "system_prompt.md"
-
-
-def workspace_root() -> str:
-    """The folder the agent operates on: ``MCP_FILES_ROOT``, else the process cwd.
-
-    The client resolves this once at startup and puts it in the server subprocesses'
-    environment, so both ends resolve ``.mimir`` to the same place.
-    """
-    return os.path.abspath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
 
 
 def mimir_dir(root: str | None = None) -> str:

@@ -23,6 +23,8 @@ SEARCH = "search"                      # discovery.search_flags (evidence; blast
 SEARCH_WITH_PATH = "search_with_path"  # results locate hits by path and line
 CANDIDATE_SEARCH = "candidate_search"  # discovery.candidates -> path-clarification
 INSPECT_DIR = "inspect_dir"            # discovery.dir_inspect -> delete context
+# Checks whether a path exists. No first-party tool carries this (a read, by a tool or
+# the shell, is what records a path as checked); it stays for an extension-pack server.
 CHECK_EXISTENCE = "check_existence"    # discovery.existence_check -> weaker delete context
 CODE_NAV = "code_nav"                  # symbol nav; relevance-cap "core keep" set
 ENV_DISCOVERY = "env_discovery"        # env.env_probe -> env-resolution nudge (enumerates conda/venv interpreters)

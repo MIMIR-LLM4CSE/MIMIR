@@ -88,10 +88,6 @@ class ParsedSegment:
         return [r.target for r in self.redirections if r.writes]
 
     @property
-    def read_targets(self) -> list[str]:
-        return [r.target for r in self.redirections if not r.writes]
-
-    @property
     def redirect_targets(self) -> list[str]:
         return [r.target for r in self.redirections]
 

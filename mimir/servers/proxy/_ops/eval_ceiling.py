@@ -33,7 +33,7 @@ def of_tree(st: Store, cfg: dict, tree: str) -> dict:
     prof = read_json(profile_path(os.path.join(st.opt_session_runs_dir(name), best["run_id"])))
     if not prof:
         return {"unknown": f"the best run ({best['run_id']}) has no profile"}
-    git_dir, root = st.opt_git_dir(), st.workspace_root()
+    git_dir, root = st.opt_git_dir(), st.real_root()
     changed = tree_snapshot.changed(git_dir, root, best["tree_snapshot"], tree)
     if not changed:
         return {"unknown": "no change from the best run's tree" if changed == [] else
@@ -59,7 +59,7 @@ def refusal(cfg: dict, found: dict) -> dict | None:
         f"({found['best_run_id']}) the stacks through them hold {where}, at most "
         f"{top:.1%} of its time with what the profile cannot place and the sampling error. "
         f"Removing all of it would gain less than the {need:.1%} a run must gain to be kept.",
-        hint="Work where the time is: proxy_eval_status(op='profile') says where it goes. When "
+        hint="Work where the time is: proxy_eval(op='profile') says where it goes. When "
              "the edit changes more than the profile saw (another algorithm or library, how "
              "the code is built), say what: proxy_eval(op='run', beyond_ceiling='<what>').")
 
@@ -70,7 +70,7 @@ def report(st: Store, proxy_name: str = "") -> dict:
     if not cfg:
         return err("No optimization session found.")
     paths = list(cfg.get("optimize_paths") or [])
-    tree = tree_snapshot.snapshot(st.opt_git_dir(), st.workspace_root(), paths,
+    tree = tree_snapshot.snapshot(st.opt_git_dir(), st.real_root(), paths,
                                   f"ceiling: {cfg.get('proxy_name', '')}") if paths else None
     if not tree:
         return err("The session tracks no files to compare with its best run.")

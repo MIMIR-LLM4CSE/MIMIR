@@ -115,7 +115,7 @@ class DetachHandlers(Handlers):
 
     async def on_shutdown(self, msg: dict) -> None:
         """Stop the server; refused with the reasons while work runs, unless ``force``."""
-        report = self.pool.lifecycle.idle_report()
+        report = self.pool.lifecycle.idle_report(excluding=self.view.sub)
         force = bool(msg.get("force"))
         if not report["idle"] and not force:
             try:

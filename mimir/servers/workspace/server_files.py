@@ -9,6 +9,7 @@ from . import text_edits
 from .root_paths import require_absolute, resolve_path_in_root
 from ...shared.paths.approved_roots import approved_roots
 from ...shared.paths.state import standing_roots
+from ...shared.paths.work_root import workspace_root
 from ...shared.capabilities import (
     tool_caps,
     CONTENT_WRITE,
@@ -19,9 +20,7 @@ from ...shared.capabilities import (
     RECOVERABLE,
 )
 
-ROOT_DIR_ABS = os.path.abspath(
-    os.environ.get("MCP_FILES_ROOT", os.getcwd())
-)
+ROOT_DIR_ABS = workspace_root()
 
 mcp = FastMCP(
     "FileServer",
@@ -54,14 +53,6 @@ def _read_lines(fp: str) -> list[str]:
     """Read file as a list of lines (preserving line endings)."""
     with open(fp, "r", encoding="utf-8", errors="replace") as f:
         return f.readlines()
-
-
-def _write_validated_text(fp: str, path: str, content: str) -> None:
-    syntax_error = text_edits.validate_python_content(path, content)
-    if syntax_error:
-        raise ValueError(syntax_error)
-    write_text(fp, content, newline="", keep_mode=True)
-
 
 
 # ── tools ─────────────────────────────────────────────────────────────────────

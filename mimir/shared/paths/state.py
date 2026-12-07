@@ -9,6 +9,8 @@ import hashlib
 import os
 import stat
 
+from .work_root import workspace_root
+
 
 def workspace_id(root: str) -> str:
     """Readable, collision-free id for a workspace root: ``<basename>-<sha1[:8]>``.
@@ -31,8 +33,7 @@ def state_dir() -> str:
     env = os.environ.get("MIMIR_STATE_DIR")
     if env:
         return os.path.abspath(env)
-    root = os.path.abspath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
-    return os.path.join(root, ".mimir")
+    return os.path.join(workspace_root(), ".mimir")
 
 
 def global_state_dir(home: str | None = None) -> str:
@@ -153,8 +154,7 @@ def scratch_home() -> str:
     env = os.environ.get("MIMIR_SCRATCH_DIR")
     if env:
         return os.path.abspath(os.path.expanduser(env))
-    root = os.path.abspath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
-    return os.path.join(site_scratch()[0], f"mimir-{os.getuid()}-{workspace_id(root)}")
+    return os.path.join(site_scratch()[0], f"mimir-{os.getuid()}-{workspace_id(workspace_root())}")
 
 
 def scratch_dir(base: str | None = None, session_id: str | None = None) -> str:

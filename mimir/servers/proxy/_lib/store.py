@@ -21,7 +21,7 @@ from ....shared import exec_seals, locks
 from ....shared.atomic import read_json, write_json
 from ....shared.paths.protected import PROXY_STORE_DIRNAME
 from ....shared.paths.state import global_state_dir
-from ....shared.paths.work_root import current_store_dir, store_dir_of
+from ....shared.paths.work_root import current_store_dir, store_dir_of, workspace_root
 from ....shared.responses import err
 
 
@@ -83,8 +83,7 @@ class Store:
         ``MIMIR_PROXY_BENCH_DIR`` when set (a sub-agent shares its caller's state)."""
         if root:
             return cls(os.path.abspath(os.path.expanduser(root)), store_dir_of(root))
-        spelled = os.path.abspath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
-        return cls(spelled, os.path.abspath(current_store_dir()))
+        return cls(workspace_root(), os.path.abspath(current_store_dir()))
 
     @classmethod
     def known(cls) -> list["Store"]:
@@ -141,12 +140,9 @@ class Store:
 
     # ── layout ────────────────────────────────────────────────────────────────
 
-    def workspace_root(self) -> str:
+    def real_root(self) -> str:
         """The tree, realpath-resolved: two spellings of one file are one file."""
         return os.path.realpath(self.root)
-
-    def cache_dir(self) -> str:
-        return self.dir
 
     def registry_path(self) -> str:
         return os.path.join(self.dir, "registry.json")

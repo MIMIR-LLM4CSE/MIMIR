@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+from ...shared.paths.work_root import workspace_root
 from ...shared.responses import err, ok
 from ...shared.shell.operands import (
     cd_destination as _cd_destination,
@@ -29,9 +30,7 @@ from ...shared.shell.vocabulary import (
     unwrap_argv,
 )
 
-WORKSPACE_ROOT = os.path.realpath(
-    os.path.abspath(os.environ.get("MCP_FILES_ROOT", os.getcwd()))
-)
+WORKSPACE_ROOT = os.path.realpath(workspace_root())
 
 
 # Commands run with the user's real home as HOME (see _safe_env, which rebuilds the

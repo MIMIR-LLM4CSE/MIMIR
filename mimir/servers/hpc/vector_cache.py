@@ -5,7 +5,7 @@ corpora. Never raises.
 """
 
 import json
-from typing import Any, Callable, Iterable
+from typing import Any, Callable
 
 from ...shared import embed as _embed
 from ...shared.atomic import write_json
@@ -27,18 +27,6 @@ def save_vectors(path: str, store: dict) -> None:
         write_json(path, store)
     except OSError:
         pass
-
-
-def prune_vectors(path: str, keys: Iterable[str]) -> None:
-    """Drop cached vectors for *keys*, rewriting only if something was there."""
-    keys = set(keys)
-    if not keys:
-        return
-    store = load_vectors(path)
-    if any(k in store for k in keys):
-        for k in keys:
-            store.pop(k, None)
-        save_vectors(path, store)
 
 
 def semantic_rank(

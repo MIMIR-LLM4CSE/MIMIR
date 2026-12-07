@@ -31,7 +31,7 @@ _DIVERT_CHANNEL = "proxy_exec"
 
 
 def jobs_dir(st: Store) -> str:
-    return os.path.join(st.cache_dir(), "exec_jobs")
+    return os.path.join(st.dir, "exec_jobs")
 
 
 def is_job_dir(path: str) -> bool:

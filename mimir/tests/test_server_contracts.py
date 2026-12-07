@@ -80,7 +80,6 @@ except Exception:
     _HAS_SYMPY = False
 server_web = _load_server_module("server_web")
 server_todo = _load_server_module("server_todo")
-shared_text_tools = _load_server_module("text_tools")
 
 
 class SharedResponsesTests(unittest.TestCase):
@@ -123,19 +122,6 @@ class SharedResponsesTests(unittest.TestCase):
     def test_err_normalizes_whitespace(self) -> None:
         payload = shared_responses.err("  Invalid   syntax   in input  ")
         self.assertEqual(payload["error"], "Invalid syntax in input")
-
-
-class SharedTextToolsTests(unittest.TestCase):
-    def test_tokenize_splits_and_normalizes(self) -> None:
-        tokens = shared_text_tools.tokenize("Server-Files_v2.py")
-        self.assertIn("server", tokens)
-        self.assertIn("files", tokens)
-        self.assertIn("v2", tokens)
-
-    def test_score_filename_hint_prefers_exact_name(self) -> None:
-        exact = shared_text_tools.score_filename_hint("mimir/servers/workspace/server_search.py", "server_search.py")
-        partial = shared_text_tools.score_filename_hint("mimir/servers/workspace/server_search.py", "search")
-        self.assertGreater(exact, partial)
 
 
 def _body_full(page: str) -> str:

@@ -16,6 +16,7 @@ interface Props {
   onSubAgentLevelChange: (level: SubAgentLevel) => void;
   serverToggles: ToggleItem[];
   skillToggles: ToggleItem[];
+  nudgeToggles: ToggleItem[];
   send: (msg: ClientMessage) => void;
   detached: boolean;
   onDetach: () => void;
@@ -23,7 +24,7 @@ interface Props {
 }
 
 export const BottomToolbar: React.FC<Props> = ({
-  settings, subAgentLevel, onSubAgentLevelChange, serverToggles, skillToggles, send,
+  settings, subAgentLevel, onSubAgentLevelChange, serverToggles, skillToggles, nudgeToggles, send,
   detached, onDetach, onReattach,
 }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -66,7 +67,7 @@ export const BottomToolbar: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Server / skill toggles, listed afresh each time the panel opens */}
+      {/* Server / skill / nudge toggles, listed afresh each time the panel opens */}
       <div className="toggles-wrapper">
         <button
           className="settings-btn"
@@ -86,8 +87,10 @@ export const BottomToolbar: React.FC<Props> = ({
           <TogglesPanel
             servers={serverToggles}
             skills={skillToggles}
+            nudges={nudgeToggles}
             onToggleServer={(name, enabled) => send({ type: "toggle_server", name, enabled })}
             onToggleSkill={(name, enabled) => send({ type: "toggle_skill", name, enabled })}
+            onToggleNudge={(name, enabled) => send({ type: "toggle_nudge", name, enabled })}
             onClose={() => setTogglesOpen(false)}
           />
         )}

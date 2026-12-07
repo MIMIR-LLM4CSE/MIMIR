@@ -42,7 +42,7 @@ def _workspace_branch(st: Store) -> str:
     """The workspace's git branch, or "": what tells parallel axes' ledgers apart."""
     try:
         done = subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=st.workspace_root(),
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=st.real_root(),
             capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -168,7 +168,7 @@ def init(
 
     # The baseline snapshots the whole tracked tree, and a re-init never moves it: comparisons
     # stay against the original.
-    os.makedirs(st.cache_dir(), exist_ok=True)
+    os.makedirs(st.dir, exist_ok=True)
     prior = st.load_opt_config(proxy_name) or {}
     baseline_existed = bool(prior.get("baseline_id"))
     if baseline_existed:
@@ -177,14 +177,14 @@ def init(
         baseline_run = prior.get("baseline_run_id", "")
     else:
         baseline_id = tree_snapshot.snapshot(
-            st.opt_git_dir(), st.workspace_root(), abs_paths,
+            st.opt_git_dir(), st.real_root(), abs_paths,
             f"baseline: {proxy_name} before optimisation",
         )
         if not baseline_id:
             return err("Could not snapshot the baseline tree.",
                        hint="Check that optimize_paths are readable and the proxy store "
                             "is writable.")
-        baseline_fp  = tree_snapshot.fingerprint(st.workspace_root(), abs_paths)
+        baseline_fp  = tree_snapshot.fingerprint(st.real_root(), abs_paths)
         baseline_run = ""
 
     cfg = {
@@ -213,7 +213,7 @@ def init(
         "branch":            _workspace_branch(st),
         # The tree the snapshots' paths are relative to: a merge rewrites this session's
         # paths from here to its own copy.
-        "root":              st.workspace_root(),
+        "root":              st.real_root(),
         "initialized_at":    datetime.now(timezone.utc).isoformat(),
     }
     if spec:
@@ -373,7 +373,7 @@ def reset(st: Store, proxy_name: str = "") -> dict:
                    hint="Call proxy_eval(op='init', ...) again.")
 
     rewritten = tree_snapshot.restore(
-        st.opt_git_dir(), st.workspace_root(), paths, baseline_id)
+        st.opt_git_dir(), st.real_root(), paths, baseline_id)
     if rewritten is None:
         return err("Could not restore the baseline tree.",
                    hint="The snapshot store may be missing or unwritable.")
@@ -417,7 +417,7 @@ def reset_to_best(st: Store, proxy_name: str = "") -> dict:
     # All of them or none: restoring a per-file best would assemble a combination that
     # was never measured together.
     rewritten = tree_snapshot.restore(
-        st.opt_git_dir(), st.workspace_root(), paths, snapshot)
+        st.opt_git_dir(), st.real_root(), paths, snapshot)
     if rewritten is None:
         return err("Could not restore the best tree.",
                    hint="Use proxy_eval(op='reset', confirm=True) to restore the baseline.")
@@ -453,7 +453,7 @@ def reset_to_request(st: Store, request_id: str) -> dict:
     if not paths:
         return err("optimize_paths not set in config.",
                    hint="Call proxy_eval(op='init', ...) again.")
-    rewritten = tree_snapshot.restore(st.opt_git_dir(), st.workspace_root(), paths, start["tree"])
+    rewritten = tree_snapshot.restore(st.opt_git_dir(), st.real_root(), paths, start["tree"])
     if rewritten is None:
         return err("Could not restore the request's starting tree.",
                    hint="The snapshot store may be missing or unwritable.")
@@ -484,7 +484,7 @@ def apply_run(st: Store, run_id: str, proxy_name: str = "") -> dict:
     if not base:
         return err(f"The tree {run_id} was measured against is not on record.")
     paths = list(cfg.get("optimize_paths") or [])
-    changed, why = tree_snapshot.apply_patch(st.opt_git_dir(), st.workspace_root(), paths, base, row["launch_tree"])
+    changed, why = tree_snapshot.apply_patch(st.opt_git_dir(), st.real_root(), paths, base, row["launch_tree"])
     if not changed:
         return err(f"{run_id}'s edit does not apply to the files as they stand: {why}",
                    hint="Nothing was written. Apply it by hand from proxy_eval_status(op='diff'), "
@@ -514,7 +514,7 @@ def rebaseline(st: Store, proxy_name: str = "") -> dict:
         return err("A run is still active — stop it before re-baselining.",
                    hint="proxy_eval(op='stop', confirm=True), then retry.")
 
-    current = tree_snapshot.fingerprint(st.workspace_root(), paths)
+    current = tree_snapshot.fingerprint(st.real_root(), paths)
     adopted = _run_of_this_tree(st, name, current)
     # The map is drawn from the ledger, which moves aside: what it drew is kept first.
     try:
@@ -526,7 +526,7 @@ def rebaseline(st: Store, proxy_name: str = "") -> dict:
     archived = _archive_session_history(st, name, stamp)
 
     baseline_id = tree_snapshot.snapshot(
-        st.opt_git_dir(), st.workspace_root(), paths,
+        st.opt_git_dir(), st.real_root(), paths,
         f"rebaseline: {name} at {stamp}",
     )
     if not baseline_id:
@@ -536,7 +536,7 @@ def rebaseline(st: Store, proxy_name: str = "") -> dict:
 
     previous = cfg.get("baseline_id", "")
     cfg["baseline_id"] = baseline_id
-    cfg["baseline_fingerprint"] = tree_snapshot.fingerprint(st.workspace_root(), paths)
+    cfg["baseline_fingerprint"] = tree_snapshot.fingerprint(st.real_root(), paths)
     cfg["baseline_run_id"] = ""
     # The next baseline run pins the session to wherever it executes.
     cfg.pop("machine", None)

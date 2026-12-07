@@ -36,12 +36,48 @@ export class ServerConnection {
    * name the setting responsible.
    */
   attachLog: vscode.OutputChannel | undefined;
+  /** The replies `ask` awaits: each listener sees every frame and keeps the one it waits for. */
+  private readonly waiting = new Set<(frame: Record<string, unknown>) => void>();
 
   constructor(private readonly hooks: ConnectionHooks) {}
 
   /** A socket exists, open or still connecting. */
   get active(): boolean {
     return this.ws !== undefined;
+  }
+
+  /** Whether an open socket reaches the server at *url* (its host and port). */
+  dials(url: string): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN || !this.url) return false;
+    try {
+      const mine = new URL(this.url), theirs = new URL(url);
+      return mine.hostname === theirs.hostname && mine.port === theirs.port;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Send *message* and resolve with the first frame whose type is one of *answers*;
+   * undefined when no socket is open, or nothing answers within *timeoutMs*.
+   */
+  ask(message: Record<string, unknown>, answers: readonly string[],
+      timeoutMs = 5000): Promise<Record<string, unknown> | undefined> {
+    const ws = this.ws;
+    if (ws?.readyState !== WebSocket.OPEN) return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      const done = (frame: Record<string, unknown> | undefined) => {
+        clearTimeout(timer);
+        this.waiting.delete(listen);
+        resolve(frame);
+      };
+      const listen = (frame: Record<string, unknown>) => {
+        if (answers.includes(String(frame.type))) done(frame);
+      };
+      const timer = setTimeout(() => done(undefined), timeoutMs);
+      this.waiting.add(listen);
+      ws.send(JSON.stringify(message));
+    });
   }
 
   /** Connect to *url* with its *token*, superseding any attempt still retrying. */
@@ -93,6 +129,18 @@ export class ServerConnection {
     this.close();
   }
 
+  /** Hand a frame to whoever waits for a reply. */
+  private answer(text: string): void {
+    let frame: unknown;
+    try {
+      frame = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (!frame || typeof frame !== "object") return;
+    for (const listen of [...this.waiting]) listen(frame as Record<string, unknown>);
+  }
+
   /** Open the socket, retrying while the server is still coming up. */
   private attempt(url: string, retryCount: number, gen?: number): void {
     const maxRetries = 40; // retry for up to ~40 seconds while server starts
@@ -121,6 +169,7 @@ export class ServerConnection {
       const text = data.toString();
       this.hooks.post({ type: "ws", payload: text });
       this.hooks.onServerText(text);
+      if (this.waiting.size) this.answer(text);
     });
 
     ws.on("close", () => {

@@ -428,8 +428,8 @@ def clean(st: Store, name: str) -> dict:
                 return err(f"Could not remove {label}: {exc}")
 
     # The snapshot repository is shared by every proxy, so it is never removed for one.
-    snapshot_paths = [os.path.join(st.cache_dir(), "opt.git"),
-                      os.path.join(st.cache_dir(), "tree_snapshots")]
+    snapshot_paths = [os.path.join(st.dir, "opt.git"),
+                      os.path.join(st.dir, "tree_snapshots")]
     others = _other_proxies_with_state(st, name)
     if others:
         if any(os.path.isdir(p) for p in snapshot_paths):
@@ -488,7 +488,7 @@ def clean(st: Store, name: str) -> dict:
         kept.append(f"tree snapshots — one store shared with {kept_snapshots}, whose "
                     f"reset_to_best still needs it; removing it here would break their "
                     f"rollback. It goes when the last proxy with state is cleaned, or by "
-                    f"hand from {st.cache_dir()}")
+                    f"hand from {st.dir}")
 
     st.publish_seal(name)
     return ok(with_next({

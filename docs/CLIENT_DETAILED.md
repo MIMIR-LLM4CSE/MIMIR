@@ -2000,10 +2000,13 @@ it is no longer needed all resolve the same future, because what has to happen o
 — unwinding each agent's exit stack — is the same in every case and is the only thing that
 reaps the MCP servers. A `shutdown` is *refused* while anything is still working, with the
 reasons sent back, unless forced: an arrest that silently discarded a two-hour build would be
-the worst answer this path could give. The VS Code command signals rather than asks over the
-socket, because the window that wants the server stopped may not be connected to it — which is
-the whole situation it exists for — and it sends SIGTERM, never SIGKILL, for the same reason
-the exit matters.
+the worst answer this path could give. The asking client is not among those reasons (it is an
+attachment, so counting it would refuse every request). The VS Code command asks over the
+window's socket when that socket reaches the server: an idle server stops, a working one
+names what runs and the user may stop it anyway (`force`). The window that wants the server
+stopped may not be connected to it, though — the situation the command exists for — and
+then, or when nothing answers, it signals after a confirmation: SIGTERM, never SIGKILL, for
+the same reason the exit matters.
 
 **Asking the chain what it did.** Every link of this was tested on its own — the pump, the
 watermark, the committer, the approval wait — and that is exactly how three separate faults

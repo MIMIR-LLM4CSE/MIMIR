@@ -22,8 +22,8 @@ from ...shared.paths.extensions import (
     SYSTEM_PROMPT_FILENAME,
     mimir_dir,
     resolve_extension_dir,
-    workspace_root,
 )
+from ...shared.paths.work_root import workspace_root
 from ...shared.responses import err, ok
 from ...shared.skill_file import model_invocable
 from .text_tools import yaml_unquote

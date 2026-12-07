@@ -8,7 +8,8 @@ import * as fs from "fs";
 import * as path from "path";
 import { describeDiskFull, diagnoseDiskFull } from "./diskFull";
 import { serverChannel } from "./serverChannel";
-import { findLiveServer, logPath, stateDir, waitForServer } from "./serverRegistry";
+import type { ServerConnection } from "./connection";
+import { findLiveServer, logPath, stateDir, waitForServer, type ServerEntry } from "./serverRegistry";
 import { configuredServerEnv, mimirServerEnv, noProxyFor, resolvePython, settingsEnv } from "./serverEnv";
 import { workspaceRoot } from "./workspace";
 import { showToast } from "./notifications";
@@ -48,6 +49,9 @@ const backendArgs = (backend: string, baseUrl: string): string[] =>
   : backend === "ollama" ? ["--backend", "ollama", "--ollama-base-url", baseUrl]
   : backend === "anthropic" ? ["--backend", "anthropic"]
   : [];
+
+/** What the server answers a `shutdown` with. */
+const SHUTDOWN_ANSWERS = ["shutting_down", "shutdown_refused"] as const;
 
 /** *argv* as it reads in the output channel. */
 const shown = (argv: string[]): string => argv.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : JSON.stringify(a))).join(" ");
@@ -296,10 +300,12 @@ export class LocalServer {
 
   /**
    * The `mimir.stopServer` command: stop the server this workspace has, detached or
-   * not, after confirming with what is running named. Signalled, since the window
-   * asking may not be connected to it; SIGTERM, so its exit reaps the MCP servers.
+   * not. Asked through *line* when this window's socket reaches it: the server stops
+   * when idle, and otherwise says what still runs, which the user may stop anyway.
+   * Signalled when no socket reaches it or nothing answers, after confirming; SIGTERM,
+   * so its exit reaps the MCP servers.
    */
-  async stopFromCommand(): Promise<void> {
+  async stopFromCommand(line?: Pick<ServerConnection, "dials" | "ask">): Promise<void> {
     const entry = await findLiveServer(workspaceRoot(), configuredServerEnv());
     if (!entry) {
       showToast(
@@ -311,6 +317,23 @@ export class LocalServer {
     const what = entry.detached
       ? `the detached MIMIR server (pid ${entry.pid})`
       : `the MIMIR server (pid ${entry.pid})`;
+    if (line?.dials(entry.url)) {
+      const reply = await line.ask({ type: "shutdown" }, SHUTDOWN_ANSWERS);
+      if (reply?.type === "shutting_down") return this.stopping(entry);
+      if (reply?.type === "shutdown_refused") {
+        const reasons = Array.isArray(reply.reasons) ? reply.reasons.map(String) : [];
+        const answer = await vscode.window.showWarningMessage(
+          `Stop ${what}? It is still working: ${reasons.join("; ") || "something runs"}. ` +
+          `What runs ends with it.`,
+          { modal: true },
+          "Stop anyway"
+        );
+        if (answer !== "Stop anyway") return;
+        const forced = await line.ask({ type: "shutdown", force: true }, SHUTDOWN_ANSWERS);
+        if (forced?.type === "shutting_down") return this.stopping(entry);
+        return this.signal(entry);
+      }
+    }
     const answer = await vscode.window.showWarningMessage(
       `Stop ${what}? Any turn still running, and any background job it is waiting on, ` +
       `ends with it.`,
@@ -318,6 +341,11 @@ export class LocalServer {
       "Stop server"
     );
     if (answer !== "Stop server") return;
+    this.signal(entry);
+  }
+
+  /** Send *entry*'s process SIGTERM. */
+  private signal(entry: ServerEntry): void {
     try {
       process.kill(entry.pid, "SIGTERM");
     } catch (err) {
@@ -327,6 +355,11 @@ export class LocalServer {
       );
       return;
     }
+    this.stopping(entry);
+  }
+
+  /** *entry*'s server is on its way out: this window no longer holds it. */
+  private stopping(entry: ServerEntry): void {
     this.detached = false;
     this.child = undefined;
     this.attachedPid = undefined;

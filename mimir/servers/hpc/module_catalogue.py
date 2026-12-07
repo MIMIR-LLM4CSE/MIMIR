@@ -34,9 +34,7 @@ _CATALOGUE_SCHEMA = 1
 # Named by hostname: STATE_DIR is per-workspace, but a module tree belongs to a
 # machine. On a site whose state dir sits on a shared filesystem, a single file would
 # be rebuilt on every hop between login nodes.
-MODULES_DIR = os.environ.get(
-    "MIMIR_MODULE_CATALOGUE_DIR", os.path.join(state_dir(), "platform", "modules")
-)
+MODULES_DIR = os.path.join(state_dir(), "platform", "modules")
 CATALOGUE_FILE = os.path.join(MODULES_DIR, f"catalogue-{socket.gethostname()}.json")
 EMBEDDINGS_FILE = os.path.join(MODULES_DIR, f"embeddings-{socket.gethostname()}.json")
 

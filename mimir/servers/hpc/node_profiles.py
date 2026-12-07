@@ -41,8 +41,7 @@ from . import jobs
 _PLATFORM_PROFILE = launch_argv("mimir.servers.hpc.server_platform", "--profile-json")
 
 
-NODE_PROFILES_DIR = os.environ.get(
-    "MIMIR_NODE_PROFILES_DIR", os.path.join(state_dir(), "hpc", "node_profiles"))
+NODE_PROFILES_DIR = os.path.join(state_dir(), "hpc", "node_profiles")
 
 
 PROBE_MARKER = "probe.json"

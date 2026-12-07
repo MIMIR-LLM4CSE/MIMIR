@@ -536,7 +536,7 @@ def log(st: Store, proxy_name: str = "", tail: int = 50) -> dict:
         "state":       rs["state"],
         "total_lines": len(all_lines),
         "lines":       all_lines[-tail:],
-    }, "proxy_eval(op='status') for the ratchet verdict on this run."))
+    }, "proxy_eval_status(op='status') for the ratchet verdict on this run."))
 
 
 def runs_list(st: Store, proxy_name: str = "") -> dict:
@@ -572,7 +572,7 @@ def runs_list(st: Store, proxy_name: str = "") -> dict:
     return ok(with_next(
         {"runs": runs, "count": len(all_names), "best_run_id": best_run_id,
          **({"omitted": len(all_names) - len(names)} if len(all_names) > len(names) else {})},
-        "proxy_eval(op='diff') to compare the last two runs."))
+        "proxy_eval_status(op='diff') to compare the last two runs."))
 
 
 def runs_diff(st: Store, run_a: str = "", run_b: str = "", proxy_name: str = "") -> dict:
@@ -594,7 +594,7 @@ def runs_diff(st: Store, run_a: str = "", run_b: str = "", proxy_name: str = "")
     if error:
         return err(error, hint="Run proxy_eval(op='run', confirm=True) more times first.")
     return ok(with_next(payload,
-                         "proxy_eval(op='results') for the ratchet view across all runs."))
+                         "proxy_eval_status(op='results') for the ratchet view across all runs."))
 
 
 # A patch longer than this is cut: it is read, not applied (apply_run applies).
@@ -623,7 +623,7 @@ def run_patch(st: Store, run_id: str, against: str = "", proxy_name: str = "") -
         base = incumbent_tree(cfg, ledger, row)
         if not base:
             return err(f"The tree {run_id} was measured against is not on record.")
-    text = tree_snapshot.patch(st.opt_git_dir(), st.workspace_root(), base, row["launch_tree"])
+    text = tree_snapshot.patch(st.opt_git_dir(), st.real_root(), base, row["launch_tree"])
     cut = len(text) > PATCH_MAX_CHARS
     return ok({
         "run_id": run_id, "against": against or row.get("incumbent_run_id") or "baseline",

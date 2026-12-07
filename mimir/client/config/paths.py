@@ -27,17 +27,14 @@ from ...shared.paths.extensions import (  # noqa: F401  (re-exported)
     SYSTEM_PROMPT_FILENAME,
     mimir_dir as _mimir_dir,
     resolve_extension_dir as _resolve_extension_dir,
-    workspace_root as _workspace_root,
 )
+from ...shared.paths.work_root import workspace_root as _workspace_root
 
 
 SERVER_BASE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "servers")) + os.sep
 SKILL_BASE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "skills")) + os.sep
 
-# Workspace root: the folder the agent operates on. Matches the convention the
-# MCP servers use (MCP_FILES_ROOT, set by server_manager / the extension), so the
-# client and the server subprocesses resolve .mimir to the same place. Falls back
-# to the process cwd when MCP_FILES_ROOT is unset.
+# The folder the agent operates on, resolved as the servers resolve it.
 WORKSPACE_ROOT = _workspace_root()
 
 # Per-workspace *extensions* directory (<workspace>/.mimir). Holds ONLY the user

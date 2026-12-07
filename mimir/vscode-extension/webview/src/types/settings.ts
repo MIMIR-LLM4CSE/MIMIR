@@ -99,6 +99,8 @@ export interface TogglesListMessage {
   type: "toggles_list";
   servers: ToggleItem[];
   skills: ToggleItem[];
+  /** The extension packs' nudges; the locked policies are not listed. */
+  nudges?: ToggleItem[];
 }
 
 export interface ListTogglesMessage {
@@ -113,6 +115,12 @@ export interface ToggleServerMessage {
 
 export interface ToggleSkillMessage {
   type: "toggle_skill";
+  name: string;
+  enabled: boolean;
+}
+
+export interface ToggleNudgeMessage {
+  type: "toggle_nudge";
   name: string;
   enabled: boolean;
 }

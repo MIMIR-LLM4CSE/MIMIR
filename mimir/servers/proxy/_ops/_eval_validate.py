@@ -23,7 +23,7 @@ def check_optimize_paths(st: Store, paths: list[str], proxy_source_path: str) ->
 
     The harness measures the code; it must not be, or reproduce, the code optimized.
     """
-    root = st.workspace_root()
+    root = st.real_root()
     if not paths:
         return ("optimize_paths is required: name the file(s) the ratchet may edit. "
                 "The proxy at proxy_source_path is a HARNESS — it runs the code and "

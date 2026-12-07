@@ -154,7 +154,7 @@ class RestoreTests(_Store):
         cfg = {"proxy_name": "solver", "optimize_paths": [path]}
         with mock.patch.object(Store, "load_opt_config", return_value=cfg), \
              mock.patch.object(Store, "opt_git_dir", return_value=git), \
-             mock.patch.object(Store, "workspace_root", return_value=root):
+             mock.patch.object(Store, "real_root", return_value=root):
             out = eval_session.reset_to_request(self.st, "R1")
         self.assertEqual(out["from_run"], "r4")
         with open(path) as fh:

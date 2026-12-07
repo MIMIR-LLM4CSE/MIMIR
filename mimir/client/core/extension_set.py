@@ -67,9 +67,6 @@ class ExtensionSet:
     def nudge_names(self) -> list[str]:
         return sorted(self._chain("_nudges"))
 
-    def post_tool_names(self) -> list[str]:
-        return sorted(self._chain("_post_tool"))
-
 
 AMBIENT = ExtensionSet()
 

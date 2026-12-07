@@ -48,12 +48,12 @@ def _node_side(st: Store, host: str, partitions: list[str]) -> tuple[dict | None
     """
     if not host:
         refusal, hint, notice = shared_roots.submission_check(
-            name_of(host), partitions, [st.workspace_root(), st.cache_dir()])
+            name_of(host), partitions, [st.real_root(), st.dir])
         if refusal:
             return err(refusal, hint=hint), "", ""
     else:
         notice = ""
-    parent, why_not = node_runtime.stage(st.cache_dir())
+    parent, why_not = node_runtime.stage(st.dir)
     if why_not:
         return err(why_not, hint="The job runs this copy on the node; free room in "
                    "the proxy store, or define the proxy with root= on a directory that has it."), "", ""

@@ -158,8 +158,3 @@ def handed_over(payload: Any) -> list[dict]:
     """The pollable descriptors of runs *payload* reports as still going."""
     found = payload.get(HANDED_OVER) if isinstance(payload, dict) else None
     return [d for d in found if is_rewatchable(d)] if isinstance(found, list) else []
-
-
-def is_detached(payload: Any) -> bool:
-    """Whether *payload* is about a run that outlives the call."""
-    return launched(payload) is not None or bool(handed_over(payload))

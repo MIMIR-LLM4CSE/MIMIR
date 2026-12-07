@@ -93,7 +93,7 @@ class _MergeFixture(_TmpStorageTest):
                      f"all_passed={passed} best_case=a best_time_s={min(times.values())}\n")
         cfg = self.st.load_opt_config(name)
         paths = cfg["optimize_paths"]
-        sid = tree_snapshot.snapshot(self.st.opt_git_dir(), self.st.workspace_root(), paths, "launch")
+        sid = tree_snapshot.snapshot(self.st.opt_git_dir(), self.st.real_root(), paths, "launch")
         write_json(os.path.join(run_dir, "tree_at_launch.json"),
                    {"snapshot_id": sid, "paths": paths, "is_baseline": sid == cfg.get("baseline_id")})
         procs.update_opt_active_link(self.st, name, run_dir)

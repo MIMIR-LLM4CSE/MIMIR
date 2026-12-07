@@ -42,7 +42,7 @@ def source(st: Store, name: str) -> tuple[dict | None, str]:
     rel = relative(best.get("primary_value"), base_value, goal)
     if rel is None:
         return None, "its best or its baseline has no value"
-    files = own(st, cfg, tree_snapshot.changed(st.opt_git_dir(), st.workspace_root(), cfg["baseline_id"], best["tree_snapshot"]) or [])
+    files = own(st, cfg, tree_snapshot.changed(st.opt_git_dir(), st.real_root(), cfg["baseline_id"], best["tree_snapshot"]) or [])
     if not files:
         return None, "its best tree changes no file"
     return {
@@ -79,7 +79,7 @@ def root_of(st: Store, cfg: dict) -> str:
     off a tracked path whose end is one of the baseline's files."""
     if cfg.get("root"):
         return cfg["root"]
-    held = tree_snapshot.listing(st.opt_git_dir(), st.workspace_root(), cfg.get("baseline_id", "")) or []
+    held = tree_snapshot.listing(st.opt_git_dir(), st.real_root(), cfg.get("baseline_id", "")) or []
     for path in cfg.get("optimize_paths") or []:
         for rel in held:
             if path.endswith(os.sep + rel):
@@ -99,7 +99,7 @@ def own(st: Store, cfg: dict, files: list[str]) -> list[str]:
 
 
 def _read(st: Store, snapshot_id: str, rel: str) -> str | None:
-    return tree_snapshot.read(st.opt_git_dir(), st.workspace_root(), snapshot_id, rel)
+    return tree_snapshot.read(st.opt_git_dir(), st.real_root(), snapshot_id, rel)
 
 
 def merge3(ours: str | None, base: str | None, theirs: str | None) -> str | None:
@@ -192,7 +192,7 @@ def git(st: Store, *args: str, index: str = "", stdin: str | None = None) -> sub
     env = {**os.environ, **({"GIT_INDEX_FILE": index} if index else {})}
     return subprocess.run(["git", *GIT_INERT, "-c", "user.name=MIMIR merge", "-c", "user.email=merge@mimir.invalid",
                            "-c", "commit.gpgsign=false", *args],
-                          cwd=st.workspace_root(), env=env, input=stdin, capture_output=True,
+                          cwd=st.real_root(), env=env, input=stdin, capture_output=True,
                           text=True, timeout=_GIT_TIMEOUT_S)
 
 

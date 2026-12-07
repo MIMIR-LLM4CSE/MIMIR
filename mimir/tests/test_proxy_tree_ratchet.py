@@ -233,7 +233,7 @@ class RebaselineTests(_Workspace):
         run_dir = os.path.join(self.st.opt_session_runs_dir("p"), "r1")
         os.makedirs(run_dir, exist_ok=True)
         write_json(os.path.join(run_dir, "tree_at_launch.json"), {
-            "fingerprint": tree_snapshot.fingerprint(self.st.workspace_root(), [self.a, self.b])})
+            "fingerprint": tree_snapshot.fingerprint(self.st.real_root(), [self.a, self.b])})
         write_json(os.path.join(run_dir, "machine.json"), {"host": "a-compute-node",
                                                           "machine_signature": "sig"})
         with open(self.st.opt_ledger_file("p"), "a", encoding="utf-8") as fh:

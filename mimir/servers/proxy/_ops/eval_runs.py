@@ -101,7 +101,7 @@ def prepare_run(
     # was an assertion rather than a comparison.
     paths = list(cfg.get("optimize_paths") or [])
     if paths and not cfg.get("baseline_run_id"):
-        current = tree_snapshot.fingerprint(st.workspace_root(), paths)
+        current = tree_snapshot.fingerprint(st.real_root(), paths)
         if current != cfg.get("baseline_fingerprint", current):
             return {}, err(
                 "No baseline run on record, and the tracked files have already been "
@@ -116,7 +116,7 @@ def prepare_run(
     # run is in flight, and an accepted "best" that never ran would poison every later
     # comparison. Recorded as a tree snapshot, so a multi-file edit is captured whole.
     launch_id = tree_snapshot.snapshot(
-        st.opt_git_dir(), st.workspace_root(), paths, f"launch: {name}") if paths else None
+        st.opt_git_dir(), st.real_root(), paths, f"launch: {name}") if paths else None
     ceiling: dict = {}
     if launch_id and cfg.get("baseline_run_id"):
         ceiling = eval_ceiling.of_tree(st, cfg, launch_id)
@@ -153,7 +153,7 @@ def prepare_run(
         write_json(os.path.join(run_dir, "tree_at_launch.json"), {
             "snapshot_id": launch_id,
             "paths":       paths,
-            "fingerprint": tree_snapshot.fingerprint(st.workspace_root(), paths),
+            "fingerprint": tree_snapshot.fingerprint(st.real_root(), paths),
             "is_baseline": launch_id == cfg.get("baseline_id", ""),
         }, indent=2)
     return cfg, None, run_dir

@@ -15,6 +15,7 @@ import time
 from .....shared.processes import is_running, proc_starttime
 from .....shared import locks
 from .....shared.atomic import write_json
+from .....shared.paths.work_root import workspace_root
 from ....config import paths
 
 logger = logging.getLogger(__name__)
@@ -92,7 +93,7 @@ def publish(*, url: str, host: str, port: int, **extra) -> dict | None:
         "url": url,
         "host": host,
         "port": int(port),
-        "workspace": os.path.realpath(os.environ.get("MCP_FILES_ROOT") or os.getcwd()),
+        "workspace": os.path.realpath(workspace_root()),
         "state_dir": paths.STATE_DIR,
         "started_at": time.time(),
         **extra,

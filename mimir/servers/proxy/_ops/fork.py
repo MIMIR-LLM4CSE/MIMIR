@@ -29,8 +29,8 @@ def fork(st: Store, name: str, axis: str) -> dict:
         return err(f"No optimisation session named {name} to fork.",
                    hint="proxy_eval_status(op='graph') lists the sessions.")
     parent = parent_cfg.get("proxy_name", name)
-    parent_root = parent_cfg.get("root") or os.path.dirname(st.cache_dir())
-    copy_root = st.workspace_root()
+    parent_root = parent_cfg.get("root") or os.path.dirname(st.dir)
+    copy_root = st.real_root()
     if os.path.realpath(copy_root) == os.path.realpath(parent_root):
         return err("This is the parent's own tree, not a copy: a fork works in a sub-agent's copy.",
                    hint="Optimise here with the parent's session itself.")

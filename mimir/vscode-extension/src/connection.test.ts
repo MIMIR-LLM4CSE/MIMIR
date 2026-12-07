@@ -84,4 +84,39 @@ describe("ServerConnection", () => {
     expect(seen).toHaveLength(1);
     expect(toasts.join()).toContain("mimir.wsToken");
   });
+
+  it("asks, and resolves with the frame that answers", async () => {
+    const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    servers.push(server);
+    server.on("connection", (ws) => {
+      ws.send(JSON.stringify({ type: "ready" }));
+      ws.on("message", (data) => {
+        if (JSON.parse(data.toString()).type === "shutdown") {
+          ws.send(JSON.stringify({ type: "sessions_list" }));
+          ws.send(JSON.stringify({ type: "shutdown_refused", reasons: ["a turn"] }));
+        }
+      });
+    });
+    await new Promise((resolve) => server.once("listening", resolve));
+    const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const { connection, texts } = aConnection();
+    connection.connect(url);
+    await vi.waitFor(() => expect(texts).toHaveLength(1));
+    expect(connection.dials(url)).toBe(true);
+    expect(connection.dials("ws://127.0.0.1:1")).toBe(false);
+    const reply = await connection.ask({ type: "shutdown" }, ["shutting_down", "shutdown_refused"]);
+    expect(reply).toEqual({ type: "shutdown_refused", reasons: ["a turn"] });
+    connection.retire();
+  });
+
+  it("answers nothing when no socket is open, or nothing replies in time", async () => {
+    const { connection } = aConnection();
+    expect(connection.dials("ws://127.0.0.1:1")).toBe(false);
+    expect(await connection.ask({ type: "shutdown" }, ["shutting_down"])).toBeUndefined();
+    const { url } = await aServer();
+    connection.connect(url, "right");
+    await vi.waitFor(() => expect(connection.dials(url)).toBe(true));
+    expect(await connection.ask({ type: "shutdown" }, ["shutting_down"], 50)).toBeUndefined();
+    connection.retire();
+  });
 });

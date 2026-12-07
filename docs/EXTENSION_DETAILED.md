@@ -24,8 +24,8 @@ reconnect and holds the others:
 |---|---|
 | `extension.ts` | activation: the chat view, the `mimir-diff:` documents, the commands; `deactivate()` |
 | `chatView.ts` | `MimirAgentViewProvider`: the webview, its message handlers, auto-connect and attach |
-| `connection.ts` | `ServerConnection`: the socket, its retries by generation, what is queued before it opens |
-| `localServer.ts` | `LocalServer`: the server this window is responsible for (spawned child, attached pid, detached flag), its log mirror, the start and stop commands |
+| `connection.ts` | `ServerConnection`: the socket, its retries by generation, what is queued before it opens, and a request the host itself puts to the server (`ask`, `dials`) |
+| `localServer.ts` | `LocalServer`: the server this window is responsible for (spawned child, attached pid, detached flag), its log mirror, the start and stop commands (the stop asks the server over the window's socket when it reaches it, else signals) |
 | `serverEnv.ts`, `selfUpdate.ts` | the interpreter and environment the server runs with; the shared site release |
 | `serverRegistry.ts` | the server a workspace already has, read from its registry entry |
 | `diskFull.ts` | telling a start that died of an exceeded quota or a full disk, from its log or a probe write |
@@ -368,7 +368,7 @@ goes to the chat reducer, whose handlers are grouped by family in `state/reducer
 | `useComposer` | the draft, the `@` and `/` dropdowns, the sent-message history, the active editor chip |
 | `useSessions` | `sessions`, `activeSessionId`, `sessionLoading`, the sessions drawer, the foreign cards, how far each journal has been rendered |
 | `useTranscriptSync` | what the server was last sent of the transcript |
-| `useWorkspaceState` | `todos`, `batchFiles`, the server and skill toggles, `contextUsage` |
+| `useWorkspaceState` | `todos`, `batchFiles`, the server, skill and nudge toggles, `contextUsage` |
 | `useUserQuestion` | the question card the turn on screen is parked on |
 | `useRewind` | the message being edited, the plan of what going back undoes, the edited text awaiting confirmation |
 | `useDisconnect` | `detached`, the disconnect held while the user is asked |

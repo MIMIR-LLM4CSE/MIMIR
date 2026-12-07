@@ -148,7 +148,7 @@ def _build_phase(st: Store, reg: dict, suite: dict, proxy_name: str, entry: dict
     opt_paths = (cfg.get("optimize_paths") or launch.get("paths") or [])
     expected = launch.get("fingerprint", "")
     if expected and opt_paths:
-        current = tree_snapshot.fingerprint(st.workspace_root(), opt_paths)
+        current = tree_snapshot.fingerprint(st.real_root(), opt_paths)
         if current != expected:
             msg = ("the build modified a file listed in optimize_paths, so the tree "
                    "measured would not be the tree snapshotted at launch. Keep "
@@ -508,7 +508,7 @@ def _profile_phase(st: Store, plan: _Plan, reg: dict, entry: dict, run_dir: str,
         os.makedirs(out_dir, exist_ok=True)
         argv = command.build_run_cmd(case_entry, out_dir, case.get("extra_params", ""), longest.get("sweep") or {})
         _write_phase(run_dir, "profile", f"profiling case {longest['case_id']} ({level})")
-        root = st.workspace_root()
+        root = st.real_root()
         measured = longest["metrics"].get("time_s")
         wall = longest["metrics"].get("wall_time_s") or measured
         spent = float(wall or 600.0)

@@ -48,7 +48,7 @@ async def profile_now(st: Store, proxy_name: str = "", wait_s: float = RUN_WAIT_
     if active and run_state(active)["state"] in ("running", "pending"):
         return err("A run is active; a profile beside it would skew its timing.",
                    hint="Wait for the run to finish, then profile.")
-    root = st.workspace_root()
+    root = st.real_root()
     fp = tree_snapshot.fingerprint(root, list(cfg.get("optimize_paths") or []))
     runs = st.opt_session_runs_dir(name)
     match = next((os.path.join(runs, d) for d in run_dir_names(runs)
@@ -101,7 +101,7 @@ async def _profile_run(st: Store, profiling, name: str, cfg: dict, fp: str, matc
     """One profiled execution of the tree at *level*: the profile it leaves (filed with
     *match* when there is one, beside what that run's profile already held), its log,
     and why it failed, or ""."""
-    work = os.path.join(st.cache_dir(), "profiles", name,
+    work = os.path.join(st.dir, "profiles", name,
                         datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "-" + level)
     os.makedirs(work, exist_ok=True)
     log_path = os.path.join(work, "runner.log")

@@ -391,7 +391,7 @@ class WhatTheNodesSeeTests(_FakeSbatchTest):
 
     def test_a_workspace_a_probe_saw_missing_submits_nothing(self) -> None:
         self._session()
-        self.shared_roots.record_view("local", "debug", "n1", {self.st.workspace_root(): "no"})
+        self.shared_roots.record_view("local", "debug", "n1", {self.st.real_root(): "no"})
         res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="debug", confirm=True)
         self.assertEqual(res.get("status"), "error", msg=res)
         self.assertIn("do not see", res["error"])
@@ -412,7 +412,7 @@ class WhatTheNodesSeeTests(_FakeSbatchTest):
         self.shared_roots.record_view("local", "debug", "n1", {PACKAGE_PARENT: "no"})
         res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="debug", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
-        staged = os.path.join(self.st.cache_dir(), RUNTIME_DIRNAME)
+        staged = os.path.join(self.st.dir, RUNTIME_DIRNAME)
         for script in self._submitted_scripts():
             self.assertIn(staged, script)
             self.assertNotIn(os.path.join(PACKAGE_PARENT, "mimir", "servers"), script)
@@ -424,7 +424,7 @@ class WhatTheNodesSeeTests(_FakeSbatchTest):
         res = server_proxy.proxy_cluster(op="run", partition="debug",
                                          proxy_name="tiny", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
-        staged = os.path.join(self.st.cache_dir(), RUNTIME_DIRNAME)
+        staged = os.path.join(self.st.dir, RUNTIME_DIRNAME)
         with open(os.path.join(res["run_dir"], "postrun.py")) as fh:
             postrun = fh.read()
         self.assertIn(staged, postrun)

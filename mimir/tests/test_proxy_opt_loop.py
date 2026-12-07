@@ -92,7 +92,7 @@ class _RatchetFixture(_TmpStorageTest):
         paths = list(cfg.get("optimize_paths") or [])
         if not paths:
             return
-        sid = tree_snapshot.snapshot(self.st.opt_git_dir(), self.st.workspace_root(),
+        sid = tree_snapshot.snapshot(self.st.opt_git_dir(), self.st.real_root(),
                                      paths, f"launch: {os.path.basename(run_dir)}")
         write_json(os.path.join(run_dir, "tree_at_launch.json"), {
             "snapshot_id": sid,

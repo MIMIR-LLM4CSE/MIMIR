@@ -101,8 +101,8 @@ def paths_to_probe() -> list[str]:
     itself, the state directory, and every candidate root."""
     from ..launcher import PACKAGE_PARENT
     from ..paths.state import state_dir
-    from ..paths.work_root import current_store_dir
-    workspace = os.path.abspath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
+    from ..paths.work_root import current_store_dir, workspace_root
+    workspace = workspace_root()
     store = current_store_dir()
     out: list[str] = []
     for p in [workspace, store, PACKAGE_PARENT, state_dir(), *(c["path"] for c in candidates())]:

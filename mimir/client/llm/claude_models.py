@@ -7,8 +7,6 @@ Older models (4.x) think only when asked.
 """
 from __future__ import annotations
 
-_EFFORTS = ("low", "medium", "high", "xhigh", "max")
-
 # Model-name prefixes, longest first so "claude-opus-5-5" is not read as "claude-opus-5".
 _ALWAYS_THINK = ("claude-opus-5-5", "claude-fable-", "claude-mythos-")
 _BETWEEN_TOOLS = ("claude-sonnet-5-5",)

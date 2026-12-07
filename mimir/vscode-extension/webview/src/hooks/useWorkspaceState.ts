@@ -15,6 +15,7 @@ export function useWorkspaceState(send: (msg: ClientMessage) => void) {
   const [batchFiles, setBatchFiles] = useState<DiffEntry[]>([]);
   const [serverToggles, setServerToggles] = useState<ToggleItem[]>([]);
   const [skillToggles, setSkillToggles] = useState<ToggleItem[]>([]);
+  const [nudgeToggles, setNudgeToggles] = useState<ToggleItem[]>([]);
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   // Every skill, switched off or not: a "/name" the user types loads it either way.
   const skillNames: SkillNames = useMemo(
@@ -67,6 +68,7 @@ export function useWorkspaceState(send: (msg: ClientMessage) => void) {
     toggles_list: (msg) => {
       setServerToggles(msg.servers ?? []);
       setSkillToggles(msg.skills ?? []);
+      setNudgeToggles(msg.nudges ?? []);
     },
     context_usage: (msg) => setContextUsage({
       used_tokens: msg.used_tokens,
@@ -84,7 +86,8 @@ export function useWorkspaceState(send: (msg: ClientMessage) => void) {
   }), []);
 
   return {
-    todos, clearTodos, batchFiles, batch, serverToggles, skillToggles, skillNames, contextUsage,
+    todos, clearTodos, batchFiles, batch, serverToggles, skillToggles, nudgeToggles, skillNames,
+    contextUsage,
     onSessionLoaded, reset, on,
   };
 }
