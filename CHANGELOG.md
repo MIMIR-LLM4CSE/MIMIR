@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.29.0] — 2026-12-07
+
 ### Added
 - **A proxy is found from anywhere.** The stores a proxy was written in are remembered
   under the global state, so a proxy living in another tree (a copy on `$WORK`, another
