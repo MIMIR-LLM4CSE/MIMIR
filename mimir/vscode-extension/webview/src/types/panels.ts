@@ -203,12 +203,14 @@ export interface CodeMapRequestMessage {
   type: "code_map";
 }
 
-/** The code map the servers answer (``shared.code_map``'s dict); no ``map`` when none does. */
+/** The code map the servers answer (``shared.code_map``'s dict); no ``map`` when none does,
+ *  and ``unmapped`` the tree asked for when it could not be mapped. */
 export interface CodeMapMessage {
   type: "code_map";
   map?: unknown;
   /** The optimisation session's steps, when a server answers them (``CODE_MAP_STEPS``). */
   session?: unknown;
+  unmapped?: string;
 }
 
 /** A request the code map tab puts to the agent (its Profile button), sent as the

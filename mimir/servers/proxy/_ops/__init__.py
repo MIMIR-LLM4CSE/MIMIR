@@ -5,13 +5,9 @@ Each module holds plain functions returning ``ok()``/``err()`` dicts — no
 ``server_proxy.py`` and route to these functions by ``op`` name.
 """
 
-import os
 import re
 
 from ....shared.responses import err, ok  # noqa: F401
-
-# The proxy server's directory: where a generated proxy script finds its helpers.
-_PROXY_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def with_next(payload: dict, next_step: str) -> dict:

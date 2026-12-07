@@ -858,7 +858,10 @@ A section may name a view it offers (`open`, passed through like the rest).
 `CODE_MAP` (`tools.capabilities.code_map_tools()`) with `shared.code_map.FULL_ARGS` and
 returns the first map that comes back, for the `code_map` message; the tools declaring
 `CODE_MAP_STEPS` are asked at the same time, with the message's `proxy` and `combined`
-as `proxy_name` and `combined`, and their answer rides along as `session`.
+as `proxy_name` and `combined`, and their answer rides along as `session`. A message
+naming another tree (`root`, a proxy living elsewhere) passes it to both; a map that tree
+cannot give answers `{"unmapped": root}`, which the tab reads as the tree gone, apart from
+no map at all.
 
 `groups` is the nested half, for a server whose answer is a tree rather than a list — the
 schedulers this workspace reaches, the kinds of machine on each, what a probe found on

@@ -439,7 +439,7 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
     ws_send: (m) => this.forwardToServer(m.payload),
     open_code_map: () => openCodeMap(this.extensionUri, this.mapActions),
     show_code_map: (m) => showCodeMap(m.map, m.session, m.focus, this.extensionUri, this.mapActions),
-    code_map_unavailable: (m) => codeMapUnavailable(m.reason),
+    code_map_unavailable: (m) => codeMapUnavailable(m.reason, m.unmapped),
     code_map_stale: () => codeMapStale(),
   };
 

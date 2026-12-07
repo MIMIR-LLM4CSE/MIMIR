@@ -1,7 +1,9 @@
 """A proxy's store: the tree it measures and the directory holding its state
 (``<tree>/proxy_bench/``): the registry, suites, references, runs and optimisation
 sessions, and their locks. Every tool call names its store (``Store.at``): the agent's
-workspace, or any directory a proxy lives in.
+workspace, or any directory a proxy lives in. The stores this user has written in,
+wherever they are, are listed under the global state (``Store.known``), for the views
+that offer proxies.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from dataclasses import dataclass
 from ....shared import exec_seals, locks
 from ....shared.atomic import read_json, write_json
 from ....shared.paths.protected import PROXY_STORE_DIRNAME
+from ....shared.paths.state import global_state_dir
+from ....shared.paths.work_root import current_store_dir, store_dir_of
 from ....shared.responses import err
 
 
@@ -59,6 +63,11 @@ SEAL_HINT = (
 )
 
 
+def _index_path() -> str:
+    """The stores this user has written in: ``{real store dir: {"root", "dir"}}``."""
+    return os.path.join(global_state_dir(), "proxy", "stores.json")
+
+
 @dataclass(frozen=True)
 class Store:
     """*root* is the tree the proxy measures, as spelled (a build directory keeps its
@@ -73,11 +82,44 @@ class Store:
         *root*, the workspace's: ``MCP_FILES_ROOT`` (else the current directory), and
         ``MIMIR_PROXY_BENCH_DIR`` when set (a sub-agent shares its caller's state)."""
         if root:
-            spelled = os.path.abspath(os.path.expanduser(root))
-            return cls(spelled, os.path.join(spelled, PROXY_STORE_DIRNAME))
+            return cls(os.path.abspath(os.path.expanduser(root)), store_dir_of(root))
         spelled = os.path.abspath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
-        return cls(spelled, os.path.abspath(os.environ.get("MIMIR_PROXY_BENCH_DIR")
-                                            or os.path.join(spelled, PROXY_STORE_DIRNAME)))
+        return cls(spelled, os.path.abspath(current_store_dir()))
+
+    @classmethod
+    def known(cls) -> list["Store"]:
+        """The workspace's store, then every other one a proxy was written in that is
+        still there, wherever it is."""
+        here = cls.at()
+        out, seen = [here], {os.path.realpath(here.dir)}
+        for key, row in sorted((read_json(_index_path(), {}) or {}).items()):
+            if key in seen or not isinstance(row, dict) or not os.path.isdir(key):
+                continue
+            seen.add(key)
+            out.append(cls(str(row.get("root") or ""), str(row.get("dir") or key)))
+        return out
+
+    def elsewhere(self) -> bool:
+        """Whether a call must name this store's root to reach it: it is not the one
+        ``Store.at()`` gives."""
+        return self != Store.at()
+
+    def remember(self) -> None:
+        """Put this store among the user's (``known``), once. Its tree is the one it
+        belongs to: a ``proxy_bench/`` is its directory's, whichever copy shares it."""
+        key = os.path.realpath(self.dir)
+        index = read_json(_index_path(), {}) or {}
+        if key in index:
+            return
+        with locks.exclusive(_index_path() + ".lock"):
+            index = read_json(_index_path(), {}) or {}
+            if key in index:
+                return
+            named = os.path.basename(os.path.normpath(self.dir)) == PROXY_STORE_DIRNAME
+            index = {k: v for k, v in index.items() if os.path.isdir(k)}
+            index[key] = {"root": os.path.dirname(os.path.normpath(self.dir)) if named else self.root,
+                          "dir": self.dir}
+            write_json(_index_path(), index, indent=2)
 
     # ── what a process started for this store is given ────────────────────────
 
@@ -278,6 +320,7 @@ class Store:
         # it (register) or on an entry that was found, so the store is already there.
         with self.registry_lock():
             write_json(self.registry_path(), reg, indent=2)
+        self.remember()
         self.republish_seals()
 
     def entry_or_err(self, proxy_name: str) -> tuple[dict, dict | None]:
@@ -347,4 +390,5 @@ class Store:
         if not name:
             return
         write_json(self.opt_config_file(name), cfg, indent=2)
+        self.remember()
         self.publish_seal(name)

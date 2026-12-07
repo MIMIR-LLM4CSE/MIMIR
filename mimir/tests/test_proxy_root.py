@@ -2,7 +2,10 @@
 takes ``root``, the proxy's tree with its ``proxy_bench/`` as its store; any session may
 use, run and end an existing proxy."""
 
+import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 from unittest import mock
@@ -64,6 +67,18 @@ class RootTests(_Elsewhere):
         self.assertTrue(os.path.isfile(os.path.join(self.far, "built")))
         self.assertFalse(os.path.exists(os.path.join(self.root, "built")))
 
+    def test_its_command_runs_in_its_root(self) -> None:
+        """Locally as in a batch job: a path the command or the harness spells relative
+        is the proxy's tree, wherever the agent is."""
+        with open(self.harness, "w") as fh:
+            fh.write("open('ran_here', 'w').close()\n"
+                     "print('PROXY_METRICS_BEGIN')\nprint('time_s=0.01')\nprint('PROXY_METRICS_END')\n")
+        self._define()
+        res = _eval(op="run", proxy_name="far", root=self.far, confirm=True)
+        self.assertEqual(res.get("verdict"), "accept", res)
+        self.assertTrue(os.path.isfile(os.path.join(self.far, "ran_here")))
+        self.assertFalse(os.path.exists(os.path.join(os.getcwd(), "ran_here")))
+
     def test_an_agent_opened_in_that_directory_finds_it_as_its_own(self) -> None:
         self._define()
         with mock.patch.dict(os.environ, {"MCP_FILES_ROOT": self.far}):
@@ -84,6 +99,99 @@ class RootTests(_Elsewhere):
         job = res["background_job"]
         self.assertEqual(job["status_op"]["args"], {"proxy_name": "far", "root": self.far})
         self.assertEqual(job["cancel_op"]["args"]["root"], self.far)
+
+
+class FoundFromAnywhereTests(_Elsewhere):
+    """A proxy living elsewhere is offered where proxies are offered: the stores the user
+    has written in are kept under the global state."""
+
+    def test_its_store_is_known_after_the_workspace_s(self) -> None:
+        self._define()
+        known = Store.known()
+        self.assertEqual(known[0], self.st)
+        self.assertIn(Store.at(self.far), known)
+
+    def test_a_copy_sharing_a_store_does_not_take_its_place(self) -> None:
+        self._define()
+        copy = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, copy, ignore_errors=True)
+        Store(copy, Store.at(self.far).dir).remember()
+        far = [k for k in Store.known() if k.dir == Store.at(self.far).dir]
+        self.assertEqual([k.root for k in far], [self.far])
+
+    def test_a_store_gone_is_not_offered(self) -> None:
+        self._define()
+        shutil.rmtree(Store.at(self.far).dir)
+        self.assertNotIn(Store.at(self.far), Store.known())
+
+    def test_an_attachment_finds_it_by_name(self) -> None:
+        self._define()
+        _eval(op="run", proxy_name="far", root=self.far, confirm=True)
+        found = json.loads(server_proxy._session_resource("far"))
+        self.assertEqual((found["root"], found["proxy"]), (self.far, "far"))
+        run_id = found["latest"][-1]["run_id"]
+        self.assertEqual(json.loads(server_proxy._run_resource("far", run_id))["root"], self.far)
+
+    def test_namesakes_in_two_trees_are_both_attached_with_their_root(self) -> None:
+        self._define()
+        harness, tracked = os.path.join(self.root, "harness.py"), os.path.join(self.root, "kernel.py")
+        shutil.copy(self.harness, harness)
+        shutil.copy(self.tracked, tracked)
+        server_proxy.proxy_manage(op="register", name="far", executable_path=harness,
+                                  run_cmd_template=f"{sys.executable} {{executable}}", confirm=True)
+        server_proxy.proxy_manage(op="suite_define", name="farb", confirm=True,
+                                  cases=[{"case_id": "a", "proxy_name": "far"}])
+        res = _eval(op="init", proxy_name="far", benchmark_name="farb",
+                    requirements=[{"metric": "time_s", "operator": "lt", "threshold": 100.0}],
+                    proxy_source_path=harness, optimize_paths=[tracked], confirm=True)
+        self.assertEqual(res.get("status"), "ok", res)
+        found = json.loads(server_proxy._session_resource("far"))["found"]
+        self.assertEqual([f.get("root") for f in found], [None, self.far])
+
+    def test_the_panel_offers_it_and_shows_it_when_picked(self) -> None:
+        self._define()
+        res = server_proxy.proxy_panel_report()
+        options = res["choice"]["options"]
+        self.assertEqual(options[1]["value"], f"far@{self.far}")
+        res = server_proxy.proxy_panel_report(pick=f"far@{self.far}")
+        self.assertIn({"label": "lives in", "value": self.far}, res["lines"])
+        self.assertEqual(res["choice"]["value"], f"far@{self.far}")
+
+    def test_the_code_map_moves_to_its_tree_and_back(self) -> None:
+        self._define()
+        _eval(op="run", proxy_name="far", root=self.far, confirm=True)
+        here = server_proxy.proxy_code_map_steps()
+        self.assertEqual(here["trees"], [{"root": self.far, "here": False, "proxies": ["far"]}])
+        there = server_proxy.proxy_code_map_steps(root=self.far)
+        self.assertEqual((there["root"], there["here"], there["proxy"]), (self.far, False, "far"))
+        self.assertEqual(there["trees"], [{"root": self.root, "here": True, "proxies": []}])
+
+
+class ForkElsewhereTests(_Elsewhere):
+    def test_an_axis_forks_in_a_copy_of_its_tree(self) -> None:
+        """A sub-agent given ``root`` works a copy of the proxy's repository and shares its
+        store: the fork finds the session there and moves its paths to the copy."""
+        from mimir.servers.agent_state.subagent import worktree
+        from mimir.shared.paths.work_root import work_root_env
+        self._define()
+        with open(os.path.join(self.far, ".gitignore"), "w") as fh:
+            fh.write("proxy_bench/\n")
+        for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"],
+                     ["add", "-A"], ["commit", "-qm", "base"]):
+            subprocess.run(["git", *args], cwd=self.far, check=True, capture_output=True)
+        copies = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, copies, ignore_errors=True)
+        with mock.patch.object(worktree, "WORKTREE_BASE", copies):
+            wt, why = worktree.create_worktree("sub-axis", root=self.far)
+        self.assertEqual(why, "")
+        tree = worktree.work_tree(wt)
+        with mock.patch.dict(os.environ, work_root_env(tree, wt["store"])):
+            res = server_proxy.proxy_manage(op="fork", name="far", axis="tiling", confirm=True)
+        self.assertEqual(res.get("status"), "ok", res)
+        self.assertEqual(res["root"], tree)
+        entry = Store.at(self.far).load_registry()["far-tiling"]
+        self.assertEqual(entry["executable_path"], os.path.join(tree, "harness.py"))
+        self.assertEqual(Store.at(self.far).load_opt_config("far-tiling")["root"], tree)
 
 
 class AnySessionTests(_Elsewhere):

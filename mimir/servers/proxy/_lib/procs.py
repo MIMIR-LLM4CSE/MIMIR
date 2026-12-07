@@ -412,8 +412,9 @@ def update_run_config(run_dir: str, updates: dict) -> None:
 
 
 def launch_detached(argv: list[str], run_dir: str, log_file: str | None = None,
-                     env: dict | None = None) -> int:
-    """Spawn *argv* in a new session; record pid + pid_starttime; return the pid.
+                     env: dict | None = None, *, cwd: str) -> int:
+    """Spawn *argv* in *cwd* (the proxy's tree, as a batch job ``cd``s there), in a new
+    session; record pid + pid_starttime; return the pid.
 
     When *log_file* is given, stdout/stderr are redirected into it; otherwise
     the child manages its own output (e.g. the local-run wrapper script).
@@ -421,7 +422,7 @@ def launch_detached(argv: list[str], run_dir: str, log_file: str | None = None,
     # stdin is never inherited: it is this server's MCP protocol pipe, and a child that
     # reads it eats the client's JSON-RPC traffic.
     kwargs: dict = {"close_fds": True, "start_new_session": True,
-                    "stdin": subprocess.DEVNULL}
+                    "stdin": subprocess.DEVNULL, "cwd": cwd}
     if env is not None:
         kwargs["env"] = env
     if log_file:

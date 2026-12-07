@@ -120,7 +120,8 @@ async def _profile_run(st: Store, profiling, name: str, cfg: dict, fp: str, matc
     argv = [python_exe, *launch_argv(OPT_RUNNER, "--run-dir", work, *st.argv(), "--phase", "profile")]
     try:
         with open(log_path, "w") as log:
-            await asyncio.to_thread(proc_run.run, argv, stdout=log, stderr=subprocess.STDOUT, timeout=wait_s)
+            await asyncio.to_thread(proc_run.run, argv, cwd=st.root, stdout=log, stderr=subprocess.STDOUT,
+                                    timeout=wait_s)
     except subprocess.TimeoutExpired:
         return {}, log_path, f"Profiling took longer than {int(wait_s)}s and was stopped."
     result = read_json(profiling.profile_path(work)) or {}

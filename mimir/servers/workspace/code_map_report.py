@@ -1,5 +1,6 @@
 """The workspace's code map as this server reports it: whole for the editor's map tab,
-summed up for the model, and as the Architecture section of the drawer."""
+summed up for the model, and as the Architecture section of the drawer; the map of
+another tree (a proxy's living elsewhere) likewise."""
 from __future__ import annotations
 
 import posixpath
@@ -11,15 +12,21 @@ from ...shared import code_map
 # The drawer asks every few seconds while it is open; a walk of a large tree is not free,
 # and the code it reports moves at the pace of edits.
 _PANEL_TTL_SECS = 30.0
-_LAST: dict = {"at": 0.0, "root": "", "map": None}
+# Per tree, the last few: the drawer maps the workspace while the tab may draw another.
+_KEPT_TREES = 4
+_LAST: dict[str, tuple[float, dict]] = {}
 
 
 def current(root: str, *, refresh: bool = False) -> dict:
     """The map of *root*, rescanned at most once per TTL unless *refresh*."""
     now = time.monotonic()
-    if refresh or _LAST["map"] is None or _LAST["root"] != root or now - _LAST["at"] > _PANEL_TTL_SECS:
-        _LAST.update({"at": now, "root": root, "map": code_map.scan(root)})
-    return _LAST["map"]
+    at, found = _LAST.pop(root, (0.0, None))
+    if refresh or found is None or now - at > _PANEL_TTL_SECS:
+        at, found = now, code_map.scan(root)
+    _LAST[root] = (at, found)
+    while len(_LAST) > _KEPT_TREES:
+        _LAST.pop(next(iter(_LAST)))
+    return found
 
 
 def panel(root: str, *, refresh: bool = False) -> dict:

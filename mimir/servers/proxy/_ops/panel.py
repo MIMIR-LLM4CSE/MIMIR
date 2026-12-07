@@ -1,6 +1,6 @@
-"""The Optimisation panel section: where the session the reader pinned, or the only one,
-stands, in this server's own words — the client renders the lines and knows nothing
-about proxies.
+"""The Optimisation panel section: where the session the reader pinned, or the
+workspace's only one, stands, in this server's own words — the client renders the lines
+and knows nothing about proxies. The reader may pin a proxy living elsewhere too.
 """
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ def _session_view(st: Store, proxy_name: str, cfg: dict) -> dict:
     each step changed is the code map's to show, so the section opens it."""
     from .._lib.ratchet import baseline_value, load_best, read_ledger
     try:
-        key = (proxy_name, os.path.getmtime(st.opt_ledger_file(proxy_name)))
+        key = (st.dir, proxy_name, os.path.getmtime(st.opt_ledger_file(proxy_name)))
     except OSError:
         return {}                       # no ledger yet: nothing tried
     if key == _STEPS["key"]:
@@ -164,24 +164,44 @@ def comparability_lines(cfg: dict, metric: str) -> list[dict]:
     ]
 
 
-def _choice(names: list[str], picked: str) -> dict:
-    """The proxies the reader may pin."""
+def pick_of(st: Store, name: str, here: Store) -> str:
+    """The value that pins *name* of *st*: its name in *here*, ``<name>@<root>`` elsewhere
+    (a proxy's name holds no ``@``)."""
+    return name if st == here else f"{name}@{st.root}"
+
+
+def _choices(here: Store) -> list[tuple[Store, str]]:
+    """Every session the reader may pin: *here*'s, then those of the user's other stores."""
+    others = [k for k in Store.known() if os.path.realpath(k.dir) != os.path.realpath(here.dir)]
+    return [(st, n) for st in [here, *others] for n in st.initialized_sessions()]
+
+
+def _choice(here: Store, options: list[tuple[Store, str]], picked: str) -> dict:
+    """The proxies the reader may pin, those living elsewhere named with their root."""
+    home = os.path.expanduser("~")
+
+    def label(st: Store, n: str) -> str:
+        return n if st == here else f"{n} · {st.root.replace(home, '~', 1)}"
     return {"label": "proxy", "value": picked,
-            "options": [{"value": "", "label": "pick one"}, *({"value": n, "label": n} for n in names)]}
+            "options": [{"value": "", "label": "pick one"},
+                        *({"value": pick_of(st, n, here), "label": label(st, n)} for st, n in options)]}
 
 
-def report(st: Store, proxy_name: str = "") -> dict:
-    """The section for the proxy the reader pinned (*proxy_name*), else for the only one;
-    with several sessions, the choice of which to pin."""
+def report(here: Store, proxy_name: str = "", pick: str = "") -> dict:
+    """The section for the proxy the reader pinned (*pick*, else *proxy_name* of *here*),
+    else for *here*'s only one; with a choice to make, the proxies it may pin, those of
+    the user's other trees included."""
     from .._lib.ratchet import load_best
 
-    names = st.initialized_sessions()
-    picked = proxy_name if proxy_name in names else ""
-    name = picked or (names[0] if len(names) == 1 else None)
-    choice = {"choice": _choice(names, picked)} if len(names) > 1 else {}
+    options = _choices(here)
+    own = [n for st, n in options if st == here]
+    pinned = next(((st, n) for st, n in options if pick_of(st, n, here) == (pick or proxy_name)), None)
+    st, name = pinned or ((here, own[0]) if len(own) == 1 else (here, ""))
+    picked = pick_of(st, name, here) if pinned else ""
+    choice = {"choice": _choice(here, options, picked)} if len(options) > 1 or (options and not own) else {}
     if not name:
         return ok({"title": "Optimisation", "lines": [], **choice,
-                   "detail": "Pick the proxy to follow." if names
+                   "detail": "Pick the proxy to follow." if options
                    else "No optimisation session in this workspace."})
 
     cfg = st.load_opt_config(name) or {}
@@ -190,6 +210,8 @@ def report(st: Store, proxy_name: str = "") -> dict:
     view = _session_view(st, name, cfg)
     # The choice names the proxy shown when there is one to make.
     lines = [] if choice else [{"label": "proxy", "value": name}]
+    if st != here:
+        lines.append({"label": "lives in", "value": st.root})
     lines.append({"label": "state", "value": state,
                   "state": "running" if state in ("running", "pending") else ""})
     if "chart" not in view:

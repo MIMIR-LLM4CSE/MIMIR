@@ -563,8 +563,9 @@ def hover(path: str, line: int, symbol: str = "") -> dict:
     read_only=True,
     label="Mapping the workspace's code",
 ))
-def code_map(detail: str = "summary") -> dict:
-    """The architecture of the workspace's Python, C/C++ and Fortran code.
+def code_map(detail: str = "summary", root: str = "") -> dict:
+    """The architecture of the workspace's Python, C/C++ and Fortran code, or of another
+    tree's.
 
     Components (stacked in tiers by the links the build declares and the code makes),
     the includes / imports / `use`s between files, the bindings across languages
@@ -575,8 +576,12 @@ def code_map(detail: str = "summary") -> dict:
     Args:
         detail: "summary" (default) for counts, tiers, rule breaks, cycles and the most
             coupled modules; "full" for every file and edge (large: for tooling).
+        root: The tree to map (a proxy's living elsewhere); empty, the workspace.
     """
-    m = code_map_report.current(SEARCH_ROOT)
+    tree = os.path.abspath(os.path.expanduser(root)) if root else SEARCH_ROOT
+    if not os.path.isdir(tree):
+        return err(f"{root} is not a directory.")
+    m = code_map_report.current(tree)
     return ok(m if detail == FULL_ARGS["detail"] else summary(m))
 
 

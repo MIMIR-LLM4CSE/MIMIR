@@ -75,7 +75,7 @@ _SAID = ("next_step", "hint", "recommendation", "note")
 
 
 def _address(text: str, name: str, root: str) -> str:
-    """*text* with every proxy call it proposes addressed: the session's *name* where the
+    """*text* with every proxy call it proposes addressed: the proxy's *name* where the
     op takes it, *root* where the proxy lives outside this workspace."""
     def fill(m: re.Match) -> str:
         tool, op = m.group(1), m.group(2) or ""
@@ -94,7 +94,7 @@ def _address(text: str, name: str, root: str) -> str:
     return _PROPOSED.sub(fill, text)
 
 
-def _addressed(name_arg: str = "proxy_name"):
+def _addressed(name_arg: str | None = "proxy_name"):
     """A tool whose replies propose calls addressed to the proxy it was asked about (the
     *name_arg* argument): the model follows them as they are."""
     def wrap(fn):
@@ -105,8 +105,8 @@ def _addressed(name_arg: str = "proxy_name"):
                 return res
             bound = sig.bind_partial(*args, **kwargs).arguments
             st = Store.at(bound.get("root") or "")
-            root = st.root if st != Store.at() else ""
-            name = bound.get(name_arg) or "" if name_arg else ""
+            root = st.root if st.elsewhere() else ""
+            name = (bound.get(name_arg) or "") if name_arg else ""
             if not (name or root):
                 return res
             return {k: _address(v, name, root) if k in _SAID and isinstance(v, str) else v
@@ -720,8 +720,8 @@ async def proxy_exec(
 
 _EVAL_OPS = ("init", "configure", "run", "profile", "stop", "reset", "reset_to_best",
              "reset_to_request", "apply_run", "rebaseline", "end")
-# The ops that run the files on disk or write them: refused for another session while a
-# merge holds the workspace on its branch (merge.held_against).
+# The ops that run the files on disk or write them: refused for any other proxy while a
+# merge holds the tree on its branch (merge.held_against).
 _EVAL_ON_FILES = ("init", "run", "profile", "reset", "reset_to_best", "reset_to_request", "apply_run",
                   "rebaseline")
 
@@ -1402,25 +1402,26 @@ def proxy_judge(run_id: str, decision: str, reason: str,
 @mcp.tool(**tool_caps(kind="proxy",
     caps=[PANEL_REPORT],
     read_only=True,
-    panel={"section": "Optimisation", "order": 50, "choice_arg": "proxy_name"},
+    panel={"section": "Optimisation", "order": 50, "choice_arg": "pick"},
     label="Optimisation status",
 ))
 def proxy_panel_report(proxy_name: str = "",
-                       root: Annotated[str, Field(description=ROOT_DOC)] = "") -> dict:
+                       root: Annotated[str, Field(description=ROOT_DOC)] = "",
+                       pick: str = "") -> dict:
     """Where an optimisation stands, in a form a panel can show: *proxy_name*'s, else
     the only one's, else the choice of which.
 
     Read-only and cheap: the panel calls it on every refresh. It reports in this
     server's own words — the client renders the lines it is given and knows nothing
     about proxies, which is what lets another server add a section of its own. With
-    several sessions it offers the choice of which to show (``choice``), and the panel
-    passes the reader's pick back as *proxy_name*.
+    several sessions, those of proxies living elsewhere included, it offers the choice
+    of which to show (``choice``), and the panel passes the reader's pick back as *pick*.
 
     Args:
         proxy_name: The proxy to report on; empty when there is one only.
+        pick: The panel's: the value of the option the reader chose.
     """
-    st = Store.at(root)
-    return panel.report(st, proxy_name)
+    return panel.report(Store.at(root), proxy_name, pick)
 
 
 @mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[CODE_MAP_MOVES], label="R&D request: {op}",
@@ -1631,8 +1632,9 @@ def proxy_code_map_steps(proxy_name: str = "", combined: bool = False,
 
     For each settled run after the baseline: its axis, its verdict, its metric beside the
     incumbent it was measured against, the files it changed, and the dependencies those
-    changes add or drop. Also the proxies with a session (`proxies`). No steps when no
-    session is open in this store.
+    changes add or drop. Also the proxies with a session (`proxies`), the tree drawn
+    (`root`, `here` when it is the workspace's) and the user's other trees holding proxies
+    (`trees`). No steps when no session is open in this store nor in another.
 
     Args:
         proxy_name: A proxy with a session, to draw its steps; empty for the one that ran
@@ -1647,20 +1649,30 @@ def proxy_code_map_steps(proxy_name: str = "", combined: bool = False,
     return ok(code_map_tab.answer(st, proxy_name, combined, proxies))
 
 
+def _attached(found: list[tuple[Store, dict]], missing: dict) -> str:
+    """What an attachment reads: the one match, with its root when it lives elsewhere; every
+    match, each with its root, when proxies of several trees answer to the name."""
+    rows = [{**({"root": st.root} if st.elsewhere() else {}), **summary} for st, summary in found]
+    out = rows[0] if len(rows) == 1 else {"found": rows} if rows else missing
+    return json.dumps(out, ensure_ascii=False, default=str)
+
+
 @mcp.resource("proxy://{name}", name="optimisation session",
-              description="An optimisation session: its spec, baseline, best and latest runs "
-                          "(attach with @proxy:<name>).")
+              description="An optimisation session, wherever its proxy lives: its spec, "
+                          "baseline, best and latest runs (attach with @proxy:<name>).")
 def _session_resource(name: str) -> str:
-    st = Store.at()
-    return json.dumps(eval_observe.session_summary(st, name), ensure_ascii=False, default=str)
+    return _attached([(st, eval_observe.session_summary(st, name)) for st in Store.known()
+                      if st.load_opt_config(name)],
+                     {"error": f"no optimisation session named {name}"})
 
 
 @mcp.resource("run://{proxy}/{run_id}", name="optimisation run",
-              description="One run of an optimisation session: its verdict, values, draws and "
-                          "cases (attach with @run:<proxy>/<run id>).")
+              description="One run of an optimisation session, wherever its proxy lives: its "
+                          "verdict, values, draws and cases (attach with @run:<proxy>/<run id>).")
 def _run_resource(proxy: str, run_id: str) -> str:
-    st = Store.at()
-    return json.dumps(eval_observe.run_summary(st, proxy, run_id), ensure_ascii=False, default=str)
+    found = [(st, eval_observe.run_summary(st, proxy, run_id)) for st in Store.known()]
+    return _attached([(st, summary) for st, summary in found if "error" not in summary],
+                     {"error": f"no run {run_id} in {proxy}"})
 
 
 # Each tool whose description is sent short, and its reference in full (proxy_get(op='help')).

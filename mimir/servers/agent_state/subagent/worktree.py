@@ -1,8 +1,14 @@
 """A copy of the repository for a sub-agent's own axis: a git worktree on a branch of
-its own, committed and handed back when the child ends, and swept when abandoned."""
+its own, committed and handed back when the child ends, and swept when abandoned.
+
+The repository is the workspace's, or the one holding a tree the caller names (a proxy
+living elsewhere). A copy's descriptor says where its child works (``subdir``, the tree's
+place in the repository) and which proxy store it shares (``store``, the tree's).
+"""
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import shutil
@@ -14,6 +20,7 @@ from ....shared.paths.state import ensure_private_dir, scratch_home, site_scratc
 from ....shared.cluster import shared_roots
 from ....shared.cluster.site import LOCAL_NAME
 from ....shared.git_project import PUT_UNDER_GIT, git
+from ....shared.paths.work_root import current_store_dir, store_dir_of
 
 
 def _copies_root() -> tuple[str, bool]:
@@ -51,11 +58,26 @@ _CONTINUED: set[str] = set()
 _CONTINUED_LOCK = threading.Lock()
 
 
-def repo_root() -> str:
-    """The git repository this agent works in, or "" when there is none."""
-    root = os.environ.get("MCP_FILES_ROOT") or os.getcwd()
+def repo_root(root: str = "") -> str:
+    """The git repository holding *root* (else the tree this agent works in), or "" when
+    there is none."""
+    root = root or os.environ.get("MCP_FILES_ROOT") or os.getcwd()
+    if not os.path.isdir(root):
+        return ""
     ok, out = git(["rev-parse", "--show-toplevel"], root)
     return out if ok and out else ""
+
+
+def copies_dir(repo: str) -> str:
+    """Where the copies of *repo* go: one directory per repository, two of the same name
+    (a project and its clone on a shared filesystem) kept apart."""
+    digest = hashlib.sha256(os.path.realpath(repo).encode()).hexdigest()[:8]
+    return os.path.join(WORKTREE_BASE, f"{os.path.basename(repo)}-{digest}")
+
+
+def work_tree(wt: dict) -> str:
+    """Where a copy's child works: the copy, at the place its tree has in the repository."""
+    return os.path.join(wt["path"], wt["subdir"]) if wt.get("subdir") else wt["path"]
 
 
 def sibling_cards(session: str) -> tuple[str, list[dict]]:
@@ -171,7 +193,7 @@ def marker_path(repo: str, child_key: str) -> str:
     Inside, ``git add -A`` would commit it into the axis. Beside, it survives the copy
     being emptied and stays out of every diff.
     """
-    return os.path.join(WORKTREE_BASE, os.path.basename(repo), f"{child_key}.mimir.json")
+    return os.path.join(copies_dir(repo), f"{child_key}.mimir.json")
 
 
 def write_marker(path: str, marker: dict) -> None:
@@ -207,7 +229,7 @@ def sweep_orphan_copies(repo: str) -> None:
 
     A copy without a marker is judged by git: one it does not register is unused.
     """
-    base = os.path.join(WORKTREE_BASE, os.path.basename(repo))
+    base = copies_dir(repo)
     if not os.path.isdir(base):
         return
     ok, listed = git(["worktree", "list", "--porcelain"], repo)
@@ -274,17 +296,22 @@ def _within(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
-def create_worktree(child_key: str, session: str = "") -> tuple[dict | None, str]:
-    """Add a worktree for this child. Returns (descriptor, error message)."""
-    repo = repo_root()
+def create_worktree(child_key: str, session: str = "", root: str = "") -> tuple[dict | None, str]:
+    """Add a worktree for this child, of the repository holding *root* (else the
+    workspace's). Returns (descriptor, error message)."""
+    tree = os.path.abspath(os.path.expanduser(root or os.environ.get("MCP_FILES_ROOT") or os.getcwd()))
+    if root and not os.path.isdir(tree):
+        return None, f"{root} is not a directory: there is no tree to copy."
+    repo = repo_root(tree)
     if not repo:
+        where = f"{tree} is not in" if root else "this workspace is not"
         return None, (
-            "a sub-agent that writes needs a copy of the repository, and this workspace "
-            "is not a git repository — so there is none to make. " + PUT_UNDER_GIT + " If "
+            f"a sub-agent that writes needs a copy of the repository, and {where} a git "
+            "repository — so there is none to make. " + PUT_UNDER_GIT + " If "
             "they decline, delegate the reading and do the writing yourself."
         )
     branch = f"mimir/{child_key}"
-    path = os.path.join(WORKTREE_BASE, os.path.basename(repo), child_key)
+    path = os.path.join(copies_dir(repo), child_key)
     if _within(path, scratch_home()):
         return None, (
             f"the copies directory ({WORKTREE_BASE}) is inside the scratchpad, which is "
@@ -319,8 +346,13 @@ def create_worktree(child_key: str, session: str = "") -> tuple[dict | None, str
     # branch carrying an axis from one carrying nothing, whatever the repository's HEAD
     # has moved on to by then.
     based, base = git(["rev-parse", "HEAD"], path)
+    subdir = os.path.relpath(os.path.realpath(tree), os.path.realpath(repo))
     descriptor = {"repo": repo, "branch": branch, "path": path,
-                  "base": base if based else ""}
+                  "base": base if based else "",
+                  "subdir": "" if subdir == os.curdir else subdir,
+                  # The tree's proxy store, shared with the caller: its references and
+                  # suites are keyed by their own names, a fork's session by the fork's.
+                  "store": store_dir_of(tree) if root else current_store_dir()}
     # Written before the copy is handed over, so no sweep can ever find it unowned: the
     # card that says the same thing lands a moment later, in the child's own thread.
     write_marker(marker_path(repo, child_key),
@@ -333,6 +365,7 @@ def finish_worktree(wt: dict, task: str, succeeded: bool) -> dict:
     path, branch, repo = wt["path"], wt["branch"], wt["repo"]
     base = wt.get("base", "")
     report = {"branch": branch, "path": path, "repo": repo, "base": base,
+              "subdir": wt.get("subdir", ""), "store": wt.get("store", ""),
               "files_changed": [], "diffstat": "", "kept": True}
 
     if not succeeded:
@@ -400,17 +433,31 @@ def _branch_holder(repo: str, branch: str) -> str:
     return ""
 
 
+def _marked(child_key: str) -> dict:
+    """The copy *child_key*'s marker names, whichever repository it is of: a child killed
+    before its card named its copy left only that."""
+    try:
+        bases = sorted(os.listdir(WORKTREE_BASE))
+    except OSError:
+        return {}
+    for base in bases:
+        try:
+            with open(os.path.join(WORKTREE_BASE, base, f"{child_key}.mimir.json"), encoding="utf-8") as fh:
+                marker = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        return {k: v for k, v in marker.items() if k in ("repo", "branch", "path", "base", "subdir", "store")}
+    return {}
+
+
 def continue_worktree(previous: str, child_key: str,
                       session: str) -> tuple[dict | None, dict | None, str]:
     """The copy a new child continues *previous*'s work in: ``(descriptor, card, error)``.
 
-    Its branch, so one axis stays one line of commits; its copy while it stands (build
-    tree, staged work), else a new copy of that branch. Claimed until ``release_continued``.
+    Its branch, in the repository it was cut from, so one axis stays one line of commits;
+    its copy while it stands (build tree, staged work), else a new copy of that branch.
+    Claimed until ``release_continued``.
     """
-    repo = repo_root()
-    if not repo:
-        return None, None, ("this workspace is not a git repository, so there is no copy to "
-                            "continue. " + PUT_UNDER_GIT)
     key = os.path.basename(previous.strip().rstrip("/"))
     base, cards = sibling_cards(session)
     card = next((c for c in cards
@@ -421,21 +468,15 @@ def continue_worktree(previous: str, child_key: str,
     if card_is_live(card):
         return None, None, (f"{key} is still running (a child stopped on its budget finishes "
                             f"its step first). Wait for it to land, then continue it.")
-    ws = dict(card.get("workspace") or {})
-    if not ws.get("path"):
-        # A card written before copies were named at the start: its marker still says.
-        try:
-            with open(marker_path(repo, key), encoding="utf-8") as fh:
-                ws = {k: v for k, v in json.load(fh).items()
-                      if k in ("repo", "branch", "path", "base")}
-        except (OSError, json.JSONDecodeError):
-            pass
+    ws = dict(card.get("workspace") or {}) or _marked(key)
     branch = ws.get("branch") or ""
     if not branch:
         return None, None, (f"{key} changed no file, so it has no branch to continue. "
                             f"Start a new sub-agent instead.")
-    if os.path.realpath(ws.get("repo") or "") != os.path.realpath(repo):
-        return None, None, f"{key} worked on another repository ({ws.get('repo')})."
+    repo = ws.get("repo") or ""
+    if not repo or os.path.realpath(repo_root(repo) or "") != os.path.realpath(repo):
+        return None, None, (f"{key}'s repository ({repo or 'not recorded'}) is no longer a git "
+                            "repository, so its branch cannot be continued.")
     with _CONTINUED_LOCK:
         if branch in _CONTINUED:
             return None, None, f"{key}'s branch {branch} is already being continued by another sub-agent."
@@ -461,13 +502,14 @@ def continue_worktree(previous: str, child_key: str,
         if not ensure_private_dir(WORKTREE_BASE):
             return _refuse(branch, (f"the copies directory {WORKTREE_BASE} is not safely "
                                     f"this user's, so no copy can be made there."))
-        path = os.path.join(WORKTREE_BASE, os.path.basename(repo), child_key)
+        path = os.path.join(copies_dir(repo), child_key)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         added, out = git(["worktree", "add", path, branch], repo)
         if not added:
             return _refuse(branch, "could not check out "
                            f"{branch}: {out.splitlines()[-1] if out else 'git failed'}")
-    descriptor = {"repo": repo, "branch": branch, "path": path, "base": ws.get("base") or ""}
+    descriptor = {"repo": repo, "branch": branch, "path": path, "base": ws.get("base") or "",
+                  "subdir": ws.get("subdir") or "", "store": ws.get("store") or current_store_dir()}
     write_marker(marker_path(repo, os.path.basename(path)),
                  {**descriptor, "session": session, "pid": os.getpid()})
     # The older card says who took its copy over, so the panel and a later reader do

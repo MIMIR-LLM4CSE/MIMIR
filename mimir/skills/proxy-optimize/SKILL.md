@@ -368,10 +368,11 @@ map-request skill has the protocol.
 
 Axes that touch different code, and whose runs are long enough for waiting on them to
 cost, are worth working in parallel: one sub-agent per axis, each given a copy of the
-repository (a writing sub-agent), all spawned in one response. Each forks your session in
-its copy first — `proxy_manage(op='fork', name=<this session>, axis=<its axis>)`, which
-sets the proxy up again there as `<session>-<axis>` with your suite, references and spec
-— then measures the copy's start and works its axis. Their timed runs take turns on the
+repository (a writing sub-agent), all spawned in one response; for a proxy living
+elsewhere, `spawn_agent(..., root=<its root>)`, so the copy is of its tree and shares its
+store. Each forks your session in its copy first — `proxy_manage(op='fork', name=<this
+session>, axis=<its axis>)`, which sets the proxy up again there as `<session>-<axis>` with
+your suite, references and spec — then measures the copy's start and works its axis. Their timed runs take turns on the
 machine (the measure queue), so they do not time each other's noise; commit what the
 copies start from first, since a copy starts from the last commit.
 

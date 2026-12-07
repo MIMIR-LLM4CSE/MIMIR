@@ -103,9 +103,11 @@ class PanelHandlers(Handlers):
         self._request_panel(refresh=bool(msg.get("refresh")))
 
     async def on_code_map(self, msg: dict) -> None:
-        """Serve the code map the servers answer, for the editor's map tab: the steps of the
-        proxy the tab picked (``proxy``), of those it ticked together (``proxies``), or of
-        every proxy (``combined``)."""
+        """Serve the code map the servers answer, for the editor's map tab: of the tree the
+        tab moved to (``root``, else the workspace), the steps of the proxy it picked
+        (``proxy``), of those it ticked together (``proxies``), or of every proxy
+        (``combined``)."""
+        root = msg["root"] if isinstance(msg.get("root"), str) else ""
         steps_args: dict = {}
         if isinstance(msg.get("proxy"), str) and msg["proxy"]:
             steps_args["proxy_name"] = msg["proxy"]
@@ -117,11 +119,11 @@ class PanelHandlers(Handlers):
         # Served beside the read loop, not in it: the editor's next message (another pick,
         # a stop) is read while the map is built. Answers that cross are the tab's to
         # sort out: one that does not hold its pick is asked again.
-        self.out.schedule(self._serve_code_map(steps_args))
+        self.out.schedule(self._serve_code_map(steps_args, root))
 
-    async def _serve_code_map(self, steps_args: dict) -> None:
+    async def _serve_code_map(self, steps_args: dict, root: str) -> None:
         try:
-            result = await asyncio.wrap_future(self.screen.worker.panel.code_map(steps_args))
+            result = await asyncio.wrap_future(self.screen.worker.panel.code_map(steps_args, root))
             await self.out.send({"type": "code_map", **result})
         except Exception:
             logger.debug("code map: a best-effort step failed and was skipped", exc_info=True)

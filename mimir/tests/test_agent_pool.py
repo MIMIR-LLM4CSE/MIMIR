@@ -600,7 +600,7 @@ class OpeningAConversationCostsNothingTests(_PoolCase):
         worker = await pool.worker_for("s1")
         pending: list[concurrent.futures.Future] = []
 
-        def _code_map(args):
+        def _code_map(args, root=""):
             fut: concurrent.futures.Future = concurrent.futures.Future()
             pending.append(fut)
             return fut

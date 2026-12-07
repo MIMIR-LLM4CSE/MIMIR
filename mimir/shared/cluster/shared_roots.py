@@ -100,10 +100,10 @@ def paths_to_probe() -> list[str]:
     """What a job may need to reach from the node: the workspace, its proxy store, MIMIR
     itself, the state directory, and every candidate root."""
     from ..launcher import PACKAGE_PARENT
-    from ..paths.protected import PROXY_STORE_DIRNAME
     from ..paths.state import state_dir
+    from ..paths.work_root import current_store_dir
     workspace = os.path.abspath(os.environ.get("MCP_FILES_ROOT") or os.getcwd())
-    store = os.environ.get("MIMIR_PROXY_BENCH_DIR") or os.path.join(workspace, PROXY_STORE_DIRNAME)
+    store = current_store_dir()
     out: list[str] = []
     for p in [workspace, store, PACKAGE_PARENT, state_dir(), *(c["path"] for c in candidates())]:
         p = os.path.abspath(p)

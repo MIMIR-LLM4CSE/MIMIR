@@ -323,3 +323,27 @@ class SymbolOutlineSpansTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CodeMapRootTest(unittest.TestCase):
+    """The map of another tree (a proxy's living elsewhere), each tree keeping its own."""
+
+    def test_another_tree_is_mapped_and_each_keeps_its_map(self):
+        from unittest import mock
+        report = code_intel.code_map_report
+        report._LAST.clear()
+        self.addCleanup(report._LAST.clear)
+        with tempfile.TemporaryDirectory() as ws, tempfile.TemporaryDirectory() as far:
+            scanned = []
+
+            def scan(root):
+                scanned.append(root)
+                return {"files": [root], "edges": [], "modules": [], "cycles": []}
+            with mock.patch.object(code_intel, "SEARCH_ROOT", ws), \
+                    mock.patch.object(report.code_map, "scan", side_effect=scan):
+                self.assertEqual(code_intel.code_map("full", root=far)["files"], [far])
+                self.assertEqual(code_intel.code_map("full")["files"], [ws])
+                self.assertEqual(code_intel.code_map("full", root=far)["files"], [far])
+                self.assertEqual(scanned, [far, ws])
+                gone = os.path.join(far, "gone")
+                self.assertEqual(code_intel.code_map("full", root=gone)["status"], "error")

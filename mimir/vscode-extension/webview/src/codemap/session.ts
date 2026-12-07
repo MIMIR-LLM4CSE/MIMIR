@@ -7,7 +7,7 @@
 import { axisTag, type Request } from "./request";
 import { basename, esc, signed } from "./format";
 import type { Forecast, MergeState } from "./merge";
-import type { ProxyMeta } from "./picker";
+import type { ProxyMeta, Tree } from "./picker";
 
 export interface StepEdge { from: string; to: string; line: number; kind: string; via: string; sure: string; breaks: string }
 /** Where a run's time went, per workspace file, in fractions of the baseline's metric. */
@@ -71,6 +71,9 @@ export interface Session {
   /** A line per proxy for the picker; the proxies ticked together and what merging them
    *  promises; a merge session's state. */
   proxies_meta?: ProxyMeta[]; selected?: string[]; forecast?: Forecast; merge?: MergeState;
+  /** The tree drawn, whether it is the workspace's, its proxy store, and the user's other
+   *  trees the map can move to. */
+  root?: string; here?: boolean; store?: string; trees?: Tree[];
 }
 
 /** The time the map shows at a step: whose profile, and the one it is compared with. */

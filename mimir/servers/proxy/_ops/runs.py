@@ -282,7 +282,7 @@ def launch_run(
         f"    traceback.print_exc()\n"
     )
 
-    pid = launch_detached([sys.executable, "-c", wrapper], run_dir)
+    pid = launch_detached([sys.executable, "-c", wrapper], run_dir, cwd=st.root)
     update_active_link(st, proxy_name, run_dir)
     return ok(with_next({
         "run_dir":              run_dir,

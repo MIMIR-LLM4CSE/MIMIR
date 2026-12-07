@@ -608,7 +608,8 @@ went); otherwise the latest run is read out. The plot takes the drawer's width f
 
 **A section may offer a pick.** A section answering a `choice` (`{label, value, options}`,
 `PanelChoice`) gets a selector at its head: the Optimisation section offers every proxy
-with a session, when there are several (`""` asks for a pick; no run moves it). The pick is the reader's: `usePanels` keeps it per
+with a session, those living in the user's other trees too, named with their root, when
+there is a choice to make (`""` asks for a pick; no run moves it). The pick is the reader's: `usePanels` keeps it per
 section (`choosePanel`, in `localStorage` across reloads) and sends it with every
 `list_panel` as `choices`; the client
 keeps the last one for the reports it serves on its own and passes it to the section's
@@ -711,7 +712,8 @@ nothing); after each such successful call the client's dispatch emits `code_map_
 (`codeMapStale`), and an open tab maps the code again with its own pick of proxy, as ⟳
 does and saying so. A sub-agent's run reaches no dispatch of this window (a detached one
 not even its parent's), so the open tab also watches `proxy_bench/`'s ledgers, profiles,
-frozen sessions (`history`) and `requests.json` (`BENCH_GLOB`) and calls `codeMapStale` when one is written. A burst of calls is one re-map (1.5 s), a tab out of sight waits until
+frozen sessions (`history`) and `requests.json` (`BENCH_GLOB`), and the store it draws when
+that is outside the workspace (`STORE_FILES` under the answer's `store`), and calls `codeMapStale` when one is written. A burst of calls is one re-map (1.5 s), a tab out of sight waits until
 it is seen, and no event, no scan: nothing polls. The host answers a refresh without
 revealing the tab, so nothing takes the focus. An edit to the code outside a session
 step is not one of these: ⟳ maps it.
@@ -733,6 +735,16 @@ list, with two proxies ticked or more, puts `proxy_merge(op='plan', …)` to the
 the proxy-merge skill (`picker.mergePrompt`): the merge runs on a branch of its own in
 the workspace, which comes back to the user's branch once measured; what cannot be merged
 is the agent's to say.
+
+**Other trees.** A proxy lives in its root, wherever that is (a copy on `$WORK`, another
+project). Under the proxies the picker lists the user's other trees the answer offers
+(`trees`: the workspace's, by name, and every one holding proxies, with their count); a
+click moves the map there (`Picker.leave`), its code and its proxies: the tree is kept in
+the tab's state with the pick and sent as `root` with every `refresh`, and the button
+names it beside the pick. An answer drawing another tree than the one asked for is asked
+again once, as a pick is; a tree that can no longer be mapped (`unmapped`) takes the tab
+back to the workspace's. The picker shows as soon as there is another tree, even with one
+proxy or none here.
 Above the strip, `merge.ts` draws a merge: each proxy's gain alone, the files two of them
 share as arcs (a conflict dashed red until it is resolved, then green with its resolution
 in its tooltip), a link to the whole coloured by what the proxy's worst kernel did in it

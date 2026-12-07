@@ -2,7 +2,8 @@
  * The code map: one editor tab drawing the workspace's architecture, from the map the
  * server answers (`shared.code_map`). The page is its own bundle (`dist/codemap.js`); it
  * asks for the map once loaded, opens files at a line through the host, and asks the
- * server again on its ⟳ or for another proxy's steps (or every proxy's).
+ * server again on its ⟳, for another proxy's steps (or every proxy's), or for another
+ * tree where proxies live.
  */
 import * as vscode from "vscode";
 import * as fs from "fs";
@@ -21,15 +22,15 @@ let last: { map: unknown; session?: unknown; focus?: string } = { map: undefined
 /** What the tab can ask of the host. */
 type TabMessage =
   | { type: "ready" }
-  | { type: "refresh"; proxy?: string; combined?: boolean; proxies?: string[] }
+  | { type: "refresh"; proxy?: string; combined?: boolean; proxies?: string[]; root?: string }
   | { type: "open_file"; file: string; rel?: string; line?: number }
   | { type: "prompt"; text: string }
   | { type: "reveal_in_chat"; token: string; session?: string }
   | { type: "file_search"; query: string };
 
 /** Whose steps the tab asks for: a proxy's, those ticked together, or every proxy's; the
- *  active session's without. */
-export interface StepsPick { proxy?: string; combined?: boolean; proxies?: string[] }
+ *  active session's without. In another tree than the workspace's, its *root*. */
+export interface StepsPick { proxy?: string; combined?: boolean; proxies?: string[]; root?: string }
 
 /** What the tab can ask of the chat: the map again, a request put to the agent, or the
  *  workspace's files the chat's "@" lists. */
@@ -59,6 +60,8 @@ export function openCodeMap(extensionUri: vscode.Uri, actions: MapActions): void
 export function showCodeMap(map: unknown, session: unknown, focus: string | undefined,
                             extensionUri: vscode.Uri, actions: MapActions): void {
   last = { map, session, focus };
+  const store = (session as { store?: unknown } | undefined)?.store;
+  watchDrawn(typeof store === "string" ? store : "");
   if (!mapPanel) createPanel(extensionUri, actions);
   else {
     if (!quiet) mapPanel.reveal(undefined, false);
@@ -85,6 +88,7 @@ function createPanel(extensionUri: vscode.Uri, actions: MapActions): void {
       // on its own while a request is at work, and must not take the focus each time.
       quiet = true;
       actions.refresh({
+        ...(typeof m.root === "string" && m.root ? { root: m.root } : {}),
         ...(typeof m.proxy === "string" && m.proxy ? { proxy: m.proxy } : {}),
         ...(m.combined === true ? { combined: true } : {}),
         ...(Array.isArray(m.proxies) && m.proxies.length > 1 && m.proxies.every((p) => typeof p === "string")
@@ -107,14 +111,15 @@ function createPanel(extensionUri: vscode.Uri, actions: MapActions): void {
     }
   });
   const bench = watchBench();
-  mapPanel.onDidDispose(() => { mapPanel = undefined; bench.dispose(); });
+  mapPanel.onDidDispose(() => { mapPanel = undefined; bench.dispose(); watchDrawn(""); });
 }
 
 /** Tell an open tab that the server had no map to give, so a ⟳ it waits on says so
- *  instead of turning for ever. */
-export function codeMapUnavailable(reason?: string): void {
+ *  instead of turning for ever; *unmapped*, the other tree it asked for that could not be mapped. */
+export function codeMapUnavailable(reason?: string, unmapped?: string): void {
   quiet = false;
-  void mapPanel?.webview.postMessage({ type: "unavailable", ...(reason ? { reason } : {}) });
+  void mapPanel?.webview.postMessage({ type: "unavailable", ...(reason ? { reason } : {}),
+                                       ...(unmapped ? { unmapped } : {}) });
 }
 
 /** Tell an open tab that what it draws may have moved; it asks for the map again itself,
@@ -123,16 +128,35 @@ export function codeMapStale(): void {
   void mapPanel?.webview.postMessage({ type: "stale" });
 }
 
-/** What the proxy server writes when a run settles, a profile lands, a request is
- *  recorded or a merge moves (a conflict, its resolution, a pause), whichever session did it: a sub-agent's, detached or not, says nothing to
- *  this window, so the tab watches the files themselves. */
-export const BENCH_GLOB = "**/proxy_bench/{requests.json,history/*.json,opt_runs/*/ledger.jsonl,opt_runs/*/merge.json,opt_runs/*/*/profile/profile.json}";
+/** What the proxy server writes in a store when a run settles, a profile lands, a request
+ *  is recorded or a merge moves (a conflict, its resolution, a pause), whichever session
+ *  did it: a sub-agent's, detached or not, says nothing to this window, so the tab watches
+ *  the files themselves. */
+export const STORE_FILES = "{requests.json,history/*.json,opt_runs/*/ledger.jsonl,opt_runs/*/merge.json,opt_runs/*/*/profile/profile.json}";
+export const BENCH_GLOB = "**/proxy_bench/" + STORE_FILES;
 
-function watchBench(): vscode.Disposable {
-  const watcher = vscode.workspace.createFileSystemWatcher(BENCH_GLOB);
+function watching(pattern: vscode.GlobPattern): vscode.Disposable {
+  const watcher = vscode.workspace.createFileSystemWatcher(pattern);
   watcher.onDidCreate(codeMapStale);
   watcher.onDidChange(codeMapStale);
   return watcher;
+}
+
+/** The workspace's stores. */
+function watchBench(): vscode.Disposable {
+  return watching(BENCH_GLOB);
+}
+
+/** The store the tab draws when the workspace's watcher does not see it (a proxy living
+ *  elsewhere), while it draws it. */
+let drawn: { store: string; watcher: vscode.Disposable } | undefined;
+
+function watchDrawn(store: string): void {
+  const outside = store && !vscode.workspace.getWorkspaceFolder(vscode.Uri.file(store)) ? store : "";
+  if (drawn?.store === outside) return;
+  drawn?.watcher.dispose();
+  drawn = outside ? { store: outside, watcher: watching(new vscode.RelativePattern(vscode.Uri.file(outside), STORE_FILES)) }
+    : undefined;
 }
 
 function pageHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {

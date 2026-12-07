@@ -328,7 +328,7 @@ class RunLifecycleTests(_TmpStorageTest):
         d = procs.new_run_dir(self.root)
         log = procs.run_log_path(d)
         pid = procs.launch_detached(
-            [sys.executable, "-c", "print('hello from child')"], d, log_file=log,
+            [sys.executable, "-c", "print('hello from child')"], d, log_file=log, cwd=self.root,
         )
         self.assertEqual(procs._read_pid(d), pid)
         for _ in range(50):  # wait for the detached child to finish
@@ -341,7 +341,7 @@ class RunLifecycleTests(_TmpStorageTest):
 
     def test_cancel_run_terminates_local_process(self) -> None:
         d = procs.new_run_dir(self.root)
-        procs.launch_detached([sys.executable, "-c", "import time; time.sleep(60)"], d)
+        procs.launch_detached([sys.executable, "-c", "import time; time.sleep(60)"], d, cwd=self.root)
         result = procs.cancel_run(d)
         self.assertIn(result.get("cancelled"), ("sigterm", "sigkill"))
 
@@ -378,7 +378,7 @@ class CancelOwnershipTests(_TmpStorageTest):
         with unittest.mock.patch.dict(os.environ, {"MIMIR_SESSION_ID": session}):
             d = procs.new_run_dir(os.path.join(self.root, "runs", "p"))
         pid = procs.launch_detached(
-            [sys.executable, "-c", "import time; time.sleep(60)"], d)
+            [sys.executable, "-c", "import time; time.sleep(60)"], d, cwd=self.root)
         self.addCleanup(lambda: procs.is_running(pid) and os.kill(pid, 9))
         return d, pid
 

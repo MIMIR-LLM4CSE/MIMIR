@@ -200,7 +200,7 @@ def run_benchmark_case(
             # ranks or worker threads. Left running past a timeout they compete with
             # the very next timing this ratchet takes.
             proc = proc_run.run(
-                argv, stdout=log_fh, stderr=subprocess.STDOUT,
+                argv, cwd=st.root, stdout=log_fh, stderr=subprocess.STDOUT,
                 timeout=cap, rusage=True,
             )
     except subprocess.TimeoutExpired:
@@ -291,7 +291,7 @@ def seal_reference(
     t0 = time.time()
     try:
         with open(log_file, "w") as log_fh:
-            proc = proc_run.run(argv, stdout=log_fh, stderr=subprocess.STDOUT,
+            proc = proc_run.run(argv, cwd=st.root, stdout=log_fh, stderr=subprocess.STDOUT,
                                 timeout=timeout_s, rusage=True)
     except subprocess.TimeoutExpired:
         return {}, err(f"Solver timed out after {timeout_s}s.",

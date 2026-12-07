@@ -182,6 +182,7 @@ def run(st: Store, proxy_name: str = "", background: bool = False, axis: str = "
 
     pid = launch_detached(
         [python_exe, *launch_argv(OPT_RUNNER, "--run-dir", run_dir, *st.argv())], run_dir, log_file=log_file,
+        cwd=st.root,
     )
     update_opt_active_link(st, name, run_dir)
 

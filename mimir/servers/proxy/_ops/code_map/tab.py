@@ -1,6 +1,7 @@
 """What the map tab is sent: one session's steps (or several drawn together), the proxies
 it can switch between with a line on each, the R&D requests with the runs that tried
-them, and, for proxies ticked together, what merging them promises."""
+them, and, for proxies ticked together, what merging them promises; the tree it draws, and
+the user's other trees holding proxies, which it can move to."""
 from __future__ import annotations
 
 import os
@@ -28,15 +29,31 @@ def warm(st: Store) -> None:
         pass
 
 
+def trees(st: Store) -> list[dict]:
+    """The trees the tab can move to from *st*'s: the workspace's, and every other one
+    whose store holds sessions, each with its proxies."""
+    here = Store.at()
+    out = []
+    for other in Store.known():
+        if os.path.realpath(other.dir) == os.path.realpath(st.dir):
+            continue
+        names = proxies(other)
+        if names or other == here:
+            out.append({"root": other.root, "here": other == here, "proxies": names})
+    return out
+
+
 def answer(st: Store, proxy_name: str = "", combined: bool = False, selected: list[str] | None = None) -> dict:
     """The steps of *proxy_name* (else the latest session's), of
     the proxies *selected* together, or of every proxy at once when *combined*; with the
     proxies it can switch between, a line on each. Two proxies or more selected also bring
-    what merging them promises (``merge_sources.forecast``)."""
+    what merging them promises (``merge_sources.forecast``). With them, the tree drawn
+    (``root``, ``here`` when it is the workspace's, ``store``) and the others (``trees``)."""
     known = proxies(st)
     asked = requests_view(st)
+    place = {"root": st.root, "here": not st.elsewhere(), "store": st.dir, "trees": trees(st)}
     if not known:
-        return {"steps": [], "requests": asked} if asked else {}
+        return {"steps": [], "requests": asked, **place} if asked or place["trees"] else {}
     picked = [n for n in dict.fromkeys(selected or []) if n in known]
     # A name the tab sends is one it was given; any other reads as the latest.
     latest = _latest(st, known)
@@ -46,7 +63,7 @@ def answer(st: Store, proxy_name: str = "", combined: bool = False, selected: li
     # Always a list of steps, even empty: the tab still offers the other proxies.
     out = {"steps": [], **value, "proxies": known, "latest": latest,
            "proxies_meta": [_line(st, n) for n in known],
-           "combined": bool(together and value), "requests": asked}
+           "combined": bool(together and value), "requests": asked, **place}
     if len(picked) > 1:
         out["selected"] = picked
         out["forecast"] = merge_sources.forecast(st, picked)

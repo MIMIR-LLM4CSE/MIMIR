@@ -19,8 +19,8 @@ from . import caller, human, limits
 from .brief import CONTINUE_BRIEF, COPY_BRIEF, EXPLORE_BRIEF, SLURM_BRIEF, SLURM_LOCAL_COPY_BRIEF, WORK_BRIEF
 from .outcome import final_state, human_budget, repo_relative
 from .watcher import ChildWatcher
-from .worktree import WORKTREE_BASE_SHARED, finish_worktree
-from ....shared.paths.work_root import current_store_dir, work_root_env
+from .worktree import WORKTREE_BASE_SHARED, finish_worktree, work_tree
+from ....shared.paths.work_root import work_root_env
 from ....shared.paths.approved_roots import approved_roots
 from ....shared.atomic import write_json
 
@@ -132,13 +132,10 @@ async def run_sub_agent(
     agent.server_env = {"MIMIR_SESSION_ID": session} if session else {}
     if worktree:
         # Its own root: the servers it starts read the copy, and the client-side gates
-        # judge "inside the workspace" against it too.
-        agent.workspace_root = worktree["path"]
-        # The proxy store stays the caller's (a sealed reference and a benchmark suite
-        # are keyed by their own names, so the axes share them and only their
-        # optimisation sessions, keyed by proxy name, are separate): the store this
-        # server was given, which is the caller's work root's.
-        agent.server_env.update(work_root_env(worktree["path"], current_store_dir()))
+        # judge "inside the workspace" against it too. The proxy store is the copied
+        # tree's (``worktree.create_worktree``).
+        agent.workspace_root = work_tree(worktree)
+        agent.server_env.update(work_root_env(agent.workspace_root, worktree["store"]))
     # Its journal, kept as a conversation's is (``session/journal``): the task, every
     # event of its run, its answer. What audits a conversation reads a child too.
     journal = TranscriptLog()
@@ -343,16 +340,16 @@ async def drive_sub_agent(
         brief += CONTINUE_BRIEF.format(
             previous=os.path.basename(continues.get("session") or ""),
             state=continues.get("state") or "unknown",
-            path=worktree["path"], branch=worktree["branch"],
+            path=work_tree(worktree), branch=worktree["branch"],
             base=worktree.get("base") or "HEAD~1",
             task=(continues.get("task") or "").strip() or "(not recorded)",
             answer=_clip((continues.get("answer") or "").strip()) or "(nothing)")
     elif worktree:
-        brief += COPY_BRIEF.format(path=worktree["path"], branch=worktree["branch"])
+        brief += COPY_BRIEF.format(path=work_tree(worktree), branch=worktree["branch"])
         if any(has_cap(name, CLUSTER_SUBMIT, agent.tool_caps) for name in requested):
             brief += SLURM_BRIEF
             if not WORKTREE_BASE_SHARED:
-                brief += SLURM_LOCAL_COPY_BRIEF.format(path=worktree["path"])
+                brief += SLURM_LOCAL_COPY_BRIEF.format(path=work_tree(worktree))
     query = "\n\n---\n\n".join(p for p in (brief, context.rstrip(), task) if p)
 
     print(f"⟳ sub-agent starting ({mode}): {task[:80]}{'…' if len(task) > 80 else ''}",

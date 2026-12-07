@@ -16,6 +16,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **A proxy is found from anywhere.** The stores a proxy was written in are remembered
+  under the global state, so a proxy living in another tree (a copy on `$WORK`, another
+  project) is offered wherever proxies are: the Optimisation drawer lists it with its
+  root, `@proxy:<name>` and `@run:` find it (every match with its root when two trees
+  have a namesake), and the code map's picker lists the other trees, a click moving the
+  map there, its code and its proxies; it watches that tree's store while it draws it.
+- **Parallel axes of a proxy living elsewhere.** `spawn_agent(root=<tree>)` gives a
+  writing sub-agent a copy of the repository holding that tree, where it works at the
+  tree's place and shares that tree's proxy store, so `proxy_manage(op='fork')` finds the
+  session there; `proxy_merge(op='plan')` proposes the sub-agents with that root.
 - **Work where the compute nodes see it.** When the nodes do not mount the workspace
   (an automount only the login nodes have), the work is still possible, and the
   `run-on-cluster` skill says how: where the nodes see it (`paths_seen`, `$WORK`,
@@ -151,6 +161,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the read-only exemption, and the counters reset for nudges that no longer exist.
 
 ### Fixed
+- Copies of two repositories with the same name (a project and its clone elsewhere)
+  shared one directory, and sweeping one's abandoned copies could delete a copy of the
+  other that had no marker. Each repository's copies now have a directory of their own.
+- A sub-agent's copy of a workspace that is a sub-directory of its repository worked at
+  the repository's top, so a fork moved its paths to the wrong place; it now works at the
+  workspace's place in the copy.
+- A proxy defined with `root=` elsewhere ran its command, harness and profilers locally in
+  the agent's workspace, while its batch job ran them in its root: a path either spelled
+  relative named a different file on each. Everything a proxy runs now starts in its root.
 - A proxy batch run (`proxy_cluster`) no longer needs the compute nodes to see MIMIR's
   installation. Its job ran the runner, the measuring launcher and the post-run step from
   there, so on a site whose nodes mount only the scratch area it died at once, and copying

@@ -88,6 +88,7 @@ async def spawn_agent(
     background: bool = False,
     model: Annotated[str, Field(description=_MODEL_DESCRIPTION)] = "",
     continue_from: str = "",
+    root: str = "",
     ctx: Context | None = None,
 ) -> dict:
     """Hand a self-contained sub-task to a fresh sub-agent, and get its answer back.
@@ -133,6 +134,12 @@ async def spawn_agent(
                     is nothing to reconcile between the two. Needs a writing or running
                     tool; refused while the earlier one is still running or is already
                     being continued. ``task`` says what to do next.
+        root:       For a sub-agent given a writing or running tool: the tree it works a
+                    copy of, when it is not this workspace — the root of a proxy that
+                    lives elsewhere, whose axis it forks there. Its copy is of the git
+                    repository holding that tree, and it shares that tree's proxy store.
+                    Empty: this workspace. Not with continue_from, whose copy keeps the
+                    repository it was cut from.
     Returns:
         {"status": "ok", "answer", "completed", "files_read", "files_written", "model",
          "tools", "session", "workspace", "blocked_by_mode"}: the sub-agent's final
@@ -175,11 +182,15 @@ async def spawn_agent(
 
     # A child granted anything writing or executing works in its own copy of the
     # repository, so concurrent children cannot overwrite each other.
-    if continue_from and not working:
+    if (continue_from or root) and not working:
         run.slot.release()
-        return err("continue_from carries on work in a copy of the repository, and a "
-                   "sub-agent given no writing or running tool gets none. Grant the tools "
-                   "the work needs.", **NO_ANSWER)
+        return err(f"{'continue_from' if continue_from else 'root'} names the copy a sub-agent "
+                   "works in, and a sub-agent given no writing or running tool gets none. Grant "
+                   "the tools the work needs.", **NO_ANSWER)
+    if continue_from and root:
+        run.slot.release()
+        return err("continue_from carries the work on in the repository its copy was cut "
+                   "from: leave root empty.", **NO_ANSWER)
     if continue_from:
         run.worktree, run.continues, refusal = continue_worktree(
             continue_from, run.child_key, session)
@@ -187,7 +198,7 @@ async def spawn_agent(
             run.slot.release()
             return err(refusal, **NO_ANSWER)
     elif working:
-        run.worktree, refusal = create_worktree(run.child_key, session)
+        run.worktree, refusal = create_worktree(run.child_key, session, root)
         if run.worktree is None:
             run.slot.release()
             return err(refusal, **NO_ANSWER)

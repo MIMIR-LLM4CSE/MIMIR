@@ -143,11 +143,11 @@ class Panel:
 
         return asyncio.run_coroutine_threadsafe(_run(), loop)
 
-    def code_map(self, steps_args: dict | None = None) -> Any:
-        """The workspace's code map from the first server that answers ``CODE_MAP``, and the
-        session's steps from the first that answers ``CODE_MAP_STEPS``, as a future of
-        ``{"map": …, "session": …}``; ``{}`` while there is no agent or no map. *steps_args*
-        (which proxy's steps) are passed through unread.
+    def code_map(self, steps_args: dict | None = None, root: str = "") -> Any:
+        """The code map of *root* (else the workspace) from the first server that answers
+        ``CODE_MAP``, and the steps of a proxy living there from the first that answers
+        ``CODE_MAP_STEPS``, as a future of ``{"map": …, "session": …}``; ``{}`` while there
+        is no agent or no map. *steps_args* (which proxy's steps) are passed through unread.
         """
         agent, loop = self._agent(), self._loop()
         if agent is None or loop is None:
@@ -173,10 +173,14 @@ class Panel:
 
         async def _run() -> dict:
             # Asked together: the map is a walk of the tree, the steps a read of snapshots.
+            where = {"root": root} if root else {}
             found, steps = await asyncio.gather(
-                _first(CODE_MAP, dict(FULL_ARGS), "files"), _first(CODE_MAP_STEPS, dict(steps_args or {}), "steps"))
+                _first(CODE_MAP, {**FULL_ARGS, **where}, "files"),
+                _first(CODE_MAP_STEPS, {**(steps_args or {}), **where}, "steps"))
             if found is None:
-                return {}
+                # Another tree that cannot be mapped (moved, deleted) is said apart from
+                # no map at all: the tab goes back to the workspace's.
+                return {"unmapped": root} if root else {}
             return {"map": found, **({"session": steps} if steps else {})}
 
         return asyncio.run_coroutine_threadsafe(_run(), loop)

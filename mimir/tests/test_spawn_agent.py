@@ -762,7 +762,8 @@ def _no_real_worktree():
     Granting a writing tool is what earns a copy of the repository; tests about what
     else that grant earns (its budget, its detachment) have no business creating one.
     """
-    wt = {"repo": "/repo", "branch": "mimir/sub-test", "path": "/tmp/copy", "base": "b0"}
+    wt = {"repo": "/repo", "branch": "mimir/sub-test", "path": "/tmp/copy", "base": "b0",
+          "subdir": "", "store": "/repo/proxy_bench"}
     # Where each is called from: the server cuts the copy, the run hands it back.
     with mock.patch.object(spawn, "create_worktree", return_value=(wt, "")), \
             mock.patch.object(build, "finish_worktree", return_value={"kept": True}):
@@ -1673,7 +1674,7 @@ class WorktreeTests(unittest.TestCase):
                              cwd=self.repo, capture_output=True, text=True)
         return out.stdout.split()
 
-    def _spawn(self, edit: str | None = "vectorised", fail: bool = False):
+    def _spawn(self, edit: str | None = "vectorised", fail: bool = False, root: str = ""):
         agent = _FakeAgent()
 
         async def _drive(child, *a, **kw):
@@ -1686,10 +1687,64 @@ class WorktreeTests(unittest.TestCase):
 
         with _patched_agent(agent), mock.patch.object(build, "drive_sub_agent", _drive):
             out = asyncio.run(spawn.spawn_agent(
-                "vectorise the loop", tools=["write_file"], time_budget_secs=300,
+                "vectorise the loop", tools=["write_file"], time_budget_secs=300, root=root,
                 ctx=_GrantCtx(level="build")))
         self.assertNotIn("background_job", out)   # premise: this call waited
         return out, agent
+
+    def _other_repo(self, name: str) -> str:
+        """Another git repository, in a directory named *name*, its code under ``proj/``."""
+        parent = tempfile.mkdtemp(prefix="mimir-other-")
+        self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+        repo = os.path.join(parent, name)
+        os.makedirs(os.path.join(repo, "proj"))
+        Path(repo, "proj", "solver.c").write_text("int k;\n", encoding="utf-8")
+        for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"],
+                     ["add", "-A"], ["commit", "-qm", "base"]):
+            subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+        return repo
+
+    def test_a_copy_of_another_tree_works_where_that_tree_is_and_shares_its_store(self):
+        """A proxy living elsewhere: the copy is of its repository, the child works at its
+        tree's place there, and shares its store, where the fork finds its session."""
+        other = self._other_repo("elsewhere")
+        tree = os.path.join(other, "proj")
+        out, agent = self._spawn(root=tree)
+        path = out["workspace"]["path"]
+        self.assertTrue(path.startswith(worktree.copies_dir(other)))
+        self.assertEqual(agent.server_env["MCP_FILES_ROOT"], os.path.join(path, "proj"))
+        self.assertEqual(agent.server_env["MIMIR_PROXY_BENCH_DIR"], os.path.join(tree, "proxy_bench"))
+        self.assertEqual(out["workspace"]["files_changed"], ["proj/solver.c"])
+        branches = subprocess.run(["git", "branch", "--format=%(refname:short)"], cwd=other,
+                                  capture_output=True, text=True).stdout.split()
+        self.assertIn(out["workspace"]["branch"], branches)
+
+    def test_a_tree_git_does_not_hold_is_refused_by_name(self):
+        plain = tempfile.mkdtemp(prefix="mimir-plain-")
+        self.addCleanup(shutil.rmtree, plain, ignore_errors=True)
+        wt, why = worktree.create_worktree("sub-plain", root=plain)
+        self.assertIsNone(wt)
+        self.assertIn(f"{plain} is not in a git repository", why)
+
+    def test_two_repositories_of_one_name_keep_their_copies_apart(self):
+        """A project and its clone elsewhere: sweeping one never takes the other's copy."""
+        a, b = self._other_repo("proj"), self._other_repo("proj")
+        self.assertNotEqual(worktree.copies_dir(a), worktree.copies_dir(b))
+        wt, _ = worktree.create_worktree("sub-a", root=a)
+        os.remove(worktree.marker_path(a, "sub-a"))
+        state = tempfile.mkdtemp(prefix="mimir-state-")
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        with mock.patch.dict(os.environ, {"MIMIR_STATE_DIR": state}):
+            worktree.sweep_orphan_copies(b)
+        self.assertTrue(os.path.isdir(wt["path"]))
+
+    def test_root_names_a_copy_only_a_writing_child_gets(self):
+        for kwargs, said in (({"tools": []}, "root names the copy"),
+                             ({"tools": ["write_file"], "continue_from": "sub-x"}, "leave root empty")):
+            with self.subTest(**kwargs):
+                out = asyncio.run(spawn.spawn_agent("t", root=self.repo, ctx=_GrantCtx(level="build"), **kwargs))
+                self.assertEqual(out["status"], "error")
+                self.assertIn(said, out["error"])
 
     def test_the_copy_is_its_own_checkout_outside_the_scratchpad(self):
         out, agent = self._spawn()
@@ -2134,7 +2189,7 @@ class WorktreeTests(unittest.TestCase):
     def test_a_directory_git_never_registered_is_not_a_copy_of_ours(self):
         state = tempfile.mkdtemp(prefix="mimir-state-")
         self.addCleanup(shutil.rmtree, state, ignore_errors=True)
-        junk = Path(self.base, os.path.basename(self.repo), "leftover")
+        junk = Path(worktree.copies_dir(self.repo), "leftover")
         junk.mkdir(parents=True)
         (junk / "stale.o").write_text("", encoding="utf-8")
         with mock.patch.dict(os.environ, {"MIMIR_STATE_DIR": state}):

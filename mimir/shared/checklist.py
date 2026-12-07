@@ -13,7 +13,7 @@ import os
 import re
 from typing import Any
 
-DEPS_FILENAME = "todo_deps.json"
+from .paths.state import TODO_DEPS_FILENAME
 
 _CHECKBOX_RE = re.compile(r"^- \[([ x])\] (.+)$")
 
@@ -48,7 +48,7 @@ def write_checklist(todo_file: str, items: list[dict[str, Any]]) -> None:
 
 
 def _deps_file(todo_file: str) -> str:
-    return os.path.join(os.path.dirname(todo_file), DEPS_FILENAME)
+    return os.path.join(os.path.dirname(todo_file), TODO_DEPS_FILENAME)
 
 
 def read_deps(todo_file: str) -> list[list[int]]:

@@ -285,9 +285,16 @@ class PickTests(unittest.TestCase):
             tab.warm(self.st)
             built.assert_called_once_with(self.st)
 
-    def test_no_proxy_is_no_answer(self) -> None:
-        with mock.patch.object(tab, "proxies", return_value=[]):
+    def test_no_proxy_here_nor_elsewhere_is_no_answer(self) -> None:
+        with mock.patch.object(tab, "proxies", return_value=[]), mock.patch.object(tab, "trees", return_value=[]):
             self.assertEqual(tab.answer(self.st, combined=True), {})
+
+    def test_a_tree_without_proxy_still_offers_the_way_back(self) -> None:
+        with mock.patch.object(tab, "proxies", return_value=[]):
+            out = tab.answer(self.st)
+        self.assertEqual(out["steps"], [])
+        self.assertEqual((out["root"], out["here"]), (self.st.root, False))
+        self.assertEqual([t["here"] for t in out["trees"]], [True])
 
 
 if __name__ == "__main__":

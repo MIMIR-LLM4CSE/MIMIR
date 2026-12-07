@@ -10,7 +10,7 @@ import { newDraft, ready, requestPrompt, sameTarget, targetLabel, tiersOf, toggl
   type Draft, type Request, type Sent, type Target } from "./request";
 import { formHtml, requestDetail, requestsSection, tierButtons } from "./requestView";
 import { TargetSearch } from "./targetSearch";
-import { picked, Picker } from "./picker";
+import { picked, Picker, rootOf } from "./picker";
 import { mergeFiles, mergeGraph, type Forecast, type MergeState } from "./merge";
 import { barsHeight, BW, curve, derive, edgeClass, FN_N, FN_ROW, GX, LW, marked, midOf, pathOf, visible, type ModEdge, type View } from "./layout";
 import { fitText, svg } from "./svgText";
@@ -19,7 +19,7 @@ import type { CodeMap, Edge, File, Selection } from "./types";
 
 /** What the tab keeps across its reloads: its choices, the request being written, and
  *  those sent that the server has not answered yet. */
-interface TabState { skin?: string; tests?: boolean; fns?: boolean; pick?: string; draft?: Draft | null; sent?: Sent[] }
+interface TabState { skin?: string; tests?: boolean; fns?: boolean; pick?: string; root?: string; draft?: Draft | null; sent?: Sent[] }
 declare function acquireVsCodeApi(): {
   postMessage(msg: unknown): void;
   getState(): TabState | undefined;
@@ -57,18 +57,21 @@ let showTests = vscode.getState()?.tests === true;
 let showFns = vscode.getState()?.fns === true;
 // The columns of modules the tab's width holds, and how wide that makes a box.
 let cols = 5, boxW = BW;
-// Whose steps the map shows, and the picker that changes it: a pick shown is asked of the server.
+// Which tree the map draws and whose steps, and the picker that changes them: a pick shown
+// is asked of the server.
 const picker = new Picker(vscode.getState()?.pick ?? "", {
   choose: () => { remember(); remap(); },
   prompt: (text) => vscode.postMessage({ type: "prompt", text }),
-});
+}, vscode.getState()?.root ?? "");
 
 // The request being written, the ones sent and not yet recorded, and the recorded ones.
 let draft: Draft | null = vscode.getState()?.draft ?? null;
 let sent: Sent[] = vscode.getState()?.sent ?? [];
 let requests: Request[] = [];
 
-function remember(): void { vscode.setState({ skin, tests: showTests, fns: showFns, pick: picker.pick, draft, sent }); }
+function remember(): void {
+  vscode.setState({ skin, tests: showTests, fns: showFns, pick: picker.pick, root: picker.root, draft, sent });
+}
 
 /** Ask the server again, for the steps the pick names. */
 function ask(): void {
@@ -1013,7 +1016,8 @@ function mount(): void {
     else if (session && e.key === "ArrowLeft" && step > 0) { step--; render(); }
   });
   window.addEventListener("message", (ev: MessageEvent) => {
-    const msg = ev.data as { type?: string; map?: CodeMap; session?: Session; focus?: string; reason?: string; query?: string; files?: string[] };
+    const msg = ev.data as { type?: string; map?: CodeMap; session?: Session; focus?: string; reason?: string; unmapped?: string;
+      query?: string; files?: string[] };
     if (msg?.type === "file_results") { search.answer(msg.query ?? "", msg.files ?? []); return; }
     // A run settled or a request was recorded: map the code again, once for a burst.
     if (msg?.type === "stale") {
@@ -1028,6 +1032,8 @@ function mount(): void {
     if (msg?.type === "mapping") { awaitMap(); return; }
     // The server had no map to give: said where the user is waiting for one.
     if (msg?.type === "unavailable") {
+      // Another tree that cannot be mapped any more (moved, deleted): back to the workspace's.
+      if (msg.unmapped && msg.unmapped === picker.root) { picker.leave(""); remember(); remap(); return; }
       if (mapping === "busy") settleMapping("failed", msg.reason || "the server gave no map: is the agent connected?");
       return;
     }
@@ -1038,9 +1044,10 @@ function mount(): void {
     if (took === "again") { ask(); return; }
     if (took === "moved") remember();
     // A new answer opens on the session's latest step; one that adds no step, of the same
-    // proxy, keeps the one shown.
+    // proxy in the same tree, keeps the one shown.
     const steps = msg.session?.steps?.length ?? 0;
-    if (!session || steps !== session.steps.length || picked(session) !== picked(msg.session)) step = steps;
+    if (!session || steps !== session.steps.length || picked(session) !== picked(msg.session)
+        || rootOf(session) !== rootOf(msg.session)) step = steps;
     session = steps ? msg.session! : null;
     requests = msg.session?.requests ?? [];
     // A request the server has recorded is no longer only sent.

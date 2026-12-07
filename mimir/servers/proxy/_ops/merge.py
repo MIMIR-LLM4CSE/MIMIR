@@ -84,7 +84,8 @@ def plan(st: Store, names: list[str]) -> dict:
     }, f"proxy_merge(op='start', proxies={picked!r}, confirm=True), yourself: the workspace goes on the "
        "merge's branch and back on its own once the merge is measured. Several combinations worth "
        "comparing: one plan each, and spawn_agent(task=<its brief>, "
-       f"tools={_TOOLS!r}, background=True) per combination, all in one response"))
+       f"tools={_TOOLS!r}{f', root={st.root!r}' if st.elsewhere() else ''}, background=True) "
+       "per combination, all in one response"))
 
 
 def _in_copy() -> bool:

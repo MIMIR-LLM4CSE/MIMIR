@@ -89,7 +89,7 @@ async def run_awaited(st: Store, op: str, args: dict, background: bool = False,
     job_dir = new_run_dir(jobs_dir(st), tag_suffix=op)
     write_json(os.path.join(job_dir, JOB_FILE), {"op": op, "args": args}, indent=2)
     pid = launch_detached([sys.executable, *launch_argv(_JOB_WORKER, "--job-dir", job_dir, *st.argv())],
-                           job_dir, log_file=run_log_path(job_dir))
+                           job_dir, log_file=run_log_path(job_dir), cwd=st.root)
 
     if background:
         note = f"proxy_exec(op='{op}') detached; this call returns before it ends."

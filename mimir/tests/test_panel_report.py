@@ -92,7 +92,7 @@ class TestTheServersThatFillIt:
     def test_the_optimisation_section_takes_the_readers_pick_of_proxy(self):
         sections = dict(panel_sections(self._declared()))
         spec = next(s for s in sections.values() if s["section"] == "Optimisation")
-        assert spec["choice_arg"] == "proxy_name"
+        assert spec["choice_arg"] == "pick"
 
     def test_every_panel_tool_is_read_only(self):
         """The panel is a drawer the user opens, not a step the agent takes."""
@@ -1014,4 +1014,38 @@ def test_the_session_s_steps_ride_with_the_map_when_a_server_answers_them():
     future = worker.panel.code_map()
     _drain(loop, future)
     assert "session" not in future.result(timeout=5)
+    loop.close()
+
+
+def test_another_tree_is_asked_of_both_the_map_and_the_steps():
+    """The tab moved to a tree where proxies live: its code and its steps; one that cannot
+    be mapped is said apart from no map at all."""
+    from mimir.client.tools.capabilities import CODE_MAP, CODE_MAP_STEPS
+    from mimir.shared.code_map import FULL_ARGS
+    asked = []
+
+    class Connection:
+        def __init__(self, payload):
+            self.payload = payload
+
+        async def call_tool(self, tool, args):
+            asked.append((tool, args))
+            return _mcp(self.payload)
+
+    caps = {"code_map": ToolCaps(name="code_map", capabilities=frozenset({CODE_MAP})),
+            "steps": ToolCaps(name="steps", capabilities=frozenset({CODE_MAP_STEPS}))}
+    agent = fake_agent(tool_caps=caps, tool_owner={"code_map": "code", "steps": "proxy"},
+                       sessions={"code": Connection({"files": [], "edges": []}),
+                                 "proxy": Connection({"status": "ok", "steps": []})}, turn=TurnState())
+    worker, loop = _worker_with(agent)
+    future = worker.panel.code_map({"proxy_name": "solver"}, "/far")
+    _drain(loop, future)
+    assert "map" in future.result(timeout=5)
+    assert sorted(asked) == [("code_map", {**FULL_ARGS, "root": "/far"}),
+                             ("steps", {"proxy_name": "solver", "root": "/far"})]
+
+    agent.sessions["code"] = Connection({"status": "error", "error": "/far is not a directory."})
+    future = worker.panel.code_map({}, "/far")
+    _drain(loop, future)
+    assert future.result(timeout=5) == {"unmapped": "/far"}
     loop.close()
