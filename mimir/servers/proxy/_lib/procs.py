@@ -30,7 +30,7 @@ from ....shared.cluster.site import (
     record_job_dir as _record_job_dir,
     HOST_FILE as _SLURM_HOST_FILE,
     LOCAL as _SLURM_LOCAL,
-    exec_argv as _slurm_exec_argv,
+    exec_argv as _exec_argv,
     hosts as _scheduler_hosts,
     name_of as _slurm_name,
     owned_job_hosts as _owned_job_hosts,
@@ -217,7 +217,7 @@ def _scheduler_run(argv: list[str], timeout: int, stdin: str | None = None, *,
     """Run one scheduler command on *host* through ``shared/cluster_site`` (argv; *stdin* for
     the submitter)."""
     return subprocess.run(
-        _slurm_exec_argv(argv, host=host, piped=stdin is not None),
+        _exec_argv(argv, host=host, piped=stdin is not None),
         input=stdin,
         stdin=None if stdin is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout,

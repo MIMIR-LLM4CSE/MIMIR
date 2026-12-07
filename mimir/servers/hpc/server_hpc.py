@@ -62,16 +62,16 @@ mcp = FastMCP(
 # ── Which scheduler a call goes to ────────────────────────────────────────────
 # The inventory is ``shared/cluster_site``. A tool that acts resolves a host from its
 # arguments (``cluster_site.resolve_host``) and refuses when the choice is open; one acting on an
-# existing job finds where it is (``locate_job``). Every Slurm command goes through
-# ``slurm_argv``/``slurm_exec_argv``.
+# existing job finds where it is (``locate_job``). Every scheduler command goes through
+# ``cli`` (``argv_for``/``exec_argv``).
 
 
 @mcp.tool(**tool_caps(kind="cluster"))
 def cluster_schedulers(add: str = "", forget: str = "") -> dict:
     """The schedulers this workspace can submit to — read this before choosing one.
 
-    A machine reaches more than one: its own Slurm when it has it, plus any host a
-    successful ``ssh host "squeue …"`` has proved. Every cluster tool here takes a
+    A machine reaches more than one: its own Slurm or LSF when it has it, plus any host
+    a successful ``ssh host "squeue …"`` (or ``bjobs``) has proved. Every cluster tool here takes a
     ``scheduler=`` naming one of these, and a job submitted to any of them is watched
     the same way — the wake is owed wherever the work is.
 
@@ -128,7 +128,7 @@ def cluster_schedulers(add: str = "", forget: str = "") -> dict:
         if host == cluster_site.LOCAL_NAME:
             dropped = {"scheduler": host,
                        "note": "The local scheduler is not a record to drop: it is "
-                               "this host answering sbatch, and it would be back on "
+                               "this host answering sbatch or bsub, and it would be back on "
                                "the next call."}
         else:
             gone = cluster_site.forget_host(host)
@@ -155,8 +155,8 @@ def cluster_schedulers(add: str = "", forget: str = "") -> dict:
         payload["dropped"] = dropped
     if not known:
         payload["note"] = (
-            "None. No Slurm command answers here, and no other host has been reached. "
-            "Read a queue through the shell once — ssh <host> \"squeue -u $USER\" — "
+            "None. No Slurm or LSF command answers here, and no other host has been reached. "
+            "Read a queue through the shell once — ssh <host> \"squeue -u $USER\" (or \"bjobs\") — "
             "and it is learned, or name it with cluster_schedulers(add=\"<host>\").")
     elif len(known) == 1:
         payload["note"] = (f"One, so scheduler= can be omitted: "

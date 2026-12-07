@@ -17,8 +17,8 @@ from ...shared.cluster.site import (
     scheduler_for,
     name_of as _host_name,
     resolve_host as _resolve_host,
-    argv_for as slurm_argv,
-    exec_argv as slurm_exec_argv,
+    argv_for,
+    exec_argv,
 )
 
 TIMEOUT_READ = 15
@@ -87,7 +87,7 @@ def run_bash(script: str, timeout: int, stdin: str | None = None, *,
     """Run *script* on *host*'s scheduler through a login shell; ``sbatch`` gets its
     script through *stdin*."""
     try:
-        argv = slurm_argv(script, host=host, piped=stdin is not None)
+        argv = argv_for(script, host=host, piped=stdin is not None)
     except InvalidHost as e:
         return err(str(e))
     return _answer(argv, timeout, stdin)
@@ -96,7 +96,7 @@ def run_bash(script: str, timeout: int, stdin: str | None = None, *,
 def run_argv(argv: list[str], timeout: int, *, host: str = _LOCAL_HOST) -> dict:
     """Run *argv* on *host* without a shell (over ``ssh``, each element quoted)."""
     try:
-        full = slurm_exec_argv(argv, host=host)
+        full = exec_argv(argv, host=host)
     except InvalidHost as e:
         return err(str(e))
     return _answer(full, timeout)
@@ -106,7 +106,7 @@ def capture(script: str, timeout: int, *, host: str = _LOCAL_HOST) -> str | None
     """*script*'s whole stdout on *host*, None when it failed: for the reads parsed here,
     which no answer's size limit may cut."""
     try:
-        res = _exec(slurm_argv(script, host=host), timeout)
+        res = _exec(argv_for(script, host=host), timeout)
     except (OSError, subprocess.SubprocessError, InvalidHost):
         return None
     return res.stdout if res.returncode == 0 else None
