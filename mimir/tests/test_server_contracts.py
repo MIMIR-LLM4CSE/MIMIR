@@ -1978,7 +1978,7 @@ class ToolSchemaContractTests(unittest.IsolatedAsyncioTestCase):
         import importlib
         cases = [
             ("mimir.servers.proxy.server_proxy", {
-                "proxy_get": "_GET_OPS", "proxy_runs": "_RUNS_OPS",
+                "proxy_get": "_GET_OPS",
                 "proxy_eval_status": "_EVAL_STATUS_OPS", "proxy_manage": "_MANAGE_OPS",
                 "proxy_exec": "_EXEC_OPS", "proxy_eval": "_EVAL_OPS",
                 "proxy_cluster": "_CLUSTER_OPS",
@@ -1998,7 +1998,7 @@ class ToolSchemaContractTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertTrue(prop.get("description"), tool.name)
                 checked += 1
-        self.assertEqual(checked, 9)
+        self.assertEqual(checked, sum(len(m) for _, m in cases))
 
     async def test_the_examples_use_the_form_the_interface_accepts(self) -> None:
         # The docstring used to show `report_verdict("pass", "...")`. A model emitting

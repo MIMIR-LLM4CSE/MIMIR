@@ -994,7 +994,7 @@ class BlockingWaitGuardTests(unittest.TestCase):
         self.assertFalse(self._waits(agent, "sleep 60", name="bash_job"))
 
 
-# ── 3b. proxy_cluster(op='eval', background=True) attaches the descriptor ─────────
+# ── 3b. proxy_cluster(op='eval') attaches the descriptor ──────────────────────────
 
 class ProxySlurmBackgroundTests(_TmpStorageTest):
     def setUp(self) -> None:
@@ -1025,33 +1025,20 @@ class ProxySlurmBackgroundTests(_TmpStorageTest):
             confirm=True,
         )
 
-    def test_eval_background_attaches_descriptor(self) -> None:
+    def test_eval_attaches_descriptor(self) -> None:
+        """A submission returns while the job is queued, so it is always watched."""
         from unittest import mock
         from mimir.tests.support.proxy import batch as batch_ops
         self._init_session()
         with mock.patch.object(batch_ops, "submit_batch", return_value=(4242, None)):
             res = server_proxy.proxy_cluster(op="eval", partition="cpu",
-                                           proxy_name="fast", background=True,
-                                           confirm=True)
+                                           proxy_name="fast", confirm=True)
         self.assertEqual(res.get("status"), "ok")
         job = res.get("background_job")
         self.assertIsInstance(job, dict)
         self.assertEqual(job["server"], "proxy")
         self.assertEqual(job["job_key"], os.path.basename(res["run_dir"]))
         self.assertEqual(job["status_op"]["tool"], "proxy_eval_status")
-
-    def test_eval_without_background_still_attaches_descriptor(self) -> None:
-        """A submission is detached whatever the flag says, so it is watched either way."""
-        from unittest import mock
-        from mimir.tests.support.proxy import batch as batch_ops
-        self._init_session()
-        with mock.patch.object(batch_ops, "submit_batch", return_value=(4243, None)):
-            res = server_proxy.proxy_cluster(op="eval", partition="cpu",
-                                           proxy_name="fast", confirm=True)
-        self.assertEqual(res.get("status"), "ok")
-        job = res.get("background_job")
-        self.assertIsInstance(job, dict)
-        self.assertEqual(job["job_key"], os.path.basename(res["run_dir"]))
 
     def test_submitted_run_attaches_descriptor(self) -> None:
         """proxy_cluster(op='run') hands over a handle a watcher can poll.
@@ -1070,13 +1057,13 @@ class ProxySlurmBackgroundTests(_TmpStorageTest):
         self.assertIsInstance(job, dict)
         self.assertEqual(job["server"], "proxy")
         self.assertEqual(job["job_key"], os.path.basename(res["run_dir"]))
-        self.assertEqual(job["status_op"]["tool"], "proxy_runs")
-        status = server_proxy.proxy_runs(**job["status_op"]["args"])
+        self.assertEqual(job["status_op"]["tool"], "proxy_get")
+        status = server_proxy.proxy_get(**job["status_op"]["args"])
         self.assertEqual(status.get("status"), "ok")
         self.assertIn(status.get("state"),
                       ("pending", "running", "done", "crashed", "unknown"))
         # The summary op must answer too — it is what the wake relays.
-        self.assertEqual(server_proxy.proxy_runs(
+        self.assertEqual(server_proxy.proxy_get(
             **job["summary_op"]["args"]).get("status"), "ok")
 
 

@@ -146,6 +146,24 @@ class SubmitSbatchTests(_TmpStorageTest):
         self.assertIn("proxy_exec(op='run'", error["hint"])
 
 
+class RegisteredBuildPlacementTests(_TmpStorageTest):
+    """The build's placement lands in directive lines, so the registration checks it."""
+
+    def test_a_newline_or_a_bad_resource_is_refused_at_registration(self) -> None:
+        for metadata, said in (({"build_partition": "compile\n#SBATCH --uid=0"}, "build_partition"),
+                               ({"build_constraint": "a100;rm"}, "build_constraint"),
+                               ({"build_mem": "lots"}, "mem"),
+                               ({"build_wall_time": "forever"}, "wall_time")):
+            with self.subTest(metadata=metadata):
+                res = self._register(metadata={"build_cmd": "make", **metadata})
+                self.assertEqual(res["status"], "error", res)
+                self.assertIn(said, res["error"])
+        ok = self._register(metadata={"build_cmd": "make", "build_partition": "compile",
+                                      "build_cpus_per_task": 32, "build_mem": "64G",
+                                      "build_wall_time": "01:30:00"})
+        self.assertEqual(ok["status"], "ok", ok)
+
+
 class SubmitEvalTests(_FakeSbatchTest):
     """proxy_cluster(op='eval') must not lose what prepare_run wrote."""
 
@@ -176,10 +194,10 @@ class SubmitEvalTests(_FakeSbatchTest):
             os.path.join(res["run_dir"], "build_slurm_job_id")))
 
     def test_build_partition_splits_into_two_chained_jobs(self) -> None:
-        self._session(metadata={"build_cmd": "make all"})
-        res = server_proxy.proxy_cluster(proxy_name="tiny", 
-            op="eval", partition="gpu_simu", constraint="a100",
-            build_partition="compile", build_cpus_per_task=32, confirm=True,
+        self._session(metadata={"build_cmd": "make all", "build_partition": "compile",
+                                "build_cpus_per_task": 32})
+        res = server_proxy.proxy_cluster(proxy_name="tiny",
+            op="eval", partition="gpu_simu", constraint="a100", confirm=True,
         )
         self.assertEqual(res.get("status"), "ok", msg=res)
 
@@ -223,9 +241,9 @@ class SubmitEvalTests(_FakeSbatchTest):
 
     def test_a_proxy_with_no_build_is_never_split(self) -> None:
         """Nothing to build means nothing to place: one job, whatever was asked."""
-        self._session()  # no build_cmd
-        res = server_proxy.proxy_cluster(proxy_name="tiny", 
-            op="eval", partition="gpu_simu", build_partition="compile", confirm=True)
+        self._session(metadata={"build_partition": "compile"})  # no build_cmd
+        res = server_proxy.proxy_cluster(proxy_name="tiny",
+            op="eval", partition="gpu_simu", confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
         self.assertEqual(len(self._submitted_scripts()), 1)
         self.assertNotIn("build_job_id", res)

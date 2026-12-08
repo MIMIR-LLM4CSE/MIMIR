@@ -65,8 +65,8 @@ def _run_background_descriptor(run_dir: str) -> dict:
     """The watcher handle of a plain submitted run (always attached: a submission returns at once)."""
     return background_descriptor(
         run_dir, kind="proxy-batch-run",
-        status_op={"tool": "proxy_runs", "args": {"op": "status", "run_id": run_dir}},
-        summary_op={"tool": "proxy_runs",
+        status_op={"tool": "proxy_get", "args": {"op": "run_status", "run_id": run_dir}},
+        summary_op={"tool": "proxy_get",
                     "args": {"op": "logs", "run_id": run_dir, "tail": 40}},
         cancel_op={"tool": "proxy_exec", "args": {"op": "cancel", "run_id": run_dir}})
 
@@ -380,7 +380,6 @@ def submit_eval(
     st: Store,
     partition: str,
     proxy_name: str = "",
-    background: bool = False,
     gpus: int = 0,
     cpus_per_task: int = 8,
     mem: str = "32G",
@@ -390,28 +389,18 @@ def submit_eval(
     target: dict | None = None,
     comment: str = "",
     axis: str = "",
-    build_partition: str = "",
-    build_constraint: str = "",
-    build_cpus_per_task: int = 0,
-    build_mem: str = "",
-    build_wall_time: str = "",
-    build_gpus: int = 0,
     scheduler: str = "",
     beyond_ceiling: str = "",
 ) -> dict:
-    """Submit an optimization run as one batch job, or two (build, then run) with a build partition.
-
-    *background* is accepted and ignored: a submission is always detached.
-    """
+    """Submit an optimization run as one batch job, or two (build, then run) when the
+    registration names a build partition."""
     host, refusal = _resolve_scheduler(scheduler)
     if refusal:
         return refusal
     # Before the run is prepared, so a refusal leaves no run behind: the build's own
-    # partition is the call's or the registration's.
-    named = proxy_name
-    registered_build = ((st.load_registry() or {}).get(named) or {}).get("build_partition", "")
-    refusal, notice, mimir_parent = _node_side(st,
-        host, [partition, build_partition or registered_build])
+    # partition is the registration's.
+    registered_build = ((st.load_registry() or {}).get(proxy_name) or {}).get("build_partition", "")
+    refusal, notice, mimir_parent = _node_side(st, host, [partition, registered_build])
     if refusal:
         return refusal
     cfg, error, run_dir = prepare_run(st, proxy_name, axis, beyond_ceiling=beyond_ceiling)
@@ -432,12 +421,7 @@ def submit_eval(
     entry = (reg or {}).get(name, {}) if not _reg_err else {}
     suite = st.load_suite(cfg.get("benchmark_name", "")) or {}
     has_build = bool(build_mod.builds_for(reg or {}, suite, name, entry)) if entry else False
-    build_place = placement.resolve_build(
-        entry, run_place,
-        build_partition=build_partition, build_constraint=build_constraint,
-        build_cpus_per_task=build_cpus_per_task, build_mem=build_mem,
-        build_wall_time=build_wall_time, build_gpus=build_gpus,
-    ) if has_build else None
+    build_place = placement.resolve_build(entry, run_place) if has_build else None
 
     # prepare_run already wrote the full config (convergence included); only the
     # placement is the batch job's own, so merge it in rather than rewriting the file.
@@ -514,10 +498,8 @@ def submit_eval(
         payload["note"] = f"{scheduler_for(host).label} job {job_id} submitted to '{partition}'."
     if notice:
         payload["node_view"] = notice
-    # Attached whatever *background* said. It distinguishes "wait for it here" from
-    # "detach it" for the local run, and a submission has no first option: the call returns
-    # with the job still queued either way. Honouring the flag here only decided
-    # whether anything was left watching the job — and on the False side, nothing was.
+    # Always attached: the call returns with the job still queued, so a submission nothing
+    # watches is one the agent is never resumed from.
     payload["background_job"] = eval_background_descriptor(st, name, run_dir)
     return ok(with_next(payload,
                          "end your turn — you are resumed when the job finishes"))

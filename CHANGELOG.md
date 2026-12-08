@@ -35,6 +35,23 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   measured. A run measured otherwise is refused before it is spent, saying what changed,
   until it is put back or the session rebaselined; a gain can no longer come from a smaller
   problem or an edited harness. Build options to optimise go in a file of `optimize_paths`.
+- **`proxy_runs` is part of `proxy_get`.** Its operations are `proxy_get`'s `runs`,
+  `run_status`, `logs`, `diff`, `compare` and `aggregate`: one reader for the registry and
+  the runs outside a session, `proxy_eval_status` for the session. A watcher left by a job
+  submitted before the update names `proxy_runs` and finds nothing: read the job with
+  `proxy_get(op='run_status')`.
+- **The build's placement is declared once, at registration.** `proxy_cluster` no longer
+  takes `build_partition`, `build_constraint`, `build_cpus_per_task`, `build_mem`,
+  `build_wall_time` and `build_gpus`, nor `background` (it always detached): the build job
+  takes the registration's `build_*` metadata, and no GPU. These fields are checked when registered,
+  since they become scheduler directives; a newline or a malformed resource is refused.
+- The proxy tools' descriptions are shorter (`root` in one line); the model reads about a
+  tenth less of them.
+
+### Fixed
+- A tool parameter documented over several lines lost its description to the next line
+  when that line read `word: ...`: `proxy_eval`'s `requirements` took the end of `spec`'s.
+  The `Args:` reader now takes a line deeper than the entries for a continuation.
 
 ## [1.30.0] — 2026-12-07
 

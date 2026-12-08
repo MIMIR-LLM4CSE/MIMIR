@@ -148,9 +148,9 @@ class ClusterSealTests(_FakeSbatchTest):
         self.assertIn("mimir.servers.proxy._proxy_job", script)
         self.assertIn(job_dir, script)
         self.assertNotIn("--exclusive", script)
-        # Read like a local job: the watcher polls proxy_runs(status) on the job dir.
+        # Read like a local job: the watcher polls proxy_get(run_status) on the job dir.
         self.assertEqual(res["background_job"]["status_op"]["args"]["run_id"], job_dir)
-        status = server_proxy.proxy_runs(op="status", run_id=job_dir)
+        status = server_proxy.proxy_get(op="run_status", run_id=job_dir)
         self.assertEqual(status["op"], "reference")
 
     def test_benchmark_create_and_the_missing_arguments(self) -> None:

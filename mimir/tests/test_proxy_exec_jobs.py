@@ -26,7 +26,7 @@ class ExecJobTests(_TmpStorageTest):
                     benchmark_name="b1", background=True, confirm=True)
         self.assertEqual(res.get("status"), "ok", res)
         job = res["background_job"]
-        self.assertEqual(job["status_op"]["tool"], "proxy_runs")
+        self.assertEqual(job["status_op"]["tool"], "proxy_get")
         run_id = job["status_op"]["args"]["run_id"]
 
         deadline = time.monotonic() + 60

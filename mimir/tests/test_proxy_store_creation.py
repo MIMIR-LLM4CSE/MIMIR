@@ -53,7 +53,7 @@ class StoreCreationTests(unittest.TestCase):
             ("get/references", lambda: server_proxy.proxy_get(op="references"), "ok"),
             ("get/proxy",      lambda: server_proxy.proxy_get(op="proxy", name="absent"),
              "error"),
-            ("runs/list",      lambda: server_proxy.proxy_runs(op="list", proxy_name="absent"),
+            ("get/runs",       lambda: server_proxy.proxy_get(op="runs", name="absent"),
              None),
         ):
             with self.subTest(op=label):

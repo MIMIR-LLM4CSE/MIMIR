@@ -72,7 +72,8 @@ def _parse_args_block(doc: str) -> tuple[list[tuple[list[str], str, int, int]], 
             end = j
             break
         m = _ARGS_ENTRY_RE.match(line)
-        if m:
+        # Deeper than the entries, ``word: ...`` is prose continuing the entry above.
+        if m and not (entries and len(m.group(1)) > len(indent)):
             indent = m.group(1)
             names = [n.strip().lstrip("*") for n in m.group(2).split(",")]
             entries.append([names, m.group(3).strip(), j, j + 1])

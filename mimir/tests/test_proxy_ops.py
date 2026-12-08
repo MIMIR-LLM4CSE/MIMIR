@@ -13,7 +13,6 @@ class DispatchTests(_TmpStorageTest):
     def test_unknown_op_lists_valid_ops(self) -> None:
         for tool, kwargs in (
             (server_proxy.proxy_get, {}),
-            (server_proxy.proxy_runs, {}),
             (server_proxy.proxy_eval_status, {}),
             (server_proxy.proxy_manage, {"confirm": True}),
             (server_proxy.proxy_exec, {"confirm": True}),
@@ -31,7 +30,7 @@ class DispatchTests(_TmpStorageTest):
         self.assertEqual(res.get("status"), "error")
         self.assertIn("op 'proxy' requires: name", res["error"])
 
-        res = server_proxy.proxy_runs(op="logs")
+        res = server_proxy.proxy_get(op="logs")
         self.assertIn("op 'logs' requires: run_id", res["error"])
 
         res = _call(server_proxy.proxy_exec, op="run", confirm=True)
@@ -299,10 +298,10 @@ class ReadOnlyOpsTests(_TmpStorageTest):
     def test_empty_listings(self) -> None:
         self.assertEqual(server_proxy.proxy_get(op="references")["count"], 0)
         self.assertEqual(server_proxy.proxy_get(op="suites")["count"], 0)
-        self.assertEqual(server_proxy.proxy_runs()["count"], 0)
+        self.assertEqual(server_proxy.proxy_get(op='runs')["count"], 0)
 
     def test_aggregate_is_readonly_no_confirm_needed(self) -> None:
-        res = server_proxy.proxy_runs(op="aggregate", run_ids=["ghost/run"])
+        res = server_proxy.proxy_get(op="aggregate", run_ids=["ghost/run"])
         self.assertEqual(res.get("status"), "ok")
         self.assertEqual(res["rows"], [])
         self.assertEqual(res["errors"][0]["error"], "directory not found")
@@ -333,7 +332,7 @@ class ReferenceTests(_TmpStorageTest):
         self.assertIn("proxy_get(op='help', name='proxy_eval')", res["hint"])
 
     def test_a_tool_without_one_is_named_as_complete(self) -> None:
-        res = server_proxy.proxy_get(op="help", name="proxy_runs")
+        res = server_proxy.proxy_get(op="help", name="proxy_judge")
         self.assertEqual(res["status"], "error")
         self.assertIn("proxy_eval", res["hint"])
 
@@ -369,7 +368,7 @@ class NextStepContractTests(_TmpStorageTest):
         (lambda: server_proxy.proxy_get(op="references"),             "get/references"),
         (lambda: server_proxy.proxy_get(op="suites"),                 "get/suites"),
         (lambda: server_proxy.proxy_get(op="suite", name="bench"),    "get/suite"),
-        (lambda: server_proxy.proxy_runs(op="list"),                  "runs/list"),
+        (lambda: server_proxy.proxy_get(op="runs"),                   "get/runs"),
         (lambda: server_proxy.proxy_eval_status(op="runs", proxy_name="tiny"),   "eval/runs"),
         (lambda: server_proxy.proxy_eval_status(op="config", proxy_name="tiny"), "eval/config"),
     ]
