@@ -24,7 +24,7 @@ from .._lib.procs import (
 )
 from .._lib.ratchet import bounded_references, effective_repeat, reference_elsewhere
 from ....shared import run_channel
-from .._lib import tree_snapshot
+from .._lib import measurement, tree_snapshot
 from ....shared.atomic import write_json
 from . import eval_ceiling, requests_ops
 from .eval_common import (
@@ -111,6 +111,19 @@ def prepare_run(
                      "run once to measure it, then optimize from there. When the original "
                      "itself cannot run, fix it and proxy_eval(op='rebaseline', confirm=True)."), ""
 
+    # The baseline pinned what measures the code; a run measured otherwise compares nothing.
+    measured = measurement.fingerprint(st, cfg)
+    if cfg.get("baseline_run_id"):
+        if cfg.get("measurement") is None:  # a session from before the pin: pinned from here
+            cfg["measurement"] = measured
+            st.save_opt_config(cfg)
+        elif moved := measurement.changed(cfg["measurement"], measured):
+            return {}, err(
+                f"Since the baseline, {', '.join(moved)} changed: a run now would measure "
+                "differently, and its verdict would credit the code with what the measurement did.",
+                hint="Put it back as it was, or, if the new one is right, "
+                     "proxy_eval(op='rebaseline', confirm=True): the runs so far are archived and "
+                     "the next run measures the baseline again."), ""
 
     # Freeze what is about to run. The accepted state must be the code that PRODUCED
     # the run, not whatever the files hold when it settles — the agent may edit while a
@@ -133,6 +146,7 @@ def prepare_run(
         "python_executable": cfg.get("python_executable", ""),
         "deadline_s":        (cfg.get("max_hours") or 24.0) * 3600,
         "convergence":       cfg.get("convergence") or {},
+        "measurement":       measured,
         "primary_metric":    cfg.get("primary_metric", "time_s"),
         "repeat":            effective_repeat(cfg),
         # What this run is trying, in the caller's words. Recorded with the run rather

@@ -30,6 +30,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reference's: the run is `incomparable` (`unjudged: reference machine`), the baseline
   included, and the next step names the seal on the node or a bound `of_baseline`. A
   local run says it before it is spent. References sealed before keep working as they did.
+- **The measurement is pinned with the baseline.** The harness, the suite's cases, how the
+  proxy is built and run, and the references compared to are pinned when the baseline is
+  measured. A run measured otherwise is refused before it is spent, saying what changed,
+  until it is put back or the session rebaselined; a gain can no longer come from a smaller
+  problem or an edited harness. Build options to optimise go in a file of `optimize_paths`.
 
 ## [1.30.0] — 2026-12-07
 

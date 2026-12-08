@@ -305,6 +305,10 @@ def _ratchet_settle_locked(
         cfg["baseline_run_id"] = baseline_run = run_id
         if machine.get("machine_signature"):
             cfg["machine"] = machine
+        # What measured the baseline is what measures every later run (eval_runs.prepare_run).
+        launched = (read_json(os.path.join(run_dir, "config.json")) or {}).get("measurement")
+        if launched:
+            cfg["measurement"] = launched
 
     # A rejected run says what its code did, not whether its idea is wrong: a regression
     # is a version to diagnose, a gain under the margin one to combine with others.
