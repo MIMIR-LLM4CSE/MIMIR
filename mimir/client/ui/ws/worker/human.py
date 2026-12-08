@@ -21,6 +21,7 @@ from .....shared.paths.protected import boundary_tag
 from ....protocol import human_pause
 from ....tools.capabilities import (
     IRREVERSIBLE,
+    arg_role,
     kind_for,
     label_for,
     preview_spec,
@@ -365,6 +366,9 @@ class HumanBridge:
             # activity row for the same call. Read off the registry like everything else
             # here — the front-end must not learn which tool happens to be a shell.
             "kind": kind_for(tool_name, agent.tool_caps),
+            # The args the tool says the call is about (its `subject` role), in its order:
+            # what the card shows under its header, before any guess.
+            "subject": list(arg_role(tool_name, "subject", agent.tool_caps)),
         }
         self.emit_prompt(payload)
 

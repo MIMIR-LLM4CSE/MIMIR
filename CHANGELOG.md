@@ -62,6 +62,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   an open drawer reads its sections again, the drawer no longer waiting for its next
   timer. The `CODE_MAP_MOVES` capability and its `map_moves_when` are gone: a server that
   declared them announces through `shared.state.announces` instead.
+- **An approval card says what the call is about as the tool says it.** A tool names
+  the argument a person reads to judge it with the `subject` arg role
+  (`tool_caps(arg_roles={"subject": [...]})`), which the card carries; the proxy's gated
+  tools declare theirs, and the extension no longer lists their argument names. A
+  refused shell command is quoted by the call's declared family, no longer by a guess on
+  the tool's name.
 - **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
   records the machine that sealed it (its config's `machine`), with a note when it is
   a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)

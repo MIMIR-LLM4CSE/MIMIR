@@ -278,6 +278,11 @@ A server still passing the older `sensitive=True` keeps its prompt (read as
 `RECOVERABLE`), but new tools should state a level: one fact about the effect, rather
 than two that can drift apart.
 
+The approval card shows, under its header, the one argument a person reads to judge the
+call. Name it with the `subject` arg role, in order of preference:
+`tool_caps(arg_roles={"subject": ["proxy_name", "run_id"]})`. A tool that names none is
+read by the usual names (`command`, `path`, `name`, `url`…), then by its first string.
+
 The [`policy`](../mimir/examples/plugins/policy_example.py) and
 [`nudge`](../mimir/examples/plugins/nudge_example.py) examples show capabilities in use.
 

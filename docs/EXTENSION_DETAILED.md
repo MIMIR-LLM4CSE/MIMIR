@@ -222,6 +222,9 @@ webview/src/
 │                               hooks that hold its state
 ├── App.tsx                   ← root component: wires the hooks, the reducer and the layout
 │                               (BottomToolbar, EmptyState, ReconnectPanel, EndpointForm)
+├── notices.ts                ← the notices worded as cards (`noticeCard`)
+├── approvalSubject.ts        ← what an approval is about (`subjectOf`: the tool's `subject`
+│                               arg role first) and whether it runs a shell (`isShell`, by kind)
 └── components/
     ├── StatusBar.tsx          ← the bar above the chat: drawer toggles, connection, model
     ├── Composer.tsx           ← the message box and the controls beside it

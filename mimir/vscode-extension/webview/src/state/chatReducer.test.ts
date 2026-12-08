@@ -784,6 +784,7 @@ describe("chatReducer", () => {
       args: { command: "rm -rf /" },
       risk: "high",
       scope: "once",
+      kind: "bash",
     });
     expect(s.messages.filter((m) => m.kind === "approval")).toHaveLength(1);
 
@@ -793,6 +794,16 @@ describe("chatReducer", () => {
     expect(blocked?.text).toContain("Blocked");
     expect(blocked?.text).toContain("rm -rf /");
     expect(s.busy).toBe(true);
+  });
+
+  it("quotes a refused call by its family, never by its name", () => {
+    const reducer = makeReducer();
+    const deny = (tool: string, kind: string) => reducer(reducer(initialChatState, {
+      type: "approval", id: "a1", tool, server: "x", args: { command: "make all" },
+      risk: "high", scope: "once", kind,
+    }), { type: "approval_response", id: "a1", choice: "n" }).messages.find((m) => m.kind === "text")?.text;
+    expect(deny("run_tests", "proxy")).toBe("✕ Blocked");
+    expect(deny("execute", "shell")).toBe("✕ Blocked: `make all`");
   });
 
   it("coalesces repeated diffs of one file into a single entry and keeps is_new", () => {

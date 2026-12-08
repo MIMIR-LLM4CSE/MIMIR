@@ -4,6 +4,7 @@
 import type { ChatMessage, ToolActivity } from "../../types";
 import { insertAfterFamily, relabelOrigins, settleFamily } from "../../components/subAgentUtils";
 import { type ChatHandlers } from "../chatState";
+import { isShell, subjectOf } from "../../approvalSubject";
 import { patchToolById } from "./toolRows";
 import { appendStamped, flushLive, commitDraft } from "./transcript";
 
@@ -205,18 +206,10 @@ export const TOOL_HANDLERS: ChatHandlers = {
       .map((m) => {
         if (m.kind === "approval" && m.approval?.id === id) {
           if (choice === "n") {
-            const tool = m.approval?.tool ?? "";
-            const isBash = /bash|shell|run/i.test(tool);
-            const approvalArgs = m.approval?.args ?? {};
-            const commandKey = Object.keys(approvalArgs).find((k) => /^(command|cmd|script)$/i.test(k))
-              ?? Object.keys(approvalArgs).find((k) => /^(filepath|path|file)$/i.test(k));
-            const firstArgValue = commandKey !== undefined
-              ? approvalArgs[commandKey]
-              : Object.values(approvalArgs).find((v) => typeof v === "string");
-            const cmdText = typeof firstArgValue === "string"
-              ? firstArgValue.split("\n")[0].trim().slice(0, 80)
-              : null;
-            const label = isBash && cmdText ? `✕ Blocked: \`${cmdText}\`` : "✕ Blocked";
+            // A refused command is quoted: the card it replaces is gone.
+            const cmdText = m.approval && isShell(m.approval)
+              ? subjectOf(m.approval).split("\n")[0].trim().slice(0, 80) : "";
+            const label = cmdText ? `✕ Blocked: \`${cmdText}\`` : "✕ Blocked";
             return { ...m, kind: "text" as const, text: label, approval: undefined };
           }
           // y / a → remove approval card; editing card stays live until write completes.

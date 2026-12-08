@@ -569,7 +569,8 @@ _EXEC_OPS = ("run", "reference", "suite", "benchmark_create", "cancel")
 _EXEC_JOB_TIMEOUT = 1200
 
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE],
+@mcp.tool(**tool_caps(arg_roles={"subject": ["proxy_name", "reference_name", "suite_name", "benchmark_name", "run_id"]},
+                      skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE],
                       reversibility=RECOVERABLE, non_batch=True,
                       label="Proxy exec: {op}",
                       run_outcome={**_RUN_OUTCOME,
@@ -907,7 +908,8 @@ Parameters in detail:
 _EVAL_RUN_TIMEOUT = 1800
 
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy eval", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE],
+@mcp.tool(**tool_caps(arg_roles={"subject": ["proxy_name", "benchmark_name", "run_id"]},
+                      skill="proxy-optimize", kind="proxy eval", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE],
                       reversibility=RECOVERABLE, non_batch=True,
                       label="Proxy eval: {op}", run_outcome=_RUN_OUTCOME,
                       timeout_secs=_EVAL_RUN_TIMEOUT))
@@ -1191,7 +1193,8 @@ Parameters in detail:
     confirm: Must be True to submit.
 """
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CLUSTER_SUBMIT, BACKGROUNDABLE], reversibility=IRREVERSIBLE, non_batch=True,
+@mcp.tool(**tool_caps(arg_roles={"subject": ["proxy_name", "reference_name", "suite_name", "benchmark_name"]},
+                      skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CLUSTER_SUBMIT, BACKGROUNDABLE], reversibility=IRREVERSIBLE, non_batch=True,
                       label="Proxy cluster: {op}",
                       risk_note="Submits Slurm or LSF batch jobs that consume cluster allocation hours."))
 @_addressed()
@@ -1345,7 +1348,8 @@ def proxy_cluster(
                              beyond_ceiling=beyond_ceiling)
 
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED],
+@mcp.tool(**tool_caps(arg_roles={"subject": ["run_id"]},
+                      skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED],
                       reversibility=RECOVERABLE, non_batch=True, label="Proxy judge: {run_id}"))
 @state.announces(mcp, *_SESSIONS)
 @_addressed(None)
@@ -1505,7 +1509,8 @@ Parameters in detail:
     confirm: Must be True for every operation but plan and report.
 """
 
-@mcp.tool(**tool_caps(skill="proxy-merge", kind="proxy", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE,
+@mcp.tool(**tool_caps(arg_roles={"subject": ["proxy_name"]},
+                      skill="proxy-merge", kind="proxy", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE,
                       label="Proxy merge: {op}"))
 @state.announces(mcp, *_SESSIONS, when={"op": ["start", "next", "resolved", "pause", "drop"]})
 @_addressed()
