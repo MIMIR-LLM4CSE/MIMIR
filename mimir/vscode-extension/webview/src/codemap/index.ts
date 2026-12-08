@@ -702,7 +702,7 @@ function bindForm(side: HTMLElement, v: View): void {
     el?.addEventListener("input", () => {
       d[k] = el.value;
       remember();
-      if (send) send.disabled = !ready(d);
+      if (send) send.disabled = !ready(d) || !askOf(offers, "request");
     });
   };
   field("rq-idea", "idea"); field("rq-variants", "variants"); field("rq-source", "source"); field("rq-constraints", "constraints");
@@ -736,7 +736,7 @@ function renderSide(v: View): void {
   const t = time();
   const request = sel?.kind === "request" ? requests.find((r) => r.id === sel!.id) : undefined;
   const adders = draft ? search.html() + tierButtons(tiersOf(m.components), draft.targets) + suggestions(v, draft) : "";
-  const html = (draft ? formHtml(draft, adders, findings(v, draft.targets)) : "")
+  const html = (draft ? formHtml(draft, adders, findings(v, draft.targets), !!askOf(offers, "request")) : "")
     + (!sel ? requestsSection(requests, sent) + card + (t ? timeSection(t) : "") + overview(m)
     : sel.kind === "request" ? BACK + (request ? requestDetail(request, targetRow, stepOfRun) : '<div class="empty">No such request.</div>')
     : sel.kind === "comp" ? componentDetail(m, v, sel.id)

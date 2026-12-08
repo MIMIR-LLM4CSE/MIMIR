@@ -876,8 +876,8 @@ class ClientHelperTests(unittest.TestCase):
     def test_emit_prints_json_when_no_sink_bound(self) -> None:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            event_sink_module.emit({"type": "status", "text": "hi"})
-        self.assertEqual(json.loads(buf.getvalue().strip()), {"type": "status", "text": "hi"})
+            event_sink_module.emit({"type": "notice", "notice": "hi"})
+        self.assertEqual(json.loads(buf.getvalue().strip()), {"type": "notice", "notice": "hi"})
 
     def test_event_sink_routes_to_bound_sink_then_resets(self) -> None:
         captured: list = []
@@ -889,8 +889,8 @@ class ClientHelperTests(unittest.TestCase):
         # After the context exits the sink is reset -> emit prints again.
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            event_sink_module.emit({"type": "status", "text": "after"})
-        self.assertEqual(json.loads(buf.getvalue().strip()), {"type": "status", "text": "after"})
+            event_sink_module.emit({"type": "notice", "notice": "after"})
+        self.assertEqual(json.loads(buf.getvalue().strip()), {"type": "notice", "notice": "after"})
 
     def test_event_sink_propagates_into_gathered_tasks(self) -> None:
         # The riskiest behaviour: a sink bound in the parent context must be seen
@@ -918,8 +918,8 @@ class ClientHelperTests(unittest.TestCase):
         buf = io.StringIO()
         with event_sink_module.event_sink(_bad_sink):
             with contextlib.redirect_stdout(buf):
-                event_sink_module.emit({"type": "status", "text": "survive"})  # must not raise
-        self.assertEqual(json.loads(buf.getvalue().strip()), {"type": "status", "text": "survive"})
+                event_sink_module.emit({"type": "notice", "notice": "survive"})  # must not raise
+        self.assertEqual(json.loads(buf.getvalue().strip()), {"type": "notice", "notice": "survive"})
 
     # ── _trim_tool_history structural file association ──────────────────────────
 

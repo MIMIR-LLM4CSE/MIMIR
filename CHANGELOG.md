@@ -68,6 +68,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tools declare theirs, and the extension no longer lists their argument names. A
   refused shell command is quoted by the call's declared family, no longer by a guess on
   the tool's name.
+- **The proxy store stays out of the project's commits.** Once MIMIR writes a project's
+  `proxy_bench/`, it adds it to the repository's own `.git/info/exclude`, which no commit
+  carries and every worktree reads (a sub-agent's copy included). The project's
+  `.gitignore` is left alone, and nothing is written when it already ignores the store.
+  A store git already tracks stays tracked: a merge still refuses it and says how to
+  untrack it.
 - **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
   records the machine that sealed it (its config's `machine`), with a note when it is
   a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)

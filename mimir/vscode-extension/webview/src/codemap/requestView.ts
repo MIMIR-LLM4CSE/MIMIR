@@ -35,7 +35,8 @@ export function tierButtons(tiers: [number, string[]][], targets: Target[]): str
 
 /** The form, filled in from *d*. *adders* are what add to the targets (the file search, the
  *  tiers, the targets' costliest functions); *findings* what the map sees in a refactor's scope. */
-export function formHtml(d: Draft, adders: string, findings: string[]): string {
+/** The request form; *offered* is whether the server offers to send one (`asks`). */
+export function formHtml(d: Draft, adders: string, findings: string[], offered = true): string {
   // The label's end (the file, the function) is what tells two targets apart: cut at its start.
   const chips = d.targets.map((t, i) => '<span class="tchip" title="' + esc(targetLabel(t)) + '"><span class="tl"><bdi>'
     + esc(targetLabel(t)) + "</bdi></span>"
@@ -63,7 +64,8 @@ export function formHtml(d: Draft, adders: string, findings: string[]): string {
     + (d.kind === "external" ? field("Source", '<input id="rq-source" placeholder="pip or conda package, local path, git repository" value="'
       + esc(d.source) + '">', "installing asks you first") : "")
     + field("Constraints", '<input id="rq-constraints" placeholder="keep the API, error under 1e-6, …" value="' + esc(d.constraints) + '">')
-    + '<div class="actions"><button class="open" data-send' + (ready(d) ? "" : " disabled")
+    + '<div class="actions"><button class="open" data-send' + (ready(d) && offered ? "" : " disabled")
+    + (offered ? "" : ' title="The agent offers no request here yet: is it connected?"')
     + ">Send to the agent</button><button class=\"link\" data-cancel>Cancel</button></div></div>";
 }
 

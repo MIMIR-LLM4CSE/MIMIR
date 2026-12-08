@@ -101,6 +101,8 @@ describe("the form", () => {
     expect(formHtml(draft(), "", [])).not.toContain("rq-source");
     expect(formHtml({ ...draft(), kind: "external" }, "", [])).toContain("rq-source");
     expect(formHtml(draft(), "", [])).toContain("<button class=\"open\" data-send>");
+    // Nothing to send through while the server offers no request.
+    expect(formHtml(draft(), "", [], false)).toContain("data-send disabled title=");
     expect(formHtml({ ...draft(), idea: "" }, "", [])).toContain("data-send disabled");
   });
 });

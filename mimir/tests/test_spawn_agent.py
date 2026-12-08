@@ -976,7 +976,7 @@ class AChildKeepsItsJournalTests(unittest.TestCase):
     def _run(self, session: str) -> None:
         async def _drive(*a, **kw):
             on_event = a[6]
-            on_event({"type": "status", "text": "reading the parser"})
+            on_event({"type": "notice", "notice": "skill", "skill": "parser", "how": "loaded"})
             on_event({"type": "nudge_injected", "category": "todo"})
             return {"answer": "the parser is fine", "completed": True, "files_read": [],
                     "files_written": [], "blocked_by_mode": [], "error": None}
@@ -990,7 +990,7 @@ class AChildKeepsItsJournalTests(unittest.TestCase):
         self._run("parent/subagents/sub-1")
         events = read_transcript("parent/subagents/sub-1")
         self.assertEqual([e["type"] for e in events],
-                         ["query", "status", "nudge_injected", "answer"])
+                         ["query", "notice", "nudge_injected", "answer"])
         self.assertEqual([e["seq"] for e in events], [1, 2, 3, 4])
         self.assertEqual(events[0]["text"], "check the parser")
         self.assertEqual(events[-1]["text"], "the parser is fine")

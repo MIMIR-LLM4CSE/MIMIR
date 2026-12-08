@@ -703,7 +703,7 @@ A refactor's form lists what the map finds in its scope: module cycles, rule bre
 most coupled modules. Opening the form brings it into view when it is out of sight (a narrow tab stacks the
 pane under the map), pulses it once and puts the cursor in its idea; the header's button
 stays pressed while the whole code's analysis is open. The draft is kept in the tab's state. **Send to the agent** asks the state's `request`
-offer with the draft as its args (`request.requestArgs`: each target with its share of the
+offer (and is disabled while there is none) with the draft as its args (`request.requestArgs`: each target with its share of the
 baseline's time, a refactor's findings): the server's message has the agent record it with
 `proxy_request(op='open', token=…)` and follow the map-request skill, every tool with its
 own approval. The tab writes nothing itself.

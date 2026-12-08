@@ -2237,8 +2237,8 @@ class ReconnectLosesNothingTests(unittest.TestCase):
     def test_a_busy_conversations_output_is_recorded_like_any_other(self) -> None:
         """Its turn is still running; what it emits is that turn's own output."""
         self.worker.query_session_id = "s1"
-        kept = self._recorded({"type": "status", "text": "mid-answer"})
-        self.assertEqual([e["text"] for e in kept], ["mid-answer"])
+        kept = self._recorded({"type": "notice", "notice": "model_retry", "attempt": 1})
+        self.assertEqual([e["notice"] for e in kept], ["model_retry"])
 
 
 # ── 12. Re-arming tracking a restart took away ────────────────────────────────
