@@ -23,6 +23,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The job is read like a local one: its status, its cancel and the resume when it ends.
 
 ### Changed
+- **MIMIR installs for vLLM only; every other backend is an extra.** vLLM is the default
+  backend and the base install carries what it needs. The `ollama` package leaves the
+  base install for an `ollama` extra, and `install.sh` no longer adds the `anthropic`
+  extra by default: name them in `MIMIR_EXTRAS` (`MIMIR_EXTRAS="vllm,ollama,anthropic"
+  ./install.sh`) or `pip install ".[ollama]"` / `".[anthropic]"`. An install that serves
+  Ollama or Claude adds its extra when it reinstalls: without it, the backend says which
+  extra is missing, and the call is no longer retried. `mimir/requirements.txt` lists the
+  base install, the other backends' packages commented out.
 - **MIMIR's state is published as data, and the frontend draws it.** What a server has to
   show is a resource `mimir://<name>` of a versioned schema, with no word for the screen;
   the harness carries it unread and the VS Code extension words, orders and draws it, a

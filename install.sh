@@ -6,11 +6,12 @@
 #
 # Then builds and installs the VS Code extension when npm is available.
 #
-#   ./install.sh                 # portable Python 3.10, into ./.venv-<os>-<arch>
+#   ./install.sh                 # vLLM only, portable Python 3.10, into ./.venv-<os>-<arch>
 #   PYTHON=python3.11 ./install.sh         # use this interpreter instead
 #   MIMIR_VENV=~/envs/mimir ./install.sh
-#   MIMIR_EXTRAS="vllm,anthropic,dev" ./install.sh   # adds pytest + ruff
-#   MIMIR_EXTRAS="ray" ./install.sh        # Ray Serve only, without the Claude SDK
+#   MIMIR_EXTRAS="vllm,dev" ./install.sh   # adds pytest + ruff
+#   MIMIR_EXTRAS="ray" ./install.sh        # Ray Serve instead of vLLM
+#   MIMIR_EXTRAS="vllm,ollama,anthropic" ./install.sh  # + the Ollama client and the Claude SDK
 #   MIMIR_SKIP_EXTENSION=1 ./install.sh    # Python only
 set -euo pipefail
 
@@ -24,7 +25,7 @@ mimir_platform() {
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 platform="$(mimir_platform)"
 venv="${MIMIR_VENV:-$here/.venv-$platform}"
-extras="${MIMIR_EXTRAS:-vllm,anthropic}"
+extras="${MIMIR_EXTRAS:-vllm}"
 # Fixed, unlike the state home (MIMIR_STATE_HOME): the extension finds the interpreter here.
 install_home="$HOME/.mimir"
 
@@ -216,7 +217,7 @@ fi
 cat <<'EOF'
 
 MIMIR talks to an LLM server you already run (vLLM, Ray Serve, Ollama, or the
-Claude API).
+Claude API; Ollama and Claude need their extra, MIMIR_EXTRAS="vllm,ollama,anthropic").
 Its address is entered in the MIMIR panel — see docs/SETUP.md.
 EOF
 
