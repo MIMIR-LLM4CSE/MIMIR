@@ -8,7 +8,6 @@ plugin server's section appears without a client edit.
 from __future__ import annotations
 
 from mimir.tests.support.modules import spec_for
-import asyncio
 import importlib.util
 import os
 import json
@@ -29,8 +28,8 @@ def _load(name: str, path: Path):
     return module
 
 
-def _report(hpc, **kwargs) -> dict:
-    return asyncio.run(hpc.hpc_panel_report(**kwargs))
+def _report(hpc, refresh: bool = False) -> dict:
+    return hpc.cluster_state({"refresh": "1"} if refresh else {})
 
 from mimir.shared.cluster import site as cluster_site
 from mimir.servers.hpc import panel
@@ -273,15 +272,15 @@ def test_a_refresh_drops_the_digest_that_outlives_every_other_cache():
     with mock.patch.object(panel, "forget_cluster_digest",
                            side_effect=lambda *a: forgotten.append(a)), \
          mock.patch.object(panel, "scheduler_hosts", return_value=[]), \
-         mock.patch.object(panel, "_queue_line", return_value=None):
-        with mock.patch.object(panel, "_host_tree", return_value=[{"id": "host:stale"}]):
+         mock.patch.object(panel, "_jobs", return_value=None):
+        with mock.patch.object(panel, "_schedulers", return_value=[{"name": "stale"}]):
             _report(hpc)
-        with mock.patch.object(panel, "_host_tree", return_value=[{"id": "host:fresh"}]):
+        with mock.patch.object(panel, "_schedulers", return_value=[{"name": "fresh"}]):
             held = _report(hpc)
-            assert held["groups"] == [{"id": "host:stale"}]      # the timer's answer
+            assert held["schedulers"] == [{"name": "stale"}]     # the timer's answer
             asked = _report(hpc, refresh=True)
 
-    assert asked["groups"] == [{"id": "host:fresh"}]
+    assert asked["schedulers"] == [{"name": "fresh"}]
     assert forgotten == [()]                                  # every host, not one
 
 
@@ -294,26 +293,26 @@ def test_a_profile_landing_shows_without_a_refresh(tmp_path):
 
     with mock.patch.object(panel, "scheduler_hosts", return_value=[""]), \
          mock.patch.object(panel, "profile_host_dir", return_value=str(host_dir)), \
-         mock.patch.object(panel, "_queue_line", return_value=None):
-        with mock.patch.object(panel, "_host_tree", return_value=[{"id": "before"}]):
-            assert _report(hpc)["groups"] == [{"id": "before"}]
+         mock.patch.object(panel, "_jobs", return_value=None):
+        with mock.patch.object(panel, "_schedulers", return_value=[{"name": "before"}]):
+            assert _report(hpc)["schedulers"] == [{"name": "before"}]
         (host_dir / "n01.json").write_text("{}")
         os.utime(host_dir, ns=(0, os.stat(host_dir).st_mtime_ns + 10**9))
-        with mock.patch.object(panel, "_host_tree", return_value=[{"id": "after"}]):
-            assert _report(hpc)["groups"] == [{"id": "after"}]
+        with mock.patch.object(panel, "_schedulers", return_value=[{"name": "after"}]):
+            assert _report(hpc)["schedulers"] == [{"name": "after"}]
 
 
 def test_a_host_that_did_not_answer_is_asked_again_soon():
     hpc = _load("server_hpc_retry", SERVERS_DIR / "hpc" / "server_hpc.py")
     panel.forget()
     with mock.patch.object(panel, "scheduler_hosts", return_value=[]), \
-         mock.patch.object(panel, "_queue_line", return_value=None):
-        with mock.patch.object(panel, "_host_tree",
-                               return_value=[{"id": "h", "state": "warn"}]):
+         mock.patch.object(panel, "_jobs", return_value=None):
+        with mock.patch.object(panel, "_schedulers",
+                               return_value=[{"name": "h", "load": None}]):
             _report(hpc)
         panel._CACHE["hosts"]["at"] -= panel._LOAD_TTL_SECS + 1
-        with mock.patch.object(panel, "_host_tree", return_value=[{"id": "h"}]):
-            assert _report(hpc)["groups"] == [{"id": "h"}]
+        with mock.patch.object(panel, "_schedulers", return_value=[{"name": "h"}]):
+            assert _report(hpc)["schedulers"] == [{"name": "h"}]
 
 
 def test_a_server_with_nothing_to_say_gets_no_heading():
@@ -425,7 +424,7 @@ _LOAD = {"source": "scontrol", "read_at": "2026-10-13T09:41:00Z",
 
 
 def _tree(hosts, digests, profiles=None, loads=None):
-    """Build the host tree against canned digests, loads and profiles — no scheduler is asked."""
+    """The schedulers against canned digests, loads and profiles — no scheduler is asked."""
     panel.forget()
     with mock.patch.object(panel, "scheduler_hosts", return_value=hosts), \
          mock.patch.object(panel, "cluster_digest", side_effect=lambda h: digests[h]), \
@@ -433,13 +432,18 @@ def _tree(hosts, digests, profiles=None, loads=None):
                            side_effect=lambda h, usable=None: (loads or {}).get(h, _LOAD)), \
          mock.patch.object(panel, "read_node_profile",
                            side_effect=lambda node, host: (profiles or {}).get(node)):
-        return panel._host_tree()
+        return panel._schedulers()
+
+
+def _kind(*args, **kwargs) -> dict:
+    return _tree(*args, **kwargs)[0]["kinds"][0]
 
 
 def test_every_scheduler_that_answered_is_in_the_tree():
     tree = _tree(["", "hpc1"], {"": _DIGEST, "hpc1": _DIGEST})
-    assert [g["label"] for g in tree] == ["local", "hpc1"]
-    assert [g["local"] for g in tree] == [True, False]
+    assert [s["name"] for s in tree] == ["local", "hpc1"]
+    assert [s["local"] for s in tree] == [True, False]
+    assert [s["ssh"] for s in tree] == [None, "hpc1"]
 
 
 def test_the_schedulers_are_all_reached_at_once():
@@ -462,22 +466,21 @@ def test_the_schedulers_are_all_reached_at_once():
          mock.patch.object(panel, "cluster_digest", side_effect=_slow), \
          mock.patch.object(panel, "cluster_load", return_value=None), \
          mock.patch.object(panel, "read_node_profile", return_value=None):
-        tree = panel._host_tree()
-    assert [g["label"] for g in tree] == hosts
+        tree = panel._schedulers()
+    assert [s["name"] for s in tree] == hosts
 
 
 def test_a_host_that_could_not_be_read_is_left_out():
-    """A name that never answered may not be a cluster at all: it gets no row."""
+    """A name that never answered may not be a cluster at all: it is not in the state."""
     tree = _tree(["hpc1", "hpc2"], {"hpc1": _DIGEST, "hpc2": _SILENT_DIGEST})
-    assert [g["label"] for g in tree] == ["hpc1"]
+    assert [s["name"] for s in tree] == ["hpc1"]
 
 
 def test_a_remote_cluster_offers_to_be_forgotten_and_the_local_one_does_not():
     local, remote = _tree(["", "hpc1"], {"": _DIGEST, "hpc1": _DIGEST})
-    assert "call" not in local
-    assert remote["call"]["tool"] == "cluster_schedulers"
-    assert remote["call"]["args"] == {"forget": "hpc1"}
-    assert "node profiles" in remote["call"]["confirm"]
+    assert local["actions"] == []
+    assert remote["actions"] == [{"id": "forget", "tool": "cluster_schedulers",
+                                  "args": {"forget": "hpc1"}}]
 
 
 def test_forgetting_a_cluster_drops_its_record_its_digest_and_its_profiles(tmp_path):
@@ -501,102 +504,75 @@ def test_forgetting_a_cluster_drops_its_record_its_digest_and_its_profiles(tmp_p
     panel.forget()
 
 
-def test_a_node_kind_is_named_by_what_it_is_and_lists_its_specs():
-    """A kind is picked by its GPUs and its size; the node names are a line inside."""
-    kind = _tree(["hpc1"], {"hpc1": _DIGEST})[0]["groups"][0]["groups"][0]
-    assert kind["label"] == "gpu — 4× a100 · 64 CPUs · 503 GB"
-    assert kind["nodes"] == ["gpu001", "gpu002"]
-    values = {line["label"]: line["value"] for line in kind["lines"]}
-    assert values["nodes"] == "gpu001, gpu002 +8"
-    assert values["cpu"] == "x86_64 · 2 × 32 cores"
-    assert values["gpu memory"] == "unknown until a node is profiled"
-    assert values["partitions"] == "gpu"
-    assert values["features"] == "avx512,ib"
+def test_a_node_kind_says_its_hardware_and_where_it_is():
+    """The scheduler's own fields, the GPUs read out of the gres, the sample of nodes."""
+    kind = _kind(["hpc1"], {"hpc1": _DIGEST})
+    assert kind["gpus"] == [{"model": "a100", "count": 4}]
+    assert (kind["cpus"], kind["mem_mb"], kind["features"]) == (64, 515000, "avx512,ib")
+    assert kind["nodes"] == ["gpu001", "gpu002"] and kind["nodes_total"] == 10
+    assert kind["partitions"] == ["gpu"]
 
 
 def test_a_kind_says_what_is_free_on_it_now():
     """Drained nodes are counted, never offered; a full node's cores are not room."""
-    kind = _tree(["hpc1"], {"hpc1": _DIGEST})[0]["groups"][0]["groups"][0]
-    assert kind["value"] == "2 / 9 idle"
-    values = {line["label"]: line["value"] for line in kind["lines"]}
-    assert values["free"] == "2 / 9 nodes · 160 CPUs · 10 GPUs · 1 down"
+    room = _kind(["hpc1"], {"hpc1": _DIGEST})["room"]
+    assert (room["idle"], room["nodes"], room["out"]) == (2, 9, 1)
+    assert (room["cpus_free"], room["gpus_free"]) == (160, 10)
 
 
-def test_a_cluster_lays_its_partitions_out_as_a_table():
-    """One row per usable partition, crossed with what squeue says waits for it."""
+def test_a_cluster_says_the_room_on_each_partition():
+    """One entry per usable partition, crossed with what squeue says waits for it."""
+    load = _tree(["hpc1"], {"hpc1": _DIGEST})[0]["load"]
+    assert load["read_at"] == "2026-10-13T09:41:00Z" and load["queue_read"]
+    assert load["room"]["cpus_free"] == 160
+    # "cpu" has no node of its own here, so it is not there.
+    [gpu] = load["partitions"]
+    assert gpu["name"] == "gpu" and gpu["waiting"] == 3
+    assert (gpu["room"]["idle"], gpu["room"]["nodes"]) == (2, 9)
+
+
+def test_a_queue_that_did_not_answer_is_unknown_not_zero():
+    load = _tree(["hpc1"], {"hpc1": _DIGEST}, loads={"hpc1": {**_LOAD, "queue": None}})[0]["load"]
+    assert load["queue_read"] is False
+    assert load["partitions"][0]["waiting"] is None
+
+
+def test_what_the_scheduler_leaves_out_is_said():
+    """A node missing from the state reads as left out, not as unseen."""
     host = _tree(["hpc1"], {"hpc1": _DIGEST})[0]
-    assert host["value"] == "160 CPUs · 10 GPUs free"
-    assert host["table"] == {
-        "columns": ["Partition", "Idle nodes", "Free CPUs", "Free GPUs", "Waiting"],
-        # "cpu" has no node of its own here, so it has no row.
-        "rows": [["gpu", "2 / 9", "160", "10", "3"]]}
-    assert "09:41" in host["detail"] and "all users" in host["detail"]
+    assert host["left_out"] == {"nodes": 3, "partitions": {"admin": "root only"}}
 
 
-def test_the_kinds_sit_under_a_heading_of_their_own():
-    """The hardware is not more of the table: it is said to be the machine types."""
-    [heading] = _tree(["hpc1"], {"hpc1": _DIGEST})[0]["groups"]
-    assert heading["label"] == "Machine types"
-    assert heading["value"] == "1 kind"
-    assert heading["id"] == "host:hpc1/kinds"
-
-
-def test_a_kind_spread_over_many_partitions_names_the_first_two():
-    many = {**_DIGEST, "node_types": [{**_DIGEST["node_types"][0],
-                                       "partitions": ["gpu", "cpu", "a", "b"]}]}
-    kind = _tree(["hpc1"], {"hpc1": many})[0]["groups"][0]["groups"][0]
-    assert kind["label"].startswith("gpu, cpu +2 — ")
-
-
-def test_a_queue_that_did_not_answer_is_a_question_mark_not_a_zero():
-    host = _tree(["hpc1"], {"hpc1": _DIGEST}, loads={"hpc1": {**_LOAD, "queue": None}})[0]
-    assert host["table"]["rows"][0][-1] == "?"
-    assert "The queue did not answer" in host["detail"]
-
-
-def test_what_the_tree_leaves_out_is_said():
-    """A node missing from the drawer reads as left out, not as unseen."""
-    host = _tree(["hpc1"], {"hpc1": _DIGEST})[0]
-    values = {line["label"]: line["value"] for line in host["lines"]}
-    assert values["hidden"] == ("3 nodes outside your partitions (admin: root only) · "
-                                "1 node down, drained or reserved")
-
-
-def test_a_site_that_hides_other_users_jobs_says_the_queue_is_only_yours():
+def test_a_site_that_hides_other_users_jobs_says_so():
     private = {**_DIGEST, "private_jobs": True}
-    host = _tree(["hpc1"], {"hpc1": private})[0]
-    [line] = [line for line in host["lines"] if line["label"] == "waiting"]
-    assert line["state"] == "warn"
-    assert "your own jobs only" in line["value"] and "PrivateData=jobs" in line["value"]
-    assert "your jobs" in host["detail"]
-    assert all(line["label"] != "waiting"
-               for line in _tree(["hpc1"], {"hpc1": _DIGEST})[0]["lines"])
+    assert _tree(["hpc1"], {"hpc1": private})[0]["private_jobs"] is True
+    assert _tree(["hpc1"], {"hpc1": _DIGEST})[0]["private_jobs"] is False
 
 
-def test_a_kind_with_no_node_in_service_is_left_out():
+def test_a_kind_with_no_node_in_service_says_so_in_its_room():
     down = {**_LOAD, "nodes": [_gpu_node("gpu001", "DOWN*"), _gpu_node("gpu002", "DRAINED")]}
     host = _tree(["hpc1"], {"hpc1": _DIGEST}, loads={"hpc1": down})[0]
-    assert "groups" not in host
-    assert host["value"] == "out of service"
-    assert host["table"]["rows"] == [["gpu", "0 / 0", "0", "–", "3"]]
+    assert host["kinds"][0]["room"]["nodes"] == 0
+    assert host["kinds"][0]["room"]["out"] == 2
+    assert host["load"]["partitions"][0]["waiting"] == 3
 
 
 def test_a_load_that_did_not_answer_keeps_the_hardware():
-    host = _tree(["hpc1"], {"hpc1": _DIGEST}, loads={"hpc1": None})[0]
-    kind = host["groups"][0]["groups"][0]
-    assert kind["label"] == "gpu — 4× a100 · 64 CPUs · 503 GB"
-    assert "value" not in kind
-    assert "table" not in host
-    assert any(line["label"] == "free" and line["state"] == "warn" for line in host["lines"])
+    with mock.patch.object(panel, "hardware_of", return_value={"hardware": "x86_64 · a100"}):
+        host = _tree(["hpc1"], {"hpc1": _DIGEST}, loads={"hpc1": None})[0]
+    assert host["load"] is None
+    assert host["hardware"] == "x86_64 · a100"
+    assert host["kinds"][0]["room"] is None
+    assert host["kinds"][0]["gpus"] == [{"model": "a100", "count": 4}]
 
 
-def test_an_unprofiled_kind_offers_the_request_that_would_fix_it_and_says_nothing_else():
-    """An unprofiled kind shows the server-written request in its row, and no badge."""
-    kind = _tree(["hpc1"], {"hpc1": _DIGEST})[0]["groups"][0]["groups"][0]
-    assert "state" not in kind
-    assert kind["action"]["kind"] == "probe"
-    assert "'hpc1'" in kind["action"]["prompt"]
-    assert "'gpu'" in kind["action"]["prompt"]
+def test_an_unprofiled_kind_offers_the_request_that_would_fix_it():
+    """The request is text for the model, worded by the end that knows the scheduler."""
+    kind = _kind(["hpc1"], {"hpc1": _DIGEST})
+    assert kind["profile"] is None
+    [probe] = kind["actions"]
+    assert probe["id"] == "probe" and "tool" not in probe
+    assert "'hpc1'" in probe["ask"] and "'gpu'" in probe["ask"]
 
 
 def test_a_profiled_kind_carries_what_only_the_node_could_say():
@@ -604,136 +580,40 @@ def test_a_profiled_kind_carries_what_only_the_node_could_say():
     name -march=native resolves to. That is the whole reason a probe exists."""
     profile = {"node": "gpu001", "probed_at": "2026-10-02", "partial": False,
                "profile": {"cpu": {"model": "AMD EPYC 7763",
-                                   "simd": {"avx2": True, "avx512f": True}},
+                                   "simd": {"avx2": True, "avx512f": True, "sve": False}},
                            "march": {"native": "znver3"},
                            "os": {"id": "rhel", "version": "8.10", "glibc": "2.28"},
                            "gpu": {"devices": [{"name": "A100", "memory": "81920 MiB",
                                                 "compute_cap": "8.0"}]}}}
-    kind = _tree(["hpc1"], {"hpc1": _DIGEST}, {"gpu001": profile})[0]["groups"][0]["groups"][0]
-    values = {line["label"]: line["value"] for line in kind["lines"]}
-    assert values["cpu model"] == "AMD EPYC 7763"
-    assert values["-march=native"] == "znver3"
-    assert values["os"] == "rhel 8.10 · glibc 2.28"
-    assert values["compute capability"] == "8.0"
-    assert values["gpu memory"] == "80 GB per GPU"
-    assert "Profiled on gpu001, 2026-10-02" in kind["detail"]
-    assert "action" not in kind          # nothing left to ask for
-    assert kind.get("state") != "warn"
+    kind = _kind(["hpc1"], {"hpc1": _DIGEST}, {"gpu001": profile})
+    assert kind["profile"] == {
+        "node": "gpu001", "probed_at": "2026-10-02", "partial": False, "partial_reason": "",
+        "cpu_model": "AMD EPYC 7763", "simd": ["avx2", "avx512f"], "march": "znver3",
+        "os": {"id": "rhel", "version": "8.10", "glibc": "2.28"},
+        "gpu_memory": "81920 MiB", "compute_cap": "8.0"}
+    assert kind["actions"] == []          # nothing left to ask for
 
 
 def test_a_kinds_id_is_the_same_on_the_next_refresh():
-    """The panel's open rows are keyed on it. A tree that re-identified its rows every
+    """A reader keys its open rows on it. A state that re-identified its kinds every
     poll would collapse under whoever was reading it."""
-    first = _tree(["hpc1"], {"hpc1": _DIGEST})[0]["groups"][0]["groups"][0]["id"]
+    first = _kind(["hpc1"], {"hpc1": _DIGEST})["id"]
     shuffled = {**_DIGEST, "node_types": [dict(reversed(list(
         _DIGEST["node_types"][0].items())))]}
-    second = _tree(["hpc1"], {"hpc1": shuffled})[0]["groups"][0]["groups"][0]["id"]
-    assert first == second
+    assert _kind(["hpc1"], {"hpc1": shuffled})["id"] == first
+    assert first.startswith("host:hpc1/kind:")
 
 
-def _sections_with_hosts():
-    return [{"section": "Cluster", "title": "Cluster", "lines": [], "detail": "",
-             "groups": [
-                 {"id": "host:local", "label": "local", "host": "local", "local": True,
-                  "groups": [{"id": "host:local/kind:aa", "label": "64 cpus",
-                              "nodes": ["cpu001", "cpu002"]}]},
-                 {"id": "host:hpc1", "label": "hpc1", "host": "hpc1", "local": False,
-                  "groups": [{"id": "host:hpc1/kind:bb", "label": "4× a100",
-                              "nodes": ["gpu001", "gpu007"]}]},
-             ]}]
-
-
-def test_the_panel_runs_only_the_calls_its_rows_offered():
-    from mimir.client.ui.ws.connection.panel_runs import offered_calls
-    call = {"label": "Forget", "tool": "cluster_schedulers", "args": {"forget": "hpc1"}}
-    sections = [{"groups": [{"id": "host:hpc1", "call": call,
-                             "groups": [{"id": "k", "call": {"tool": "t", "args": {}}}]}]}]
-    assert offered_calls(sections) == {
-        json.dumps(["cluster_schedulers", {"forget": "hpc1"}], sort_keys=True),
-        json.dumps(["t", {}], sort_keys=True),
-    }
-    assert offered_calls([{"groups": [{"id": "x"}]}]) == set()
-
-
-def test_a_shell_run_lands_on_this_machine():
-    """It has no scheduler to name, which is exactly what says it is here."""
-    from mimir.client.ui.ws.connection.panel_runs import attach_runs
-    run = {"job_key": "k1", "kind": "shell-command", "state": "running",
-           "pid": 4242, "command": "make -j64", "origin": {"kind": "main"}}
-    sections, unplaced = attach_runs(_sections_with_hosts(), [run])
-    hosts = {g["label"]: g for g in sections[0]["groups"]}
-    assert [b["job_key"] for b in hosts["local"]["badges"]] == ["k1"]
-    assert "badges" not in hosts["hpc1"]
-    assert hosts["local"]["badges"][0]["pid"] == 4242
-    assert unplaced == []
-
-
-def test_a_cluster_run_lands_on_its_host_and_on_its_node():
-    """Two questions, two places: which cluster is busy, and which machine is."""
-    from mimir.client.ui.ws.connection.panel_runs import attach_runs
-    run = {"job_key": "15306620", "kind": "batch-job", "state": "running",
-           "scheduler": "hpc1", "nodes": ["gpu007"], "job_id": "15306620"}
-    sections, unplaced = attach_runs(_sections_with_hosts(), [run])
-    hosts = {g["label"]: g for g in sections[0]["groups"]}
-    assert [b["job_key"] for b in hosts["hpc1"]["badges"]] == ["15306620"]
-    assert [b["job_key"] for b in hosts["hpc1"]["groups"][0]["badges"]] == ["15306620"]
-    assert "badges" not in hosts["local"]
-    assert unplaced == []
-
-
-def test_a_run_lands_on_a_kind_under_a_heading():
-    """The tree is the server's: a kind one level further down still gets its badge."""
-    from mimir.client.ui.ws.connection.panel_runs import attach_runs
-    sections = _sections_with_hosts()
-    hpc1 = sections[0]["groups"][1]
-    hpc1["groups"] = [{"id": "host:hpc1/kinds", "label": "Machine types",
-                       "groups": hpc1["groups"]}]
-    run = {"job_key": "j1", "state": "running", "scheduler": "hpc1", "nodes": ["gpu007"]}
-    attach_runs(sections, [run])
-    assert [b["job_key"] for b in hpc1["groups"][0]["groups"][0]["badges"]] == ["j1"]
-    assert "badges" not in hpc1["groups"][0]
-
-
-def test_a_run_on_a_node_outside_the_sample_still_lands_on_its_host():
-    """A node kind lists an example of its nodes, not all of them.
-
-    The host row is the one that must never miss a run; which kind of machine it got is
-    a detail the run itself carries.
-    """
-    from mimir.client.ui.ws.connection.panel_runs import attach_runs
-    run = {"job_key": "j9", "state": "running", "scheduler": "hpc1",
-           "nodes": ["gpu042"]}
-    sections, _ = attach_runs(_sections_with_hosts(), [run])
-    hpc1 = sections[0]["groups"][1]
-    assert [b["job_key"] for b in hpc1["badges"]] == ["j9"]
-    assert "badges" not in hpc1["groups"][0]
-
-
-def test_a_run_on_an_unknown_scheduler_is_still_shown_somewhere():
-    """Unplaced, not dropped: a run the user cannot see is the worse failure."""
-    from mimir.client.ui.ws.connection.panel_runs import attach_runs
-    run = {"job_key": "j7", "state": "running", "scheduler": "hpc9"}
-    sections, unplaced = attach_runs(_sections_with_hosts(), [run])
-    assert all("badges" not in g for g in sections[0]["groups"])
-    assert [r["job_key"] for r in unplaced] == ["j7"]
-
-
-def test_a_badge_says_on_which_partition_the_run_is():
-    from mimir.client.ui.ws.connection.panel_runs import attach_runs
-    run = {"job_key": "j1", "state": "pending", "scheduler": "hpc1",
-           "partitions": ["gpu", "gpu_long"], "job_id": "j1"}
-    sections, _ = attach_runs(_sections_with_hosts(), [run])
-    assert sections[0]["groups"][1]["badges"][0]["partitions"] == ["gpu", "gpu_long"]
-
-
-def test_a_badge_says_which_agent_launched_the_run():
-    """A job on a node is worth little to read if it does not say whose."""
-    from mimir.client.ui.ws.connection.panel_runs import attach_runs
-    origin = {"kind": "subagent", "label": "port the solver to AVX-512",
-              "session": "parent/subagents/sub-1a2b"}
-    run = {"job_key": "k1", "state": "running", "origin": origin}
-    sections, _ = attach_runs(_sections_with_hosts(), [run])
-    assert sections[0]["groups"][0]["badges"][0]["origin"] == origin
+def test_the_panel_runs_only_the_calls_offered():
+    """A state's actions at any depth, a section row's ``call``; an ``ask`` is no call."""
+    from mimir.client.ui.ws.connection.panel_actions import call_key, offered_calls
+    state = {"schedulers": [{"actions": [{"id": "forget", "tool": "cluster_schedulers",
+                                          "args": {"forget": "hpc1"}}],
+                             "kinds": [{"actions": [{"id": "probe", "ask": "Probe one"}]}]}]}
+    sections = [{"groups": [{"id": "k", "call": {"label": "x", "tool": "t", "args": {}}}]}]
+    assert offered_calls(sections, [state]) == {
+        call_key("cluster_schedulers", {"forget": "hpc1"}), call_key("t", {})}
+    assert offered_calls([{"groups": [{"id": "x"}]}], []) == set()
 
 
 def test_the_worker_reports_what_its_poll_learned():
@@ -770,18 +650,16 @@ def test_the_worker_reports_what_its_poll_learned():
     assert "at" not in run
 
 
-def test_the_cluster_is_the_one_section_a_server_still_lays_out():
-    """The machine, the code and the optimisation are states, placed by the frontend."""
+def test_no_section_of_mimir_s_own_is_laid_out_by_a_server():
+    """The machine, the cluster, the code and the optimisation are states the frontend draws."""
     from mimir.tests.support import golden_caps as golden
-    declared = panel_sections(golden.build_declared_registry())
-    assert [spec["section"] for _, spec in declared] == ["Cluster"]
+    assert panel_sections(golden.build_declared_registry()) == []
 
 
 def test_a_host_without_a_scheduler_reports_no_cluster_at_all():
-    """Not an error and not a row saying "unavailable" — nothing.
+    """Not an error and not a scheduler saying "unavailable" — nothing.
 
-    The client drops a section with neither lines nor detail, so a laptop does not grow
-    an empty cluster panel.
+    The frontend draws no section for it, so a laptop does not grow an empty cluster panel.
     """
     hpc = _load("server_hpc_panel", SERVERS_DIR / "hpc" / "server_hpc.py")
     panel.forget()
@@ -793,13 +671,10 @@ def test_a_host_without_a_scheduler_reports_no_cluster_at_all():
                            return_value={"status": "error", "error": "no sinfo here"}), \
          mock.patch.object(panel, "scheduler_hosts", return_value=[]):
         out = _report(hpc)
-    assert out["status"] == "ok"
-    assert out["lines"] == []
-    assert not out.get("groups")
-    assert not out.get("detail")
+    assert out == {"jobs": None, "schedulers": []}
 
 
-def test_the_section_s_own_line_is_the_user_s_queue():
+def test_the_user_s_own_jobs_are_counted_by_state():
     hpc = _load("server_hpc_panel2", SERVERS_DIR / "hpc" / "server_hpc.py")
     panel.forget()
 
@@ -816,12 +691,10 @@ def test_the_section_s_own_line_is_the_user_s_queue():
     with mock.patch.object(hpc.cli, "run_bash", _bash), \
             mock.patch.object(cluster_site, "_LOCAL_KIND", "slurm"), \
             mock.patch.object(hpc.cluster_site, "recorded_jobs", return_value={}), \
-            mock.patch.object(panel, "_host_tree", return_value=[]):
+            mock.patch.object(panel, "_schedulers", return_value=[]):
         out = _report(hpc)
-    values = {line["label"]: line["value"] for line in out["lines"]}
-    assert values["your jobs"] == "1 pending, 1 running"
-    # The room is per scheduler, in its own row: none at the top of the section.
-    assert list(values) == ["your jobs"]
+    assert out["jobs"] == {"by_state": {"RUNNING": 1, "PENDING": 1}, "running": 1}
+    assert out["schedulers"] == []
 
 
 def _proxy():

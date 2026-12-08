@@ -7,7 +7,6 @@ Submitters build the command from arguments and run it as argv (``CLUSTER_SUBMIT
 the bash server.
 """
 
-import asyncio
 import os
 import shlex
 import socket
@@ -20,8 +19,8 @@ from ...shared.capabilities import (
     CLUSTER_SUBMIT,
     BACKGROUNDABLE,
     IRREVERSIBLE,
-    PANEL_REPORT,
 )
+from ...shared import state
 from ...shared.responses import err, ok
 from ...shared.cluster import site as cluster_site
 from ...shared.cluster import shared_roots
@@ -846,47 +845,19 @@ def cluster_node_profile(partition: str = "", node: str = "",
 # ── where the work lives, for the compute nodes to see it ─────────────────────
 
 
-@mcp.tool(**tool_caps(kind="cluster",
-    caps=[PANEL_REPORT],
-    read_only=True,
-    panel={"section": "Cluster", "order": 30, "refresh_arg": "refresh"},
-    label="Cluster status",
-))
-async def hpc_panel_report(refresh: bool = False) -> dict:
-    """Where the work goes, in a form a panel can show: the queue, the room, the nodes.
+@state.publish(mcp, "cluster", "mimir.cluster/1",
+               "Where submitted work runs: the user's jobs by state, and every scheduler "
+               "the workspace reaches with its room, partitions and node kinds. Cached; "
+               "refresh=1 reads the clusters again.")
+def cluster_state(args: dict) -> dict:
+    """The clusters the workspace reaches, as data (``mimir.cluster/1``).
 
-    The lines are the user's own jobs; the groups are every scheduler the workspace
-    reaches, each with the room on the partitions this user may submit to — free cores
-    and GPUs from the node listing, crossed with what the queue says already waits — and
-    the kinds of node it is made of, down, drained, reserved or closed partitions left
-    out and counted. A nested shape because the question is nested: which cluster, then
-    which kind of machine on it, then what that machine actually is.
-
-    Everything is served from the panel's caches, so a panel refreshing on a timer costs
-    one read of the user's jobs every few seconds at most, one node listing and one
-    queue read per scheduler every half minute, and one digest per scheduler for the
-    life of the server. A host with nothing to say returns
-    neither lines nor groups, and the client then shows no section — a laptop should not
-    grow an empty cluster panel.
-
-    *refresh* is the reader asking, and it drops all of it: the per-TTL caches and the
-    per-host digest alike. The digest is the one that matters — it is kept for the life
-    of the server, so a scheduler that was unreachable at startup, or a partition added
-    since, is invisible until something clears it. That is what ⟳ is for, and the only
-    call that pays for the re-probe.
-
-    Args:
-        refresh: Drop every cache first and read the clusters again. The reader's own
-            refresh; a panel on a timer leaves it alone.
+    Served from caches: the user's jobs every few seconds, a node listing and a queue
+    read per scheduler every half minute, a digest per scheduler for the server's life.
+    ``refresh`` drops them all, the digest too, which nothing else clears.
     """
-    # Off the server's loop: a cold read is seconds of ssh and listings, and a sync tool holds
-    # every other call to this server for that long.
-    return await asyncio.to_thread(_hpc_panel_report, refresh)
-
-
-def _hpc_panel_report(refresh: bool) -> dict:
-    return panel.report(refresh, read_queue=lambda: cluster_queue(user_only=True))
-
+    return panel.report(state.flag(args, "refresh"),
+                        read_queue=lambda: cluster_queue(user_only=True))
 
 
 if __name__ == "__main__":

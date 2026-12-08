@@ -1,9 +1,9 @@
-"""What the scientific-computing drawer shows about the cluster.
+"""Where submitted work runs, as data (``mimir.cluster/1``).
 
 Deliberately not the host MIMIR runs on — that is usually a login node, the one machine
-nothing will be measured on. What is worth a line is where the work goes: the queue the
+nothing will be measured on. What the state says is where the work goes: the queue the
 user waits in, the room on the partitions they may submit to, and the hardware of the
-nodes their code will be built for. Every line is served from a cache: the panel
+nodes their code will be built for. Every read is served from a cache: a reader
 refreshes on a timer.
 """
 
@@ -12,12 +12,10 @@ import contextlib
 import hashlib
 import json
 import os
-import re
 import threading
 import time
 from typing import Any, Callable
 
-from ...shared.responses import ok
 from ...shared.cluster.site import hosts as scheduler_hosts, name_of as host_name
 from .node_profiles import hardware_of, profile_host_dir, read_node_profile
 from .cluster_reads import (
@@ -26,9 +24,9 @@ from .cluster_reads import (
     forget_cluster_digest,
     usable_set,
 )
-from .node_records import HARDWARE_FIELDS, gpu_label, hardware_key, sum_room
+from .node_records import HARDWARE_FIELDS, gpu_label, gpus_of, hardware_key, sum_room
 
-# The panel refreshes on a timer while a turn runs, so every line below is served from
+# A reader refreshes on a timer while a turn runs, so every read below is served from
 # a cache. Two clocks, because the facts age at different speeds: the user's queue moves
 # between two refreshes; what is free on a cluster is a node listing and a queue read away.
 # The hardware itself is the digest's, kept for the life of the process.
@@ -57,193 +55,108 @@ def _cached(key: str, ttl: int, produce):
     return value
 
 
-def _queue_line(read_queue: Callable[[], dict]) -> dict | None:
+def _jobs(read_queue: Callable[[], dict]) -> dict | None:
     """The user's own jobs, counted by state. None when the queue cannot be read."""
     payload = _cached("queue", _QUEUE_TTL_SECS, read_queue)
     if not payload or payload.get("status") != "ok":
         return None
     counts: dict[str, int] = {}
     for job in payload.get("jobs") or []:
-        counts[str(job.get("state") or "?")] = counts.get(str(job.get("state") or "?"), 0) + 1
-    if not counts:
-        return {"label": "your jobs", "value": "none queued"}
-    order = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    return {
-        "label": "your jobs",
-        "value": ", ".join(f"{n} {state.lower()}" for state, n in order),
-        "state": "running" if any(counts.get(word) for word in _RUNNING) else "",
-    }
+        state = str(job.get("state") or "?")
+        counts[state] = counts.get(state, 0) + 1
+    return {"by_state": counts, "running": sum(counts.get(word, 0) for word in _RUNNING)}
 
 
-def _node_kind_label(kind: dict) -> str:
-    """A node kind as a person would name it: what you would say to pick one.
-
-    The GPUs first when there are any, because that is what a kind is chosen for; then
-    the core count and the memory, which is what a job is sized against. The
-    scheduler's hardware signature is what grouped them, and it is unreadable.
-    """
-    parts = []
-    gpu = _gpu_of(kind)
-    if gpu:
-        parts.append(gpu)
+def _kind_words(kind: dict) -> str:
+    """A node kind as the model would name it in a request: GPUs, CPUs, memory."""
+    parts = [gpu_label(str(kind.get("gres") or ""))]
     if kind.get("cpus"):
         parts.append(f"{kind['cpus']} CPUs")
     mem_mb = kind.get("mem_mb")
     if isinstance(mem_mb, (int, float)) and mem_mb:
         parts.append(f"{round(mem_mb / 1024)} GB")
-    return " · ".join(parts) or str(kind.get("arch") or "node")
-
-
-def _gpu_of(kind: dict) -> str:
-    """The kind's GPUs as a label (``4× a100``); empty when it has none."""
-    return gpu_label(str(kind.get("gres") or ""))
-
-
-def _partitions_label(kind: dict, shown: int = 2) -> str:
-    """Where a kind is, for its label: ``krk``, or ``cpu, p4_general +2``."""
-    parts = list(kind.get("partitions") or [])
-    more = len(parts) - shown
-    return ", ".join(parts[:shown]) + (f" +{more}" if more > 0 else "") or "no partition"
-
-
-def _node_names_label(kind: dict) -> str:
-    """The kind's nodes by name, ``+N`` for those beyond the sample."""
-    names = list(kind.get("example_nodes") or [])
-    more = (kind.get("nodes_total") or len(names)) - len(names)
-    return ", ".join(names) + (f" +{more}" if more > 0 else "")
-
-
-def _kind_spec_lines(kind: dict, gpu_mem: str = "") -> list[dict]:
-    """What the scheduler says a node of this kind is, one fact per line.
-
-    The GPUs and the sizes are already in the row's label; these are the rest.
-    *gpu_mem* comes from a probe: the scheduler names GPUs but never their memory.
-    """
-    lines = []
-    cpu = [kind.get("arch") or "arch unknown"]
-    sockets, cores, threads = (kind.get(f) or 0 for f in ("sockets", "cores_per_socket", "threads_per_core"))
-    if sockets and cores and threads:
-        cpu.append(f"{sockets} × {cores} cores" + (f" × {threads} threads" if threads > 1 else ""))
-    lines.append({"label": "cpu", "value": " · ".join(cpu)})
-    if kind.get("gres") and not _gpu_of(kind):
-        lines.append({"label": "gres", "value": str(kind["gres"])})
-    if _gpu_of(kind):
-        lines.append({"label": "gpu memory",
-                      "value": gpu_mem or "unknown until a node is profiled"})
-    if kind.get("features"):
-        lines.append({"label": "features", "value": kind["features"]})
-    return lines
-
-
-def _count(n: int, word: str) -> str:
-    return f"{n} {word}{'' if n == 1 else 's'}"
-
-
-def _free_label(room: dict) -> str:
-    """What *room* could give a job now, for a row: ``160 CPUs · 10 GPUs free``, or ``full``."""
-    if not room["nodes"]:
-        return "out of service"
-    cpus, gpus = room["cpus_free"], room["gpus_free"]
-    if cpus == 0 and (not room["gpus"] or gpus == 0):
-        return "full"
-    parts = ["? CPUs" if cpus is None else _count(cpus, "CPU")]
-    if room["gpus"]:
-        parts.append("? GPUs" if gpus is None else _count(gpus, "GPU"))
-    return " · ".join(parts) + " free"
-
-
-_TABLE_COLUMNS = ["Partition", "Idle nodes", "Free CPUs", "Free GPUs", "Waiting"]
-
-
-def _partition_table(digest: dict, load: dict) -> dict:
-    """One row per usable partition: what is free on it now, and how many jobs wait for it.
-
-    In the site's own order (sinfo's or bqueues'), so a row stays where it was from one refresh to
-    the next. A partition with no GPU node says "–" rather than 0.
-    """
-    queue = load.get("queue")
-    rows = []
-    for name in dict.fromkeys(str(p.get("partition") or "") for p in digest["partitions"]):
-        members = [n for n in load["nodes"] if name in n["partitions"]]
-        if not members:
-            continue
-        room = sum_room(members)
-        cpus = "?" if room["cpus_free"] is None else str(room["cpus_free"])
-        gpus = ("–" if not room["gpus"]
-                else "?" if room["gpus_free"] is None else str(room["gpus_free"]))
-        waiting = ("?" if queue is None
-                   else str((queue.get(name) or {}).get("waiting", 0)))
-        rows.append([name, f"{room['idle']} / {room['nodes']}", cpus, gpus, waiting])
-    return {"columns": _TABLE_COLUMNS, "rows": rows}
-
-
-def _hidden_line(digest: dict, out_of_service: int) -> dict | None:
-    """What the drawer does not show, and why — so a missing node reads as left out, not unseen."""
-    parts = []
-    hidden = digest.get("left_out") or {}
-    why = ", ".join(f"{name}: {reason}"
-                    for name, reason in sorted((hidden.get("partitions") or {}).items()))
-    if hidden.get("nodes"):
-        parts.append(_count(hidden["nodes"], "node") + " outside your partitions"
-                     + (f" ({why})" if why else ""))
-    elif why:
-        parts.append(f"partitions you cannot use ({why})")
-    if out_of_service:
-        parts.append(_count(out_of_service, "node") + " down, drained or reserved")
-    return {"label": "hidden", "value": " · ".join(parts)} if parts else None
-
-
-def _gpu_mem_label(raw: str) -> str:
-    """nvidia-smi's ``81920 MiB`` as ``80 GB per GPU``; anything else as it came."""
-    m = re.fullmatch(r"\s*(\d+)\s*MiB\s*", raw)
-    return f"{round(int(m.group(1)) / 1024)} GB per GPU" if m else raw
+    return " · ".join(p for p in parts if p) or str(kind.get("arch") or "node")
 
 
 def _kind_id(host: str, kind: dict) -> str:
-    """A stable id for one node kind of one scheduler, from its hardware (the panel keys on it)."""
+    """A stable id for one node kind of one scheduler, from its hardware (a reader keys on it)."""
     payload = json.dumps([kind.get(f) for f in HARDWARE_FIELDS], sort_keys=True,
                          default=str)
     digest = hashlib.sha1(payload.encode()).hexdigest()[:8]
     return f"host:{host_name(host)}/kind:{digest}"
 
 
-def _profiled_kind_lines(kind: dict, host: str) -> tuple[list[dict], str]:
-    """What a profiled node of this kind is (CPU, ISA, ``-march=native``), from the profile cache."""
+def _profile(kind: dict, host: str) -> dict | None:
+    """What a probe found on a node of this kind (CPU, ISA, ``-march=native``), or None."""
     for node in kind.get("example_nodes") or []:
         record = read_node_profile(node, host)
         if not record or not record.get("profile"):
             continue
         profile = record["profile"]
         cpu = profile.get("cpu") or {}
-        lines = []
-        if cpu.get("model"):
-            lines.append({"label": "cpu model", "value": cpu["model"]})
-        simd = sorted(k for k, v in (cpu.get("simd") or {}).items() if v)
-        if simd:
-            lines.append({"label": "vector isa", "value": ", ".join(simd[-3:])})
-        march = (profile.get("march") or {}).get("native")
-        if march:
-            lines.append({"label": "-march=native", "value": march})
         node_os = profile.get("os") or {}
-        if node_os.get("id"):
-            value = f"{node_os['id']} {node_os.get('version', '')}".strip()
-            if node_os.get("glibc"):
-                value += f" · glibc {node_os['glibc']}"
-            lines.append({"label": "os", "value": value})
-        devices = (profile.get("gpu") or {}).get("devices") or []
-        if devices and devices[0].get("memory"):
-            lines.append({"label": "gpu mem",
-                          "value": _gpu_mem_label(str(devices[0]["memory"]))})
-        if devices and devices[0].get("compute_cap"):
-            lines.append({"label": "compute capability",
-                          "value": str(devices[0]["compute_cap"])})
-        detail = f"Profiled on {record.get('node', node)}"
-        if record.get("probed_at"):
-            detail += f", {record['probed_at']}"
-        if record.get("partial"):
-            detail += ". " + str(record.get("partial_reason") or "")
-        return lines, detail.strip()
-    return [], ""
+        device = ((profile.get("gpu") or {}).get("devices") or [{}])[0]
+        return {
+            "node": record.get("node", node),
+            "probed_at": record.get("probed_at") or "",
+            "partial": bool(record.get("partial")),
+            "partial_reason": str(record.get("partial_reason") or ""),
+            "cpu_model": cpu.get("model") or "",
+            "simd": sorted(k for k, v in (cpu.get("simd") or {}).items() if v),
+            "march": (profile.get("march") or {}).get("native") or "",
+            "os": ({"id": node_os["id"], "version": node_os.get("version") or "",
+                    "glibc": node_os.get("glibc") or ""} if node_os.get("id") else None),
+            # As nvidia-smi says it (``81920 MiB``): the scheduler never names it.
+            "gpu_memory": str(device.get("memory") or ""),
+            "compute_cap": str(device.get("compute_cap") or ""),
+        }
+    return None
+
+
+def _kind(host: str, name: str, kind: dict, room: dict | None,
+          partitions: list[str]) -> dict:
+    """One kind of machine: its hardware, where it is, its room, what a probe found."""
+    profile = _profile(kind, host)
+    entry: dict[str, Any] = {
+        "id": _kind_id(host, kind),
+        **{f: kind.get(f) for f in HARDWARE_FIELDS},
+        "gpus": [{"model": model, "count": n}
+                 for model, n in gpus_of(str(kind.get("gres") or ""))],
+        "partitions": list(kind.get("partitions") or []),
+        "nodes": list(kind.get("example_nodes") or []),
+        "nodes_total": kind.get("nodes_total") or len(kind.get("example_nodes") or []),
+        "room": room,
+        "profile": profile,
+        "actions": [],
+    }
+    if profile is None:
+        # The request that would profile it, worded by the end that knows the scheduler
+        # and the partition: text for the model, not for the reader.
+        part = next((p for p in partitions if p in entry["partitions"]),
+                    partitions[0] if partitions else "")
+        entry["actions"].append({"id": "probe", "ask": (
+            f"Probe one node of the '{_kind_words(kind)}' kind on scheduler '{name}', "
+            f"partition '{part}', so its CPU model, vector ISA and -march are known "
+            f"before anything is built for it.")})
+    return entry
+
+
+def _partitions(digest: dict, load: dict) -> list[dict]:
+    """Each usable partition with a node in service: its room, and the jobs waiting for it.
+
+    In the site's own order (sinfo's or bqueues'). ``waiting`` is None when the queue did
+    not answer: unknown, not zero.
+    """
+    queue = load.get("queue")
+    out = []
+    for name in dict.fromkeys(str(p.get("partition") or "") for p in digest["partitions"]):
+        members = [n for n in load["nodes"] if name in n["partitions"]]
+        if not members:
+            continue
+        out.append({"name": name, "room": sum_room(members),
+                    "waiting": None if queue is None
+                    else int((queue.get(name) or {}).get("waiting", 0))})
+    return out
 
 
 def _read_host(host: str) -> tuple[dict, dict | None]:
@@ -256,16 +169,15 @@ def _read_host(host: str) -> tuple[dict, dict | None]:
     return digest, load
 
 
-def _host_tree() -> list[dict]:
-    """Every scheduler that answered, the room on it, and its node kinds.
+def _schedulers() -> list[dict]:
+    """Every scheduler that answered: its room, its partitions and its node kinds.
 
     A host whose digest could not be read is left out: a name that never answered may
-    not be a cluster at all, and a row for it says nothing worth reading. A kind whose
-    nodes are all out of service is left out and counted; one with room comes first.
+    not be a cluster at all. ``load`` is None when the node listing did not answer.
     """
     hosts = scheduler_hosts()
     # Every host at once. Each miss is an ssh away and waits on a scheduler rather than
-    # on this process, so one after another the drawer cost the sum of the clusters it
+    # on this process, so one after another a read cost the sum of the clusters it
     # reaches; together it costs the slowest of them.
     reads: dict[str, tuple[dict, dict | None]] = {}
     if len(hosts) > 1:
@@ -274,151 +186,52 @@ def _host_tree() -> list[dict]:
             for h, done in futures.items():
                 with contextlib.suppress(Exception):
                     reads[h] = done.result()
-    groups = []
+    out = []
     for host in hosts:
-        name = host_name(host)
         digest, load = reads.get(host) or _read_host(host)
-        if not digest["source"]:
-            continue
-        reached = "On this host" if not host else f"Over ssh to {host}"
-        group: dict[str, Any] = {"id": f"host:{name}", "label": name, "host": name,
-                                 "local": not host, "lines": []}
-        if host:
-            group["call"] = _forget_call(name)
-
-        members: dict[tuple, list[dict]] = {}
-        for node in (load or {}).get("nodes") or []:
-            members.setdefault(hardware_key(node), []).append(node)
-        out_of_service = 0
-        kinds = []
-        for kind in digest["node_types"]:
-            room = sum_room(members.get(hardware_key(kind), [])) if load else None
-            if room is not None and not room["nodes"]:
-                out_of_service += room["out"]
-                continue
-            if room is not None:
-                out_of_service += room["out"]
-            kinds.append((kind, room))
-        kinds.sort(key=lambda kr: (-(kr[1] or {}).get("idle", 0),
-                                   -((kr[1] or {}).get("cpus_free") or 0),
-                                   -(kr[0].get("cpus") or 0)))
-
-        if load:
-            total = sum_room(load["nodes"])
-            group["value"] = _free_label(total)
-            group["table"] = _partition_table(digest, load)
-            if digest.get("private_jobs") and load.get("queue") is not None:
-                group["lines"].append({
-                    "label": "waiting", "state": "warn",
-                    "value": "your own jobs only: this cluster hides other users' "
-                             "jobs (PrivateData=jobs)"})
-            detail = (f"{reached} · read at {load['read_at'][11:16]} UTC. "
-                      "Idle nodes: nodes running no job, out of those in service. "
-                      "Free CPUs and GPUs: held by no job, the spare cores of partly "
-                      "used nodes included — so a busy partition can show few idle "
-                      "nodes and many free CPUs. A partition sharing its nodes with "
-                      "another shows the same room. "
-                      + ("Waiting: your jobs queued for that partition."
-                         if digest.get("private_jobs") else
-                         "Waiting: jobs of all users queued for that partition."))
-            if load.get("queue") is None:
-                detail += " The queue did not answer, so what waits is unknown."
-        else:
-            group["value"] = hardware_of(host).get("hardware", "")
-            group["lines"].append({"label": "free", "value": "unknown: the node listing "
-                                   "did not answer", "state": "warn"})
-            detail = reached + "."
-        hidden = _hidden_line(digest, out_of_service)
-        if hidden:
-            group["lines"].append(hidden)
-        if digest["degraded"]:
-            group["lines"].append({"label": "reading", "value": digest["degraded"],
-                                   "state": "warn"})
-        group["detail"] = detail
-
-        partitions = [str(p.get("partition") or "") for p in digest["partitions"]]
-        labels = [f"{_partitions_label(kind)} — {_node_kind_label(kind)}" for kind, _ in kinds]
-        entries = []
-        for (kind, room), label in zip(kinds, labels):
-            if labels.count(label) > 1 and kind.get("features"):
-                label += f" · {kind['features']}"
-            entries.append(_kind_entry(host, name, kind, room, label, partitions))
-        if entries:
-            # Under a heading of their own, so the hardware does not read as more of the
-            # table above it.
-            group["groups"] = [{"id": f"host:{name}/kinds", "label": "Machine types",
-                                "value": _count(len(entries), "kind"),
-                                "detail": "Nodes grouped by hardware. Open one for its "
-                                          "nodes, its CPU and what a probe found on it.",
-                                "groups": entries}]
-        groups.append(group)
-    return groups
+        if digest["source"]:
+            out.append(_scheduler(host, digest, load))
+    return out
 
 
-def _forget_call(name: str) -> dict:
-    """The row's own button: drop *name* and everything held about it (``cluster_schedulers``).
-
-    The local scheduler has none: it is this host answering sbatch or bsub, not a record.
-    """
-    return {
-        "label": "Forget this cluster",
-        "tool": "cluster_schedulers",
-        "args": {"forget": name},
-        "confirm": (f"Forget {name}? It leaves this workspace's schedulers, with its "
-                    "cached hardware and its node profiles. It comes back the next "
-                    "time a scheduler command succeeds over ssh to it."),
-    }
-
-
-def _kind_entry(host: str, name: str, kind: dict, room: dict | None, label: str,
-                partitions: list[str]) -> dict:
-    """One kind of machine: its room on the row, then where it is and what it is."""
-    profiled, detail = _profiled_kind_lines(kind, host)
-    # GPU memory sits with the spec lines, not among the probe's lines.
-    gpu_mem = next((line["value"] for line in profiled if line["label"] == "gpu mem"), "")
-    profiled = [line for line in profiled if line["label"] != "gpu mem"]
-    lines = []
-    if room is not None:
-        free = [f"{room['idle']} / {room['nodes']} nodes",
-                "? CPUs" if room["cpus_free"] is None else _count(room["cpus_free"], "CPU")]
-        if room["gpus"]:
-            free.append("? GPUs" if room["gpus_free"] is None
-                        else _count(room["gpus_free"], "GPU"))
-        if room["out"]:
-            free.append(f"{room['out']} down")
-        lines.append({"label": "free", "value": " · ".join(free)})
-    if kind.get("partitions"):
-        lines.append({"label": "partitions", "value": ", ".join(kind["partitions"])})
-    lines.append({"label": "nodes", "value": _node_names_label(kind)})
+def _scheduler(host: str, digest: dict, load: dict | None) -> dict:
+    name = host_name(host)
+    members: dict[tuple, list[dict]] = {}
+    for node in (load or {}).get("nodes") or []:
+        members.setdefault(hardware_key(node), []).append(node)
+    partitions = [str(p.get("partition") or "") for p in digest["partitions"]]
+    left_out = digest.get("left_out") or {}
     entry: dict[str, Any] = {
-        "id": _kind_id(host, kind),
-        "label": label,
-        "lines": lines + _kind_spec_lines(kind, gpu_mem) + profiled,
-        "nodes": list(kind.get("example_nodes") or []),
+        "name": name,
+        # The ssh target, None for this host: it answers sbatch or bsub itself.
+        "ssh": host or None,
+        "local": not host,
+        "private_jobs": bool(digest.get("private_jobs")),
+        "degraded": digest["degraded"] or None,
+        # What no reader is shown, and why: outside the user's partitions.
+        "left_out": {"nodes": int(left_out.get("nodes") or 0),
+                     "partitions": dict(left_out.get("partitions") or {})},
+        "load": None,
+        "kinds": [_kind(host, name, kind,
+                        sum_room(members.get(hardware_key(kind), [])) if load else None,
+                        partitions)
+                  for kind in digest["node_types"]],
+        # The local scheduler has no record to drop: it is this host answering.
+        "actions": [{"id": "forget", "tool": "cluster_schedulers",
+                     "args": {"forget": name}}] if host else [],
     }
-    if room is not None:
-        entry["value"] = f"{room['idle']} / {room['nodes']} idle"
-    if detail:
-        entry["detail"] = detail
-    if not profiled:
-        # No "not profiled" badge (the ordinary case): the row offers the request that would
-        # profile it, worded here by the end that knows the scheduler and partition.
-        part = next((p for p in partitions if p in (kind.get("partitions") or [])),
-                    partitions[0] if partitions else "")
-        entry["action"] = {
-            "kind": "probe",
-            "label": "Profile a node",
-            "prompt": (
-                f"Probe one node of the '{_node_kind_label(kind)}' kind on "
-                f"scheduler '{name}', partition '{part}', so its CPU model, "
-                f"vector ISA and -march are known before anything is built "
-                f"for it."),
-        }
+    if load:
+        entry["load"] = {"read_at": load["read_at"],
+                         "queue_read": load.get("queue") is not None,
+                         "room": sum_room(load["nodes"]),
+                         "partitions": _partitions(digest, load)}
+    else:
+        entry["hardware"] = hardware_of(host).get("hardware", "")
     return entry
 
 
-def _host_tree_cached() -> list[dict]:
-    """The host tree, rebuilt when the registry or a profile directory changes."""
+def _schedulers_cached() -> list[dict]:
+    """The schedulers, read again when the registry or a profile directory changes."""
     hosts = scheduler_hosts()
     stamps = []
     for host in hosts:
@@ -433,7 +246,7 @@ def _host_tree_cached() -> list[dict]:
         if now - entry["at"] <= _LOAD_TTL_SECS:
             return entry["value"]
     try:
-        value = _host_tree()
+        value = _schedulers()
     except Exception:
         return entry["value"] if entry else []
     _CACHE["hosts"] = {"at": now, "key": key, "value": value}
@@ -444,7 +257,7 @@ _LOCK = threading.Lock()
 
 
 def report(refresh: bool, read_queue: Callable[[], dict]) -> dict:
-    """The Cluster section: *read_queue* is the server's own read of the user's jobs.
+    """The cluster as data: *read_queue* is the server's own read of the user's jobs.
 
     *refresh* drops every cache first, the per-host digest included.
     """
@@ -452,29 +265,14 @@ def report(refresh: bool, read_queue: Callable[[], dict]) -> dict:
         if refresh:
             _CACHE.clear()
             forget_cluster_digest()
-        return _report(read_queue)
+        return {"jobs": _jobs(read_queue), "schedulers": _schedulers_cached()}
 
 
 def forget(host: str | None = None) -> None:
-    """Drop what the panel holds about *host*, or everything, so the next report reads it again."""
+    """Drop what is held about *host*, or everything, so the next report reads it again."""
     with _LOCK:
         if host is None:
             _CACHE.clear()
             return
         _CACHE.pop(f"load:{host}", None)
         _CACHE.pop("hosts", None)
-
-
-def _report(read_queue: Callable[[], dict]) -> dict:
-    lines: list[dict] = []
-    queue = _queue_line(read_queue)
-    if queue:
-        lines.append(queue)
-    groups = _host_tree_cached()
-    if not lines and not groups:
-        # No queue, no partitions and no registered scheduler: there is nothing here to
-        # report on. Said with nothing rather than with a row saying "unavailable",
-        # which is a section the user has to read to learn there is nothing to read.
-        return ok({"title": "Cluster", "lines": []})
-    return ok({"title": "Cluster", "lines": lines, "groups": groups,
-               "detail": "Where submitted work runs — not the host MIMIR runs on."})

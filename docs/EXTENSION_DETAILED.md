@@ -562,14 +562,16 @@ reaches every registered scheduler concurrently.
 A section may answer with a tree as well as with lines. `groups` is recursive
 (`{id, label, value?, lines?, table?, nodes?, detail?, groups?, action?, call?, badges?}`, a
 `table` being `{columns, rows}` of strings, drawn above the lines) and
-`PanelGroupList` renders any depth of it, so the shape is the server's decision: the HPC
-server fills it with the schedulers this workspace reaches, the kinds of node on each,
-and what a probe read on one of them. A `call` (`{label, tool, args, confirm}`) is a
-button run past the model once the reader confirms what `confirm` says: the webview sends
-`panel_call` with the tool and its arguments, and the client runs it on the owning server
-only if the last report offered exactly that call (`panel_runs.offered_calls`), then serves
-the panel again. `attach_runs` puts a run's badge on any group under
-its host whose `nodes` name the run's node, at whatever depth. Only what the user can submit to is there: the
+`PanelGroupList` renders any depth of it. The Cluster section is `views/cluster.ts`'s
+reading of `mimir.cluster/1`: the schedulers this workspace reaches, the kinds of node on
+each, and what a probe read on one of them, with the ids rows are kept open by
+(`host:<name>`, `host:<name>/kinds`, the kind's own). A `call` (`{label, tool, args,
+confirm}`) is a button run past the model once the reader confirms what `confirm` says,
+worded here from the state's action (`forget`): the webview sends `panel_call` with the
+tool and its arguments, and the client runs it on the owning server only if the last
+report offered exactly that call (`panel_actions.offered_calls`), then serves the panel
+again. `views/runs.placeRuns` puts a run's badge on its host's row and on any group under
+it whose `nodes` name the run's node, at whatever depth. Only what the user can submit to is there: the
 partitions `sinfo` lists without `--all` (hidden ones and those closed to the user's
 groups are not), up, not root-only and open to one of the user's accounts
 (`scontrol show partition`, `sacctmgr`), and the nodes in one of them; a node down,
@@ -772,9 +774,10 @@ charts sideways and the pane's lists while their selection stays (`keepScroll`):
 is built aside and swapped in whole, so the page never holds an empty one. The strip and
 the merge graph keep their least width and scroll sideways in a narrow tab.
 
-**Badges are the runs, on the machines they are running on.** The client joins them in
-`connection/panel_runs.attach_runs` before the message goes out, because that is the one place both
-halves exist. They include the runs of the sub-agents still working, read from the
+**Badges are the runs, on the machines they are running on.** The client sends the runs
+its watchers hold as they are, and the webview places them (`views/runs.placeRuns`) on
+the rows the states drew: what a cluster is made of came from a server, what runs on it
+from this client. They include the runs of the sub-agents still working, read from the
 `runs.json` each child's watcher writes (`session.store.subagent_runs`; read-only, so
 none offers Cancel), a run the parent's watcher already holds being listed once. A badge
 names the partition then the node (`gpu · gpu007`; a queued job, its partition and id),

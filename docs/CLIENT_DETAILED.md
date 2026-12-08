@@ -876,13 +876,13 @@ one. Recursive, and passed through unread exactly as `lines` are. A section is d
 when it has none of the three, so a facility this machine does not have grows no heading;
 one that answers with a tree and nothing flat is kept.
 
-`connection/panel_runs.attach_runs()` then hangs the runs the watcher is holding on the machines they
-are running on, which is the one place both halves exist: what a cluster is made of came
-from a server, and what is running on it is this client's own watcher state that no MCP
-server can see. A run lands on its host's row and on the row of the node kind whose nodes
-include one of its own; a run with no scheduler is on this machine, which is what `local`
-on a group means. A run no group claimed still travels, under `runs`, for the flat list —
-a run the user cannot see is worse than one shown out of place.
+The report carries the runs the watchers hold, and those the sub-agents still working
+wrote of theirs, as they are (`runs`): the frontend places them on the machines its states
+drew, since what a cluster is made of came from a server and what is running on it is this
+client's own watcher state, which no MCP server can see. The calls a button may run are
+those the report offered, a state's `actions` at any depth or a section row's `call`
+(`connection/panel_actions.offered_calls`); `panel_call` runs one only if it is there,
+exactly as offered.
 
 ### `nudges/`
 
@@ -1309,7 +1309,7 @@ in [`EXTENSION_DETAILED.md`](EXTENSION_DETAILED.md).
 | `process/registry.py`, `process/detach.py` | this process as others see it: the registry of live servers other windows find it by; detaching from the terminal. Apart from `server/`, which builds the pool and the connections, since both of those read it |
 | `connection/connection.py` | `Connection`, one connection: the handshake, the dispatch, the replay. Its handler groups in `connection/handlers/` — `conversations`, `turns`, `cards`, `detach`, `panel`, `rewind` — share its `ViewState`, `Sender` and `Screen` |
 | `connection/router.py` | `EventRouter`: the connection's share of the stream, sent to its client, one handler per event type |
-| `connection/commands.py`, `connection/panel_runs.py` | the socket's side of the slash commands (`WsCommandHost`, `/cancel`, `/diag`); the runs the panel shows |
+| `connection/commands.py`, `connection/panel_actions.py` | the socket's side of the slash commands (`WsCommandHost`, `/cancel`, `/diag`); the calls the panel may run |
 | `pool/bus.py` | the pump: drains every worker, journals, hands answers and finished runs to the pool, fans out to subscriptions |
 | `pool/pool.py` | `AgentPool`: one worker per conversation, built on demand, queued past the cap; owns the `Conversations` |
 | `pool/lifecycle.py`, `pool/writer.py`, `pool/settings_record.py` | when an idle worker or the whole server goes; every write of a conversation (`commit_turn`, `submit_turn`, `save_conversation`); the settings replayed onto later workers |

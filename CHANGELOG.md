@@ -35,7 +35,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `mimir://optimisation` (the sessions to follow and the one followed: state, best,
   machine, runs with the best after each, hottest file) and `mimir://optimisation.steps`
   (what the map tab draws), and `CODE_MAP_STEPS` is gone: the proxy sends the model nine
-  tools. The reader's pick of proxy travels as the state's `pick`.
+  tools. The reader's pick of proxy travels as the state's `pick`. Then the cluster:
+  `hpc_panel_report` is replaced by `mimir://cluster` (`mimir.cluster/1`: the user's jobs
+  by state, each scheduler with its room, partitions and node kinds). What a state offers
+  to do is an action (`forget`, a call the client runs only if offered; `probe`, a request
+  to the model), and the extension places the runs on the machines they run on.
 - **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
   records the machine that sealed it (its config's `machine`), with a note when it is
   a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)

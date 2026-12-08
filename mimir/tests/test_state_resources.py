@@ -90,6 +90,40 @@ class TestTheMachine:
         assert data == {"schema": "mimir.machine/1", "probed": False}
 
 
+class TestTheCluster:
+    def test_it_is_a_resource_of_its_schema_and_no_longer_a_tool(self):
+        from mimir.servers.hpc import server_hpc as hpc
+        tools = {t.name for t in asyncio.run(hpc.mcp.list_tools())}
+        assert "hpc_panel_report" not in tools
+        listed = {str(r.uri): r for r in asyncio.run(hpc.mcp.list_resources())}
+        assert listed["mimir://cluster"].meta == {"schema": "mimir.cluster/1"}
+
+    def test_it_says_the_clusters_as_data_with_their_actions(self):
+        from unittest import mock
+        from mimir.servers.hpc import panel, server_hpc as hpc
+        digest = {"source": "scontrol", "degraded": "", "partitions": [{"partition": "gpu"}],
+                  "left_out": {"nodes": 0, "partitions": {}},
+                  "node_types": [{"arch": "x86_64", "cpus": 64, "mem_mb": 256000,
+                                  "gres": "gpu:h100:4", "sockets": 2, "cores_per_socket": 32,
+                                  "threads_per_core": 1, "features": "",
+                                  "partitions": ["gpu"], "example_nodes": ["g1"],
+                                  "nodes_total": 1}]}
+        panel.forget()
+        with mock.patch.object(panel, "scheduler_hosts", return_value=["far"]), \
+             mock.patch.object(panel, "cluster_digest", return_value=digest), \
+             mock.patch.object(panel, "cluster_load", return_value=None), \
+             mock.patch.object(panel, "hardware_of", return_value={"hardware": "x86_64"}), \
+             mock.patch.object(panel, "read_node_profile", return_value=None), \
+             mock.patch.object(panel, "_jobs", return_value=None):
+            data = asyncio.run(_read(hpc.mcp, "mimir://cluster"))
+        panel.forget()
+        assert data["schema"] == "mimir.cluster/1"
+        [far] = data["schedulers"]
+        assert far["actions"][0]["tool"] == "cluster_schedulers"
+        assert far["kinds"][0]["actions"][0]["id"] == "probe"
+        assert_neutral(data)
+
+
 class TestTheCode:
     def test_its_architecture_and_its_map_are_states_and_no_longer_a_tool(self):
         from mimir.servers.workspace import server_code_intel as code

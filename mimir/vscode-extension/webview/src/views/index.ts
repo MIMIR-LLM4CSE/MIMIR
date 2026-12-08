@@ -4,16 +4,20 @@
 
 import type { PanelSection, StateEntry } from "../types";
 import { architectureSection } from "./architecture";
+import { clusterSection } from "./cluster";
 import { genericSection } from "./generic";
 import { machineSection } from "./machine";
 import { optimisationSection } from "./optimisation";
 import type { Data } from "./read";
+
+export { placeRuns } from "./runs";
 
 type Adapter = (data: Data, entry: StateEntry) => PanelSection | null;
 
 /** The adapter of each schema MIMIR ships, by its full name: another version is unknown. */
 const ADAPTERS: Record<string, Adapter> = {
   "mimir.machine/1": machineSection,
+  "mimir.cluster/1": clusterSection,
   "mimir.architecture/1": architectureSection,
   "mimir.optimisation/1": optimisationSection,
 };

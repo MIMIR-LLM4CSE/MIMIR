@@ -193,7 +193,10 @@ def read_note(path: str) -> str:
 A server that has state worth showing publishes it as a **state resource**, data of a
 versioned schema with no word for the screen (`shared/state.publish`, see *State
 resources* in `SERVERS_DETAILED.md`); a frontend draws it, and one that does not know the
-schema shows its fields. The `PANEL_REPORT` sections are being moved to it.
+schema shows its fields. What may be done on an entity is an action in its data: `{id,
+tool, args}`, a call run once the reader confirms it and only if offered, or `{id, ask}`, a
+request to the model. MIMIR's own sections are all states; `PANEL_REPORT` remains for a
+section a server still lays out itself.
 
 The vocabulary is defined once in `mimir/shared/capabilities.py` (the client re-exports
 it from `mimir/client/tools/capabilities.py`), and the other docs point here rather than

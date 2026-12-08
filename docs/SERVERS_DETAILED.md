@@ -204,7 +204,13 @@ label, no line, no emphasis): how it is shown is the frontend's — the VS Code 
 `webview/src/views/`, one adapter per schema, a schema it does not know shown by its fields.
 The harness reads every state (`client/ui/ws/worker/panel.py: Panel.state`) and passes it
 on unread; a message cannot attach one (`resource_context.attachable`), since a state is
-for the user and is not context. Published so far: `mimir://machine` (`mimir.machine/1`), `mimir://architecture`
+for the user and is not context. A state offers what may be done on one of its entities as
+`actions`: `{id, tool, args}` is a call the harness runs once the reader confirms it, and
+only if the last read offered it exactly (`connection/panel_actions.offered_calls`);
+`{id, ask}` is a request to the model, text the server words because it knows the
+scheduler and the partition. The frontend words the button and its confirmation from the
+`id`. Published so far: `mimir://machine` (`mimir.machine/1`), `mimir://cluster`
+(`mimir.cluster/1`), `mimir://architecture`
 (`mimir.architecture/1`), `mimir://code_map` (`mimir.code_map/1`), `mimir://optimisation`
 (`mimir.optimisation/1`) and `mimir://optimisation.steps` (`mimir.optimisation.steps/1`). A frontend names
 the states it draws elsewhere than with the others (`skip`: the whole map is the map
@@ -843,7 +849,12 @@ them lives beside it: a job's record, its status, its adoption, its cancellation
 submission itself (`hpc/jobs.py`: `status`, `adopt`, `cancel`, and `sbatch_on` both
 submitters use), node profiles and probes (`hpc/node_profiles.py`), the scheduler commands
 (`hpc/cli.py`: `run_bash`, `run_argv`, and `capture` for a read parsed whole, which no
-answer's size limit cuts), and the Cluster panel section (`hpc/panel.py`). The cluster's
+answer's size limit cuts), and the state `mimir://cluster` (`hpc/panel.py`,
+`mimir.cluster/1`: the user's jobs by state, and every scheduler the workspace reaches with
+its `load` (the room on it and on each partition, what waits for each, None when the node
+listing did not answer), `left_out`, `private_jobs`, `degraded` and its node `kinds`, each
+with its hardware, GPUs, partitions, sample of nodes, room and what a probe found on one
+(`profile`); a remote scheduler's action `forget`, an unprofiled kind's `probe`). The cluster's
 reads are `hpc/cluster_reads.py`'s alone — `read_nodes`, `read_partitions`,
 `read_queue_load`, `read_jobs` — which the tools call as the digest does. Each goes to
 the reader of the host's kind (`_SlurmReads`: scontrol, else sinfo with `degraded`, sinfo,

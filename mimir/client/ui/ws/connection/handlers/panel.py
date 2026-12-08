@@ -6,7 +6,6 @@ and the shared ``Screen``. ``MESSAGES`` names the inbound message types it answe
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from typing import Any
 
@@ -14,7 +13,7 @@ from .....session.commands import CommandResult
 from .....session.store import list_subagents as _list_subagents
 from .....session.store import read_subagent as _read_subagent
 from .....session.store import subagent_runs as _subagent_runs
-from ..panel_runs import attach_runs, offered_calls
+from ..panel_actions import call_key, offered_calls
 from ..commands import WS_COMMANDS, WsCommandHost
 from ...pool.pool import AgentPool
 from ..screen import Screen
@@ -47,7 +46,7 @@ class PanelHandlers(Handlers):
         # behind it: asks arriving while one is served fold into one more pass.
         self._panel_task: asyncio.Task | None = None
         self._panel_again: dict | None = None
-        # The calls the last report offered as buttons: the only ones `panel_call` runs.
+        # The calls the last report offered (`panel_actions`): the only ones `panel_call` runs.
         self._offered: set[str] = set()
         # The reader's pick per section (which proxy the Optimisation section shows), as
         # the webview last sent it: every report is asked with it, its own or not.
@@ -167,19 +166,15 @@ class PanelHandlers(Handlers):
             asyncio.wrap_future(worker.panel.sections(force=refresh, choices=self._choices)),
             asyncio.wrap_future(worker.panel.state(force=refresh, reads=self._reads, skip=self._skip)))
         agent_ready = worker.agent_ready()
-        self._offered = offered_calls(sections)
-        # The one place both halves exist: what a cluster is made of came from a
-        # server, what is running on it is this client's own watcher state and what
-        # the sub-agents still working wrote of theirs. A run that no group claimed
-        # still travels, under `runs`, for the flat list — a run the user cannot see is
-        # worse than one shown out of place.
+        self._offered = offered_calls(sections, [s.get("data") for s in states])
+        # The runs this client's watchers hold and those the sub-agents still working
+        # wrote of theirs, as they are: the frontend places them on the machines.
         cards = _list_subagents(self.view.active_session_id or "")
         runs = worker.watched_runs()
         held = {str(r.get("job_key")) for r in runs}
         # A run handed over is the caller's from then on: listed once, as the caller's.
         runs += [r for r in _subagent_runs(self.view.active_session_id or "", cards)
                  if str(r.get("job_key")) not in held]
-        sections, unplaced = attach_runs(sections, runs)
         await self.out.send({
             "type": "panel_report",
             # Whether there was anything to ask. An empty section list from a
@@ -188,7 +183,7 @@ class PanelHandlers(Handlers):
             "subagent_level": self.screen.worker.setting("subagent_level"),
             "subagents": cards,
             "running": sum(1 for c in cards if c.get("state") == "running"),
-            "runs": unplaced,
+            "runs": runs,
             "sections": sections,
             # MIMIR's state as its servers publish it, unread: the frontend draws it.
             "state": states,
@@ -216,18 +211,18 @@ class PanelHandlers(Handlers):
         self._request_panel()
 
     async def on_panel_call(self, msg: dict) -> None:
-        """Run a call a panel row offers (its ``call``), then serve the panel again.
+        """Run a call the last report offered (a state's action, a row's ``call``), then
+        serve the panel again.
 
-        Only a call the last report carried runs, exactly as it was offered: the webview
-        names a button, never a tool of its choosing. Straight on the owning server, as
-        the report itself was asked.
+        Only a call the report carried runs, exactly as offered: the webview names a
+        button, never a tool of its choosing. Straight on the owning server.
         """
         tool = str(msg.get("tool") or "")
         args = msg.get("args")
         if not isinstance(args, dict):
             args = {}
         worker = self.pool.get(self.view.active_session_id)
-        if worker is None or json.dumps([tool, args], sort_keys=True) not in self._offered:
+        if worker is None or call_key(tool, args) not in self._offered:
             await self.screen.command_reply("panel", "This button is no longer offered.",
                                             tone="warn")
             self._request_panel()

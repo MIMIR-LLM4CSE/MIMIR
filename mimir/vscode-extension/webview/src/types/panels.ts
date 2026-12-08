@@ -63,7 +63,7 @@ export interface PanelGroup {
   groups?: PanelGroup[];
   action?: PanelGroupAction;
   call?: PanelGroupCall;
-  /** Runs the client found to be on this machine. Attached on the way out. */
+  /** Runs found to be on this machine, placed by `views/runs`. */
   badges?: WatchedRun[];
 }
 
@@ -139,6 +139,7 @@ export interface PanelReportMessage {
   subagent_level: SubAgentLevel;
   subagents: SubAgent[];
   running?: number;
+  /** Every run the watchers hold, as they hold it: `views/runs` places them. */
   runs: WatchedRun[];
   sections: PanelSection[];
 }
