@@ -344,7 +344,8 @@ class HumanBridge:
         # (batch review + /undo cover it) and send a live card with the reconstructed
         # diff. No spec — including foreign-server writers — means the normal prompt.
         if preview_spec(tool_name, agent.tool_caps) is not None:
-            diffs = build_preview_diffs(tool_name, arguments, agent.tool_caps)
+            diffs = build_preview_diffs(tool_name, arguments, agent.tool_caps,
+                                        root=agent.workspace_root)
             if diffs:
                 self.worker.out_q.put({"type": "file_progress", "diffs": diffs})
             return True, ""

@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import os
 
+from .....context.paths import normalize_workspace_path
 from .....query_engine.deferral import KIND_CALLS, take_deferred_calls
 from ...worker.worker import AgentWorker
 from .....protocol.notices import notice
@@ -113,7 +114,7 @@ class CardHandlers(Handlers):
             approvals = self.screen.worker.agent.approvals
             for path, original in list(approvals.batch.snapshots.items()):
                 if not self._revert_one(path, original):
-                    moved.append(os.path.relpath(path))
+                    moved.append(self._shown(path))
             approvals.batch.snapshots.clear()
             approvals.batch.forget_reviewed()
         await self.out.send({"type": "batch_status", "files": []})
@@ -144,35 +145,35 @@ class CardHandlers(Handlers):
         except Exception:
             logger.debug("_report_unreverted: the client went away mid-send", exc_info=True)
 
+    def _shown(self, path: str) -> str:
+        """*path* as the review bar names it: relative to the agent's work root."""
+        return normalize_workspace_path(path, cwd=self.screen.worker.agent.workspace_root)
+
+    def _snapshot_named(self, file: str) -> str | None:
+        """The snapshot the review bar names *file*, None without one."""
+        if not file or self.screen.worker.agent is None:
+            return None
+        shown = self._shown(file)
+        return next((k for k in self.screen.worker.agent.approvals.batch.snapshots
+                     if self._shown(k) == shown), None)
+
     async def on_batch_review_accept_file(self, msg: dict) -> None:
         # Accept a single file — remove its snapshot, keep file on disk.
-        file_rel = msg.get("file", "")
-        if file_rel and self.screen.worker.agent is not None:
-            target = os.path.normpath(os.path.abspath(file_rel))
-            snapshots = self.screen.worker.agent.approvals.batch.snapshots
-            key = next(
-                (k for k in snapshots if os.path.normpath(os.path.abspath(k)) == target),
-                None,
-            )
-            if key is not None:
-                del snapshots[key]
-                self.screen.worker.agent.approvals.batch.forget_reviewed(key)
+        key = self._snapshot_named(msg.get("file", ""))
+        if key is not None:
+            batch = self.screen.worker.agent.approvals.batch
+            del batch.snapshots[key]
+            batch.forget_reviewed(key)
         self.screen.worker.review.push_batch_status()
 
     async def on_batch_review_revert_file(self, msg: dict) -> None:
         # Revert a single file — restore its original content.
-        file_rel = msg.get("file", "")
-        if file_rel and self.screen.worker.agent is not None:
-            target = os.path.normpath(os.path.abspath(file_rel))
-            snapshots = self.screen.worker.agent.approvals.batch.snapshots
-            key = next(
-                (k for k in snapshots if os.path.normpath(os.path.abspath(k)) == target),
-                None,
-            )
-            if key is not None:
-                original = snapshots.pop(key)
-                reverted = self._revert_one(key, original)
-                self.screen.worker.agent.approvals.batch.forget_reviewed(key)
-                if not reverted:
-                    await self._report_unreverted([os.path.relpath(key)])
+        key = self._snapshot_named(msg.get("file", ""))
+        if key is not None:
+            batch = self.screen.worker.agent.approvals.batch
+            original = batch.snapshots.pop(key)
+            reverted = self._revert_one(key, original)
+            batch.forget_reviewed(key)
+            if not reverted:
+                await self._report_unreverted([self._shown(key)])
         self.screen.worker.review.push_batch_status()

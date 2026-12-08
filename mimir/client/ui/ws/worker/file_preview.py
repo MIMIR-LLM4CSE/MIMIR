@@ -10,6 +10,7 @@ import difflib
 import os
 from typing import Callable
 
+from ....context.paths import normalize_workspace_path
 from ....tools.capabilities import ToolCaps, path_args, preview_spec
 
 
@@ -126,7 +127,7 @@ def build_preview_diffs(
 
     if not os.path.isabs(path):
         path = os.path.join(root or os.getcwd(), path)
-    rel = os.path.relpath(path, root or os.getcwd())
+    rel = normalize_workspace_path(path, cwd=root)
 
     is_new = False
     try:

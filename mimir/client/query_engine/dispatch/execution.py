@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import difflib
 import logging
-import os
 import time
 
 from ...protocol import human_pause
@@ -29,6 +28,7 @@ from ..jobs.background import (
     maybe_rewatch_background_jobs,
 )
 from ...context.current_call import CURRENT_CALL_ID
+from ...context.paths import normalize_workspace_path
 from .admission import Call, reads_progress_of_a_watched_run, watched_progress_note
 from ....shared.atomic import read_text
 
@@ -124,13 +124,13 @@ def _snapshot(agent: DispatchAgent, targets: list[str]) -> dict[str, str | None]
     return before
 
 
-def _emit_diffs(before_by_path: dict[str, str | None]) -> None:
-    """One ``diff`` event per file the call changed."""
+def _emit_diffs(before_by_path: dict[str, str | None], root: str) -> None:
+    """One ``diff`` event per file the call changed, named relative to the work *root*."""
     for path, before in before_by_path.items():
         after = read_text(path)
         if before is None and after is None:
             continue
-        rel = os.path.relpath(path)
+        rel = normalize_workspace_path(path, cwd=root)
         # keepends lines carry their newline: default lineterm and "".join.
         patch = "".join(difflib.unified_diff(
             (before or "").splitlines(keepends=True), (after or "").splitlines(keepends=True),
@@ -216,7 +216,7 @@ async def run_call(agent: DispatchAgent, call: Call, execution_context: Executio
         ok, summary = summarize_tool_result(name, result, agent.tool_caps)
         if ok:
             result = await _annotate(agent, call, result, execution_context)
-            _emit_diffs(before_by_path)
+            _emit_diffs(before_by_path, agent.workspace_root)
         row.emit(
             ok, summary, exec_info=extract_exec_preview(result, args),
             error=None if ok else error_detail(result),

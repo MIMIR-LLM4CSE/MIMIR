@@ -114,6 +114,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The `Args:` reader now takes a line deeper than the entries for a continuation.
 - Every verdict's next step told the model to edit the harness (`proxy_source_path`), the
   one file a session never changes; it names the `optimize_paths` files.
+- The chat's list of changed files named a file from the server's cwd, as written: a path
+  through a link to the workspace (a `/home` linked to the shared file system) read
+  `../../home/…`. The list, the edit diffs, the previews and the rewind name a file
+  relative to the session's work root, links resolved, and an outside file by its
+  absolute path; keeping or reverting one file takes that name back.
 
 ## [1.30.0] — 2026-12-07
 

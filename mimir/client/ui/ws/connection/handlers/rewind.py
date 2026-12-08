@@ -12,6 +12,7 @@ import logging
 import os
 
 from .....context.checkpoints import RewindPlan
+from .....context.paths import normalize_workspace_path
 from .....context.todo import write_todo_items
 from ...runtime import todo_file_for_session
 from .base import Handlers
@@ -252,10 +253,8 @@ def _log_late_stop(job_key: str):
 
 
 def _rel(path: str) -> str:
-    try:
-        return os.path.relpath(path)
-    except ValueError:
-        return path
+    """*path* relative to the workspace when it lies inside it, absolute otherwise."""
+    return normalize_workspace_path(path) or path
 
 
 def _relative(preview: dict) -> dict:

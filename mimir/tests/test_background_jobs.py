@@ -765,7 +765,7 @@ class TheDispatchAdoptsHandedOverRunsTests(unittest.TestCase):
             approvals=approvals,
             run_tool=run_tool,
             rewrite_tool_for_context=lambda n, a: (n, a),
-            registered=[],turn=TurnState())
+            workspace_root="", registered=[], turn=TurnState())
 
     @staticmethod
     def _descriptor(key: str) -> dict:

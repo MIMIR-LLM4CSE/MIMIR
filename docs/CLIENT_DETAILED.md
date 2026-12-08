@@ -1191,7 +1191,9 @@ optimization server's record, not the command's effect. See
   fills in the line range a bare read left out, so every read says what it asks for.
 - `protocol/tool_result.py` — `normalize_tool_content()`,
   `json_error_payload()`, `parse_tool_payload()`. The path rules
-  (`normalize_workspace_path()` and its kin) are `context/paths.py`.
+  (`normalize_workspace_path()` and its kin) are `context/paths.py`; a path is inside
+  the root as written or with its links resolved, and every file name the user reads
+  (review bar, diffs, previews, rewind) is that form, from the agent's `workspace_root`.
 - `tools/display.py` — `tool_status_message()` derives a human-readable status from
   the tool *name*, with no per-tool table: a verb is located in a reusable lexicon, rendered
   as a gerund, and the remaining tokens appended. `shorten_display_args()` reduces declared
