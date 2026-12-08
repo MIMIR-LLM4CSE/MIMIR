@@ -64,8 +64,6 @@ DELEGATE = "delegate"                  # hands a self-contained sub-task to a fr
                                        # runs to completion and returns its answer
 MAIN_ONLY = "main_only"                # reserved to the orchestrating agent; never granted to a child
                                        # (the approved plan, the user's questions, the shared memory)
-PANEL_REPORT = "panel_report"          # fills one section of the scientific-computing panel, declared
-                                       # with a `panel` spec {"section", "order", "args", "refresh_arg"?, "choice_arg"?}
 CODE_MAP_MOVES = "code_map_moves"      # a call may change what the map tab draws (a run settled, a
                                        # request recorded): the client says so after it, and an open
                                        # tab maps the code again; `map_moves_when` {"arg", "values"}
@@ -210,18 +208,6 @@ def _norm_scope(scope: dict[str, Any] | None) -> dict[str, Any] | None:
     return norm if norm.get("kind") and norm.get("args") else None
 
 
-def _norm_panel(panel: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Which section of the client's panel this tool fills, its order and call args."""
-    if not panel or not panel.get("section"):
-        return None
-    norm = {"section": str(panel["section"]), "order": int(panel.get("order") or 100),
-            "args": dict(panel.get("args") or {})}
-    for key in ("refresh_arg", "choice_arg"):
-        if panel.get(key):
-            norm[key] = str(panel[key])
-    return norm
-
-
 def _norm_when(when: dict[str, Any] | None) -> dict[str, Any] | None:
     """``{"arg", "values"}``: the argument values a per-invocation trait holds for."""
     if when and when.get("arg") and when.get("values"):
@@ -281,7 +267,6 @@ def build_descriptor(
     readonly_when: dict[str, Any] | None = None,
     map_moves_when: dict[str, Any] | None = None,
     run_outcome: dict[str, Any] | None = None,
-    panel: dict[str, Any] | None = None,
     skill: str | None = None,
 ) -> dict[str, Any]:
     """The ``meta["mimir"]`` descriptor dict (stdlib only, testable without ``mcp``).
@@ -296,7 +281,6 @@ def build_descriptor(
         "kind": _norm_kind(kind),
         "scope": _norm_scope(scope),
         "risk_note": risk_note or None,
-        "panel": _norm_panel(panel),
         # A tool's own wall, which the client clamps.
         "timeout_secs": timeout_secs if isinstance(timeout_secs, int) and timeout_secs > 0
         else None,
@@ -328,7 +312,6 @@ def tool_caps(
     readonly_when: dict[str, Any] | None = None,
     map_moves_when: dict[str, Any] | None = None,
     run_outcome: dict[str, Any] | None = None,
-    panel: dict[str, Any] | None = None,
     skill: str | None = None,
     read_only: bool | None = None,
     destructive: bool | None = None,
@@ -354,7 +337,6 @@ def tool_caps(
         readonly_when=readonly_when,
         map_moves_when=map_moves_when,
         run_outcome=run_outcome,
-        panel=panel,
         skill=skill,
     )
     kwargs: dict[str, Any] = {"meta": {"mimir": descriptor}}
@@ -389,5 +371,5 @@ __all__ = [
     "REVERSIBLE", "RECOVERABLE", "IRREVERSIBLE", "REVERSIBILITY_LEVELS",
     "CODE_NAV", "ENV_DISCOVERY", "EXTERNAL_FETCH", "CLUSTER_SUBMIT", "ENV_MUTATE",
     "BACKGROUNDABLE", "DIVERTIBLE", "REMOVE", "OVERWRITE", "TASK_PLANNING", "CHECKLIST_STATE", "JUDGE",
-    "DELEGATE", "MAIN_ONLY", "PANEL_REPORT", "CODE_MAP_MOVES",
+    "DELEGATE", "MAIN_ONLY", "CODE_MAP_MOVES",
 ]

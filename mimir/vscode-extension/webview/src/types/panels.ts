@@ -85,8 +85,8 @@ export interface PanelSection {
 }
 
 /**
- * A pick the section offers, in its server's words: `value` is the one shown ("" for the
- * server's own default), and the pick goes back with every ask (`ListPanelMessage.choices`).
+ * A pick the section offers: `value` is the one shown ("" for the state's own default),
+ * and the pick goes back as the state's read (`views/readsFor`, `ListPanelMessage.reads`).
  */
 export interface PanelChoice {
   label: string;
@@ -133,7 +133,7 @@ export interface PanelReportMessage {
   /** MIMIR's states, unread by the harness: drawn by `views/`. */
   state?: StateEntry[];
   /** Whether a conversation's agent was there to ask. A report from one that has none
-   *  yet carries no sections — the servers that fill them are not running — which is
+   *  yet carries no state — the servers that publish it are not running — which is
    *  not the same answer as "this workspace reaches no clusters". */
   agent_ready?: boolean;
   subagent_level: SubAgentLevel;
@@ -141,7 +141,6 @@ export interface PanelReportMessage {
   running?: number;
   /** Every run the watchers hold, as they hold it: `views/runs` places them. */
   runs: WatchedRun[];
-  sections: PanelSection[];
 }
 
 /** One sub-agent of the session in view, as the spawn server's card describes it. */
@@ -208,9 +207,6 @@ export interface ListPanelMessage {
   type: "list_panel";
   build?: boolean;
   refresh?: boolean;
-  /** The reader's pick per section (`PanelChoice`), by section id; a section absent
-   *  shows its server's default. */
-  choices?: Record<string, string>;
   /** The args each state is read with, by state name (which proxy, which tree). */
   reads?: Record<string, Record<string, string | boolean | string[]>>;
   /** The states drawn elsewhere than in the drawer, not read for it. */

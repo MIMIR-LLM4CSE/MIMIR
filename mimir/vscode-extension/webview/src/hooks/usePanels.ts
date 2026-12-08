@@ -60,15 +60,15 @@ export function usePanels(send: (msg: ClientMessage) => void,
   // One call fills the whole drawer from the servers' caches. `build`: before the
   // first query there is no agent holding the servers; a no-op once one is up.
   const refreshPanel = useCallback(
-    () => send({ type: "list_panel", build: true, choices: panelChoices.current,
-                 reads: readsFor(panelChoices.current), skip: DRAWN_ELSEWHERE }),
+    () => send({ type: "list_panel", build: true, reads: readsFor(panelChoices.current),
+                 skip: DRAWN_ELSEWHERE }),
     [send],
   );
   // The ⟳ alone reads past every cache, at the price of an ssh to each cluster.
   const reloadPanel = useCallback(() => {
     setPanelPending(true);
-    send({ type: "list_panel", build: true, refresh: true, choices: panelChoices.current,
-           reads: readsFor(panelChoices.current), skip: DRAWN_ELSEWHERE });
+    send({ type: "list_panel", build: true, refresh: true, reads: readsFor(panelChoices.current),
+           skip: DRAWN_ELSEWHERE });
   }, [send]);
   // A pick is shown at once: the server answers with the section it names.
   const choosePanel = useCallback((section: string, value: string) => {
@@ -143,10 +143,9 @@ export function usePanels(send: (msg: ClientMessage) => void,
       setRunningSubAgents(msg.running ?? 0);
       // Before the agent is up an empty report keeps what is on screen; the drawer
       // asks again on `ready`.
-      // The states are drawn here (`views/`); what a server still lays out itself
-      // is shown as it came, in the same order. The runs go on the machines they run on.
+      // The states are drawn here (`views/`), and the runs go on the machines they run on.
       const { sections, unplaced } = placeRuns(
-        orderSections([...(msg.sections ?? []), ...stateSections(msg.state ?? [])]), msg.runs ?? []);
+        orderSections(stateSections(msg.state ?? [])), msg.runs ?? []);
       if (msg.agent_ready !== false || sections.length > 0) {
         setPanelSections(sections);
         setPanelRuns(unplaced);

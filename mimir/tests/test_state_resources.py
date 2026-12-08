@@ -234,6 +234,31 @@ class TestTheHarnessCarriesIt:
         assert platform.asked == [state.uri("machine", refresh=True)]
         assert proxy.asked == [state.uri("optimisation", pick="tiny@/scratch/p", refresh=True)]
 
+    def test_the_servers_are_all_asked_before_any_of_them_answers(self):
+        """Together, not in turn: each state is another process's, and the slow one waits on
+        a scheduler. Asked one after another the drawer cost the sum of those waits."""
+        from mimir.client.ui.ws.worker.worker import AgentWorker
+        loop = asyncio.new_event_loop()
+        release = loop.create_future()
+        started: list[str] = []
+
+        class Held(_Session):
+            async def read_resource(self, uri):
+                started.append(str(uri))
+                await release             # nobody answers until everyone has asked
+                return await super().read_resource(uri)
+
+        worker = AgentWorker("test-model", start=False)
+        worker._agent = self._agent(platform=Held({}), proxy=Held({}))
+        worker._loop = loop
+        future = worker.panel.state()
+        while len(started) < 2:
+            loop.run_until_complete(asyncio.sleep(0))
+        release.set_result(None)
+        _drain(loop, future)
+        loop.close()
+        assert len(future.result(timeout=5)) == 2
+
     def test_a_server_that_cannot_answer_costs_its_own_state(self):
         found = _states(self._agent(platform=_Session(boom=True), proxy=_Session({"a": 1})))
         assert [e["name"] for e in found] == ["optimisation"]

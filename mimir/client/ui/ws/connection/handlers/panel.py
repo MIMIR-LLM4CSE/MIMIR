@@ -48,9 +48,6 @@ class PanelHandlers(Handlers):
         self._panel_again: dict | None = None
         # The calls the last report offered (`panel_actions`): the only ones `panel_call` runs.
         self._offered: set[str] = set()
-        # The reader's pick per section (which proxy the Optimisation section shows), as
-        # the webview last sent it: every report is asked with it, its own or not.
-        self._choices: dict[str, str] = {}
         # The frontend's args per state (which proxy, which tree), as it last sent them.
         self._reads: dict[str, dict] = {}
         # The states the frontend draws elsewhere than in the drawer (the whole code map).
@@ -92,15 +89,12 @@ class PanelHandlers(Handlers):
         await self.send_toggles()
 
     async def on_list_panel(self, msg: dict) -> None:
-        """Serve the scientific panel: the states, the sections, the runs the watchers hold.
+        """Serve the scientific panel: the states and the runs the watchers hold.
 
         ``build`` starts the agent without waiting; ``refresh`` reads past the caches;
-        ``choices`` (pick per section) and ``reads`` (args per state) are kept for the
+        ``reads`` (args per state) and ``skip`` (states drawn elsewhere) are kept for the
         reports after. Served in the background, concurrent asks folded into one pass.
         """
-        choices = msg.get("choices")
-        if isinstance(choices, dict):
-            self._choices = {str(k): v for k, v in choices.items() if isinstance(v, str) and v}
         reads = msg.get("reads")
         if isinstance(reads, dict):
             self._reads = {str(k): v for k, v in reads.items() if isinstance(v, dict)}
@@ -162,11 +156,10 @@ class PanelHandlers(Handlers):
         # One worker for the whole report: the agent may land during the await, and a
         # report read off the stand-in must not then claim to be the agent's.
         worker = self.screen.worker
-        sections, states = await asyncio.gather(
-            asyncio.wrap_future(worker.panel.sections(force=refresh, choices=self._choices)),
-            asyncio.wrap_future(worker.panel.state(force=refresh, reads=self._reads, skip=self._skip)))
+        states = await asyncio.wrap_future(
+            worker.panel.state(force=refresh, reads=self._reads, skip=self._skip))
         agent_ready = worker.agent_ready()
-        self._offered = offered_calls(sections, [s.get("data") for s in states])
+        self._offered = offered_calls([s.get("data") for s in states])
         # The runs this client's watchers hold and those the sub-agents still working
         # wrote of theirs, as they are: the frontend places them on the machines.
         cards = _list_subagents(self.view.active_session_id or "")
@@ -184,7 +177,6 @@ class PanelHandlers(Handlers):
             "subagents": cards,
             "running": sum(1 for c in cards if c.get("state") == "running"),
             "runs": runs,
-            "sections": sections,
             # MIMIR's state as its servers publish it, unread: the frontend draws it.
             "state": states,
         })
@@ -211,7 +203,7 @@ class PanelHandlers(Handlers):
         self._request_panel()
 
     async def on_panel_call(self, msg: dict) -> None:
-        """Run a call the last report offered (a state's action, a row's ``call``), then
+        """Run a call the last report offered (a state's action), then
         serve the panel again.
 
         Only a call the report carried runs, exactly as offered: the webview names a

@@ -532,18 +532,19 @@ summary (`chat_session.format_ledger_summary`, `/ledger` to expand).
 
 ## The scientific-computing panel
 
-A drawer beside the session list, opened with the `⚗` button. Its sections are filled by
-whichever servers declared `PANEL_REPORT`, asked by capability rather than by name. The
-panel renders what a server chose to say and interprets none of it, which is what lets a
+A drawer beside the session list, opened with the `⚗` button. Its sections are the
+states the servers publish (`mimir://<name>`, data of a versioned schema), drawn by
+`webview/src/views/`: one adapter per schema words and lays it out (`machine`, `cluster`,
+`architecture`, `optimisation`), the drawer's order is decided there (`orderSections`),
+and a schema it does not know is shown by its fields (`generic`), which is what lets a
 plugin server add a section with no change here. The sub-agent rung is not here: how far
 delegation may go is an agent setting, and it sits in the settings popover beside
 thinking depth and enforcement.
 
 **Two asks, and they are not the same request.** Opening the drawer and the 20s timer
 while it is open send `list_panel` with `build`; pressing `⟳` adds `refresh`. `refresh`
-travels to each section's tool as the argument that tool declared in its `panel`
-descriptor (`refresh_arg`), which is what makes the button read past the server's own
-cache — the HPC section's per-host digest is otherwise memoised for the life of the
+travels to each state as `refresh=1`, which is what makes the button read past the
+server's own cache — the cluster's per-host digest is otherwise memoised for the life of the
 server, so a cluster unreachable at startup would stay invisible. It is the reader's
 button alone because it costs an `ssh` to every cluster; a drawer that re-probed each
 time it was opened took seconds to say what it already knew. `build` starts the
@@ -554,12 +555,12 @@ had been asked of the model. The build is never awaited — the report goes out 
 again. Until then the drawer keeps what it showed and lists no cluster from the registry
 alone: a name nothing has read yet may not be a cluster at all.
 
-The sections are asked all at once rather than in turn: they are owned by different
+The states are read all at once rather than in turn: they are owned by different
 processes, and the slow ones are slow because they are waiting on a scheduler. The
-drawer costs the longest of those waits, not their sum — the same reason `_host_tree`
-reaches every registered scheduler concurrently.
+drawer costs the longest of those waits, not their sum — the same reason the cluster's
+state reaches every registered scheduler concurrently.
 
-A section may answer with a tree as well as with lines. `groups` is recursive
+A section may be a tree as well as lines. `groups` is recursive
 (`{id, label, value?, lines?, table?, nodes?, detail?, groups?, action?, call?, badges?}`, a
 `table` being `{columns, rows}` of strings, drawn above the lines) and
 `PanelGroupList` renders any depth of it. The Cluster section is `views/cluster.ts`'s
@@ -608,17 +609,16 @@ shaded. Hovering a run's column reads it out below the plot (number, axis, value
 went); otherwise the latest run is read out. The plot takes the drawer's width from a
 `ResizeObserver`, so its marks stay round. The client passes `chart` through unread.
 
-**A section may offer a pick.** A section answering a `choice` (`{label, value, options}`,
+**A section may offer a pick.** A section with a `choice` (`{label, value, options}`,
 `PanelChoice`) gets a selector at its head: the Optimisation section offers every proxy
 with a session, those living in the user's other trees too, named with their root, when
 there is a choice to make (`""` asks for a pick; no run moves it). The pick is the reader's: `usePanels` keeps it per
 section (`choosePanel`, in `localStorage` across reloads) and sends it with every
-`list_panel` as `choices`; the client
-keeps the last one for the reports it serves on its own and passes it to the section's
-tool as the argument its `panel` spec names (`choice_arg`). The server echoes the pick in
-`value`, `""` when it is no longer a session.
+`list_panel` as the state's read (`readsFor`: the Optimisation pick is
+`reads.optimisation.pick`); the client keeps the last reads for the reports it serves on
+its own. The state echoes the pick as `selected`, `""` when it is no longer a session.
 
-**A section may offer a view.** A section answering `open: "code_map"` (the Architecture
+**A section may offer a view.** A section with `open: "code_map"` (the Architecture
 section) may also send a small `map` of it — components and the links between them —
 which `PanelMiniMap` draws in the section: cards in bands by tier, highest first, the
 links traced over them once placed (red for one carrying a rule break), ✕ and ↻ counts on

@@ -846,22 +846,14 @@ not in another project.
 
 ### The scientific-computing panel
 
-The servers' **states** come first (`shared/state.py`; *State resources* in
+The panel is the servers' **states** (`shared/state.py`; *State resources* in
 `SERVERS_DETAILED.md`): `Panel.state()` reads every resource registered with a `schema`
 (`published_states`), but those the frontend names in `skip`, with the frontend's args
 per state (`reads`) and `refresh` on the reader's ⟳, all at once, and passes each on
 unread as `{uri, name, schema, data}` in the report's `state`; `read_state` reads one. The
 frontend words and lays them out; this end never reshapes them.
 
-`tools.capabilities.panel_sections()` lists the tools that declared `PANEL_REPORT` with
-a `panel` spec (`{section, order, args}`), and `AgentWorker.panel_sections()` calls each one
-straight on its owning session — read-only, no observations, like the background watcher's
-probes. Each server answers with render-ready content (`{title, lines, groups?, detail}`):
-the panel renders what it is given and interprets nothing, which is what lets a plugin
-server add a section with no client edit.
-
-A section may name a view it offers (`open`, passed through like the rest).
-`Panel.code_map()` is the one such view the client serves: it reads the state
+`Panel.code_map()` serves the map tab: it reads the state
 `mimir://code_map` (`read_state`, below) and returns its data as the map, for the
 `code_map` message; the state `mimir://optimisation.steps` is read at the same time,
 with the message's `proxy`, `combined` and `proxies` as `proxy_name`, `combined` and
@@ -869,12 +861,6 @@ with the message's `proxy`, `combined` and `proxies` as `proxy_name`, `combined`
 naming another tree (`root`, a proxy living elsewhere) passes it to both; a map that tree
 cannot give answers `{"unmapped": root}`, which the tab reads as the tree gone, apart from
 no map at all.
-
-`groups` is the nested half, for a server whose answer is a tree rather than a list — the
-schedulers this workspace reaches, the kinds of machine on each, what a probe found on
-one. Recursive, and passed through unread exactly as `lines` are. A section is dropped
-when it has none of the three, so a facility this machine does not have grows no heading;
-one that answers with a tree and nothing flat is kept.
 
 The report carries the runs the watchers hold, and those the sub-agents still working
 wrote of theirs, as they are (`runs`): the frontend places them on the machines its states

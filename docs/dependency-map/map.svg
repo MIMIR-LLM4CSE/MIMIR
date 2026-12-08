@@ -272,11 +272,11 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M794,98 C794,301 562,301 562,504" stroke-width="2.6"><title>client.ui.ws.worker → client.core · 2 import(s)</title></path>
 <path class="edge" d="M794,98 C794,220 507.5,220 507.5,342" stroke-width="2"><title>client.ui.ws.worker → client.extensions · 1 import(s)</title></path>
 <path class="edge" d="M794,98 C794,355 529,355 529,612" stroke-width="3.3"><title>client.ui.ws.worker → client.llm · 4 import(s)</title></path>
-<path class="edge" d="M794,98 C794,382 598.5,382 598.5,666" stroke-width="2.6"><title>client.ui.ws.worker → client.protocol · 2 import(s)</title></path>
+<path class="edge" d="M794,98 C794,382 598.5,382 598.5,666" stroke-width="2"><title>client.ui.ws.worker → client.protocol · 1 import(s)</title></path>
 <path class="edge" d="M794,98 C794,166 663.5,166 663.5,234" stroke-width="2"><title>client.ui.ws.worker → client.query_engine.jobs · 1 import(s)</title></path>
 <path class="edge" d="M794,98 C794,112 562,112 562,126" stroke-width="2"><title>client.ui.ws.worker → client.session · 1 import(s)</title></path>
 <path class="edge" d="M794,98 C794,247 562,247 562,396" stroke-width="2.6"><title>client.ui.ws.worker → client.tool_execution · 2 import(s)</title></path>
-<path class="edge" d="M794,98 C794,355 595,355 595,612" stroke-width="3.3"><title>client.ui.ws.worker → client.tools · 4 import(s)</title></path>
+<path class="edge" d="M794,98 C794,355 595,355 595,612" stroke-width="3"><title>client.ui.ws.worker → client.tools · 3 import(s)</title></path>
 <path class="edge" d="M794,72 C794,52 316,52 316,72" stroke-width="3.3"><title>client.ui.ws.worker → client.ui.ws · 4 import(s)</title></path>
 <path class="edge" d="M794,98 C794,426 180.5,426 180.5,754" stroke-width="2"><title>client.ui.ws.worker → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M794,98 C794,514 366,514 366,930" stroke-width="2"><title>client.ui.ws.worker → shared.paths · 1 import(s)</title></path>

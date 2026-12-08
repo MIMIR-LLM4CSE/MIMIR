@@ -37,7 +37,6 @@ from ...shared.capabilities import (  # noqa: F401  (re-exported)
     MAIN_ONLY,
     NON_BATCH,
     OVERWRITE,
-    PANEL_REPORT,
     PLAN_BLOCKED,
     PLAN_READONLY,
     READ,
@@ -115,12 +114,6 @@ class ToolCaps:
     # verdict for a non-shell execution tool; withholds credit only, never grants it.
     # None -> the client has no machine reading of this tool's runs.
     run_outcome: dict[str, Any] | None = None
-    # Which section of the scientific-computing panel this tool fills, and how to call
-    # it: {"section", "order", "args", "refresh_arg"?, "choice_arg"?}. Read by
-    # ``panel_sections``. ``refresh_arg`` names the parameter that bypasses the tool's own
-    # cache, set only when the reader asked for a re-read rather than when a timer did;
-    # ``choice_arg`` the one that carries the reader's pick among the section's ``choice``.
-    panel: dict[str, Any] | None = None
     # The skill whose method this tool's work follows, joined to the first successful
     # reply of such a tool in a conversation. None -> no skill comes with it.
     skill: str | None = None
@@ -211,8 +204,6 @@ def _caps_from_meta(name: str, desc: dict[str, Any]) -> ToolCaps:
     preview = dict(preview) if isinstance(preview, dict) else None
     outcome = desc.get("run_outcome")
     outcome = dict(outcome) if isinstance(outcome, dict) else None
-    panel = desc.get("panel")
-    panel = dict(panel) if isinstance(panel, dict) else None
     return ToolCaps(
         name=name,
         capabilities=frozenset(caps),
@@ -228,7 +219,6 @@ def _caps_from_meta(name: str, desc: dict[str, Any]) -> ToolCaps:
         readonly_when=_when(desc.get("readonly_when")),
         map_moves_when=_when(desc.get("map_moves_when")),
         run_outcome=outcome,
-        panel=panel,
         skill=desc.get("skill") if isinstance(desc.get("skill"), str) else None,
     )
 
@@ -312,21 +302,6 @@ def names_with_cap(cap: str, registry: dict[str, ToolCaps] | None = None) -> set
 def has_cap(name: str, cap: str, registry: dict[str, ToolCaps] | None = None) -> bool:
     c = _registry(registry).get(name)
     return bool(c and cap in c.capabilities)
-
-
-def panel_sections(registry: dict[str, ToolCaps] | None = None) -> list[tuple[str, dict[str, Any]]]:
-    """The tools that fill a panel section, in the order they declared, as (name, spec).
-
-    By capability, so the panel asks whoever can answer — a plugin server adds its own
-    section by declaring ``PANEL_REPORT`` and a ``panel`` spec, with no client edit.
-    """
-    reg = _registry(registry)
-    found = [
-        (name, dict(c.panel or {}))
-        for name, c in reg.items()
-        if PANEL_REPORT in c.capabilities and c.panel and c.panel.get("section")
-    ]
-    return sorted(found, key=lambda item: (item[1].get("order", 100), item[0]))
 
 
 def reserved_for_main(registry: dict[str, ToolCaps] | None = None) -> set[str]:
@@ -657,6 +632,5 @@ __all__ = [
     "PLAN_BLOCKED", "PLAN_READONLY", "SENSITIVE", "NON_BATCH",
     "CODE_NAV", "ENV_DISCOVERY", "EXTERNAL_FETCH", "CLUSTER_SUBMIT", "ENV_MUTATE",
     "BACKGROUNDABLE", "DIVERTIBLE", "REMOVE", "OVERWRITE", "TASK_PLANNING", "CHECKLIST_STATE", "JUDGE",
-    "DELEGATE", "MAIN_ONLY", "PANEL_REPORT", "CODE_MAP_MOVES", "reserved_for_main",
-    "panel_sections",
+    "DELEGATE", "MAIN_ONLY", "CODE_MAP_MOVES", "reserved_for_main",
 ]

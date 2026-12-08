@@ -1,5 +1,5 @@
-"""What the side panel shows of an agent: the resources it can attach, the states its
-servers publish, and the sections they fill."""
+"""What the side panel shows of an agent: the resources it can attach and the states its
+servers publish."""
 from __future__ import annotations
 
 import asyncio
@@ -11,8 +11,6 @@ from typing import Any, Callable
 from pydantic import AnyUrl
 
 from .....shared import state
-from ....tools.capabilities import panel_sections
-from ....protocol.tool_result import normalize_tool_content
 from ....context.resource_context import attachable
 from ..runtime import (
     augment_query_with_resources,
@@ -88,85 +86,6 @@ class Panel:
                 read_state(agent, n, {**((reads or {}).get(n) or {}), **({"refresh": True} if force else {})})
                 for n in names))
             return [entry for entry in found if entry]
-
-        return asyncio.run_coroutine_threadsafe(_run(), loop)
-
-    def sections(self, *, force: bool = False, choices: dict[str, str] | None = None) -> Any:
-        """Every section the connected servers fill (``PANEL_REPORT``), as a future of a list.
-
-        *force* passes the server's declared refresh argument, for a user's ⟳; *choices*
-        the reader's pick per section, as its declared choice argument. Called straight
-        on the owning sessions, outside the guardrails.
-        """
-        agent, loop = self._agent(), self._loop()
-        if agent is None or loop is None:
-            fut: Any = concurrent.futures.Future()
-            fut.set_result([])
-            return fut
-        declared = panel_sections(agent.tool_caps)
-
-        async def _ask(tool: str, spec: dict) -> dict | None:
-            owner = agent.tool_owner.get(tool)
-            if owner is None:
-                return None
-            args = dict(spec.get("args") or {})
-            if force and spec.get("refresh_arg"):
-                args[str(spec["refresh_arg"])] = True
-            picked = (choices or {}).get(str(spec.get("section", tool)))
-            if picked and spec.get("choice_arg"):
-                args[str(spec["choice_arg"])] = picked
-            try:
-                raw = await agent.sessions[owner].call_tool(tool, args)
-                text = normalize_tool_content(raw)
-                return json.loads(text) if isinstance(text, str) else (text or {})
-            except Exception as exc:
-                # One server that cannot answer costs its own section, never the
-                # panel: the others have already said something worth showing.
-                logger.debug("panel section %r failed: %s", tool, exc)
-                return None
-
-        async def _run() -> list[dict]:
-            # All at once: the sections are independent, they are owned by different
-            # processes, and the slow one is slow because it is waiting on a scheduler.
-            # Asked in turn, the drawer cost the sum of every server's wait; asked
-            # together it costs the longest. The order below is still the declared one.
-            payloads = await asyncio.gather(
-                *(_ask(tool, spec) for tool, spec in declared))
-            out: list[dict] = []
-            for (tool, spec), payload in zip(declared, payloads):
-                if payload is None:
-                    continue
-                lines = payload.get("lines") or []
-                detail = payload.get("detail") or ""
-                # A nested half, for a server whose answer is a tree rather than a
-                # list: a scheduler, the kinds of node on it, what one of them is.
-                # Passed through unread, exactly as the lines are — this end renders
-                # what a server chose to say and never decides what a field means.
-                groups = payload.get("groups") or []
-                if not lines and not detail and not groups:
-                    # A server with nothing to say gets no heading. A section that has
-                    # something to report about having nothing — "no optimisation
-                    # session here" — says it in `detail` and still appears; one that
-                    # returns neither is a facility this machine does not have, and a
-                    # bare title is a heading the user reads to learn there is nothing
-                    # to read.
-                    continue
-                out.append({
-                    "section": spec.get("section", tool),
-                    "title": payload.get("title") or spec.get("section", tool),
-                    "lines": lines,
-                    "groups": groups,
-                    "detail": detail,
-                    # A view the section offers to open (the code map), by name, and the
-                    # small map of it the drawer draws: passed through unread, as groups are.
-                    "open": payload.get("open") or "",
-                    **({"map": payload["map"]} if isinstance(payload.get("map"), dict) else {}),
-                    # A curve the section draws (the optimisation's runs), likewise unread.
-                    **({"chart": payload["chart"]} if isinstance(payload.get("chart"), dict) else {}),
-                    # What the reader may pick the section to show (which proxy), unread too.
-                    **({"choice": payload["choice"]} if isinstance(payload.get("choice"), dict) else {}),
-                })
-            return out
 
         return asyncio.run_coroutine_threadsafe(_run(), loop)
 

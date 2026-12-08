@@ -1,9 +1,9 @@
-"""The scientific-computing panel: who fills it, and how the client asks.
+"""The scientific-computing panel: what the servers publish for it, and how the client asks.
 
 The panel shows what is specific to this work — the optimisation in progress, the
-machine, the sub-agents, the runs still going. Two of those sections are the client's
-own; the rest are filled by the servers that own the facts, asked by capability so a
-plugin server's section appears without a client edit.
+machine, the clusters, the code, the sub-agents, the runs still going. The servers that
+own the facts publish them as states (``mimir://<name>``); the client reads them, runs
+only the calls they offer, and the frontend draws them.
 """
 from __future__ import annotations
 
@@ -34,228 +34,15 @@ def _report(hpc, refresh: bool = False) -> dict:
 from mimir.shared.cluster import site as cluster_site
 from mimir.servers.hpc import panel
 
-from mimir.client.tools.capabilities import PANEL_REPORT, ToolCaps, panel_sections
 from mimir.client.core.turn_state import TurnState
 
 
-def _mcp(payload: dict) -> types.SimpleNamespace:
-    """A tool result as an MCP session returns it: one text block carrying the JSON."""
-    return types.SimpleNamespace(content=[types.SimpleNamespace(text=json.dumps(payload))])
-
-
-def _caps(**specs) -> dict[str, ToolCaps]:
-    return {
-        name: ToolCaps(name=name, capabilities=frozenset({PANEL_REPORT}), panel=spec)
-        for name, spec in specs.items()
-    }
-
-
-class TestDeclaredSections:
-    def test_sections_come_back_in_the_order_they_declared(self):
-        caps = _caps(
-            machine={"section": "Machine", "order": 40},
-            optimisation={"section": "Optimisation", "order": 20},
-        )
-        assert [name for name, _ in panel_sections(caps)] == ["optimisation", "machine"]
-
-    def test_a_tool_without_the_capability_fills_nothing(self):
-        caps = {"other": ToolCaps(name="other", panel={"section": "Machine"})}
-        assert panel_sections(caps) == []
-
-    def test_a_declaration_without_a_section_is_ignored(self):
-        caps = _caps(vague={"order": 10})
-        assert panel_sections(caps) == []
-
-    def test_the_call_arguments_travel_with_the_section(self):
-        caps = _caps(status={"section": "Optimisation", "args": {"op": "status"}})
-        assert panel_sections(caps)[0][1]["args"] == {"op": "status"}
-
-    def test_a_caching_tool_names_the_argument_that_bypasses_its_cache(self):
-        """So the client can tell a reader's press apart from a timer's tick."""
-        caps = _caps(cluster={"section": "Cluster", "refresh_arg": "refresh"})
-        assert panel_sections(caps)[0][1]["refresh_arg"] == "refresh"
-
-
-class TestTheServersThatFillIt:
-    """The first-party sections, read off the real declarations."""
-
-    def _declared(self):
-        from mimir.tests.support import golden_caps as golden
-        return golden.build_declared_registry()
-
-    def test_every_panel_tool_is_read_only(self):
-        """The panel is a drawer the user opens, not a step the agent takes."""
-        declared = self._declared()
-        for name, _ in panel_sections(declared):
-            caps = declared[name].capabilities
-            assert "plan_blocked" not in caps and "code_exec" not in caps, name
-
-
 def _drain(loop, future):
-    """Turn the loop until the panel's coroutine is done.
-
-    It asks every server at once, so it yields once per section rather than once in
-    total; a single tick of the loop would read a half-filled list.
-    """
+    """Turn the loop until the panel's coroutine is done: it asks every server at once,
+    so a single tick of the loop would read a half-filled answer."""
     import asyncio
     while not future.done():
         loop.run_until_complete(asyncio.sleep(0))
-
-
-def test_the_worker_asks_by_capability_and_survives_a_silent_server(monkeypatch):
-    """One server that cannot answer costs its own section, never the panel."""
-    import asyncio
-    from mimir.client.ui.ws.worker.worker import AgentWorker
-
-    class Connection:
-        def __init__(self, payload=None, boom=False):
-            self.payload, self.boom = payload, boom
-
-        async def call_tool(self, tool, args):
-            if self.boom:
-                raise RuntimeError("that server is gone")
-            return _mcp({"title": "Optimisation",
-                         "lines": [{"label": "state", "value": "running"}]})
-
-    agent = fake_agent(
-        tool_caps=_caps(good={"section": "Optimisation", "order": 10},
-                        bad={"section": "Machine", "order": 20}),
-        tool_owner={"good": "proxy", "bad": "platform"},
-        sessions={"proxy": Connection(payload="x"), "platform": Connection(boom=True)},turn=TurnState())
-    loop = asyncio.new_event_loop()
-    worker = AgentWorker("test-model", start=False)
-    worker._agent = agent
-    worker._loop = loop
-
-    future = worker.panel.sections()
-    _drain(loop, future)
-    sections = future.result(timeout=5)
-    loop.close()
-
-    assert [s["section"] for s in sections] == ["Optimisation"]
-    assert sections[0]["lines"] == [{"label": "state", "value": "running"}]
-
-
-def test_the_servers_are_all_asked_before_any_of_them_answers():
-    """Together, not in turn — and still in the declared order on the way out.
-
-    Each section is owned by a different process, and the slow ones are slow because
-    they are waiting on a scheduler. Asked one after another the drawer cost the sum
-    of those waits; asked at once it costs the longest of them.
-    """
-    import asyncio
-    from mimir.client.ui.ws.worker.worker import AgentWorker
-
-    started: list[str] = []
-    release = []
-
-    class Connection:
-        async def call_tool(self, tool, args):
-            started.append(tool)
-            await release[0]          # nobody answers until everyone has asked
-            return _mcp({"lines": [{"label": "l", "value": "v"}]})
-
-    agent = fake_agent(
-        tool_caps=_caps(machine={"section": "Machine", "order": 10},
-                        cluster={"section": "Cluster", "order": 20},
-                        proxy={"section": "Optimisation", "order": 30}),
-        tool_owner={"machine": "platform", "cluster": "hpc", "proxy": "proxy"},
-        sessions={"platform": Connection(), "hpc": Connection(), "proxy": Connection()},turn=TurnState())
-    loop = asyncio.new_event_loop()
-    release.append(loop.create_future())
-    worker = AgentWorker("test-model", start=False)
-    worker._agent = agent
-    worker._loop = loop
-
-    future = worker.panel.sections()
-    while len(started) < 3:
-        loop.run_until_complete(asyncio.sleep(0))
-    release[0].set_result(None)
-    _drain(loop, future)
-    sections = future.result(timeout=5)
-    loop.close()
-
-    assert started == ["machine", "cluster", "proxy"]
-    assert [s["section"] for s in sections] == ["Machine", "Cluster", "Optimisation"]
-
-
-def test_only_the_readers_own_refresh_reaches_past_a_servers_cache(monkeypatch):
-    """A section that costs an ``sinfo`` is served from a cache, which is what makes a
-    panel on a timer affordable — and what made pressing ⟳ hand back the page just
-    read. The tool that caches names the argument meaning "read it again"; the client
-    sets it for that press and for nothing else.
-    """
-    import asyncio
-    from mimir.client.ui.ws.worker.worker import AgentWorker
-
-    seen: list[dict] = []
-
-    class Connection:
-        async def call_tool(self, tool, args):
-            seen.append({"tool": tool, **args})
-            return _mcp({"lines": [{"label": "l", "value": "v"}]})
-
-    agent = fake_agent(
-        tool_caps=_caps(cluster={"section": "Cluster", "order": 10,
-                                 "refresh_arg": "refresh"},
-                        machine={"section": "Machine", "order": 20}),
-        tool_owner={"cluster": "hpc", "machine": "platform"},
-        sessions={"hpc": Connection(), "platform": Connection()},turn=TurnState())
-    loop = asyncio.new_event_loop()
-    worker = AgentWorker("test-model", start=False)
-    worker._agent = agent
-    worker._loop = loop
-
-    for force in (False, True):
-        future = worker.panel.sections(force=force)
-        _drain(loop, future)
-        future.result(timeout=5)
-    loop.close()
-
-    assert seen == [
-        {"tool": "cluster"},
-        {"tool": "machine"},
-        {"tool": "cluster", "refresh": True},
-        # Never invented for a tool that did not declare it: an unexpected argument
-        # costs that server its whole section.
-        {"tool": "machine"},
-    ]
-
-
-def test_the_readers_pick_reaches_only_the_section_that_offers_one():
-    """Which proxy the Optimisation section shows is the reader's: the pick travels as the
-    argument the tool declared, to that section alone, and the choice comes back unread."""
-    import asyncio
-    from mimir.client.ui.ws.worker.worker import AgentWorker
-
-    seen: list[dict] = []
-    choice = {"label": "proxy", "value": "b", "options": [{"value": "", "label": "follow"}]}
-
-    class Connection:
-        async def call_tool(self, tool, args):
-            seen.append({"tool": tool, **args})
-            return _mcp({"lines": [{"label": "l", "value": "v"}], "choice": choice})
-
-    agent = fake_agent(
-        tool_caps=_caps(optim={"section": "Optimisation", "order": 10, "choice_arg": "proxy_name"},
-                        machine={"section": "Machine", "order": 20, "choice_arg": "x"}),
-        tool_owner={"optim": "proxy", "machine": "platform"},
-        sessions={"proxy": Connection(), "platform": Connection()}, turn=TurnState())
-    loop = asyncio.new_event_loop()
-    worker = AgentWorker("test-model", start=False)
-    worker._agent = agent
-    worker._loop = loop
-
-    sections = []
-    for choices in (None, {"Optimisation": "b"}):
-        future = worker.panel.sections(choices=choices)
-        _drain(loop, future)
-        sections = future.result(timeout=5)
-    loop.close()
-
-    assert seen == [{"tool": "optim"}, {"tool": "machine"},
-                    {"tool": "optim", "proxy_name": "b"}, {"tool": "machine"}]
-    assert sections[0]["choice"] == choice
 
 
 def test_a_refresh_drops_the_digest_that_outlives_every_other_cache():
@@ -313,78 +100,6 @@ def test_a_host_that_did_not_answer_is_asked_again_soon():
         panel._CACHE["hosts"]["at"] -= panel._LOAD_TTL_SECS + 1
         with mock.patch.object(panel, "_schedulers", return_value=[{"name": "h"}]):
             assert _report(hpc)["schedulers"] == [{"name": "h"}]
-
-
-def test_a_server_with_nothing_to_say_gets_no_heading():
-    """A section with neither lines nor detail gets no heading; one that says it has nothing
-    (in ``detail``) still appears.
-    """
-    import asyncio
-    from mimir.client.ui.ws.worker.worker import AgentWorker
-
-    payloads = {
-        "empty": {"title": "Cluster", "lines": []},
-        "spoken_for": {"title": "Optimisation", "lines": [],
-                       "detail": "No optimisation session in this workspace."},
-    }
-
-    class Connection:
-        def __init__(self, tool):
-            self.tool = tool
-
-        async def call_tool(self, tool, args):
-            return _mcp(payloads[self.tool])
-
-    agent = fake_agent(
-        tool_caps=_caps(empty={"section": "Cluster", "order": 10},
-                        spoken_for={"section": "Optimisation", "order": 20}),
-        tool_owner={"empty": "hpc", "spoken_for": "proxy"},
-        sessions={"hpc": Connection("empty"), "proxy": Connection("spoken_for")},turn=TurnState())
-    loop = asyncio.new_event_loop()
-    worker = AgentWorker("test-model", start=False)
-    worker._agent = agent
-    worker._loop = loop
-
-    future = worker.panel.sections()
-    _drain(loop, future)
-    sections = future.result(timeout=5)
-    loop.close()
-
-    assert [s["section"] for s in sections] == ["Optimisation"]
-
-
-def test_a_section_that_only_has_groups_is_kept():
-    """A tree is something to say, even with no lines beside it.
-
-    The drop rule exists so a facility this machine does not have grows no heading; a
-    server answering with a nested shape and nothing flat is the opposite case.
-    """
-    import asyncio
-    from mimir.client.ui.ws.worker.worker import AgentWorker
-
-    payload = {"title": "Cluster", "lines": [],
-               "groups": [{"id": "host:local", "label": "local"}]}
-
-    class Connection:
-        async def call_tool(self, tool, args):
-            return _mcp(payload)
-
-    agent = fake_agent(
-        tool_caps=_caps(tree={"section": "Cluster", "order": 10}),
-        tool_owner={"tree": "hpc"},
-        sessions={"hpc": Connection()},turn=TurnState())
-    loop = asyncio.new_event_loop()
-    worker = AgentWorker("test-model", start=False)
-    worker._agent = agent
-    worker._loop = loop
-    future = worker.panel.sections()
-    _drain(loop, future)
-    sections = future.result(timeout=5)
-    loop.close()
-
-    assert [s["section"] for s in sections] == ["Cluster"]
-    # Passed through unread: this end renders what the server chose to say.
-    assert sections[0]["groups"] == payload["groups"]
 
 
 _DIGEST = {
@@ -605,15 +320,14 @@ def test_a_kinds_id_is_the_same_on_the_next_refresh():
 
 
 def test_the_panel_runs_only_the_calls_offered():
-    """A state's actions at any depth, a section row's ``call``; an ``ask`` is no call."""
+    """A state's actions at any depth; an ``ask`` is no call."""
     from mimir.client.ui.ws.connection.panel_actions import call_key, offered_calls
     state = {"schedulers": [{"actions": [{"id": "forget", "tool": "cluster_schedulers",
                                           "args": {"forget": "hpc1"}}],
                              "kinds": [{"actions": [{"id": "probe", "ask": "Probe one"}]}]}]}
-    sections = [{"groups": [{"id": "k", "call": {"label": "x", "tool": "t", "args": {}}}]}]
-    assert offered_calls(sections, [state]) == {
-        call_key("cluster_schedulers", {"forget": "hpc1"}), call_key("t", {})}
-    assert offered_calls([{"groups": [{"id": "x"}]}], []) == set()
+    assert offered_calls([state]) == {call_key("cluster_schedulers", {"forget": "hpc1"})}
+    # A row's own ``call`` is the frontend's wording of an action, never an offer.
+    assert offered_calls([{"groups": [{"call": {"tool": "t", "args": {}}}]}]) == set()
 
 
 def test_the_worker_reports_what_its_poll_learned():
@@ -648,12 +362,6 @@ def test_the_worker_reports_what_its_poll_learned():
     assert run["origin"]["session"] == "s1"
     # A monotonic clock reading means nothing outside this process.
     assert "at" not in run
-
-
-def test_no_section_of_mimir_s_own_is_laid_out_by_a_server():
-    """The machine, the cluster, the code and the optimisation are states the frontend draws."""
-    from mimir.tests.support import golden_caps as golden
-    assert panel_sections(golden.build_declared_registry()) == []
 
 
 def test_a_host_without_a_scheduler_reports_no_cluster_at_all():
@@ -732,16 +440,6 @@ def test_nothing_is_said_until_a_baseline_has_pinned_a_machine():
     assert _proxy().machine_of({}) is None
 
 
-def _worker_with(agent):
-    import asyncio
-    from mimir.client.ui.ws.worker.worker import AgentWorker
-    loop = asyncio.new_event_loop()
-    worker = AgentWorker("test-model", start=False)
-    worker._agent = agent
-    worker._loop = loop
-    return worker, loop
-
-
 def test_the_architecture_says_what_the_code_is_made_of(tmp_path):
     """Files, languages, the rule breaks and the cycles, and the components, as data."""
     from mimir.servers.workspace import code_map_report
@@ -774,42 +472,6 @@ def test_a_workspace_without_code_has_no_file(tmp_path):
     assert found["files"] == 0 and found["components"] == []
 
 
-def test_a_section_s_view_to_open_travels_to_the_drawer():
-    class Connection:
-        async def call_tool(self, tool, args):
-            return _mcp({"title": "Architecture", "lines": [{"label": "code", "value": "3 files"}],
-                         "open": "code_map"})
-
-    worker, loop = _worker_with(fake_agent(
-        tool_caps=_caps(arch={"section": "Architecture", "order": 40}),
-        tool_owner={"arch": "code"}, sessions={"code": Connection()}, turn=TurnState()))
-    future = worker.panel.sections()
-    _drain(loop, future)
-    sections = future.result(timeout=5)
-    loop.close()
-    assert sections[0]["open"] == "code_map"
-    assert "map" not in sections[0]
-
-
-def test_a_section_s_curve_travels_to_the_drawer_unread():
-    chart = {"metric": "time_s", "goal": "min", "baseline": 10.0, "best": 8.0, "tried": 1, "kept": 1,
-             "points": [{"n": 1, "run": "r1", "axis": "", "value": 8.0, "kind": "kept", "best": 8.0}]}
-
-    class Connection:
-        async def call_tool(self, tool, args):
-            return _mcp({"title": "Optimisation", "lines": [{"label": "proxy", "value": "p"}],
-                         "chart": chart})
-
-    worker, loop = _worker_with(fake_agent(
-        tool_caps=_caps(opt={"section": "Optimisation", "order": 20}),
-        tool_owner={"opt": "proxy"}, sessions={"proxy": Connection()}, turn=TurnState()))
-    future = worker.panel.sections()
-    _drain(loop, future)
-    sections = future.result(timeout=5)
-    loop.close()
-    assert sections[0]["chart"] == chart
-
-
 class _Server:
     """A server as the map tab reads it: one state, by URI."""
 
@@ -819,6 +481,16 @@ class _Server:
     async def read_resource(self, uri):
         self.asked.append(str(uri))
         return types.SimpleNamespace(contents=[types.SimpleNamespace(text=json.dumps(self.state))])
+
+
+def _worker_with(agent):
+    import asyncio
+    from mimir.client.ui.ws.worker.worker import AgentWorker
+    loop = asyncio.new_event_loop()
+    worker = AgentWorker("test-model", start=False)
+    worker._agent = agent
+    worker._loop = loop
+    return worker, loop
 
 
 def _code_map_agent(code, proxy=None):
