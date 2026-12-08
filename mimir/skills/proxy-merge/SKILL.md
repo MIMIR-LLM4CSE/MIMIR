@@ -14,12 +14,11 @@ account.
 ## What a proxy brings
 
 A proxy brings its **kept** work: the patch from its baseline to its best accepted
-tree, read from the snapshot store, and only the files under its own `optimize_paths`.
-No branch is needed: it is not the tip of a branch (which can still hold an attempt the
-ratchet rejected), and a sub-agent's copy need not stand any more. A proxy that started
-from another's work merges from its own baseline, so only what it added is picked. A proxy with no accepted run beyond its baseline
-brings nothing and is left out. Proxies need not share a metric or a suite: each is
-measured on its own cases.
+tree, read from the snapshot store, under its own `optimize_paths` — never a branch tip,
+which can still hold an attempt the ratchet rejected, so a sub-agent's copy need not stand
+any more. A proxy that started from another's work brings only what it added; one with no
+accepted run brings nothing. Proxies need not share a metric or a suite: each is measured
+on its own cases.
 
 ## When
 
@@ -41,20 +40,14 @@ can tell them apart.
 ## 2. Merge, in your session
 
 1. `proxy_merge(op='start', proxies=[...], confirm=True)` puts the workspace on a branch
-   of its own, `mimir/merge-<stamp>`, registers `merge-<stamp>`, a suite of every
-   source's cases (each with its own harness and requirements), and opens its session.
-   It needs a tree with no change git tracks (the kept patches come from the snapshot
-   store: ask the user whether to commit or stash what is there) and no run under way
-   on these files. Tell the user their open files show the merged code until it is
-   measured; the workspace then goes back to their branch by itself.
-   A proxy whose work is already committed on the branch is taken out first (a revert),
-   so the tree measured untouched is really without it; it is merged back like the
-   others.
-2. Follow each `next_step`: `proxy_merge(op='next', confirm=True)` and the
-   `proxy_eval(op='run', ...)` it names. The tree is measured untouched first. While
-   the merge holds the workspace, the other sessions' runs and resets are refused.
-3. Then each proxy's kept patch is picked as a git commit, best alone first: a
-   three-way merge whose base is that proxy's own baseline. A clean pick goes on.
+   of its own, `mimir/merge-<stamp>`, registers the proxy `merge-<stamp>` with a suite of
+   every source's cases, and opens its session. It needs a tree with no change git
+   tracks: ask the user whether to commit or stash what is there. Tell the user their
+   open files show the merged code until it is measured; the workspace then goes back to
+   their branch by itself.
+2. Follow each `next_step` (`proxy_merge(op='next', confirm=True)` and the runs it names):
+   the tree is measured untouched first, then each proxy's kept patch is picked as a git
+   commit, best alone first, a three-way merge on that proxy's own baseline.
 
 ### A conflict
 
@@ -80,8 +73,8 @@ merge's branch and carries it on.
 ## 3. The measurement
 
 Once every patch is merged, `next` names one run of the merged code on every source's
-cases, each measured three times by default, on the machine the tree untouched ran on: a
-run elsewhere compares to nothing, and `next` names it again. The report gives, per kernel (each source's case):
+cases, on the machine the tree untouched ran on. The report gives, per kernel (each
+source's case):
 
 - `alone`: its gain in its own proxy (best / baseline);
 - `in_merge`: its gain here, against the tree untouched;
@@ -118,7 +111,5 @@ them at once, each in a sub-agent's copy: one `plan` per combination, then
 `spawn_agent(task=<its brief>, tools=<the tools the plan names>, background=True)` for
 each, all in the same response. Compare their reports and say which you would keep.
 
-The code map shows the merge under `merge-<stamp>`: every proxy's gain alone, the
-conflicts as arcs (resolved or not), and the whole. When the user ticks proxies in the
-map's picker, the same graph appears as a forecast, and its **Merge** button puts the
-plan to you.
+The code map shows the merge under `merge-<stamp>`, and its **Merge** button puts a plan
+of the proxies the user ticked to you.

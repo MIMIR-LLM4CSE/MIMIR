@@ -1,6 +1,6 @@
 ---
 name: run-on-cluster
-description: Use when work runs on a Slurm cluster — choosing the partition and node type, building for the hardware that runs it, sizing and submitting the job, reading what came back.
+description: Use when work runs on a cluster (Slurm or LSF) — choosing the partition and node type, building for the hardware that runs it, sizing and submitting the job, reading what came back.
 disable-model-invocation: false
 ---
 
@@ -198,7 +198,14 @@ instead, and the difference is not convenience — it is whether the result coun
   'build_cpus_per_task': ...})` sends the compile to a partition of its own and chains the
   two jobs. This is where the GPU-allocation waste above actually bites.
 - `constraint=` and `nodelist=` pin the hardware: two runs of a ratchet on two node types
-  are not a comparison, and the ratchet does not compare them (`incomparable`).
+  are not a comparison, and the ratchet does not compare them (`incomparable`). Pick the
+  node kind before the baseline — the one the user named or the code calls for, from
+  `cluster_node_profile(partition=...)` — and keep it: the session is pinned to the
+  baseline's machine. A baseline measured on the login node describes the login node; to
+  move a session to the nodes, `proxy_eval(op='reset')`, `proxy_eval(op='rebaseline')`,
+  then run there.
+- Inside an allocation MIMIR already runs on the node: `proxy_eval(op='run')` is the node
+  run, and `proxy_exec(op='reference')` seals there.
 - Validate locally with `proxy_exec` before submitting. A batch job that fails on a
   missing module consumed its allocation to tell you that.
 

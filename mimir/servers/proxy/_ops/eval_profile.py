@@ -25,6 +25,7 @@ from .._lib.store import (
 )
 from ....shared.atomic import read_json
 
+from .eval_common import where_time_goes_read
 from .eval_runs import OPT_RUNNER, RUN_WAIT_BUDGET_S
 from .._lib.store import Store
 
@@ -81,10 +82,17 @@ async def profile_now(st: Store, proxy_name: str = "", wait_s: float = RUN_WAIT_
         return ok(with_next({
             "profiled": profiled, **({} if ran else {"from_profile_of": profiled}),
             "where_time_goes": view, **({"log": logs[0]} if logs else {}),
-        }, _PROFILE_NEXT[levels[0]]))
+        }, _profile_next(levels[0], view)))
     return ok(with_next({
         "profiled": profiled, "where_time_goes": views, **({"logs": logs} if logs else {}),
-    }, "read where_time_goes, one view per level: " + " / ".join(f"{lv}: {_PROFILE_NEXT[lv]}" for lv in views)))
+    }, "read where_time_goes, one view per level: " + " / ".join(f"{lv}: {_profile_next(lv, v)}" for lv, v in views.items())))
+
+
+def _profile_next(level: str, view: dict) -> str:
+    """How the *level* view is read and where to go from it."""
+    if level == "file":
+        return "read where_time_goes (the code map shows it per module): " + where_time_goes_read(view)
+    return _PROFILE_NEXT[level]
 
 
 def _held(profiling, known: dict | None, level: str) -> bool:
@@ -144,8 +152,6 @@ async def _profile_run(st: Store, profiling, name: str, cfg: dict, fp: str, matc
 
 
 _PROFILE_NEXT = {
-    "file": "read where_time_goes; the code map shows it per module. For the functions of the "
-            "costliest file: op='profile', level='function', focus=<that file>",
     "function": "read where_time_goes; for the lines of a file: op='profile', level='line', focus=<file>",
     "line": "read where_time_goes: edit there, then op='run'",
     "counters": "read where_time_goes: a low ipc with a high cache_miss_rate says memory-bound, "

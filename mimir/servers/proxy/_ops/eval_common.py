@@ -82,3 +82,18 @@ def eval_background_descriptor(st: Store, name: str, run_dir: str) -> dict:
         status_op={"tool": "proxy_eval_status", "args": at},
         summary_op={"tool": "proxy_eval_status", "args": {"op": "results", **at}},
         cancel_op={"tool": "proxy_eval", "args": {"op": "stop", **at}})
+
+
+def where_time_goes_read(view: dict | None) -> str:
+    """How a ``where_time_goes`` file view is read, said beside it; the GPU part when it has one."""
+    said = ("choose the next edit where the time goes, not where the code looks expensive; "
+            "`harness` is the harness's own share, never an edit's. For the costliest file's "
+            "functions, then lines: op='profile', level='function' (then 'line'), focus=<that "
+            "file>, read from this profile")
+    gpu = (view or {}).get("gpu") or {}
+    if gpu and not gpu.get("unavailable"):
+        said += (". gpu: a high idle is the CPU and GPU waiting on each other (synchronisation, "
+                 "no overlap), fixed first; a high memcpy is data crossing to and from the "
+                 "device, kept there next; then the costliest kernel: op='profile', "
+                 "level='kernel', focus=<it>, which replays it, so once per kernel")
+    return said

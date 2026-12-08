@@ -47,11 +47,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   since they become scheduler directives; a newline or a malformed resource is refused.
 - The proxy tools' descriptions are shorter (`root` in one line); the model reads about a
   tenth less of them.
+- **Each rule of the optimisation loop is said in one place.** The `proxy-optimize` skill
+  keeps the principles and the contracts (the spec, fidelity as a constraint, the bound,
+  the harness and its measured region, the invariants of the loop, the verdicts and when
+  to stop), about a third of its former length; what each verdict asks for is in the
+  run's reply, how to read a profile in the profile's, and the compute nodes in
+  `run-on-cluster`. A run's reply says how to read `where_time_goes`
+  (`where_time_goes_read`: never the harness's share; on a GPU, idle first, then copies,
+  then the costliest kernel). An `incomparable` run on another machine asks for the
+  original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
 - A tool parameter documented over several lines lost its description to the next line
   when that line read `word: ...`: `proxy_eval`'s `requirements` took the end of `spec`'s.
   The `Args:` reader now takes a line deeper than the entries for a continuation.
+- Every verdict's next step told the model to edit the harness (`proxy_source_path`), the
+  one file a session never changes; it names the `optimize_paths` files.
 
 ## [1.30.0] — 2026-12-07
 
