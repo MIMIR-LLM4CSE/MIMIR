@@ -11,7 +11,7 @@ from typing import Any, Callable
 from pydantic import AnyUrl
 
 from .....shared import state
-from ....tools.capabilities import CODE_MAP_STEPS, code_map_tools, panel_sections
+from ....tools.capabilities import panel_sections
 from ....protocol.tool_result import normalize_tool_content
 from ....context.resource_context import attachable
 from ..runtime import (
@@ -172,9 +172,9 @@ class Panel:
 
     def code_map(self, steps_args: dict | None = None, root: str = "") -> Any:
         """The code map of *root* (else the workspace), the state ``code_map``, and the
-        steps of a proxy living there from the first server that answers
-        ``CODE_MAP_STEPS``, as a future of ``{"map": …, "session": …}``; ``{}`` while there
-        is no agent or no map. *steps_args* (which proxy's steps) are passed through unread.
+        steps of the proxies living there, the state ``optimisation.steps``, as a future of
+        ``{"map": …, "session": …}``; ``{}`` while there is no agent or no map. *steps_args*
+        (which proxy's steps) are passed through unread.
         """
         agent, loop = self._agent(), self._loop()
         if agent is None or loop is None:
@@ -182,33 +182,19 @@ class Panel:
             fut.set_result({})
             return fut
 
-        async def _steps(args: dict) -> dict | None:
-            for tool in code_map_tools(agent.tool_caps, CODE_MAP_STEPS):
-                owner = agent.tool_owner.get(tool)
-                if owner is None:
-                    continue
-                try:
-                    raw = await agent.sessions[owner].call_tool(tool, args)
-                    text = normalize_tool_content(raw)
-                    payload = json.loads(text) if isinstance(text, str) else (text or {})
-                except Exception as exc:
-                    logger.debug("code map steps %r failed: %s", tool, exc)
-                    continue
-                if isinstance(payload, dict) and payload.get("steps") is not None:
-                    return payload
-            return None
-
         async def _run() -> dict:
             # Asked together: the map is a walk of the tree, the steps a read of snapshots.
             where = {"root": root} if root else {}
             found, steps = await asyncio.gather(
-                read_state(agent, "code_map", where), _steps({**(steps_args or {}), **where}))
+                read_state(agent, "code_map", where),
+                read_state(agent, "optimisation.steps", {**(steps_args or {}), **where}))
             data = (found or {}).get("data") or {}
+            session = (steps or {}).get("data") or {}
             if "files" not in data:
                 # Another tree that cannot be mapped (moved, deleted) is said apart from
                 # no map at all: the tab goes back to the workspace's.
                 return {"unmapped": root} if root else {}
-            return {"map": data, **({"session": steps} if steps else {})}
+            return {"map": data, **({"session": session} if session.get("steps") is not None else {})}
 
         return asyncio.run_coroutine_threadsafe(_run(), loop)
 

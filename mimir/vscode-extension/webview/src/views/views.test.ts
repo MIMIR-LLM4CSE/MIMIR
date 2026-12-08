@@ -1,6 +1,6 @@
 /** MIMIR's states as the drawer draws them: the wording is this side's, the data the server's. */
 import { describe, expect, it } from "vitest";
-import { orderSections, stateSections } from ".";
+import { orderSections, readsFor, stateSections } from ".";
 import type { PanelSection, StateEntry } from "../types";
 
 const entry = (name: string, schema: string, data: Record<string, unknown>): StateEntry =>
@@ -105,5 +105,76 @@ describe("the Architecture section", () => {
     const [empty] = stateSections([arch({ files: 0 })]);
     expect(empty.lines).toEqual([]);
     expect(empty.detail).toContain("No Python");
+  });
+});
+
+describe("the Optimisation section", () => {
+  const run = (n: number, verdict: string, value: number | null, best: number, over = {}) =>
+    ({ n, run_id: `r${n}`, axis: `axis${n}`, value, verdict, feasible: true, retired: false, neutral: false, best, ...over });
+  const opt = (session: Record<string, unknown> | null, over: Record<string, unknown> = {}) =>
+    entry("optimisation", "mimir.optimisation/1", {
+      schema: "mimir.optimisation/1",
+      sessions: [{ name: "solver", root: "/w", here: true, pick: "solver" }],
+      selected: session ? "solver" : "", pinned: false,
+      ...(session ? { session: { name: "solver", root: "/w", here: true, state: "done", metric: "time_s",
+        goal: "min", benchmark: "bench", baseline: 10, best: { run_id: "r1", value: 8 }, machine: null,
+        hottest: null, runs: [], ...session } } : {}),
+      ...over,
+    });
+
+  it("draws the runs as a curve, the best after each, and opens the map", () => {
+    const [section] = stateSections([opt({ runs: [run(1, "accept", 8, 8), run(2, "reject", 9, 8),
+      run(3, "incomparable", 7, 8), run(4, "reject", null, 8, { feasible: false }), run(5, "accept", 7.5, 7.5, { retired: true })] })]);
+    expect(section.chart?.points.map((p) => p.kind)).toEqual(["kept", "not kept", "elsewhere", "failed", "retired"]);
+    expect([section.chart?.baseline, section.chart?.best, section.chart?.tried, section.chart?.kept]).toEqual([10, 8, 5, 1]);
+    expect(section.open).toBe("code_map");
+    expect(section.lines).toEqual([
+      { label: "proxy", value: "solver" },
+      { label: "state", value: "done", state: "" },
+      { label: "benchmark", value: "bench" },
+    ]);
+  });
+
+  it("says the metric and the best before any run has settled", () => {
+    const [section] = stateSections([opt({ state: "running" })]);
+    expect(section.chart).toBeUndefined();
+    expect(section.lines).toContainEqual({ label: "state", value: "running", state: "running" });
+    expect(section.lines).toContainEqual({ label: "best so far", value: "8 (r1)" });
+  });
+
+  it("warns before the run that this host is not the session's machine", () => {
+    const [section] = stateSections([opt({ machine: { host: "node042", here: "different" } })]);
+    expect(section.lines).toContainEqual({ label: "measured on", value: "node042" });
+    expect(section.lines.find((l) => l.label === "here")).toMatchObject({ state: "warn" });
+    const [same] = stateSections([opt({ machine: { host: "node042", here: "same" } })]);
+    expect(same.lines).toContainEqual({ label: "measured on", value: "node042 (this machine)" });
+  });
+
+  it("names where the best run spends its time", () => {
+    const [section] = stateSections([opt({ hottest: { file: "src/solver/kernel.cpp", share: 0.41, kernel: "stencil", kernel_share: 0.6 } })]);
+    expect(section.lines).toContainEqual({ label: "hottest", value: "kernel.cpp · 41% of the best run · GPU stencil · 60%" });
+  });
+
+  it("offers the proxies to follow, one living elsewhere named with its root", () => {
+    const sessions = [{ name: "a", root: "/w", here: true, pick: "a" },
+      { name: "far", root: "/home/ada/scratch/p", here: false, pick: "far@/home/ada/scratch/p" }];
+    const [none] = stateSections([opt(null, { sessions })]);
+    expect(none.detail).toBe("Pick the proxy to follow.");
+    expect(none.choice?.options).toEqual([{ value: "", label: "pick one" }, { value: "a", label: "a" },
+      { value: "far@/home/ada/scratch/p", label: "far · ~/scratch/p" }]);
+    const [far] = stateSections([opt({ name: "far", root: "/home/ada/scratch/p", here: false },
+      { sessions, selected: "far@/home/ada/scratch/p", pinned: true })]);
+    expect(far.choice?.value).toBe("far@/home/ada/scratch/p");
+    expect(far.lines[0]).toEqual({ label: "lives in", value: "/home/ada/scratch/p" });
+  });
+
+  it("says when there is no session at all", () => {
+    const [section] = stateSections([opt(null, { sessions: [] })]);
+    expect(section.choice).toBeUndefined();
+    expect(section.detail).toBe("No optimisation session in this workspace.");
+  });
+
+  it("sends the reader's pick back as the state's read", () => {
+    expect(readsFor({ Optimisation: "far@/x", Cluster: "y" })).toEqual({ optimisation: { pick: "far@/x" } });
   });
 });

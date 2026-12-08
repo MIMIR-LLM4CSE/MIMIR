@@ -6,6 +6,7 @@ import type { PanelSection, StateEntry } from "../types";
 import { architectureSection } from "./architecture";
 import { genericSection } from "./generic";
 import { machineSection } from "./machine";
+import { optimisationSection } from "./optimisation";
 import type { Data } from "./read";
 
 type Adapter = (data: Data, entry: StateEntry) => PanelSection | null;
@@ -14,7 +15,23 @@ type Adapter = (data: Data, entry: StateEntry) => PanelSection | null;
 const ADAPTERS: Record<string, Adapter> = {
   "mimir.machine/1": machineSection,
   "mimir.architecture/1": architectureSection,
+  "mimir.optimisation/1": optimisationSection,
 };
+
+/** What a section's choice is read back as: the state it reads and the argument. */
+const CHOICE_READS: Record<string, [string, string]> = {
+  Optimisation: ["optimisation", "pick"],
+};
+
+/** The args each state is read with, from the reader's pick per section. */
+export function readsFor(choices: Record<string, string>): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
+  for (const [section, value] of Object.entries(choices)) {
+    const read = CHOICE_READS[section];
+    if (read && value) out[read[0]] = { ...(out[read[0]] ?? {}), [read[1]]: value };
+  }
+  return out;
+}
 
 /** The states drawn elsewhere than in the drawer (the map tab's), never read for it. */
 export const DRAWN_ELSEWHERE = ["code_map", "optimisation.steps"];

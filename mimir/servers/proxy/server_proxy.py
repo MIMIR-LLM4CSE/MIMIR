@@ -27,10 +27,9 @@ from ...shared.capabilities import (
     DIVERTIBLE,
     IRREVERSIBLE,
     RECOVERABLE,
-    PANEL_REPORT,
     CODE_MAP_MOVES,
-    CODE_MAP_STEPS,
 )
+from ...shared import state
 from ...shared.responses import err, ok
 from ._lib.execute import DEFAULT_MAX_OUTPUT_MB, REF_RUN_TIMEOUT
 from ._lib.store import Store
@@ -1362,29 +1361,14 @@ def proxy_judge(run_id: str, decision: str, reason: str,
     return judge_run(st, run_id, decision, reason)
 
 
-@mcp.tool(**tool_caps(kind="proxy",
-    caps=[PANEL_REPORT],
-    read_only=True,
-    panel={"section": "Optimisation", "order": 50, "choice_arg": "pick"},
-    label="Optimisation status",
-))
-def proxy_panel_report(proxy_name: str = "",
-                       root: Annotated[str, Field(description=ROOT_DOC)] = "",
-                       pick: str = "") -> dict:
-    """Where an optimisation stands, in a form a panel can show: *proxy_name*'s, else
-    the only one's, else the choice of which.
-
-    Read-only and cheap: the panel calls it on every refresh. It reports in this
-    server's own words — the client renders the lines it is given and knows nothing
-    about proxies, which is what lets another server add a section of its own. With
-    several sessions, those of proxies living elsewhere included, it offers the choice
-    of which to show (``choice``), and the panel passes the reader's pick back as *pick*.
-
-    Args:
-        proxy_name: The proxy to report on; empty when there is one only.
-        pick: The panel's: the value of the option the reader chose.
-    """
-    return panel.report(Store.at(root), proxy_name, pick)
+@state.publish(mcp, "optimisation", "mimir.optimisation/1",
+               "Where the optimisations stand: the sessions to follow (those of proxies living "
+               "elsewhere included) and the one followed: its state, metric, baseline, best, "
+               "machine, runs with the best after each, and where the best spends its time. "
+               "pick=<name or name@root>; root=<tree> for another store.")
+def optimisation_state(args: dict) -> dict:
+    """Where the optimisations stand, ``mimir.optimisation/1`` (``_ops/panel.report``)."""
+    return panel.report(Store.at(str(args.get("root") or "")), str(args.get("pick") or ""))
 
 
 @mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[CODE_MAP_MOVES], label="R&D request: {op}",
@@ -1583,33 +1567,16 @@ def proxy_merge(
     return merge.next_(st, proxy_name)
 
 
-@mcp.tool(**tool_caps(kind="proxy",
-    caps=[CODE_MAP_STEPS],
-    read_only=True,
-    label="Optimisation steps on the code map",
-))
-def proxy_code_map_steps(proxy_name: str = "", combined: bool = False,
-                         proxies: list[str] | None = None,
-                         root: Annotated[str, Field(description=ROOT_DOC)] = "") -> dict:
-    """The optimisation session's runs as the code map draws them.
-
-    For each settled run after the baseline: its axis, its verdict, its metric beside the
-    incumbent it was measured against, the files it changed, and the dependencies those
-    changes add or drop. Also the proxies with a session (`proxies`), the tree drawn
-    (`root`, `here` when it is the workspace's) and the user's other trees holding proxies
-    (`trees`). No steps when no session is open in this store nor in another.
-
-    Args:
-        proxy_name: A proxy with a session, to draw its steps; empty for the one that ran
-            last.
-        combined: Every proxy's steps together, in the order they settled, each value a
-            multiple of its own proxy's baseline (lower is better).
-        proxies: Two proxies or more to draw together the same way, with what merging
-            them promises (`forecast`: each one's gain alone, the files they share, the
-            conflicts to resolve, and whether two ran together in one tree).
-    """
-    st = Store.at(root)
-    return ok(code_map_tab.answer(st, proxy_name, combined, proxies))
+@state.publish(mcp, "optimisation.steps", "mimir.optimisation.steps/1",
+               "An optimisation session's runs as the code map draws them: per settled run its "
+               "axis, verdict, metric beside the incumbent's, the files it changed and the "
+               "dependencies those changes add or drop; the proxies with a session and the trees "
+               "holding them. proxy_name=<one>, combined=1 for every proxy, proxies=<two or more> "
+               "with what merging them promises; root=<tree>.")
+def steps_state(args: dict) -> dict:
+    """The sessions' steps for the map, ``mimir.optimisation.steps/1`` (``code_map_tab.answer``)."""
+    return code_map_tab.answer(Store.at(str(args.get("root") or "")), str(args.get("proxy_name") or ""),
+                               state.flag(args, "combined"), state.many(args, "proxies"))
 
 
 def _attached(found: list[tuple[Store, dict]], missing: dict) -> str:

@@ -863,9 +863,9 @@ server add a section with no client edit.
 A section may name a view it offers (`open`, passed through like the rest).
 `Panel.code_map()` is the one such view the client serves: it reads the state
 `mimir://code_map` (`read_state`, below) and returns its data as the map, for the
-`code_map` message; the tools declaring
-`CODE_MAP_STEPS` are asked at the same time, with the message's `proxy` and `combined`
-as `proxy_name` and `combined`, and their answer rides along as `session`. A message
+`code_map` message; the state `mimir://optimisation.steps` is read at the same time,
+with the message's `proxy`, `combined` and `proxies` as `proxy_name`, `combined` and
+`proxies`, and its data rides along as `session`. A message
 naming another tree (`root`, a proxy living elsewhere) passes it to both; a map that tree
 cannot give answers `{"unmapped": root}`, which the tab reads as the tree gone, apart from
 no map at all.

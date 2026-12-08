@@ -23,7 +23,6 @@ from ...shared.capabilities import (  # noqa: F401  (re-exported)
     CLUSTER_SUBMIT,
     CODE_EXEC,
     CODE_MAP_MOVES,
-    CODE_MAP_STEPS,
     CODE_NAV,
     CONTENT_WRITE,
     DELEGATE,
@@ -328,11 +327,6 @@ def panel_sections(registry: dict[str, ToolCaps] | None = None) -> list[tuple[st
         if PANEL_REPORT in c.capabilities and c.panel and c.panel.get("section")
     ]
     return sorted(found, key=lambda item: (item[1].get("order", 100), item[0]))
-
-
-def code_map_tools(registry: dict[str, ToolCaps] | None, cap: str) -> list[str]:
-    """The tools that declare *cap* for the map tab (its session's steps), in name order."""
-    return sorted(name for name, c in _registry(registry).items() if cap in c.capabilities)
 
 
 def reserved_for_main(registry: dict[str, ToolCaps] | None = None) -> set[str]:
@@ -663,6 +657,6 @@ __all__ = [
     "PLAN_BLOCKED", "PLAN_READONLY", "SENSITIVE", "NON_BATCH",
     "CODE_NAV", "ENV_DISCOVERY", "EXTERNAL_FETCH", "CLUSTER_SUBMIT", "ENV_MUTATE",
     "BACKGROUNDABLE", "DIVERTIBLE", "REMOVE", "OVERWRITE", "TASK_PLANNING", "CHECKLIST_STATE", "JUDGE",
-    "DELEGATE", "MAIN_ONLY", "PANEL_REPORT", "CODE_MAP_STEPS", "CODE_MAP_MOVES", "reserved_for_main",
-    "panel_sections", "code_map_tools",
+    "DELEGATE", "MAIN_ONLY", "PANEL_REPORT", "CODE_MAP_MOVES", "reserved_for_main",
+    "panel_sections",
 ]

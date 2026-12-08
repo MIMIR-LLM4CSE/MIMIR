@@ -226,7 +226,7 @@ export interface CodeMapRequestMessage {
 export interface CodeMapMessage {
   type: "code_map";
   map?: unknown;
-  /** The optimisation session's steps, when a server answers them (``CODE_MAP_STEPS``). */
+  /** The optimisation session's steps, when a server publishes them (`mimir://optimisation.steps`). */
   session?: unknown;
   unmapped?: string;
 }

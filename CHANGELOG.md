@@ -30,7 +30,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   section is the first: `platform_panel_report` is gone from the model's tools, replaced
   by `mimir://machine` (`mimir.machine/1`). Then the code: `code_map_panel_report` is
   replaced by `mimir://architecture`, and the map tab reads `mimir://code_map` rather than
-  calling the model's `code_map` tool; the `CODE_MAP` capability is gone.
+  calling the model's `code_map` tool; the `CODE_MAP` capability is gone. Then the
+  optimisation: `proxy_panel_report` and `proxy_code_map_steps` are replaced by
+  `mimir://optimisation` (the sessions to follow and the one followed: state, best,
+  machine, runs with the best after each, hottest file) and `mimir://optimisation.steps`
+  (what the map tab draws), and `CODE_MAP_STEPS` is gone: the proxy sends the model nine
+  tools. The reader's pick of proxy travels as the state's `pick`.
 - **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
   records the machine that sealed it (its config's `machine`), with a note when it is
   a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)

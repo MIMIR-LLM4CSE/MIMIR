@@ -78,21 +78,11 @@ class TestDeclaredSections:
 
 
 class TestTheServersThatFillIt:
-    """The two first-party sections, read off the real declarations."""
+    """The first-party sections, read off the real declarations."""
 
     def _declared(self):
         from mimir.tests.support import golden_caps as golden
         return golden.build_declared_registry()
-
-    def test_the_proxy_owns_a_section(self):
-        sections = dict(panel_sections(self._declared()))
-        by_section = {spec["section"] for spec in sections.values()}
-        assert "Optimisation" in by_section
-
-    def test_the_optimisation_section_takes_the_readers_pick_of_proxy(self):
-        sections = dict(panel_sections(self._declared()))
-        spec = next(s for s in sections.values() if s["section"] == "Optimisation")
-        assert spec["choice_arg"] == "pick"
 
     def test_every_panel_tool_is_read_only(self):
         """The panel is a drawer the user opens, not a step the agent takes."""
@@ -780,13 +770,11 @@ def test_the_worker_reports_what_its_poll_learned():
     assert "at" not in run
 
 
-def test_the_sections_read_from_the_clusters_inwards():
-    """The clusters this host reaches, then what is being optimised there: the optimisation
-    is last because it is the section a workspace most often has none of. The machine and
-    the code are states, placed by the frontend."""
+def test_the_cluster_is_the_one_section_a_server_still_lays_out():
+    """The machine, the code and the optimisation are states, placed by the frontend."""
     from mimir.tests.support import golden_caps as golden
     declared = panel_sections(golden.build_declared_registry())
-    assert [spec["section"] for _, spec in declared] == ["Cluster", "Optimisation"]
+    assert [spec["section"] for _, spec in declared] == ["Cluster"]
 
 
 def test_a_host_without_a_scheduler_reports_no_cluster_at_all():
@@ -847,34 +835,28 @@ def test_a_session_pinned_elsewhere_says_so_before_the_run_not_after():
     proxy = _proxy()
     with mock.patch.object(proxy, "_this_machine",
                            return_value={"machine_signature": "here", "host": "login01"}):
-        lines = proxy.comparability_lines(
-            {"machine": {"machine_signature": "elsewhere", "host": "node042"}}, "time_s")
-    assert lines[0] == {"label": "measured on", "value": "node042"}
-    assert lines[1]["state"] == "warn"
-    assert "incomparable" in lines[1]["value"]
+        found = proxy.machine_of({"primary_metric": "time_s",
+                                  "machine": {"machine_signature": "elsewhere", "host": "node042"}})
+    assert found == {"host": "node042", "here": "different"}
 
 
-def test_a_session_pinned_here_raises_nothing():
+def test_a_session_pinned_here_is_said_to_be_here():
     proxy = _proxy()
     with mock.patch.object(proxy, "_this_machine",
                            return_value={"machine_signature": "here", "host": "node042"}):
-        lines = proxy.comparability_lines(
-            {"machine": {"machine_signature": "here", "host": "node042"}}, "time_s")
-    assert len(lines) == 1
-    assert "this machine" in lines[0]["value"]
+        found = proxy.machine_of({"machine": {"machine_signature": "here", "host": "node042"}})
+    assert found == {"host": "node042", "here": "same"}
 
 
 def test_a_metric_that_does_not_depend_on_the_machine_is_never_pinned():
     """An accuracy is reproducible anywhere; warning about the host would be noise."""
     proxy = _proxy()
-    assert proxy.comparability_lines(
-        {"machine": {"machine_signature": "elsewhere", "host": "node042"}},
-        "l2_error") == []
+    assert proxy.machine_of({"primary_metric": "l2_error",
+                             "machine": {"machine_signature": "elsewhere", "host": "node042"}}) is None
 
 
 def test_nothing_is_said_until_a_baseline_has_pinned_a_machine():
-    proxy = _proxy()
-    assert proxy.comparability_lines({}, "time_s") == []
+    assert _proxy().machine_of({}) is None
 
 
 def _worker_with(agent):
@@ -956,27 +938,23 @@ def test_a_section_s_curve_travels_to_the_drawer_unread():
 
 
 class _Server:
-    """A server as the panel reads it: its state by URI, its steps tool by name."""
+    """A server as the map tab reads it: one state, by URI."""
 
-    def __init__(self, state=None, steps=None):
-        self.state, self.steps, self.asked = state, steps, []
+    def __init__(self, state=None):
+        self.state, self.asked = state, []
 
     async def read_resource(self, uri):
         self.asked.append(str(uri))
         return types.SimpleNamespace(contents=[types.SimpleNamespace(text=json.dumps(self.state))])
 
-    async def call_tool(self, tool, args):
-        self.asked.append((tool, args))
-        return _mcp(self.steps)
-
 
 def _code_map_agent(code, proxy=None):
-    from mimir.client.tools.capabilities import CODE_MAP_STEPS
-    return fake_agent(
-        resources={"mimir://code_map": {"name": "code_map", "session": "code", "state": "mimir.code_map/1"}},
-        tool_caps={"steps": ToolCaps(name="steps", capabilities=frozenset({CODE_MAP_STEPS}))} if proxy else {},
-        tool_owner={"steps": "proxy"} if proxy else {},
-        sessions={"code": code, **({"proxy": proxy} if proxy else {})}, turn=TurnState())
+    resources = {"mimir://code_map": {"name": "code_map", "session": "code", "state": "mimir.code_map/1"}}
+    if proxy:
+        resources["mimir://optimisation.steps"] = {"name": "optimisation.steps", "session": "proxy",
+                                                   "state": "mimir.optimisation.steps/1"}
+    return fake_agent(resources=resources, sessions={"code": code, **({"proxy": proxy} if proxy else {})},
+                      turn=TurnState())
 
 
 def test_the_code_map_is_the_state_of_whoever_publishes_it():
@@ -999,14 +977,14 @@ def test_the_code_map_is_the_state_of_whoever_publishes_it():
 def test_the_session_s_steps_ride_with_the_map_when_a_server_answers_them():
     """The map and the steps are asked together; a workspace without a session gets the map alone."""
     code = _Server({"files": [], "edges": []})
-    proxy = _Server(steps={"status": "ok", "proxy": "solver", "steps": [{"n": 1, "axis": "tiling"}]})
+    proxy = _Server({"schema": "mimir.optimisation.steps/1", "proxy": "solver", "steps": [{"n": 1, "axis": "tiling"}]})
     agent = _code_map_agent(code, proxy)
     worker, loop = _worker_with(agent)
     future = worker.panel.code_map()
     _drain(loop, future)
     assert future.result(timeout=5)["session"]["steps"] == [{"n": 1, "axis": "tiling"}]
 
-    proxy.steps = {"status": "ok"}
+    proxy.state = {"schema": "mimir.optimisation.steps/1"}
     future = worker.panel.code_map()
     _drain(loop, future)
     assert "session" not in future.result(timeout=5)
@@ -1018,14 +996,14 @@ def test_another_tree_is_asked_of_both_the_map_and_the_steps():
     be mapped is said apart from no map at all."""
     from mimir.shared import state
     code = _Server({"files": [], "edges": []})
-    proxy = _Server(steps={"status": "ok", "steps": []})
+    proxy = _Server({"steps": []})
     agent = _code_map_agent(code, proxy)
     worker, loop = _worker_with(agent)
     future = worker.panel.code_map({"proxy_name": "solver"}, "/far")
     _drain(loop, future)
     assert "map" in future.result(timeout=5)
     assert code.asked == [state.uri("code_map", root="/far")]
-    assert proxy.asked == [("steps", {"proxy_name": "solver", "root": "/far"})]
+    assert proxy.asked == [state.uri("optimisation.steps", proxy_name="solver", root="/far")]
 
     code.state = {"schema": "mimir.code_map/1", "unmapped": "/far"}
     future = worker.panel.code_map({}, "/far")

@@ -1,4 +1,4 @@
-"""The Optimisation section shows the proxy the reader pinned, else the only one; no run
+"""The optimisation state follows the proxy the reader pinned, else the only one; no run
 moves it."""
 
 import os
@@ -37,42 +37,42 @@ class _Store(unittest.TestCase):
 
 
 class PinTests(_Store):
-    def test_without_a_pin_it_asks_for_one(self) -> None:
+    def test_without_a_pin_none_is_followed(self) -> None:
         out = self.shown()
-        self.assertEqual(out["detail"], "Pick the proxy to follow.")
-        self.assertEqual(out["choice"]["value"], "")
+        self.assertEqual((out["selected"], out["pinned"]), ("", False))
+        self.assertNotIn("session", out)
 
     def test_runs_do_not_pick_for_the_reader(self) -> None:
-        """Whichever session launched them: the section changes when the reader pins."""
+        """Whichever session launched them: what is followed changes when the reader pins."""
         self.launch("b", 1200)
         self.launch("b", 1300, by="conv/subagents/c1")
-        self.assertEqual(self.shown()["detail"], "Pick the proxy to follow.")
+        self.assertNotIn("session", self.shown())
 
     def test_a_pinned_proxy_stays_whatever_runs(self) -> None:
         self.launch("a", 1200)
         out = self.shown("b")
-        self.assertEqual(out["choice"]["value"], "b")
-        self.assertIn("state", [line["label"] for line in out["lines"]])
+        self.assertEqual((out["selected"], out["session"]["name"]), ("b", "b"))
+        self.assertIn("state", out["session"])
 
 
 class ChoiceTests(_Store):
-    def test_the_reader_s_pick_is_shown_and_echoed(self) -> None:
+    def test_every_session_may_be_followed_and_the_pick_is_echoed(self) -> None:
         out = self.shown("b")
-        self.assertEqual(out["choice"]["value"], "b")
-        self.assertEqual([o["value"] for o in out["choice"]["options"]], ["", "a", "b"])
-        self.assertNotIn("proxy", [line["label"] for line in out["lines"]])
+        self.assertEqual([x["pick"] for x in out["sessions"]], ["a", "b"])
+        self.assertEqual((out["selected"], out["pinned"]), ("b", True))
 
-    def test_a_pick_that_is_no_session_asks_again(self) -> None:
-        self.assertEqual(self.shown("gone")["choice"]["value"], "")
+    def test_a_pick_that_is_no_session_follows_none(self) -> None:
+        out = self.shown("gone")
+        self.assertEqual((out["selected"], out["pinned"]), ("", False))
 
 
 class OneSessionTests(_Store):
     NAMES = ("a",)
 
-    def test_one_session_offers_no_choice_and_names_it(self) -> None:
+    def test_one_session_is_followed_without_a_pin(self) -> None:
         out = self.shown()
-        self.assertNotIn("choice", out)
-        self.assertEqual(out["lines"][0], {"label": "proxy", "value": "a"})
+        self.assertEqual((out["selected"], out["pinned"]), ("a", False))
+        self.assertEqual(out["session"]["name"], "a")
 
 
 if __name__ == "__main__":

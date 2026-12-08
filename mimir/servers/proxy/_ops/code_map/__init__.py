@@ -1,4 +1,4 @@
-"""The optimisation sessions as the code map draws them (``proxy_code_map_steps``).
+"""The optimisation sessions as the code map draws them (the state ``optimisation.steps``).
 
 ``session``: one session's steps, rebuilt from the tree snapshots its ledger names, and
 kept as it was drawn before its state goes (``freeze``). ``profile``: a run's profile in

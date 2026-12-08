@@ -118,6 +118,29 @@ class TestTheCode:
             assert found == {"schema": f"mimir.{name}/1", "unmapped": gone}
 
 
+class TestTheOptimisation:
+    def test_its_state_and_its_steps_are_resources_and_no_longer_tools(self):
+        from mimir.servers.proxy import server_proxy as proxy
+        tools = {t.name for t in asyncio.run(proxy.mcp.list_tools())}
+        assert not tools & {"proxy_panel_report", "proxy_code_map_steps"}
+        listed = {str(r.uri): r.meta for r in asyncio.run(proxy.mcp.list_resources())}
+        assert listed["mimir://optimisation"] == {"schema": "mimir.optimisation/1"}
+        assert listed["mimir://optimisation.steps"] == {"schema": "mimir.optimisation.steps/1"}
+
+    def test_a_store_s_sessions_are_read_as_data(self, tmp_path):
+        from mimir.servers.proxy import server_proxy as proxy
+        from mimir.servers.proxy._lib.store import Store
+        from mimir.shared.atomic import write_json
+        st = Store.at(str(tmp_path))
+        for name in ("a", "b"):
+            write_json(st.opt_config_file(name), {"proxy_name": name, "benchmark_name": "bench"})
+        found = asyncio.run(_read(proxy.mcp, state.uri("optimisation", root=str(tmp_path), pick="b")))
+        assert found["schema"] == "mimir.optimisation/1"
+        assert [x["name"] for x in found["sessions"] if x["here"]] == ["a", "b"]
+        assert (found["selected"], found["session"]["name"], found["session"]["benchmark"]) == ("b", "b", "bench")
+        assert_neutral(found)
+
+
 class _Session:
     """A server's session as the harness reads it: by URI, one failing on demand."""
 
