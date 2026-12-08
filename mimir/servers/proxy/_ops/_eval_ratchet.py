@@ -65,7 +65,7 @@ def ratchet_state(st: Store, proxy_name: str, run_dir: str, final_metrics: dict,
         return _ratchet_settle_locked(st, name, run_dir, final_metrics, cfg, outcome_path)
 
 
-_TRADEOFF_STEP = (
+TRADEOFF_STEP = (
     "Run {run} bettered {better} but worsened {worse} past its tolerance: it is not the best "
     "until judged. Weigh the two against the primary objective and what was asked, then "
     "proxy_judge(run_id='{run}', decision='accept' to keep it or 'reject', reason=...); when the "
@@ -401,7 +401,7 @@ def _ratchet_settle_locked(
         "stall":          stall,
         "max_stall":      max_stall,
         **judged,
-        **({"next_step": _TRADEOFF_STEP.format(run=run_id, better=", ".join(better), worse=", ".join(worse))}
+        **({"next_step": TRADEOFF_STEP.format(run=run_id, better=", ".join(better), worse=", ".join(worse))}
            if verdict == "tradeoff" else {}),
         "primary_metric": primary_metric,
         "goal":           goal,

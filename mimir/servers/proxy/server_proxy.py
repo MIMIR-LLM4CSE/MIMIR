@@ -748,7 +748,7 @@ satisfies every constraint AND improves the primary metric is *accepted* and
 becomes the new best-so-far; a run that regresses (breaks a constraint, or is
 no better) is *rejected* and ``results`` steers you to revert with
 ``reset_to_best``. A run better on one objective of the spec and worse on another
-is a ``tradeoff``, judged with report_verdict. After ``max_stall`` non-improving
+is a ``tradeoff``, judged with ``proxy_judge``. After ``max_stall`` non-improving
 feasible runs the session reports ``converged`` when the best is near the
 hardware's bound (the spec's ``bound``, else the roofline of the proxy's flops and
 bytes_moved against its registered peaks); otherwise ``stalled`` first, asking for
@@ -1096,7 +1096,7 @@ async def proxy_eval(
 
 # ── cluster tool (confirm=True required; consumes allocation hours) ───────────
 
-_SLURM_OPS = ("run", "suite", "eval")
+_CLUSTER_OPS = ("run", "suite", "eval")
 _REQUEST_OPS = ("open", "update", "list", "get")
 _MERGE_OPS = ("plan", "start", "next", "resolved", "pause", "drop", "report")
 
@@ -1108,7 +1108,7 @@ _TOOL_BY_OPS: dict[tuple[str, ...], str] = {
     _MANAGE_OPS: "proxy_manage",
     _EXEC_OPS: "proxy_exec",
     _EVAL_OPS: "proxy_eval",
-    _SLURM_OPS: "proxy_cluster",
+    _CLUSTER_OPS: "proxy_cluster",
     _REQUEST_OPS: "proxy_request",
     _MERGE_OPS: "proxy_merge",
 }
@@ -1230,7 +1230,7 @@ Parameters in detail:
 def proxy_cluster(
     op: Annotated[str, Field(
         description="Which operation to perform. Required — it selects everything else, and the parameters each one needs.",
-        json_schema_extra={"enum": list(_SLURM_OPS)},
+        json_schema_extra={"enum": list(_CLUSTER_OPS)},
     )],
     partition: str,
     proxy_name: str = "",
@@ -1317,8 +1317,8 @@ def proxy_cluster(
         confirm: Must be True to submit.
     """
     st = Store.at(root)
-    if op not in _SLURM_OPS:
-        return _unknown_op(op, _SLURM_OPS)
+    if op not in _CLUSTER_OPS:
+        return _unknown_op(op, _CLUSTER_OPS)
     if not confirm:
         return err("Not confirmed.", hint="Set confirm=True to submit.")
     batch_err = (validate_batch_args(partition, gpus, cpus_per_task, mem, wall_time)

@@ -1857,7 +1857,7 @@ Helper package (not an MCP server) imported by `proxy/server_proxy.py`, the `pro
 
 ## proxy/server_proxy.py
 
-Purpose: registration, benchmarking, execution, and iterative optimization of proxy scientific-computing codes — behind **eleven tools**: nine op-dispatched, and the two reports the drawer and the map tab read (`proxy_panel_report`, `proxy_code_map_steps`).
+Purpose: registration, benchmarking, execution, and iterative optimization of proxy scientific-computing codes — behind **twelve tools**: nine op-dispatched, `proxy_judge`, and the two reports the drawer and the map tab read (`proxy_panel_report`, `proxy_code_map_steps`).
 
 Each tool takes an `op` parameter selecting the operation; the docstring carries the full ops table with per-op required args. Ops are grouped strictly by capability class, because capabilities are declared per tool: read-only tools carry no caps, mutating tools are `sensitive` + `PLAN_BLOCKED` + `non_batch` with a `confirm=True` gate on every op, and Slurm submission is isolated on its own `CLUSTER_SUBMIT` tool. Unknown ops and missing per-op args return `err()` with a corrective hint. **Every** `ok()` response carries a `next_step` field naming the exact next call to make — read-only listings included, so an empty registry points at the call that would fill it.
 
@@ -1985,7 +1985,7 @@ Optimization ratchet (see also the `proxy-optimize` skill):
 verdict (`proxy_eval_status(op='results')` replays it) → follow the `verdict`: **accept** → edit source to
 improve further → run; **reject** → `proxy_eval(op='reset_to_best')` → try a different
 edit → run (a regression diagnosed first, a near miss kept for `apply_run`); **tradeoff** →
-`report_verdict`; **stalled** → work out the bound, profile, edit → run; **converged** →
+`proxy_judge`; **stalled** → work out the bound, profile, edit → run; **converged** →
 `proxy_eval(op='reset_to_best')` → summarize.
 Companion script: `_proxy_runner.py` — standalone subprocess runner (not an MCP server). Reads `<run-dir>/config.json`, executes the full benchmark suite, evaluates requirements, and writes `<run-dir>/metrics.json`; its `[proxy_runner]` log lines are what `proxy_eval_status(op='results')` parses.
 

@@ -49,6 +49,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the host for a workstation, since a login node refuses a measured run (`on_login`),
   which a test now covers; the tests of Slurm's job states and of a fake `sbatch` pin a
   local Slurm, so a host with LSF no longer sends them to `bsub`.
+- **An optimisation tradeoff is sent to `proxy_judge`.** The proxy-optimize skill,
+  `proxy_eval`'s manual and the fallback next step of `results` still said to judge a
+  tradeoff with `report_verdict`, the shell's tool, which settles nothing in the
+  ratchet, so the run stayed unjudged. The cluster ops of `proxy_cluster` are named for
+  the cluster (`_CLUSTER_OPS`), and SERVERS_DETAILED counts the proxy's twelve tools.
 
 ## [1.29.0] — 2026-12-07
 

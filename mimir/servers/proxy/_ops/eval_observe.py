@@ -15,7 +15,7 @@ from .._lib.procs import (
 )
 from .._lib.ratchet import incumbent_of, load_best, read_ledger
 from .._lib.report import diff_run_pair, parse_runner_log
-from ._eval_ratchet import ratchet_state
+from ._eval_ratchet import TRADEOFF_STEP, ratchet_state
 from ....shared import build_progress
 from .._lib import build, build_files, profiling, requests
 from .._lib.store import run_dir_names
@@ -326,7 +326,9 @@ def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
         return (
             f"A tradeoff: better on {', '.join(r.get('better') or [])}, worse on "
             f"{', '.join(r.get('worse') or [])} past its tolerance. It is not the best until judged.",
-            r.get("next_step") or "judge it with report_verdict naming this run")
+            r.get("next_step") or TRADEOFF_STEP.format(
+                run="<this run>", better=", ".join(r.get("better") or []),
+                worse=", ".join(r.get("worse") or [])))
     if verdict == "accept":
         return (
             f"Accepted — new best for {pm} ({pv}) with all requirements passing. "

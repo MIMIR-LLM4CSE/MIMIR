@@ -1,4 +1,4 @@
-"""Where each phase of a Slurm eval run goes: the build's placement, resolved once.
+"""Where each phase of a cluster eval run goes: the build's placement, resolved once.
 
 Call argument > registration metadata > the run phase's value. ``constraint``,
 ``nodelist``, ``gpus``, ``ntasks`` and ``exclusive`` never fall through to the build;

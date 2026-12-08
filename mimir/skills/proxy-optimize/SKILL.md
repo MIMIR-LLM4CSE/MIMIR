@@ -340,7 +340,7 @@ the node. A baseline measured on the login node describes the login node.
        run_id=..., confirm=True)` for each, then one run `axis='combine: A + B'`.
      - otherwise: `reset_to_best`, then a *different* edit, or another version of the
        same idea if a profile says why this one did nothing.
-   - **tradeoff** → judge it with `report_verdict` (above); it is not the best until then.
+   - **tradeoff** → judge it with `proxy_judge` (above); it is not the best until then.
    - **stalled** → `max_stall` runs without a gain, far from the bound or with none known.
      It is not a convergence: the picture of what limits the code is probably wrong. Work
      out and declare the bound if there is none, profile down to `asm`, read
@@ -436,7 +436,7 @@ From then on every `proxy_cluster(op='eval', partition='<the hardware you are me
 sends the compile to `compile` and the measurement to the partition you named, as two
 chained jobs. Declare it once rather than repeating it per call — you will submit this
 run many times, and that is where it goes wrong. `constraint='a100'` narrows a partition
-to the nodes you actually want; without it Slurm picks any node in the queue, and a
+to the nodes you actually want; without it the scheduler picks any node in the queue, and a
 comparison across two different nodes is not a comparison. A failed build ends the run
 with no verdict, exactly as it does locally.
 
