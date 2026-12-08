@@ -137,6 +137,21 @@ class ReadStepTests(unittest.TestCase):
         self.assertEqual((msg["finish_reason"], msg["prompt_tokens"], msg["cached_tokens"]),
                          ("tool_calls", 120, 100))
 
+    def test_a_tool_step_reads_its_usage_sent_after_the_requests(self) -> None:
+        step = tool_step("c1", "r1")
+        turn, pending = self.read(step[:3] + [step[4], step[3]])
+        msg = turn.result()
+        self.assertEqual(pending, {"c1": "r1"})
+        self.assertEqual((msg["finish_reason"], msg["prompt_tokens"], msg["cached_tokens"]),
+                         ("tool_calls", 120, 100))
+
+    def test_a_tool_step_without_usage_ends_after_the_grace(self) -> None:
+        step = tool_step("c1", "r1")
+        with patch("mimir.client.llm.copilot_backend._USAGE_GRACE_SECS", 0.05):
+            turn, pending = self.read(step[:3] + step[4:])
+        self.assertEqual(pending, {"c1": "r1"})
+        self.assertEqual(turn.result()["finish_reason"], "tool_calls")
+
     def test_a_call_to_a_tool_mimir_did_not_declare_is_left_to_the_runtime(self) -> None:
         events = tool_step("c1")[:3] + text_step("done")[1:]
         events[2] = ("assistant.message", NS(content="", reasoning_text=None, tool_requests=[

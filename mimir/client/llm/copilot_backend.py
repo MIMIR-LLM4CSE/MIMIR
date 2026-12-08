@@ -44,6 +44,9 @@ _SETUP_TIMEOUT_SECS = 120.0
 # How long a model list that could not be read stays unread before it is asked for again.
 _MODELS_RETRY_SECS = 60.0
 
+# How long a step whose calls all wait still waits for its usage, which may follow the requests.
+_USAGE_GRACE_SECS = 1.0
+
 
 class CopilotError(RuntimeError):
     """A failure the Copilot runtime reported, with the HTTP status it carried (401: not signed in)."""
@@ -520,13 +523,19 @@ def read_step(events: queue.Queue, turn: ChatTurn, tool_names: set[str], streami
     """Read one model step into *turn*; return its pending calls, ``{tool_call_id: request_id}``.
 
     The step starts at the runtime's next turn (what an import replays comes before it) and ends at
-    the external requests of every call the model made to MIMIR's tools, or at idle.
+    the external requests of every call the model made to MIMIR's tools, once its usage is read
+    (or ``_USAGE_GRACE_SECS`` later, whichever order the runtime sends them in), or at idle.
     """
-    started = streamed_text = streamed_reasoning = False
+    started = streamed_text = streamed_reasoning = saw_usage = False
     requested: dict[str, str] = {}
+    calls_waiting_since: float | None = None
     last_event = time.monotonic()
     while True:
         turn.check_cancelled()
+        if calls_waiting_since is not None and (
+                saw_usage or time.monotonic() - calls_waiting_since > _USAGE_GRACE_SECS):
+            turn.stopped("tool_calls")
+            return {tc["id"]: requested[tc["id"]] for tc in turn.tool_calls}
         try:
             kind, data = events.get(timeout=0.25)
         except queue.Empty:
@@ -559,6 +568,7 @@ def read_step(events: queue.Queue, turn: ChatTurn, tool_names: set[str], streami
                         "name": request.name, "arguments": _arguments(
                             {"function": {"arguments": request.arguments}})}})
         elif kind == "assistant.usage":
+            saw_usage = True
             turn.prompt_tokens = getattr(data, "input_tokens", 0) or turn.prompt_tokens
             turn.completion_tokens += getattr(data, "output_tokens", 0) or 0
             turn.cached_tokens = getattr(data, "cache_read_tokens", 0) or 0
@@ -570,6 +580,5 @@ def read_step(events: queue.Queue, turn: ChatTurn, tool_names: set[str], streami
                 raise CopilotError("Copilot: the turn was aborted")
             return {}
         ids = [tc["id"] for tc in turn.tool_calls]
-        if ids and all(i in requested for i in ids):
-            turn.stopped("tool_calls")
-            return {i: requested[i] for i in ids}
+        if calls_waiting_since is None and ids and all(i in requested for i in ids):
+            calls_waiting_since = time.monotonic()

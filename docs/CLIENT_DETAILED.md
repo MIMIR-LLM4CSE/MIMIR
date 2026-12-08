@@ -697,7 +697,9 @@ The pluggable LLM backends behind one interface, plus token counting.
   tools as declarations without a handler, none of the runtime's own tools, no tool search,
   no large-output rewriting and no compaction of its own. A tool call the model makes pauses
   the runtime at `external_tool.requested`; `read_step` returns the step's text, reasoning,
-  calls and usage there (or at `session.idle`), and the next call answers the pending calls
+  calls and usage once every call waits and its usage is read, before or after the requests
+  (`_USAGE_GRACE_SECS` at most for a usage that does not come), or at `session.idle`, and the
+  next call answers the pending calls
   with the results MIMIR appended (`handle_pending_tool_call`), so a whole turn runs on one
   session, natively, as one Copilot request. A `Conversation` keeps a session for as long as
   each call extends exactly the history it holds (message fingerprints, then the reply it
