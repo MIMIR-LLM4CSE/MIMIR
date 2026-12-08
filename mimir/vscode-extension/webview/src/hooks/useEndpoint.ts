@@ -22,6 +22,7 @@ export function useEndpoint(host: () => Host) {
   const [agentReady, setAgentReady] = useState(false);
   const [model, setModel] = useState("");
   const [anthropicModels, setAnthropicModels] = useState<string[]>([]);
+  const [copilotModels, setCopilotModels] = useState<string[]>([]);
   const [backend, setBackend] = useState(DEFAULT_BACKEND);
   const [vllmBaseUrl, setVllmBaseUrl] = useState(DEFAULT_OPENAI_URL);
   const [rayBaseUrl, setRayBaseUrl] = useState(DEFAULT_OPENAI_URL);
@@ -74,7 +75,7 @@ export function useEndpoint(host: () => Host) {
   const fetchModels = useCallback((be: string, baseUrl: string, apiKey?: string) => {
     setModelsError(null);
     setModelsProbed(false);
-    if (be === "anthropic") setEndpointModels([]);
+    if (be === "anthropic" || be === "copilot") setEndpointModels([]);
     host().fetchModels(be, baseUrl, apiKey);
   }, [host]);
 
@@ -119,6 +120,7 @@ export function useEndpoint(host: () => Host) {
     },
     config: (msg) => {
       setAnthropicModels(msg.anthropicModels ?? []);
+      setCopilotModels(msg.copilotModels ?? []);
       if (msg.backend) setBackend(msg.backend);
       if (msg.vllmBaseUrl) setVllmBaseUrl(msg.vllmBaseUrl);
       if (msg.rayBaseUrl) setRayBaseUrl(msg.rayBaseUrl);
@@ -155,7 +157,7 @@ export function useEndpoint(host: () => Host) {
   }), [seedAddress, lose]);
 
   return {
-    connection, agentReady, model, anthropicModels, backend, vllmBaseUrl, rayBaseUrl,
+    connection, agentReady, model, anthropicModels, copilotModels, backend, vllmBaseUrl, rayBaseUrl,
     ollamaBaseUrl, remembered, runningServer, endpointModels, modelsBackend, modelsError, modelsProbed,
     connectFormKey, hasLastConnect: () => lastConnectArgsRef.current !== null,
     connect, fetchModels, reattach, reconnect, cancelConnect, lose, reset,

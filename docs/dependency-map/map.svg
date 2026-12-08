@@ -149,7 +149,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M612.5,368 C612.5,649 366,649 366,930" stroke-width="2"><title>client.integration → shared.paths · 1 import(s)</title></path>
 <path class="edge" d="M612.5,368 C612.5,649 449.5,649 449.5,930" stroke-width="2"><title>client.integration → shared.secret_env · 1 import(s)</title></path>
 <path class="edge" d="M612.5,368 C612.5,581 575,581 575,794" stroke-width="2"><title>client.integration → shared.state · 1 import(s)</title></path>
-<path class="edge" d="M529,638 C529,652 518.5,652 518.5,666" stroke-width="3.8"><title>client.llm → client.config · 6 import(s)</title></path>
+<path class="edge" d="M529,638 C529,652 518.5,652 518.5,666" stroke-width="4"><title>client.llm → client.config · 7 import(s)</title></path>
 <path class="edge" d="M529,638 C529,652 598.5,652 598.5,666" stroke-width="3.3"><title>client.llm → client.protocol · 4 import(s)</title></path>
 <path class="edge" d="M529,638 C529,696 180.5,696 180.5,754" stroke-width="2"><title>client.llm → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M529,638 C529,716 641,716 641,794" stroke-width="2.6"><title>client.llm → shared.tls · 2 import(s)</title></path>

@@ -50,6 +50,7 @@ Open the MIMIR panel in the secondary side bar. The Connect form asks for three 
 | Ray Serve | `http://<host>:8000`, plus the app's route prefix if it has one | `/v1/models` |
 | Ollama | `http://<host>:11434` | `/api/tags` |
 | Anthropic (Claude) | none: paste an API key, or export `ANTHROPIC_API_KEY` | `mimir.anthropicAvailableModels` |
+| GitHub Copilot | none: your VS Code GitHub account, else `COPILOT_GITHUB_TOKEN` or `copilot login` (needs the server's `copilot` extra) | `mimir.copilotAvailableModels`, then your Copilot plan's once connected |
 
 The model dropdown fills itself from the address, and ⟳ reads it again. When the
 address does not answer, the form says why in plain words (no server on that port,
@@ -117,8 +118,8 @@ your shell still applies.
 
 | Section | Settings |
 |---|---|
-| Connection | `mimir.backend`, `mimir.vllmBaseUrl`, `mimir.rayBaseUrl`, `mimir.ollamaUrl` (the values the Connect form starts on), `mimir.anthropicAvailableModels`, `mimir.vllmVerifySsl`, `mimir.wsUrl` |
-| Model | `mimir.maxModelLen`, `mimir.vllmTokenize`, `mimir.ollama.numCtx`, `mimir.anthropic.effort`, `mimir.anthropic.thinking`, `mimir.anthropic.maxTokens`, `mimir.anthropic.maxInputTokens` |
+| Connection | `mimir.backend`, `mimir.vllmBaseUrl`, `mimir.rayBaseUrl`, `mimir.ollamaUrl` (the values the Connect form starts on), `mimir.anthropicAvailableModels`, `mimir.copilotAvailableModels`, `mimir.copilot.useVSCodeAccount`, `mimir.vllmVerifySsl`, `mimir.wsUrl` |
+| Model | `mimir.maxModelLen`, `mimir.vllmTokenize`, `mimir.ollama.numCtx`, `mimir.anthropic.effort`, `mimir.anthropic.thinking`, `mimir.anthropic.maxTokens`, `mimir.anthropic.maxInputTokens`, `mimir.copilot.effort`, `mimir.copilot.maxInputTokens` |
 | Embeddings | `mimir.embeddings.model` (required for semantic search on vLLM and Ray Serve), `mimir.embeddings.baseUrl`, `mimir.embeddings.timeout` |
 | Sessions and Server | `mimir.sessions.maxLive`, `mimir.sessions.idleTimeout`, `mimir.sessions.initTimeout`, `mimir.sessions.backendWaitTimeout`, `mimir.sessions.backendPollInterval`, `mimir.subagents.maxConcurrent`, `mimir.server.idleTimeout`, `mimir.server.detachGrace` |
 | Customization | `mimir.customization.systemPromptFile`, `mimir.customization.skillsDir`, `mimir.customization.pluginsDir`, `mimir.customization.serversDir`, `mimir.workspace.extraReadRoots`, `mimir.workspace.stateHome` (where sessions and memory live, default `~/.mimir`) |

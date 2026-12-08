@@ -89,6 +89,11 @@ Optional extras (declared in `pyproject.toml`):
 - **`ollama`** — the `ollama` client, needed only for the Ollama backend and its
   embeddings. `install.sh` adds it when `MIMIR_EXTRAS` names it.
 
+- **`copilot`** — the GitHub Copilot SDK (`microsoft-copilot-sdk`), needed only for the
+  `copilot` backend. It needs Python 3.11 or later: `MIMIR_EXTRAS="vllm,copilot"
+  ./install.sh` fetches a portable Python 3.12 for it (an existing 3.10 venv must be removed
+  first). The SDK downloads its runtime on first use.
+
 - **`dev`** — `pytest` and `ruff`, the two checks CI runs:
   ```bash
   pip install -e ".[dev]"
@@ -347,6 +352,28 @@ export ANTHROPIC_API_KEY=sk-ant-...
 mimir-server --backend anthropic --model claude-sonnet-5
 ```
 
+### GitHub Copilot (Copilot SDK)
+
+The models of your GitHub Copilot plan, through the
+[Copilot SDK](https://github.com/microsoft/copilot-sdk). No server to run. It needs the
+`copilot` extra (Python 3.11+, see [§2](#2-install-mimir)) and a GitHub account with
+Copilot. The runtime signs in with, in this order: `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or
+`GITHUB_TOKEN` (an OAuth `gho_`, GitHub App `ghu_` or fine-grained `github_pat_` token —
+not a classic `ghp_` one), the account of `copilot login`, then that of `gh auth login`.
+The VS Code extension passes the GitHub account you use in VS Code
+(`mimir.copilot.useVSCodeAccount`), unless one of those variables is exported.
+
+```bash
+pip install ".[copilot]"
+mimir-server --backend copilot --model claude-sonnet-5   # or --model auto
+```
+
+MIMIR keeps its own loop, tools and approvals: the Copilot runtime is given MIMIR's
+system prompt and MIMIR's tools, and none of its own, and hands each tool call back to
+MIMIR (see [CLIENT_DETAILED.md](CLIENT_DETAILED.md#llm)). Its sessions live
+under `~/.copilot` (or `COPILOT_HOME`, or `MIMIR_COPILOT_HOME`), named *MIMIR*; MIMIR
+deletes each one when done with it, but a server that is killed leaves its last ones there.
+
 ---
 
 ## 4. Environment Variables
@@ -357,7 +384,7 @@ most of the others from its settings ([6d](#6d-optional-settings)).
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `LLM_BACKEND` | `vllm` | `vllm`, `ray`, `ollama`, or `anthropic` |
+| `LLM_BACKEND` | `vllm` | `vllm`, `ray`, `ollama`, `anthropic`, or `copilot` |
 | `MIMIR_DEFAULT_MODEL` | *(empty)* | Model selected at startup; overridden by `--model` flag or the UI |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama API endpoint (`--ollama-base-url` sets this and `OLLAMA_HOST` together) |
 | `MIMIR_OLLAMA_NUM_CTX` | *(model's context length)* | Overrides the Ollama context window (`num_ctx`) |
@@ -371,6 +398,10 @@ most of the others from its settings ([6d](#6d-optional-settings)).
 | `RAY_API_KEY` | `EMPTY` | API key for the Ray Serve router |
 | `MIMIR_RAY_MAX_MODEL_LEN` | *(unset)* | Context window to use when the Ray router does not report `max_model_len` |
 | `ANTHROPIC_API_KEY` | *(none)* | Key for the `anthropic` backend |
+| `COPILOT_GITHUB_TOKEN` | *(none)* | GitHub token for the `copilot` backend; `GH_TOKEN` and `GITHUB_TOKEN` are read after it, then the account of `copilot login` and of `gh auth login` |
+| `MIMIR_COPILOT_EFFORT` | *(model's default)* | Reasoning effort of the `copilot` backend's models that take one: `low`, `medium`, `high`, `xhigh` or `max`. With thinking off, `low` |
+| `MIMIR_COPILOT_MAX_INPUT_TOKENS` | *(the model's prompt limit)* | Context window of the `copilot` backend's model, when the limit Copilot reports is not the one wanted |
+| `MIMIR_COPILOT_HOME` | `COPILOT_HOME`, else `~/.copilot` | The Copilot runtime's directory: its sign-in and the sessions MIMIR opens |
 | `MIMIR_WS_TOKEN` | *(generated)* | The token a client must present to the WebSocket server. Set it for a server another machine reaches, with the same value in `mimir.wsToken`; at least 32 characters (`python -c 'import secrets; print(secrets.token_urlsafe(32))'`), or the server does not start; otherwise each server generates its own and writes it to `<STATE_DIR>/server.json` (mode `0600`) |
 | `MIMIR_PYTHON` | *(none)* | Interpreter the VS Code extension starts the WS server with, when `~/.mimir/python` is absent or wrong |
 | `MIMIR_MAX_LIVE_SESSIONS` | `3` | How many conversations may hold an agent at once. The constraint is processes — each agent spawns some nineteen MCP servers — so lower it on a shared login node. Past the cap a turn waits for a slot and is told its place in line; conversations you only open or read cost nothing |
@@ -515,18 +546,20 @@ window running it from source.
 
 Open the MIMIR panel, and in the Connect form:
 
-1. **Backend** — vLLM, Ray Serve, Ollama, or Anthropic (Claude).
+1. **Backend** — vLLM, Ray Serve, Ollama, Anthropic (Claude), or GitHub Copilot.
 2. **Address** — where that server is running, e.g. `http://10.0.0.4:8000`. The
    model dropdown fills itself from it; the ⟳ button re-reads it.
 3. **Model** — one of the models the endpoint reports. For Anthropic, an API key
-   field replaces the address.
+   field replaces the address. GitHub Copilot needs neither: it signs in with the GitHub
+   account you use in VS Code (VS Code asks once for consent), and offers the models of
+   `mimir.copilotAvailableModels` until the connected server lists your plan's.
 4. **Remember this address** (optional) — tick it and the next VS Code window
    reconnects to this endpoint by itself, at startup, whether or not the MIMIR
    panel is open: the extension probes the address first and only connects when
    it answers, so an endpoint that is down just leaves you on this form,
    pre-filled. Untick and connect again to forget it.
-   The address and model are stored; an Anthropic key never is, which is why the
-   box only appears for the backends you give an address for.
+   The address and model are stored; an Anthropic key or a GitHub token never is,
+   which is why the box only appears for the backends you give an address for.
 5. **Connect** — the extension starts the WS server locally and attaches to it.
 
 That is the whole configuration: a working setup needs **no `.vscode/settings.json`**.
@@ -552,6 +585,8 @@ install an extension, or open your home to the agent. The state directory
 |---|---|---|
 | Connection | `mimir.backend`, `mimir.vllmBaseUrl`, `mimir.rayBaseUrl`, `mimir.ollamaUrl` | — (the values the Connect form starts on) |
 | | `mimir.anthropicAvailableModels` | — (models offered for the Anthropic backend when the key's own cannot be listed: the connect form asks the Models API with the key typed, else `ANTHROPIC_API_KEY`) |
+| | `mimir.copilotAvailableModels` | — (models offered for the Copilot backend before a connected server lists your plan's) |
+| | `mimir.copilot.useVSCodeAccount` | `COPILOT_GITHUB_TOKEN`, the VS Code GitHub account's token, unless `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` is exported; unticked, the runtime signs in with `copilot login` or `gh auth` |
 | | `mimir.vllmVerifySsl` | `VLLM_VERIFY_SSL=0` when unticked |
 | | `mimir.wsUrl` | — (attach to a server you run yourself) |
 | | `mimir.wsToken` | the value of `MIMIR_WS_TOKEN` on that server; a server on this machine needs none |
@@ -562,6 +597,8 @@ install an extension, or open your home to the agent. The state directory
 | | `mimir.anthropic.thinking` | `MIMIR_ANTHROPIC_THINKING=off` when unticked |
 | | `mimir.anthropic.maxTokens` | `MIMIR_ANTHROPIC_MAX_TOKENS` |
 | | `mimir.anthropic.maxInputTokens` | `MIMIR_ANTHROPIC_MAX_INPUT_TOKENS` |
+| | `mimir.copilot.effort` | `MIMIR_COPILOT_EFFORT` (`default` sets nothing) |
+| | `mimir.copilot.maxInputTokens` | `MIMIR_COPILOT_MAX_INPUT_TOKENS` |
 | Embeddings | `mimir.embeddings.model` | `MIMIR_EMBED_MODEL` |
 | | `mimir.embeddings.baseUrl` | `MIMIR_EMBED_BASE_URL` |
 | | `mimir.embeddings.timeout` | `MIMIR_EMBED_TIMEOUT` |

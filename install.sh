@@ -12,6 +12,7 @@
 #   MIMIR_EXTRAS="vllm,dev" ./install.sh   # adds pytest + ruff
 #   MIMIR_EXTRAS="ray" ./install.sh        # Ray Serve instead of vLLM
 #   MIMIR_EXTRAS="vllm,ollama,anthropic" ./install.sh  # + the Ollama client and the Claude SDK
+#   MIMIR_EXTRAS="vllm,copilot" ./install.sh  # + GitHub Copilot (portable Python 3.12)
 #   MIMIR_SKIP_EXTENSION=1 ./install.sh    # Python only
 set -euo pipefail
 
@@ -26,6 +27,11 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 platform="$(mimir_platform)"
 venv="${MIMIR_VENV:-$here/.venv-$platform}"
 extras="${MIMIR_EXTRAS:-vllm}"
+# The Copilot SDK needs Python >= 3.11; every other extra runs on 3.10.
+case ",$extras," in
+  *,copilot,*) pyver=3.12 min_minor=11 ;;
+  *) pyver=3.10 min_minor=10 ;;
+esac
 # Fixed, unlike the state home (MIMIR_STATE_HOME): the extension finds the interpreter here.
 install_home="$HOME/.mimir"
 
@@ -53,18 +59,18 @@ else
   # No link in ~/.local/bin: the interpreter is for MIMIR, not for the user's PATH.
   export UV_PYTHON_INSTALL_DIR="$install_home/pythons" UV_PYTHON_INSTALL_BIN=0 \
          UV_SYSTEM_CERTS=1 UV_NATIVE_TLS=1
-  echo "==> Fetching a portable Python 3.10"
-  "$uv" python install 3.10
-  py="$(UV_PYTHON_PREFERENCE=only-managed "$uv" python find 3.10)"
+  echo "==> Fetching a portable Python $pyver"
+  "$uv" python install "$pyver"
+  py="$(UV_PYTHON_PREFERENCE=only-managed "$uv" python find "$pyver")"
 fi
 if ! command -v "$py" >/dev/null 2>&1; then
   echo "error: '$py' not found. Install Python >= 3.10 or set PYTHON=..." >&2
   exit 1
 fi
 ver="$("$py" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
-"$py" - <<'PYEOF' || { echo "error: Python >= 3.10 is required." >&2; exit 1; }
+"$py" - "$min_minor" <<'PYEOF' || { echo "error: Python >= 3.$min_minor is required (3.11 for the copilot extra)." >&2; exit 1; }
 import sys
-raise SystemExit(0 if sys.version_info[:2] >= (3, 10) else 1)
+raise SystemExit(0 if sys.version_info[:2] >= (3, int(sys.argv[1])) else 1)
 PYEOF
 
 echo "==> Using Python $ver ($py)"
@@ -216,8 +222,8 @@ fi
 
 cat <<'EOF'
 
-MIMIR talks to an LLM server you already run (vLLM, Ray Serve, Ollama, or the
-Claude API; Ollama and Claude need their extra, MIMIR_EXTRAS="vllm,ollama,anthropic").
+MIMIR talks to an LLM server you already run (vLLM, Ray Serve, Ollama, the Claude API
+or GitHub Copilot; all but vLLM need their extra, MIMIR_EXTRAS="vllm,ollama,anthropic,copilot").
 Its address is entered in the MIMIR panel — see docs/SETUP.md.
 EOF
 
