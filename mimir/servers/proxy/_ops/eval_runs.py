@@ -9,7 +9,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from ....shared.cluster.cpu_facts import execution_context
+from ....shared.cluster.cpu_facts import execution_context, local_machine
 from ....shared.launcher import launch_argv
 from . import with_next, err, ok
 from .._lib.procs import (
@@ -22,7 +22,7 @@ from .._lib.procs import (
     opt_active_run_dir,
     update_opt_active_link,
 )
-from .._lib.ratchet import effective_repeat
+from .._lib.ratchet import bounded_references, effective_repeat, reference_elsewhere
 from ....shared import run_channel
 from .._lib import tree_snapshot
 from ....shared.atomic import write_json
@@ -32,6 +32,7 @@ from .eval_common import (
     NEXT_RUN,
     NEXT_STATUS,
     eval_background_descriptor,
+    said_of_reference_elsewhere,
 )
 from .eval_observe import results
 from .._lib.store import Store
@@ -173,6 +174,15 @@ def run(st: Store, proxy_name: str = "", background: bool = False, axis: str = "
             hint="Measure on a compute node: proxy_cluster(op='eval', ...) submits the run "
                  "there. proxy_eval(op='run', on_login=True) measures here anyway, for a "
                  "check that is not about speed.")
+    # Here the run's machine is this one, so a reference sealed elsewhere is said before the
+    # run is spent; a submitted run is held back when it settles.
+    session = st.load_opt_config(proxy_name) or {}
+    bounded = bounded_references(st, session)
+    found = reference_elsewhere(st, session, local_machine(), bounded) if bounded else None
+    if found is not None:
+        meaning, step = said_of_reference_elsewhere({**found, "proxy": session.get("proxy_name")},
+                                                    before_run=True)
+        return err(meaning, hint=step)
     cfg, error, run_dir = prepare_run(st, proxy_name, axis, profile, beyond_ceiling)
     if error:
         return error

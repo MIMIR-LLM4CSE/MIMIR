@@ -15,6 +15,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **A reference is sealed on the compute node.** `proxy_cluster(op='reference')` and
+  `op='benchmark_create'` run `proxy_exec`'s job on the node: the proxy is built there
+  and its output sealed with the node's numbers. That is the route when the host
+  running MIMIR has no GPU, or another CPU, than the nodes the session measures on.
+  The job is read like a local one: its status, its cancel and the resume when it ends.
+
+### Changed
+- **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
+  records the machine that sealed it (its config's `machine`), with a note when it is
+  a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)
+  bounded by an absolute threshold is no longer compared on another machine than the
+  reference's: the run is `incomparable` (`unjudged: reference machine`), the baseline
+  included, and the next step names the seal on the node or a bound `of_baseline`. A
+  local run says it before it is spent. References sealed before keep working as they did.
+
 ## [1.30.0] — 2026-12-07
 
 ### Added

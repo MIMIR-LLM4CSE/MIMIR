@@ -14,7 +14,9 @@ import time
 from datetime import datetime, timezone
 
 from ....shared.responses import err
-from . import proc_run
+from . import build as build_mod, proc_run
+from .build_files import build_log_path
+from ....shared.cluster.cpu_facts import local_machine
 
 from . import command, metrics as metrics_mod, procs, report
 from ....shared.atomic import read_json, write_json
@@ -263,14 +265,21 @@ def seal_reference(
     timeout_s = max(10, min(timeout_s, REF_RUN_TIMEOUT))
     max_out_bytes = max_output_mb * 1024 * 1024
 
-    rd = st.reference_dir(reference_name)
-    os.makedirs(rd, exist_ok=True)
-
     os.makedirs(st.runs_dir(), exist_ok=True)
     tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     tmp_run_dir = os.path.join(st.proxy_runs_dir(proxy_name), f"ref_{tag}")
     os.makedirs(tmp_run_dir, exist_ok=True)
 
+    # A reference is immutable, so the binary it comes from is built here, on the machine
+    # that seals it: sealed from a stale binary, or one built for another machine, it
+    # would be wrong for good.
+    built = build_mod.run_build(st.root, entry, tmp_run_dir, proxy=proxy_name)
+    if built["status"] not in ("ok", "skipped"):
+        return {}, err(f"Build failed before the reference: {built.get('error') or built['status']}.",
+                       hint=f"Read {build_log_path(tmp_run_dir)}, fix the build, seal again.")
+
+    rd = st.reference_dir(reference_name)
+    os.makedirs(rd, exist_ok=True)
     config = {
         "proxy_name":     proxy_name,
         "extra_params":   extra_params,
@@ -279,6 +288,8 @@ def seal_reference(
         "created_at":     datetime.now(timezone.utc).isoformat(),
         "executable_fingerprint": _binary_fingerprint(
             entry.get("executable_path", "")),
+        # Where its numbers come from: an error to it measured elsewhere holds both machines.
+        "machine": sealing_machine(),
     }
     procs.write_run_config(rd, config)
 
@@ -361,7 +372,25 @@ def seal_reference(
         "metrics":        ref_metrics,
         "output_stored":  output_stored,
         "elapsed_s":      elapsed,
+        "machine":        config["machine"],
+        **({"build_s": built["duration_s"]} if built["status"] == "ok" else {}),
+        **({"note": LOGIN_SEAL_NOTE} if config["machine"].get("execution_context") == "login" else {}),
     }, None
+
+
+# Said of a reference sealed on a login node, where nothing a session measures runs.
+LOGIN_SEAL_NOTE = (
+    "Sealed on a login node. A session measured on the compute nodes with an absolute bound on "
+    "an error to this reference will not compare to it: seal it there instead, "
+    "proxy_cluster(op='reference', partition=<the session's>), or bound the error by "
+    "of_baseline.")
+
+
+def sealing_machine() -> dict:
+    """The machine sealing a reference, as a run records its own: what its numbers hold."""
+    machine = local_machine()
+    machine.pop("power", None)  # the clock moves a timing, not the numbers
+    return machine
 
 
 # ── detached-run finalize ─────────────────────────────────────────────────────

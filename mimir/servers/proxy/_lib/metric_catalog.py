@@ -53,6 +53,10 @@ CATALOG: dict[str, Metric] = {m.name: m for m in (*_SERVER, *_NUMERICS, *_PROGRA
 assert NUMERICAL_INVARIANT_METRICS <= set(CATALOG)
 
 NOISY_METRICS = tuple(name for name, m in CATALOG.items() if m.noisy)
+# The differences to a sealed reference: they hold the reference's machine as much as the
+# run's, since another architecture, SIMD width or GPU rounds differently.
+REFERENCE_ERRORS = ("l2_rel", "linf_rel", "l2_abs", "linf_abs")
+assert all(CATALOG[name].needs == "reference" for name in REFERENCE_ERRORS)
 
 
 def declared(cfg: dict) -> dict[str, Metric]:

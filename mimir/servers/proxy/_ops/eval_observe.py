@@ -28,6 +28,7 @@ from .eval_common import (
     NEXT_RUN,
     eval_background_descriptor,
     opt_tail_log,
+    said_of_reference_elsewhere,
 )
 from .._lib.store import Store
 
@@ -291,6 +292,8 @@ def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
             "much as an edit does, so best and stall are unchanged. Put the settings back, or "
             "if these are the ones to keep, proxy_eval(op='rebaseline') under them.",
             "restore the clock settings and run again, or proxy_eval(op='rebaseline')")
+    if verdict == "incomparable" and r.get("reference"):
+        return said_of_reference_elsewhere(r["reference"])
     if verdict == "incomparable":
         ran, base = r["machine"]["run"], r["machine"]["baseline"]
         return (

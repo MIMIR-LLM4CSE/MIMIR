@@ -21,6 +21,7 @@ from .._lib.ratchet import (
     noise_limit,
     objectives_verdict,
     read_ledger,
+    reference_elsewhere,
     regression,
     relative,
     rewrite_ledger,
@@ -224,9 +225,15 @@ def _ratchet_settle_locked(
     # A timing describes the machine as much as the code. The session is pinned to the
     # machine its baseline ran on, and a run elsewhere is not compared at all: judged
     # against a baseline from the login node, a compute node's run would be accepted
-    # or rejected on the hardware difference. An accuracy metric is reproducible
-    # across machines, so it is never held back.
+    # or rejected on the hardware difference. An error to a sealed reference holds the
+    # reference's machine likewise, when an absolute threshold bounds it.
     machine = read_json(os.path.join(run_dir, "machine.json")) or {}
+    elsewhere = reference_elsewhere(st, cfg, machine)
+    if elsewhere is not None:
+        return _settle_unjudged(st, name, run_dir, cfg, outcome_path, "incomparable",
+                                "reference machine", machine, feasible, primary_value,
+                                wall_value, primary_metric, goal, max_stall, best,
+                                reference={**elsewhere, "proxy": name})
     unjudged = _why_unjudged(cfg, final_metrics, machine, primary_metric)
     if unjudged is not None:
         return _settle_unjudged(st, name, run_dir, cfg, outcome_path, *unjudged, machine,
@@ -445,7 +452,8 @@ def _why_unjudged(cfg: dict, final_metrics: dict, machine: dict,
     """``(verdict, reason)`` when this run's timing cannot be compared to the session's; else None.
 
     A timing describes the machine as much as the code: the session is pinned to its
-    baseline's machine and clock settings. An accuracy metric is never held back.
+    baseline's machine and clock settings. An error to a reference is
+    ``reference_elsewhere``'s to hold back.
     """
     if primary_metric not in NOISY_METRICS:
         return None
@@ -499,14 +507,12 @@ def _settle_unjudged(
     st: Store,
     name: str, run_dir: str, cfg: dict, outcome_path: str, verdict: str, reason: str,
     machine: dict, feasible: bool, primary_value, wall_value, primary_metric: str, goal: str,
-    max_stall: int, best: dict | None,
+    max_stall: int, best: dict | None, reference: dict | None = None,
 ) -> dict:
-    """Freeze the outcome of a run whose timing cannot be judged (``incomparable``, ``noisy``).
-
-    Neither best, stall nor baseline moves: the number says nothing about the edit. The run
-    is still ledgered, so where it ran, what it measured and why it was not judged stay on
-    record.
-    """
+    """Freeze the outcome of a run that cannot be judged (``incomparable``, ``noisy``): its
+    timing taken elsewhere or too noisy, or its error to a *reference* sealed elsewhere.
+    Neither best, stall nor baseline moves; the run is still ledgered, with where it ran,
+    what it measured and why it was not judged."""
     pinned = cfg.get("machine") or {}
     run_id = os.path.basename(os.path.normpath(run_dir))
     append_ledger(st, name, {
@@ -527,6 +533,7 @@ def _settle_unjudged(
         "min_improvement": None, "margin_source": "", "primary_spread": None,
         "noise_floor": cfg.get("noise_floor"), "timing_warning": None,
         "machine": {"run": machine, "baseline": pinned},
+        **({"reference": reference} if reference else {}),
     }
     # Best-effort for the same reason the settled outcome is: the verdict is already in
     # the ledger, so an unwritable run dir costs the replay and nothing else.

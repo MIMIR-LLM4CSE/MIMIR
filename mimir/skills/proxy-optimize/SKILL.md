@@ -35,8 +35,10 @@ and its runs and batch jobs work there. Every op names its proxy (`proxy_name`);
 1. Confirm a proxy is registered: `proxy_get(op='proxies')`.
    - If not: `proxy_manage(op='register', ...)` with the executable path and run command template.
 2. Confirm a benchmark suite exists: `proxy_get(op='suites')` or `proxy_get(op='suite', name=...)`.
-   - If not: create one in a single call with `proxy_exec(op='benchmark_create', ...)`,
-     or define it manually with `proxy_manage(op='suite_define', ...)`.
+   - If not: create one in a single call with `proxy_exec(op='benchmark_create', ...)`
+     (`proxy_cluster(op='benchmark_create', ...)` when the session runs on compute nodes:
+     its reference must come from the machine the runs do), or define it manually with
+     `proxy_manage(op='suite_define', ...)`.
 3. Initialize the optimization session:
    ```
    proxy_eval(
@@ -159,9 +161,9 @@ and its runs and batch jobs work there. Every op names its proxy (`proxy_name`);
    (`make -C build bench_solver`) to narrow it further. `build_cmd` is argv, not
    a shell line: a sequence or a `module load` belongs in a wrapper script.
    Registration accepts an `executable_path` that does not exist yet when a
-   build is declared — the build is what produces it. Seal references *after* a
-   build: a reference is immutable, so one sealed from a stale binary is wrong
-   for good.
+   build is declared — the build is what produces it. Sealing a reference runs the
+   build first, as a run does: a reference is immutable, so one sealed from a stale
+   binary would be wrong for good.
 
    **The harness is not the subject.** `proxy_source_path` runs the code and prints
    metrics; `optimize_paths` is the code, which the harness should **use** — import,
@@ -203,6 +205,12 @@ ordinary metrics — use them as `requirements` so a fast-but-wrong run can neve
 accepted:
 
 - `l2_rel`, `linf_rel` — relative error norms of the output field vs reference.
+  **They hold the machine that sealed the reference** as much as the run's: another
+  architecture, SIMD width or GPU rounds differently. Seal the reference where the
+  session runs. Under an absolute `threshold`, a run on another machine than the
+  reference's is `incomparable` (`unjudged: reference machine`), the baseline
+  included; a bound `of_baseline` is read against the baseline's own error, measured
+  where the session runs, and takes the difference in.
 - `finite` — 1 if the output field has no NaN/Inf, else 0.
 - `conservation_residual` — relative discrepancy of a conserved scalar (requires the
   proxy to register a `conserved_metric` and emit it).
@@ -260,8 +268,14 @@ the node. A baseline measured on the login node describes the login node.
   define the proxy there with `root=<the copy>`, from this session; the result goes back
   as the copy's branch. The `run-on-cluster` skill says how, under "When the compute
   nodes do not see the workspace".
+- **Seal the references on the node too.** When this host cannot run the code (no
+  GPU) or not as the nodes do (another CPU), `proxy_cluster(op='reference',
+  proxy_name=..., reference_name=..., partition=..., constraint=..., gpus=...,
+  confirm=True)`, or `op='benchmark_create'` for the reference and its suite in one
+  job, builds the proxy on the node and seals its output there, with the node's
+  machine. Same partition and constraint as the session's runs.
 - **Inside an allocation**, MIMIR already runs on the node: `proxy_eval(op='run')` is
-  the node run.
+  the node run, and `proxy_exec(op='reference')` seals there.
 - **Under LSF** (`execution_context.scheduler` is `lsf`), `proxy_cluster` submits with
   `bsub` instead of `sbatch`. The arguments are the same: `partition` is the queue.
 

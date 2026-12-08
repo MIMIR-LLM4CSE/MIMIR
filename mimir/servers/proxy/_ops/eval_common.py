@@ -35,6 +35,33 @@ NEXT_DETACHED  = ("this run continues without you; if the result says it is bein
                    "with the results")
 
 
+def _machine_said(machine: dict) -> str:
+    return f"{machine.get('host') or '?'} ({machine.get('cpu_model') or machine.get('arch') or '?'})"
+
+
+def said_of_reference_elsewhere(found: dict, before_run: bool = False) -> tuple[str, str]:
+    """``(meaning, next_step)`` for an error bounded against a reference sealed on another
+    machine than the run's (``ratchet.reference_elsewhere``, with the session's ``proxy``):
+    of a run settled, or of one refused *before_run*."""
+    ref, metrics = found["reference"], ", ".join(found["metrics"])
+    proxy = found.get("proxy") or "<proxy>"
+    meaning = (
+        f"{'Not run' if before_run else 'Not compared'}: {metrics} is measured against the "
+        f"reference '{ref}', sealed on {_machine_said(found['sealed_on'])}, and this run executes on "
+        f"{_machine_said(found['run_on'])}. Another architecture, SIMD width or GPU rounds "
+        "differently, so under an absolute threshold that error holds the two machines as much "
+        "as the code. "
+        + ("Nothing was measured." if before_run else "Best, stall and baseline are unchanged."))
+    next_step = (
+        f"seal '{ref}' again where the session runs: proxy_cluster(op='reference', "
+        f"proxy_name='{proxy}', reference_name='{ref}', partition=<the session's>, "
+        "constraint=<its node kind>, confirm=True) for a compute node, proxy_exec(op='reference', "
+        "...) on this machine; or bound the error by the baseline's own: proxy_eval(op='configure', "
+        f"spec={{'change': [{{'metric': '{found['metrics'][0]}', 'of_baseline': 10, "
+        "'threshold': None}], 'reason': ...}, confirm=True). Then run again.")
+    return meaning, next_step
+
+
 # Above this measured build time, a run is worth detaching rather than waiting out.
 # One minute: short enough to catch any real compiled project, long enough that a
 # scripted proxy with a trivial build never triggers it.

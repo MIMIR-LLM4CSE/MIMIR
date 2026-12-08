@@ -187,6 +187,9 @@ instead, and the difference is not convenience — it is whether the result coun
   and the accept/reject margin apply to what comes back. A hand-submitted run of the
   same code measures the same seconds and establishes nothing, because nothing compared
   it to the baseline or checked it against the reference.
+- `proxy_cluster(op='reference', ...)` or `op='benchmark_create'` to seal a reference on
+  the node the session measures on: an error to a reference holds the machine that
+  sealed it, so one sealed on the login node does not compare to a node's run.
 - `proxy_cluster(op='run', proxy_name=..., ...)` for a single run outside a session, and
   `op='suite'` for one job per case×sweep point of a benchmark suite — aggregate that
   one yourself with `proxy_get(op='report', ...)`, since it submits many jobs.

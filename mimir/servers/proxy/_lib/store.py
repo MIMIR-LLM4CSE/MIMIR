@@ -334,6 +334,9 @@ class Store:
     def load_ref_metrics(self, reference_name: str) -> dict | None:
         return read_json(os.path.join(self.reference_dir(reference_name), "metrics.json"))
 
+    def load_ref_config(self, reference_name: str) -> dict | None:
+        return read_json(os.path.join(self.reference_dir(reference_name), "config.json"))
+
     def ref_output_path(self, reference_name: str) -> str | None:
         rd = self.reference_dir(reference_name)
         for ext in (".npz", ".dat"):

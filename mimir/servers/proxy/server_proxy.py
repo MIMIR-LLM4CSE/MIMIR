@@ -1096,7 +1096,7 @@ async def proxy_eval(
 
 # ── cluster tool (confirm=True required; consumes allocation hours) ───────────
 
-_CLUSTER_OPS = ("run", "suite", "eval")
+_CLUSTER_OPS = ("run", "suite", "eval", "reference", "benchmark_create")
 _REQUEST_OPS = ("open", "update", "list", "get")
 _MERGE_OPS = ("plan", "start", "next", "resolved", "pause", "drop", "report")
 
@@ -1150,6 +1150,16 @@ Operations (set ``op``; all require confirm=True):
            aggregate afterwards with proxy_get(op='report', ...)
   eval  -> an optimization-session run: one job, or two when the build is sent
            to a partition of its own (see build_partition)
+  reference -> proxy_exec(op='reference') on the node: the proxy built there and
+           its output sealed (requires: proxy_name, reference_name)
+  benchmark_create -> proxy_exec(op='benchmark_create') on the node (requires:
+           proxy_name, benchmark_name)
+
+Seal a reference where the session runs. An error to a reference (l2_rel, linf_rel,
+l2_abs, linf_abs) holds the machine that sealed it as much as the run's: another
+architecture, SIMD width or GPU rounds differently. When an absolute threshold bounds
+it, a run on another machine than the reference's is not compared (verdict
+incomparable); a bound of_baseline takes the difference in.
 
 Every op returns while its job is still queued, and a watcher tracks the job
 from there: end your turn instead of polling, and you are auto-resumed with the
@@ -1158,10 +1168,13 @@ aggregate it yourself with proxy_get(op='report', ...) once they are done.)
 
 Parameters in detail:
     partition: Slurm partition or LSF queue (required for every op).
-    proxy_name: For 'run' and 'eval' (required).
+    proxy_name: For 'run', 'eval', 'reference' and 'benchmark_create' (required).
     suite_name: For 'suite': suite to submit.
-    extra_params: For 'run': additional CLI flags forwarded to the proxy.
-    param_overrides: For 'run': key/value pairs patching the param file
+    reference_name, benchmark_name, param_sweeps, reference_params,
+        extra_metrics, description, max_output_mb: For 'reference' and
+        'benchmark_create', as proxy_exec's.
+    extra_params: For 'run' and 'reference': additional CLI flags forwarded to the proxy.
+    param_overrides: For 'run' and 'reference': key/value pairs patching the param file
         and run_cmd_template placeholders.
     compare_to_reference: For 'run': reference to compare against after the run.
     gpus: GPUs per node (0 for CPU-only).
@@ -1211,7 +1224,8 @@ Parameters in detail:
     nodelist: Specific node(s), as a Slurm hostlist.
     ntasks: Tasks in the job (default 1; more for an MPI proxy).
     exclusive: Reserve the whole node. Defaults to True for 'eval' and
-        'suite', whose timings a neighbour's job would distort, and False for 'run'.
+        'suite', whose timings a neighbour's job would distort, and False for 'run',
+        'reference' and 'benchmark_create'.
     scheduler: Which scheduler to submit to — 'local' for this machine's own, or
         a hostname. With more than one reachable this is required: the choice
         follows the job's resources and the filesystem holding the run
@@ -1235,9 +1249,16 @@ def proxy_cluster(
     partition: str,
     proxy_name: str = "",
     suite_name: str = "",
+    reference_name: str = "",
+    benchmark_name: str = "",
     extra_params: str = "",
     param_overrides: dict | None = None,
     compare_to_reference: str = "",
+    param_sweeps: list[dict] | None = None,
+    reference_params: dict | None = None,
+    extra_metrics: list[str] | None = None,
+    description: str = "",
+    max_output_mb: int = DEFAULT_MAX_OUTPUT_MB,
     gpus: int = 0,
     cpus_per_task: int = 8,
     mem: str = "32G",
@@ -1280,14 +1301,24 @@ def proxy_cluster(
       suite -> one job per case x sweep point of a suite (requires: suite_name)
       eval  -> an optimisation-session run: one job, or a build job and a run job
                chained when the build has a partition of its own (build_partition)
+      reference, benchmark_create -> proxy_exec's, on the node: the proxy built there
+               and its output sealed (requires: proxy_name, and reference_name or
+               benchmark_name). Seal where the session runs: an error to a reference
+               holds its machine, and under an absolute threshold a run elsewhere is
+               not compared.
 
     Args:
         partition: Slurm partition or LSF queue (required for every op).
-        proxy_name: For 'run' and 'eval' (required).
+        proxy_name: For 'run', 'eval', 'reference' and 'benchmark_create' (required).
         suite_name: For 'suite': the suite to submit.
-        extra_params: For 'run': CLI flags forwarded to the proxy.
-        param_overrides: For 'run': values patching the param file and placeholders.
+        reference_name: For 'reference': name for the sealed reference.
+        benchmark_name: For 'benchmark_create': names the suite and (with '_ref') the reference.
+        extra_params: For 'run' and 'reference': CLI flags forwarded to the proxy.
+        param_overrides: For 'run' and 'reference': values patching the param file and placeholders.
         compare_to_reference: For 'run': the reference to compare against afterwards.
+        param_sweeps, reference_params, extra_metrics, description: For
+            'benchmark_create', as proxy_exec's.
+        max_output_mb: For 'reference': max field output size to store (default 512).
         gpus: GPUs per node (0 for CPU-only).
         cpus_per_task: CPU cores to allocate (default 8).
         mem: Memory per node, Slurm format (default '32G').
@@ -1311,7 +1342,7 @@ def proxy_cluster(
             best run's profile.
         ntasks: Tasks in the job (default 1; more for an MPI proxy).
         exclusive: Reserve the whole node; defaults to True for 'eval' and 'suite',
-            False for 'run'.
+            False otherwise.
         scheduler: 'local' or a hostname; required with more than one reachable
             (cluster_schedulers() lists them).
         confirm: Must be True to submit.
@@ -1327,7 +1358,7 @@ def proxy_cluster(
         return err(batch_err)
     target = {
         "ntasks": ntasks, "constraint": constraint, "nodelist": nodelist,
-        "exclusive": (op != "run") if exclusive is None else bool(exclusive),
+        "exclusive": (op in ("eval", "suite")) if exclusive is None else bool(exclusive),
     }
     # The build fields are not part of a node target, so they are checked here. They
     # land in #SBATCH directive lines rather than in a shell, so what has to be refused
@@ -1363,6 +1394,23 @@ def proxy_cluster(
                 or batch.submit_suite(st, suite_name, partition, gpus, cpus_per_task,
                                       mem, wall_time, account, target=target,
                                       comment=comment, scheduler=scheduler))
+    if op == "reference":
+        return (_missing_args(op, proxy_name=proxy_name, reference_name=reference_name)
+                or batch.submit_job(st, op, {
+                    "proxy_name": proxy_name, "reference_name": reference_name,
+                    "extra_params": extra_params, "param_overrides": param_overrides,
+                    "max_output_mb": max_output_mb, "timeout_s": REF_RUN_TIMEOUT,
+                }, partition, gpus, cpus_per_task, mem, wall_time, account, job_name,
+                    target=target, comment=comment, scheduler=scheduler))
+    if op == "benchmark_create":
+        return (_missing_args(op, proxy_name=proxy_name, benchmark_name=benchmark_name)
+                or batch.submit_job(st, op, {
+                    "proxy_name": proxy_name, "benchmark_name": benchmark_name,
+                    "param_sweeps": param_sweeps, "reference_params": reference_params,
+                    "extra_metrics": extra_metrics, "description": description,
+                    "timeout_s": REF_RUN_TIMEOUT,
+                }, partition, gpus, cpus_per_task, mem, wall_time, account, job_name,
+                    target=target, comment=comment, scheduler=scheduler))
     # op == "eval"
     held = _missing_args(op, proxy_name=proxy_name) or merge.held_against(st, proxy_name)
     if held:

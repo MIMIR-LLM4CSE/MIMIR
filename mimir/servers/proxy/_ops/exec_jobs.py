@@ -1,5 +1,6 @@
 """proxy_exec's long ops (reference, suite, benchmark_create) as detached worker processes
-(``_proxy_job.py``), awaited like ``proxy_eval(op='run')`` and handed to the watcher.
+(``_proxy_job.py``), awaited like ``proxy_eval(op='run')`` and handed to the watcher; the
+same job directory serves a worker submitted to a compute node (``batch.submit_job``).
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from ....shared.atomic import read_json
 from ....shared.atomic import write_json
 from .._lib.store import Store
 
-_JOB_WORKER = "mimir.servers.proxy._proxy_job"
+JOB_WORKER = "mimir.servers.proxy._proxy_job"
 JOB_FILE = "job.json"
 RESULT_FILE = "result.json"
 # The blocking tool's registered name, so the client can address the channel off the row.
@@ -75,7 +76,7 @@ def status(job_dir: str) -> dict:
     return ok(with_next(payload, result.get("next_step") or result.get("hint") or ""))
 
 
-def _descriptor(job_dir: str, op: str) -> dict:
+def descriptor(job_dir: str, op: str) -> dict:
     poll = {"tool": "proxy_runs", "args": {"op": "status", "run_id": job_dir}}
     return background_descriptor(job_dir, kind=f"proxy-{op}",
                                  status_op=poll, summary_op=poll,
@@ -83,12 +84,18 @@ def _descriptor(job_dir: str, op: str) -> dict:
                                             "args": {"op": "cancel", "run_id": job_dir}})
 
 
+def new_job(st: Store, op: str, args: dict) -> str:
+    """A job directory holding *op* and its *args*, for a worker here or on a node."""
+    job_dir = new_run_dir(jobs_dir(st), tag_suffix=op)
+    write_json(os.path.join(job_dir, JOB_FILE), {"op": op, "args": args}, indent=2)
+    return job_dir
+
+
 async def run_awaited(st: Store, op: str, args: dict, background: bool = False,
                       wait_s: float = RUN_WAIT_BUDGET_S) -> dict:
     """Launch *op* with *args* in a worker; answer with its reply, or detach."""
-    job_dir = new_run_dir(jobs_dir(st), tag_suffix=op)
-    write_json(os.path.join(job_dir, JOB_FILE), {"op": op, "args": args}, indent=2)
-    pid = launch_detached([sys.executable, *launch_argv(_JOB_WORKER, "--job-dir", job_dir, *st.argv())],
+    job_dir = new_job(st, op, args)
+    pid = launch_detached([sys.executable, *launch_argv(JOB_WORKER, "--job-dir", job_dir, *st.argv())],
                            job_dir, log_file=run_log_path(job_dir), cwd=st.root)
 
     if background:
@@ -117,5 +124,5 @@ async def run_awaited(st: Store, op: str, args: dict, background: bool = False,
         "pid":            pid,
         "log":            run_log_path(job_dir),
         "note":           note,
-        "background_job": _descriptor(job_dir, op),
+        "background_job": descriptor(job_dir, op),
     }, NEXT_DETACHED))

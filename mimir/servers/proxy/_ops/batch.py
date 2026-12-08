@@ -1,5 +1,5 @@
 """Batch submission ops (Slurm or LSF, by the scheduler named): single run, per-case
-suite jobs, and eval-session runs."""
+suite jobs, eval-session runs, and proxy_exec's jobs (a reference, a benchmark) on a node."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from .._lib.procs import (
     update_active_link,
     update_opt_active_link,
 )
+from . import exec_jobs
 from .eval_common import eval_background_descriptor
 from .eval_runs import prepare_run
 from ....shared.cluster.site import name_of, resolve_host as _slurm_resolve_host, scheduler_for
@@ -146,6 +147,62 @@ def submit_run(
         "background_job":       _run_background_descriptor(run_dir),
         "note": f"{sched.label} job {job_id} submitted to '{partition}'; "
                 "this call returns while it is still queued.",
+        **({"node_view": notice} if notice else {}),
+    }, "end your turn — you are resumed when the job finishes"))
+
+
+def submit_job(
+    st: Store,
+    op: str,
+    args: dict,
+    partition: str,
+    gpus: int = 0,
+    cpus_per_task: int = 8,
+    mem: str = "32G",
+    wall_time: str = "04:00:00",
+    account: str = "",
+    job_name: str = "",
+    target: dict | None = None,
+    comment: str = "",
+    scheduler: str = "",
+) -> dict:
+    """Submit one of proxy_exec's jobs (a reference sealed, a benchmark created) to run on a
+    compute node: the reference then holds the node's numbers, built for the node.
+
+    The job directory is the one a local worker uses, so status, cancel and the watcher
+    read it alike.
+    """
+    entry, error = st.entry_or_err(args.get("proxy_name", ""))
+    if error:
+        return error
+    host, refusal = _resolve_scheduler(scheduler)
+    if refusal:
+        return refusal
+    refusal, notice, mimir_parent = _node_side(st, host, [partition])
+    if refusal:
+        return refusal
+    job_dir = exec_jobs.new_job(st, op, args)
+    place = placement.run_placement(partition=partition, gpus=gpus, cpus_per_task=cpus_per_task,
+                                    mem=mem, wall_time=wall_time, account=account,
+                                    comment=comment, **(target or {}))
+    argv = launch_argv(exec_jobs.JOB_WORKER, "--job-dir", job_dir, *st.argv(), parent=mimir_parent)
+    script = _node_script(st, place, argv, job_name=job_name or f"proxy_{op}"[:60],
+                          log_file=run_log_path(job_dir), host=host,
+                          python_executable=entry.get("python_executable", ""))
+    job_id, error = submit_batch(job_dir, script,
+                                 local_alternative=f"proxy_exec(op='{op}', confirm=True)", host=host)
+    if error:
+        return error
+    return ok(with_next({
+        "op":             op,
+        "job_dir":        job_dir,
+        "slurm_job_id":   job_id,
+        "batch_script":   os.path.join(job_dir, "batch_script.sh"),
+        "log":            run_log_path(job_dir),
+        "background_job": exec_jobs.descriptor(job_dir, op),
+        "note": f"{scheduler_for(host).label} job {job_id} submitted to '{partition}': it builds "
+                f"the proxy and runs proxy_exec(op='{op}') on the node; this call returns while "
+                "it is still queued.",
         **({"node_view": notice} if notice else {}),
     }, "end your turn — you are resumed when the job finishes"))
 
@@ -278,6 +335,19 @@ def _runner_script(
     """One batch script that runs _proxy_runner.py over *run_dir* for one phase, on
     *host*'s scheduler, from the ``mimir`` package under *mimir_parent*; *after_ok* is
     the job it waits for."""
+    argv = launch_argv(_OPT_RUNNER, "--run-dir", run_dir, *st.argv(), parent=mimir_parent)
+    if phase != "all":
+        argv += ["--phase", phase]
+    return _node_script(st, place, argv, job_name=job_name, log_file=log_file, host=host,
+                        python_executable=python_executable, after_ok=after_ok)
+
+
+def _node_script(
+    st: Store, place: dict, argv: list[str], *, job_name: str, log_file: str, host: str,
+    python_executable: str, after_ok: str = "",
+) -> str:
+    """One batch script for *host*'s scheduler that runs MIMIR's *argv* on the node, in the
+    proxy's root, under the node's own Python; *after_ok* is the job it waits for."""
     lines = batch_header_lines(
         scheduler=scheduler_for(host),
         job_name=job_name,
@@ -295,11 +365,8 @@ def _runner_script(
         comment=place.get("comment", ""),
         after_ok=after_ok,
     )
-    argv = launch_argv(_OPT_RUNNER, "--run-dir", run_dir, *st.argv(), parent=mimir_parent)
-    if phase != "all":
-        argv += ["--phase", phase]
-    # The runner starts on the node, so the interpreter is chosen there: the server's
-    # own may be a venv the node's OS cannot run.
+    # MIMIR starts on the node, so the interpreter is chosen there: the server's own may
+    # be a venv the node's OS cannot run.
     return "\n".join(
         lines + ["", *st.script_lines()]
         + node_python_lines(explicit=python_executable)

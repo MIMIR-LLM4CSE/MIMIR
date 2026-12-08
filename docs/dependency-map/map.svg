@@ -337,7 +337,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,494 C1082.5,624 180.5,624 180.5,754" stroke-width="4.5"><title>servers.proxy → shared.atomic · 39 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,678 209,678 209,862" stroke-width="3"><title>servers.proxy → shared.build_progress · 3 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,624 275,624 275,754" stroke-width="2"><title>servers.proxy → shared.capabilities · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,712 184,712 184,930" stroke-width="4.5"><title>servers.proxy → shared.cluster · 14 import(s)</title></path>
+<path class="edge" d="M1082.5,494 C1082.5,712 184,712 184,930" stroke-width="4.5"><title>servers.proxy → shared.cluster · 15 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,624 470.5,624 470.5,754" stroke-width="3.6"><title>servers.proxy → shared.code_map · 5 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,624 724.5,624 724.5,754" stroke-width="2"><title>servers.proxy → shared.exec_seals · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,494 C1082.5,712 278.5,712 278.5,930" stroke-width="2"><title>servers.proxy → shared.git_project · 1 import(s)</title></path>
