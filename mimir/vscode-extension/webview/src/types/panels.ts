@@ -228,12 +228,11 @@ export interface CodeMapMessage {
   unmapped?: string;
 }
 
-/** A request the code map tab puts to the agent (its Profile button), sent as the
- *  user's own message: from the extension host, not the server. */
-/** A call has changed what the map tab draws (a run settled, a request recorded): an
- *  open tab maps the code again. From the server, after a tool that declares it. */
-export interface CodeMapStaleMessage {
-  type: "code_map_stale";
+/** States a server said changed (`resources/updated`), by name: whatever draws one
+ *  reads it again. */
+export interface StateChangedMessage {
+  type: "state_changed";
+  names: string[];
 }
 
 /** The map tab asks to show a request's conversation and the agent's answer to it: from

@@ -27,7 +27,6 @@ from ...shared.capabilities import (
     DIVERTIBLE,
     IRREVERSIBLE,
     RECOVERABLE,
-    CODE_MAP_MOVES,
 )
 from ...shared import state
 from ...shared.responses import err, ok
@@ -90,6 +89,10 @@ def _address(text: str, name: str, root: str) -> str:
         said = ", ".join(add)
         return m.group(0) + (f", {said}" if op else said + (", " if rest.strip() else ""))
     return _PROPOSED.sub(fill, text)
+
+
+# The states a session's write changes: the drawer's sessions and the map's steps.
+_SESSIONS = ("optimisation", "optimisation.steps")
 
 
 def _addressed(name_arg: str | None = "proxy_name"):
@@ -259,9 +262,9 @@ _EVAL_STATUS_OPS = ("status", "results", "log", "runs", "diff", "patch", "config
 
 
 # Polled while a run is going: only reading the results records its verdict.
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy eval", caps=[CODE_MAP_MOVES], label="Proxy eval status: {op}",
-                      map_moves_when={"arg": "op", "values": ["results"]},
+@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy eval", label="Proxy eval status: {op}",
                       run_outcome=_RUN_OUTCOME))
+@state.announces(mcp, *_SESSIONS, when={"op": ["results"]})
 @_addressed()
 def proxy_eval_status(
     op: Annotated[str, Field(
@@ -904,10 +907,11 @@ Parameters in detail:
 _EVAL_RUN_TIMEOUT = 1800
 
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy eval", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE, CODE_MAP_MOVES],
+@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy eval", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE],
                       reversibility=RECOVERABLE, non_batch=True,
                       label="Proxy eval: {op}", run_outcome=_RUN_OUTCOME,
                       timeout_secs=_EVAL_RUN_TIMEOUT))
+@state.announces(mcp, *_SESSIONS)
 @_addressed()
 async def proxy_eval(
     op: Annotated[str, Field(
@@ -1341,8 +1345,9 @@ def proxy_cluster(
                              beyond_ceiling=beyond_ceiling)
 
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CODE_MAP_MOVES],
+@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED],
                       reversibility=RECOVERABLE, non_batch=True, label="Proxy judge: {run_id}"))
+@state.announces(mcp, *_SESSIONS)
 @_addressed(None)
 def proxy_judge(run_id: str, decision: str, reason: str,
                 root: Annotated[str, Field(description=ROOT_DOC)] = "") -> dict:
@@ -1372,8 +1377,8 @@ def optimisation_state(args: dict) -> dict:
     return panel.report(Store.at(str(args.get("root") or "")), str(args.get("pick") or ""))
 
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[CODE_MAP_MOVES], label="R&D request: {op}",
-                      map_moves_when={"arg": "op", "values": ["open", "update"]}))
+@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", label="R&D request: {op}"))
+@state.announces(mcp, "optimisation.steps", when={"op": ["open", "update"]})
 @_addressed()
 def proxy_request(
     op: Annotated[str, Field(
@@ -1500,9 +1505,9 @@ Parameters in detail:
     confirm: Must be True for every operation but plan and report.
 """
 
-@mcp.tool(**tool_caps(skill="proxy-merge", kind="proxy", caps=[PLAN_BLOCKED, CODE_MAP_MOVES], reversibility=RECOVERABLE,
-                      label="Proxy merge: {op}",
-                      map_moves_when={"arg": "op", "values": ["start", "next", "resolved", "pause", "drop"]}))
+@mcp.tool(**tool_caps(skill="proxy-merge", kind="proxy", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE,
+                      label="Proxy merge: {op}"))
+@state.announces(mcp, *_SESSIONS, when={"op": ["start", "next", "resolved", "pause", "drop"]})
 @_addressed()
 def proxy_merge(
     op: Annotated[str, Field(

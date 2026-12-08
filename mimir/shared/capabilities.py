@@ -64,10 +64,6 @@ DELEGATE = "delegate"                  # hands a self-contained sub-task to a fr
                                        # runs to completion and returns its answer
 MAIN_ONLY = "main_only"                # reserved to the orchestrating agent; never granted to a child
                                        # (the approved plan, the user's questions, the shared memory)
-CODE_MAP_MOVES = "code_map_moves"      # a call may change what the map tab draws (a run settled, a
-                                       # request recorded): the client says so after it, and an open
-                                       # tab maps the code again; `map_moves_when` {"arg", "values"}
-                                       # narrows it to the invocations that write
 
 # --- Reversibility: how much of an action can be taken back ----------------
 # One ordered dimension, the *declared* one, from which SENSITIVE below is derived
@@ -265,7 +261,6 @@ def build_descriptor(
     preview: dict[str, Any] | None = None,
     timeout_secs: int | None = None,
     readonly_when: dict[str, Any] | None = None,
-    map_moves_when: dict[str, Any] | None = None,
     run_outcome: dict[str, Any] | None = None,
     skill: str | None = None,
 ) -> dict[str, Any]:
@@ -285,7 +280,6 @@ def build_descriptor(
         "timeout_secs": timeout_secs if isinstance(timeout_secs, int) and timeout_secs > 0
         else None,
         "readonly_when": _norm_when(readonly_when),
-        "map_moves_when": _norm_when(map_moves_when),
         "preview": _norm_preview(preview),
         "run_outcome": _norm_run_outcome(run_outcome),
         # The skill whose method this tool's work follows: the client joins it to the
@@ -310,7 +304,6 @@ def tool_caps(
     preview: dict[str, Any] | None = None,
     timeout_secs: int | None = None,
     readonly_when: dict[str, Any] | None = None,
-    map_moves_when: dict[str, Any] | None = None,
     run_outcome: dict[str, Any] | None = None,
     skill: str | None = None,
     read_only: bool | None = None,
@@ -335,7 +328,6 @@ def tool_caps(
         preview=preview,
         timeout_secs=timeout_secs,
         readonly_when=readonly_when,
-        map_moves_when=map_moves_when,
         run_outcome=run_outcome,
         skill=skill,
     )
@@ -371,5 +363,5 @@ __all__ = [
     "REVERSIBLE", "RECOVERABLE", "IRREVERSIBLE", "REVERSIBILITY_LEVELS",
     "CODE_NAV", "ENV_DISCOVERY", "EXTERNAL_FETCH", "CLUSTER_SUBMIT", "ENV_MUTATE",
     "BACKGROUNDABLE", "DIVERTIBLE", "REMOVE", "OVERWRITE", "TASK_PLANNING", "CHECKLIST_STATE", "JUDGE",
-    "DELEGATE", "MAIN_ONLY", "CODE_MAP_MOVES",
+    "DELEGATE", "MAIN_ONLY",
 ]

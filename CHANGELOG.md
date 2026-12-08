@@ -56,6 +56,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   them; the tab sends what the reader chose, the harness asks only what was offered, and
   the chat sends the server's text as before. A button the server does not offer is not
   drawn.
+- **A state says when it changed.** A proxy tool that settles a run, reads a background
+  run's results, records a request or moves a merge now tells the client which states it
+  changed (MCP's `notifications/resources/updated`); the map tab maps the code again and
+  an open drawer reads its sections again, the drawer no longer waiting for its next
+  timer. The `CODE_MAP_MOVES` capability and its `map_moves_when` are gone: a server that
+  declared them announces through `shared.state.announces` instead.
 - **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
   records the machine that sealed it (its config's `machine`), with a note when it is
   a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)

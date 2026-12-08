@@ -10,7 +10,7 @@ import mimir.client.query_engine.dispatch.execution as dispatch_execution
 from mimir.tests.support.agents import FakeAgent
 from mimir.client.protocol.event_sink import event_sink as capture_events
 from mimir.tests.support.context import build_execution_context
-from mimir.client.tools.capabilities import CODE_MAP_MOVES, ToolCaps, READ, SEARCH_WITH_PATH
+from mimir.client.tools.capabilities import ToolCaps, READ, SEARCH_WITH_PATH
 from mimir.client.tools.display import (
     clip_doing,
     summarize_tool_result,
@@ -670,39 +670,3 @@ class DispatchRowFieldsTests(unittest.TestCase):
         )
         self.assertEqual(rows[0]["kind"], "tool")
 
-
-class CodeMapStaleTests(unittest.TestCase):
-    """A call that may move what the map tab draws says so once it is done, and only one."""
-
-    def _events(self, name: str, caps: frozenset, args: dict | None = None,
-                moves_when: dict | None = None) -> list[dict]:
-        from unittest.mock import patch
-        from mimir.client.query_engine import dispatch as d
-
-        agent = _FakeAgent({name: ToolCaps(name=name, capabilities=caps,
-                                           map_moves_when=moves_when)})
-        events: list[dict] = []
-        with capture_events(events.append), \
-             patch.object(dispatch_execution, "run_post_tool_annotations", lambda *a, **k: None):
-            asyncio.run(d.dispatch_tool_calls(
-                [{"id": "c1", "function": {"name": name, "arguments": args or {}}}], agent, [],
-                build_execution_context(), bound=list))
-        return [e for e in events if e.get("type") in ("tool_result", "code_map_stale")]
-
-    def test_a_run_settled_moves_the_map(self) -> None:
-        kinds = [e["type"] for e in self._events("proxy_eval", frozenset({CODE_MAP_MOVES}))]
-        self.assertEqual(kinds, ["tool_result", "code_map_stale"])
-
-    def test_a_read_does_not(self) -> None:
-        kinds = [e["type"] for e in self._events("read_file_lines", frozenset({READ}))]
-        self.assertEqual(kinds, ["tool_result"])
-
-    def test_only_the_declared_invocations_move_it(self) -> None:
-        # A status poll while a run goes must not re-map the code at each poll.
-        when = {"arg": "op", "values": ["results"]}
-        for args, expected in (({"op": "status"}, ["tool_result"]), ({}, ["tool_result"]),
-                               ({"op": "results"}, ["tool_result", "code_map_stale"])):
-            with self.subTest(args=args):
-                kinds = [e["type"] for e in self._events(
-                    "proxy_eval_status", frozenset({CODE_MAP_MOVES}), args, when)]
-                self.assertEqual(kinds, expected)

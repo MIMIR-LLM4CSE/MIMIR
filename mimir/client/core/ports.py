@@ -194,16 +194,18 @@ class RunWatching(Protocol):
 @dataclass(frozen=True)
 class AgentHost:
     """What a front-end lends the agent: the person behind it, a watcher for the runs it
-    detaches, and the messages the user types while a turn runs.
+    detaches, the messages the user types while a turn runs, where to say a state changed.
 
-    The terminal lends a person only; the WebSocket worker and the sub-agent server lend
-    all three, each its own (``MimirAgent.attach``).
+    The terminal lends a person only; the WebSocket worker all four; the sub-agent server
+    all but the last, each its own (``MimirAgent.attach``).
     """
 
     human: HumanIO
     watcher: RunWatching | None = None
     # Drained at each step boundary.
     steer: Callable[[], list[str]] | None = None
+    # The names of the states a server said changed (``resources/updated``), as it says so.
+    states_changed: Callable[[list[str]], None] | None = None
 
 
 class HumanIO(Protocol):

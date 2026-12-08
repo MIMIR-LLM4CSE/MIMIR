@@ -129,6 +129,14 @@ export function usePanels(send: (msg: ClientMessage) => void,
     return () => clearInterval(timer);
   }, [busy, runningSubAgents, pollCards]);
 
+  // What a server said changed: an open map tab reads its states again, and an open
+  // drawer the ones it draws. A ref, so the handlers below keep their identity.
+  const onStateChanged = useRef<(names: string[]) => void>(() => undefined);
+  onStateChanged.current = (names) => {
+    if (names.some((n) => DRAWN_ELSEWHERE.includes(n))) vscodePostMessage({ type: "code_map_stale" });
+    if (showSciencePanel && names.some((n) => !DRAWN_ELSEWHERE.includes(n))) refreshPanel();
+  };
+
   const on: ServerHandlers = useMemo(() => ({
     subagents_list: (msg) => {
       setSubAgents(msg.subagents ?? []);
@@ -152,6 +160,7 @@ export function usePanels(send: (msg: ClientMessage) => void,
       }
     },
     subagent: (msg) => setOpenedSubAgent(msg.subagent ?? null),
+    state_changed: (msg) => onStateChanged.current(msg.names ?? []),
     code_map: (msg) => {
       if (msg.map) vscodePostMessage({ type: "show_code_map", map: msg.map, session: msg.session,
                                        focus: mapFocus.current });

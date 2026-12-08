@@ -195,11 +195,12 @@ The contracts the layers above agree on.
 | `human.py` | the two `HumanIO`s that need nothing but the agent: `TerminalHuman` (stdin; EOF answers no) and `Unattended` (the benchmark runner) |
 
 What a front-end lends the agent is one `AgentHost` (`MimirAgent.attach`): its `HumanIO`,
-a watcher for the runs the agent detaches (a `RunWatcher`), and the steer channel the user
-types into while a turn runs. The terminal lends a person only (`TerminalHuman`, `CliHuman`);
-the WebSocket worker lends its `HumanBridge`, its `JobWatcher` and its steer queue; the
-sub-agent server lends the relay to the delegating session, its `ChildWatcher` and that
-watcher's steers.
+a watcher for the runs the agent detaches (a `RunWatcher`), the steer channel the user
+types into while a turn runs, and where to say a state changed (`states_changed`). The
+terminal lends a person only (`TerminalHuman`, `CliHuman`); the WebSocket worker lends its
+`HumanBridge`, its `JobWatcher`, its steer queue, and its outbox for `state_changed
+{names}`, which the journal does not keep; the sub-agent server lends the relay to the
+delegating session, its `ChildWatcher` and that watcher's steers.
 
 ---
 
@@ -638,6 +639,8 @@ half-built agent.
 Every session is a `ServerSession`, which knows its server's name and script. A request
 the client stops waiting for (Stop, a call past its budget) is cancelled on the server too
 (`notifications/cancelled`), so the work behind it ends rather than running on unread.
+A server's `notifications/resources/updated` naming a state goes to the front-end, its
+name unread (`_make_message_handler`, `AgentHost.states_changed`).
 `restart_server()` starts a server whose process died again, in a task of its own that
 holds the new transport until the agent closes (a restart happens inside whatever call
 found the server dead, and anyio's contexts must be left by the task that entered them).

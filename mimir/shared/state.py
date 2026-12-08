@@ -9,6 +9,8 @@ frontend's; the harness carries it unread.
 from __future__ import annotations
 
 import asyncio
+import functools
+import inspect
 import json
 from typing import Any, Callable
 from urllib.parse import parse_qs, quote, urlencode
@@ -89,4 +91,56 @@ def publish(mcp: Any, name: str, schema: str, description: str) -> Callable:
     return deco
 
 
-__all__ = ["SCHEMA_META", "SCHEME", "args_of", "flag", "many", "name_of", "publish", "uri"]
+# The announcements in flight, held until sent (a task nobody holds may be collected).
+_TOLD: set[asyncio.Task] = set()
+
+
+def changed(mcp: Any, *names: str) -> None:
+    """Tell the client of the call being served that the states *names* changed
+    (``notifications/resources/updated``), so a frontend drawing one reads it again.
+
+    Sent once the call yields to the loop; nothing outside a call (a test, a script)."""
+    try:
+        session = mcp.get_context().session
+        loop = asyncio.get_running_loop()
+    except (LookupError, ValueError, RuntimeError):
+        return
+    for name in names:
+        task = loop.create_task(session.send_resource_updated(uri(name)))
+        _TOLD.add(task)
+        task.add_done_callback(_TOLD.discard)
+
+
+def announces(mcp: Any, *names: str, when: dict[str, list] | None = None) -> Callable:
+    """A tool that may change the states *names*: each call that did not fail says so
+    (``changed``); with *when*, ``{arg: values}``, only the calls that write.
+
+    The tool stays as it was, sync or not, for its callers in the server."""
+    def deco(fn: Callable) -> Callable:
+        sig = inspect.signature(fn)
+
+        def tell(result: Any, args: tuple, kwargs: dict) -> Any:
+            if isinstance(result, dict) and result.get("status") == "error":
+                return result
+            if when:
+                bound = sig.bind_partial(*args, **kwargs)
+                bound.apply_defaults()
+                if any(bound.arguments.get(arg) not in values for arg, values in when.items()):
+                    return result
+            changed(mcp, *names)
+            return result
+
+        if inspect.iscoroutinefunction(fn):
+            @functools.wraps(fn)
+            async def run(*args: Any, **kwargs: Any) -> Any:
+                return tell(await fn(*args, **kwargs), args, kwargs)
+        else:
+            @functools.wraps(fn)
+            def run(*args: Any, **kwargs: Any) -> Any:
+                return tell(fn(*args, **kwargs), args, kwargs)
+        return run
+    return deco
+
+
+__all__ = ["SCHEMA_META", "SCHEME", "announces", "args_of", "changed", "flag", "many", "name_of",
+           "publish", "uri"]

@@ -142,7 +142,6 @@ _CODE_INTEL_NAV = {"find_definition", "find_references", "symbol_outline", "hove
 READ_TOOLS = READ_TOOLS | _CODE_INTEL_NAV
 CACHEABLE_TOOLS = CACHEABLE_TOOLS | _CODE_INTEL_NAV
 # The code map reads the workspace's structure, not the contents an edit stands on: no READ.
-CODE_MAP_MOVES_TOOLS = {"proxy_eval", "proxy_eval_status", "proxy_judge", "proxy_merge", "proxy_request"}
 CACHEABLE_TOOLS = CACHEABLE_TOOLS | {"code_map"}
 SEARCH_TOOLS = SEARCH_TOOLS | {"find_definition", "find_references"}
 SEARCH_WITH_PATH_TOOLS = SEARCH_WITH_PATH_TOOLS | {"find_definition", "find_references"}
@@ -262,7 +261,6 @@ GOLDEN = {
     "judge": JUDGE_TOOLS,
     "delegate": DELEGATE_TOOLS,
     "main_only": MAIN_ONLY_TOOLS,
-    "code_map_moves": CODE_MAP_MOVES_TOOLS,
 }
 
 

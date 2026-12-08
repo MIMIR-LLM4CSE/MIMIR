@@ -24,7 +24,7 @@ from ..config import paths
 from ..config.paths import GLOBAL_STATE_DIR, SERVER_BASE
 from ..config.servers import SERVER_SECRETS
 from ...shared.launcher import launch_argv
-from ...shared.state import SCHEMA_META
+from ...shared.state import SCHEMA_META, name_of
 from ..config.limits import (
     CHARS_PER_TOKEN,
     MCP_HANDSHAKE_TIMEOUT_SECS,
@@ -305,6 +305,21 @@ def server_environment(agent: ConnectorAgent, name: str = "") -> dict[str, str]:
     }
 
 
+def _make_message_handler(agent: ConnectorAgent):
+    """Pass on what a server says of its states: a ``resources/updated`` naming one goes to
+    the front-end that draws it (``AgentHost.states_changed``), unread."""
+
+    async def _handler(message: Any) -> None:
+        root = getattr(message, "root", None)
+        if not isinstance(root, types.ResourceUpdatedNotification):
+            return
+        name = name_of(str(root.params.uri))
+        if name and agent.host.states_changed is not None:
+            agent.host.states_changed([name])
+
+    return _handler
+
+
 class ServerSession(ClientSession):
     """A session with one of the agent's servers, which knows how it was started.
 
@@ -349,6 +364,7 @@ async def _spawn_session(*, agent: ConnectorAgent, name: str, script: str,
     stdio, write = transport
     return await agent.exit_stack.enter_async_context(
         ServerSession(stdio, write, elicitation_callback=_make_elicitation_callback(agent),
+                      message_handler=_make_message_handler(agent),
                       name=name, script=script, restarts=restarts)
     )
 

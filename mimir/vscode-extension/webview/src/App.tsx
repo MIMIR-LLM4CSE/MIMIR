@@ -166,11 +166,6 @@ export const App: React.FC = () => {
         handleReady();
         return;
 
-      case "code_map_stale":
-        // Passed on to the map tab, if one is open; it asks for the map again itself.
-        vscodePostMessage({ type: "code_map_stale" });
-        return;
-
       case "prompt_text":
         // The code map tab's asks, worded by the server that offered them, go out as the
         // user's own, in agent mode whatever the chat was in: a study profiles and measures too.

@@ -717,15 +717,15 @@ agent's last answer in the turn the request's message opened, marking it a momen
 for one at work), the request's id fixed by the server. Each module a request targets carries an `R3` pill coloured by
 status, and the strip's chips name a step's request (`R3.2`).
 
-**The tab follows the session on its own.** A tool that may change what the map draws
-declares `CODE_MAP_MOVES` (`proxy_eval`, `proxy_eval_status`, `proxy_request`, `proxy_merge`: a
-run settled, a background run's results read, a request recorded, a merge moved), narrowed by
-`map_moves_when` to the ops that write (`proxy_eval_status` only for `results`,
-`proxy_request` only for `open` and `update`, `proxy_merge` not for `plan` nor `report`: a status poll while a run goes re-maps
-nothing); after each such successful call the client's dispatch emits `code_map_stale`, the chat passes it to the host
-(`codeMapStale`), and an open tab maps the code again with its own pick of proxy, as ⟳
-does and saying so. A sub-agent's run reaches no dispatch of this window (a detached one
-not even its parent's), so the open tab also watches `proxy_bench/`'s ledgers, profiles,
+**The tab follows the session on its own.** A proxy tool that writes what the map draws
+says so (`state.announces`: a run settled, a background run's results read, a request
+recorded, a merge moved; a status poll while a run goes says nothing), as MCP's
+`notifications/resources/updated` naming the state. The harness passes the names on
+(`state_changed`), the chat's `usePanels` sends the host `code_map_stale` when the map's
+own states are among them (`codeMapStale`), and an open tab maps the code again with its
+own pick of proxy, as ⟳ does and saying so; an open drawer reads the states it draws again.
+A sub-agent's servers are its own: its run says nothing to this window (a detached one
+not even to its parent), so the open tab also watches `proxy_bench/`'s ledgers, profiles,
 frozen sessions (`history`) and `requests.json` (`BENCH_GLOB`), and the store it draws when
 that is outside the workspace (`STORE_FILES` under the answer's `store`), and calls `codeMapStale` when one is written. A burst of calls is one re-map (1.5 s), a tab out of sight waits until
 it is seen, and no event, no scan: nothing polls. The host answers a refresh without

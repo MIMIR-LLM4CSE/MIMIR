@@ -209,7 +209,13 @@ for the user and is not context. A state offers what may be done on one of its e
 only if the last read offered it exactly (`connection/panel_actions.offered_calls`);
 `{id, ask}` is a request to the model, text the server words because it knows the
 scheduler and the partition; `{id, prompt, args}` is one the reader completes, an MCP
-prompt of the server's (`args` the ones it fixes), asked by the harness only as offered. The frontend words the button and its confirmation from the
+prompt of the server's (`args` the ones it fixes), asked by the harness only as offered.
+A tool that changes a state says so: `state.announces(mcp, *names, when={arg: values})`
+wraps it (sync or not, as it was) so that each call that did not fail, of the writing
+invocations when `when` names them, sends `notifications/resources/updated` for each
+state (`state.changed`, once the call yields; nothing outside a call). No subscription is
+asked: a client hears it on the session it called through. The proxy's writing tools
+announce `optimisation` and `optimisation.steps` (`proxy_request` the steps only). The frontend words the button and its confirmation from the
 `id`. Published so far: `mimir://machine` (`mimir.machine/1`), `mimir://cluster`
 (`mimir.cluster/1`), `mimir://architecture`
 (`mimir.architecture/1`), `mimir://code_map` (`mimir.code_map/1`), `mimir://optimisation`
