@@ -192,6 +192,11 @@ def read_note(path: str) -> str:
 | **Panel** | `CODE_MAP_MOVES` | A call may change what the map tab draws (a run settled, a request recorded): after each successful one the client emits `code_map_stale`, and an open map tab maps the code again on its own. `map_moves_when={"arg": "op", "values": [...]}` narrows it to the invocations that write, so a polled read does not re-map. |
 | **Panel** | `CODE_MAP` | Answers the workspace's code map: a summary by default, the whole map (`shared/code_map`'s dict, which the editor's map tab draws) when called with `code_map.FULL_ARGS`; another tree's with `root`. |
 
+A server that has state worth showing publishes it as a **state resource**, data of a
+versioned schema with no word for the screen (`shared/state.publish`, see *State
+resources* in `SERVERS_DETAILED.md`); a frontend draws it, and one that does not know the
+schema shows its fields. The `PANEL_REPORT` sections are being moved to it.
+
 The vocabulary is defined once in `mimir/shared/capabilities.py` (the client re-exports
 it from `mimir/client/tools/capabilities.py`), and the other docs point here rather than
 re-listing it. This table is the **prose reference**; the **live list** is

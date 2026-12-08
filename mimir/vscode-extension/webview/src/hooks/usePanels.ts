@@ -8,6 +8,7 @@ import type { ClientMessage, PanelGroupCall, PanelSection, SubAgent, SubAgentLev
 import type { ServerHandlers } from "../state/serverMessages";
 import { vscodePostMessage } from "./useWebSocket";
 import { readStoredRecord, storeRecord } from "../components/panelGroupUtils";
+import { orderSections, stateSections } from "../views";
 
 /** Where the reader's pins (`PanelChoice`) are kept between reloads. */
 const CHOICES_KEY = "mimir.panelChoices";
@@ -140,8 +141,11 @@ export function usePanels(send: (msg: ClientMessage) => void,
       setRunningSubAgents(msg.running ?? 0);
       // Before the agent is up an empty report keeps what is on screen; the drawer
       // asks again on `ready`.
-      if (msg.agent_ready !== false || (msg.sections?.length ?? 0) > 0) {
-        setPanelSections(msg.sections ?? []);
+      // The states are drawn here (`views/`); what a server still lays out itself
+      // is shown as it came, in the same order.
+      const sections = orderSections([...(msg.sections ?? []), ...stateSections(msg.state ?? [])]);
+      if (msg.agent_ready !== false || sections.length > 0) {
+        setPanelSections(sections);
         setPanelRuns(msg.runs ?? []);
       }
     },

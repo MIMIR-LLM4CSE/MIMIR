@@ -1,5 +1,5 @@
-"""What the side panel shows of an agent: the resources it can attach, and the sections
-its servers fill."""
+"""What the side panel shows of an agent: the resources it can attach, the states its
+servers publish, and the sections they fill."""
 from __future__ import annotations
 
 import asyncio
@@ -8,9 +8,13 @@ import json
 import logging
 from typing import Any, Callable
 
+from pydantic import AnyUrl
+
+from .....shared import state
 from .....shared.code_map import FULL_ARGS
 from ....tools.capabilities import CODE_MAP, CODE_MAP_STEPS, code_map_tools, panel_sections
 from ....protocol.tool_result import normalize_tool_content
+from ....context.resource_context import attachable
 from ..runtime import (
     augment_query_with_resources,
 )
@@ -40,7 +44,7 @@ class Panel:
         if agent is None:
             return []
         out: list[dict] = []
-        for uri, info in sorted((agent.resources or {}).items()):
+        for uri, info in sorted(attachable(agent.resources).items()):
             out.append({
                 "uri": uri,
                 "name": info.get("name", uri),
@@ -63,6 +67,48 @@ class Panel:
             return fut
         return asyncio.run_coroutine_threadsafe(
             augment_query_with_resources(agent, text), loop)
+
+    def state(self, *, force: bool = False, reads: dict[str, dict] | None = None) -> Any:
+        """Every state the servers publish (``shared.state``), as a future of a list of
+        ``{uri, name, schema, data}``, carried unread: how one is shown is the frontend's.
+
+        *reads* are the frontend's args per state name (which proxy, which tree); *force*
+        adds ``refresh``, for a user's ⟳. One that cannot answer costs its own entry.
+        """
+        agent, loop = self._agent(), self._loop()
+        if agent is None or loop is None:
+            fut: Any = concurrent.futures.Future()
+            fut.set_result([])
+            return fut
+        published = {state.name_of(uri): info for uri, info in (agent.resources or {}).items()
+                     if info.get("state") and not info.get("template")}
+
+        async def _read(name: str, info: dict) -> dict | None:
+            session = agent.sessions.get(info.get("session", ""))
+            if session is None:
+                return None
+            args = {str(k): v for k, v in ((reads or {}).get(name) or {}).items()
+                    if isinstance(v, (str, bool, int, float, list))}
+            if force:
+                args["refresh"] = True
+            target = state.uri(name, **args)
+            try:
+                result = await session.read_resource(AnyUrl(target))
+                data = json.loads("\n".join(c.text for c in getattr(result, "contents", [])
+                                            if getattr(c, "text", None) is not None))
+            except Exception as exc:
+                logger.debug("state %r failed: %s", target, exc)
+                return None
+            if not isinstance(data, dict):
+                return None
+            return {"uri": target, "name": name, "schema": info["state"], "data": data}
+
+        async def _run() -> list[dict]:
+            # Together: each state is another process's, and one may wait on a scheduler.
+            found = await asyncio.gather(*(_read(n, i) for n, i in published.items()))
+            return [entry for entry in found if entry]
+
+        return asyncio.run_coroutine_threadsafe(_run(), loop)
 
     def sections(self, *, force: bool = False, choices: dict[str, str] | None = None) -> Any:
         """Every section the connected servers fill (``PANEL_REPORT``), as a future of a list.

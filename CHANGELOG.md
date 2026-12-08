@@ -23,6 +23,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The job is read like a local one: its status, its cancel and the resume when it ends.
 
 ### Changed
+- **MIMIR's state is published as data, and the frontend draws it.** What a server has to
+  show is a resource `mimir://<name>` of a versioned schema, with no word for the screen;
+  the harness carries it unread and the VS Code extension words, orders and draws it, a
+  schema it does not know shown by its fields. A message cannot attach one. The Machine
+  section is the first: `platform_panel_report` is gone from the model's tools, replaced
+  by `mimir://machine` (`mimir.machine/1`).
 - **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
   records the machine that sealed it (its config's `machine`), with a note when it is
   a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)

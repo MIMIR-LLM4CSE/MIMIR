@@ -1,0 +1,42 @@
+// How MIMIR's states are drawn in the drawer. A server publishes data of a versioned
+// schema; the harness carries it unread; everything worded, ordered or emphasised is
+// decided here, one adapter per schema, a schema unknown here shown by its fields.
+
+import type { PanelSection, StateEntry } from "../types";
+import { genericSection } from "./generic";
+import { machineSection } from "./machine";
+import type { Data } from "./read";
+
+type Adapter = (data: Data, entry: StateEntry) => PanelSection | null;
+
+/** The adapter of each schema MIMIR ships, by its full name: another version is unknown. */
+const ADAPTERS: Record<string, Adapter> = {
+  "mimir.machine/1": machineSection,
+};
+
+/** Nearest first: this host, the clusters it reaches, the code, what is optimised in it.
+ *  The optimisation is last: it is the section a workspace most often has none of. */
+const ORDER = ["machine", "cluster", "architecture", "optimisation"];
+
+/** The drawer's sections for *entries*, a state with nothing to show left out. */
+export function stateSections(entries: StateEntry[]): PanelSection[] {
+  const out: PanelSection[] = [];
+  for (const entry of entries) {
+    const data = entry.data && typeof entry.data === "object" ? (entry.data as Data) : {};
+    const adapt = ADAPTERS[entry.schema] ?? genericSection;
+    const section = adapt(data, entry);
+    if (section) out.push(section);
+  }
+  return out;
+}
+
+/** *sections* in the drawer's order; a section of no known place goes last, in turn. */
+export function orderSections(sections: PanelSection[]): PanelSection[] {
+  const rank = (s: PanelSection) => {
+    const i = ORDER.indexOf(s.section.toLowerCase());
+    return i < 0 ? ORDER.length : i;
+  };
+  return sections.map((s, i) => ({ s, i }))
+    .sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i)
+    .map(({ s }) => s);
+}

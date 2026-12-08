@@ -192,6 +192,20 @@ module:
 - **the files** a run's directory holds: `EXIT_CODE`, `META`, `SLURM_JOB_ID`, `SLURM_STATE`,
   `WATCHER_FILE`, `REPORTED`, `WAKE_BASELINE`.
 
+### State resources (`shared/state.py`)
+
+What a server publishes for a frontend to show is **data, never a tool**: a resource
+`mimir://<name>` of a versioned schema (the resource's meta `schema`, repeated in the
+payload), read with parameters as `mimir://<name>/<args>`, where `args` is one URL-encoded
+query string (a FastMCP template matches one path segment). `state.publish(mcp, name,
+schema, description)` registers both forms and reads the state off the server's loop;
+`refresh=1` asks it to read past its caches. The data holds no word for the screen (no
+label, no line, no emphasis): how it is shown is the frontend's — the VS Code extension's
+`webview/src/views/`, one adapter per schema, a schema it does not know shown by its fields.
+The harness reads every state (`client/ui/ws/worker/panel.py: Panel.state`) and passes it
+on unread; a message cannot attach one (`resource_context.attachable`), since a state is
+for the user and is not context. Published so far: `mimir://machine` (`mimir.machine/1`).
+
 ### Shared embeddings (`shared/embed.py`)
 
 Backend-aware text embedding with a lexical fallback, used by both the memory server
@@ -901,7 +915,7 @@ Tools:
 
 Purpose: report what this host actually is — hardware, scheduler, toolchains, Python environments — and search the site's environment-module catalogue.
 
-The server holds the tools and the panel. The probes are `hpc/host_probe.py` (one collector per fact, and the digest); the catalogue — fingerprint, tiers, persistence, background enrichment, ranking — is `hpc/module_catalogue.py`.
+The server holds the tools and the machine's state. The probes are `hpc/host_probe.py` (one collector per fact, and the digest); the catalogue — fingerprint, tiers, persistence, background enrichment, ranking — is `hpc/module_catalogue.py`.
 
 Tools:
 - `platform_probe` — collect and return a full profile of **this host** (CPU with caches, `-march`, OS and glibc, GPU, memory, Slurm, loaded modules, toolchains, Python environments), plus `execution_context` and `machine_signature`. Every fact is built on demand, so none of it can be stale; it reports the module catalogue's summary but never builds it. `python servers/_launch.py mimir.servers.hpc.server_platform --profile-json` prints the same profile without serving MCP: that is what a node probe runs. Probes run with `LC_ALL=C`, since `lscpu` translates its field names.
@@ -910,6 +924,8 @@ Tools:
 
 - `platform_search(query, limit=10, refresh=False)` — search the host's **environment-module catalogue** by name (`"cuda"`) or by capability (`"parallel hdf5"`). Each hit carries `load`, the exact string to pass to `module load`.
 - `platform_catalogue_status()` — what the index currently holds, without building or refreshing it. Backs the CLI's `/modules`.
+
+State: `mimir://machine` (`mimir.machine/1`) — this host as data: `host`, `probed_at`, `cpu` (model, arch, logical CPUs, sockets, cores per socket, threads per core, the SIMD it has), `memory_gb`, `gpu` (present, vendors, devices), `scheduler` (whether one answers here). Probed at most every five minutes; on a cluster this is the login node, a landmark, not where work runs.
 
 > **Why the catalogue is the one thing this server persists.** An alphabetical slice of a module tree is worse than no list: a model that reads `abaqus … cmake` with no `cuda` in sight concludes CUDA is unavailable. A site's tree runs to thousands of entries and cannot be put in a context window, so it is indexed once under `<STATE_DIR>/platform/modules/` and *searched*. What `platform_probe` still reports about modules is only the volatile part — the ones loaded right now.
 >

@@ -84,10 +84,10 @@ class TestTheServersThatFillIt:
         from mimir.tests.support import golden_caps as golden
         return golden.build_declared_registry()
 
-    def test_the_proxy_and_the_platform_each_own_a_section(self):
+    def test_the_proxy_owns_a_section(self):
         sections = dict(panel_sections(self._declared()))
         by_section = {spec["section"] for spec in sections.values()}
-        assert {"Optimisation", "Machine"} <= by_section
+        assert "Optimisation" in by_section
 
     def test_the_optimisation_section_takes_the_readers_pick_of_proxy(self):
         sections = dict(panel_sections(self._declared()))
@@ -780,17 +780,14 @@ def test_the_worker_reports_what_its_poll_learned():
     assert "at" not in run
 
 
-def test_the_sections_read_from_the_machine_outwards():
-    """This host, the clusters it reaches, the code, then what is being optimised in it.
-
-    Nearest first. The machine section is the one that is always there and always cheap,
-    so the drawer says something true before any scheduler has been asked anything; the
+def test_the_sections_read_from_the_clusters_inwards():
+    """The clusters this host reaches, the code, then what is being optimised in it: the
     optimisation is last because it is the section a workspace most often has none of.
-    """
+    The machine itself is a state (``mimir://machine``), placed first by the frontend."""
     from mimir.tests.support import golden_caps as golden
     declared = panel_sections(golden.build_declared_registry())
     assert [spec["section"] for _, spec in declared] == [
-        "Machine", "Cluster", "Architecture", "Optimisation"]
+        "Cluster", "Architecture", "Optimisation"]
 
 
 def test_a_host_without_a_scheduler_reports_no_cluster_at_all():

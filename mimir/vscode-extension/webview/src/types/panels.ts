@@ -116,8 +116,22 @@ export interface PanelMiniMap {
   links: { from: string; to: string; n: number; breaks: number }[];
 }
 
+/**
+ * One of MIMIR's states as a server published it (`mimir://<name>`): data of a versioned
+ * `schema`, carried unread by the harness. How it is shown is decided here
+ * (`views/`), never by the server.
+ */
+export interface StateEntry {
+  uri: string;
+  name: string;
+  schema: string;
+  data: Record<string, unknown>;
+}
+
 export interface PanelReportMessage {
   type: "panel_report";
+  /** MIMIR's states, unread by the harness: drawn by `views/`. */
+  state?: StateEntry[];
   /** Whether a conversation's agent was there to ask. A report from one that has none
    *  yet carries no sections — the servers that fill them are not running — which is
    *  not the same answer as "this workspace reaches no clusters". */
@@ -196,6 +210,8 @@ export interface ListPanelMessage {
   /** The reader's pick per section (`PanelChoice`), by section id; a section absent
    *  shows its server's default. */
   choices?: Record<string, string>;
+  /** The args each state is read with, by state name (which proxy, which tree). */
+  reads?: Record<string, Record<string, string | boolean | string[]>>;
 }
 
 /** Ask for the workspace's code map, for the editor's map tab. */

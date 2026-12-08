@@ -24,6 +24,7 @@ from ..config import paths
 from ..config.paths import GLOBAL_STATE_DIR, SERVER_BASE
 from ..config.servers import SERVER_SECRETS
 from ...shared.launcher import launch_argv
+from ...shared.state import SCHEMA_META
 from ..config.limits import (
     CHARS_PER_TOKEN,
     MCP_HANDSHAKE_TIMEOUT_SECS,
@@ -544,6 +545,17 @@ async def connect_servers(
         await _register_session(agent=agent, name=name, session=session, listing=listing)
 
 
+def _state_mark(resource: Any) -> dict:
+    """``{"state": <schema>}`` for a state resource (``shared.state``), else ``{}``.
+
+    A state is the frontend's to show, not context to attach: the picker and the
+    mentions leave it out.
+    """
+    meta = getattr(resource, "meta", None)
+    schema = meta.get(SCHEMA_META) if isinstance(meta, dict) else None
+    return {"state": str(schema)} if schema else {}
+
+
 async def register_resources(*, agent: ConnectorAgent, name: str, session: Any) -> int:
     """Discover a server's MCP resources into ``agent.resources``; return the count (fail-open)."""
     n_resources = 0
@@ -559,6 +571,7 @@ async def register_resources(*, agent: ConnectorAgent, name: str, session: Any) 
             "description": resource.description or "",
             "mimeType": getattr(resource, "mimeType", None),
             "session": name,
+            **_state_mark(resource),
         }
         n_resources += 1
     # Templates name a family of resources (``run://{proxy}/{run_id}``): a mention of one
@@ -575,6 +588,7 @@ async def register_resources(*, agent: ConnectorAgent, name: str, session: Any) 
             "mimeType": getattr(template, "mimeType", None),
             "session": name,
             "template": True,
+            **_state_mark(template),
         }
         n_resources += 1
     return n_resources

@@ -52,6 +52,8 @@ class PanelHandlers(Handlers):
         # The reader's pick per section (which proxy the Optimisation section shows), as
         # the webview last sent it: every report is asked with it, its own or not.
         self._choices: dict[str, str] = {}
+        # The frontend's args per state (which proxy, which tree), as it last sent them.
+        self._reads: dict[str, dict] = {}
 
     async def on_command_msg(self, msg: dict) -> None:
         await self.run_command((msg.get("text") or "").strip())
@@ -89,15 +91,18 @@ class PanelHandlers(Handlers):
         await self.send_toggles()
 
     async def on_list_panel(self, msg: dict) -> None:
-        """Serve the scientific panel: the servers' sections plus the runs the watchers hold.
+        """Serve the scientific panel: the states, the sections, the runs the watchers hold.
 
-        ``build`` starts the agent without waiting; ``refresh`` re-reads past the servers'
-        caches; ``choices`` is the reader's pick per section, kept for the reports after.
-        Served in the background, concurrent asks folded into one pass.
+        ``build`` starts the agent without waiting; ``refresh`` reads past the caches;
+        ``choices`` (pick per section) and ``reads`` (args per state) are kept for the
+        reports after. Served in the background, concurrent asks folded into one pass.
         """
         choices = msg.get("choices")
         if isinstance(choices, dict):
             self._choices = {str(k): v for k, v in choices.items() if isinstance(v, str) and v}
+        reads = msg.get("reads")
+        if isinstance(reads, dict):
+            self._reads = {str(k): v for k, v in reads.items() if isinstance(v, dict)}
         if msg.get("build") and self.pool.get(self.view.active_session_id) is None:
             self.out.schedule(self._report_panel_once_built(self.screen.ensure_worker()))
         self._request_panel(refresh=bool(msg.get("refresh")))
@@ -153,8 +158,9 @@ class PanelHandlers(Handlers):
         # One worker for the whole report: the agent may land during the await, and a
         # report read off the stand-in must not then claim to be the agent's.
         worker = self.screen.worker
-        sections = await asyncio.wrap_future(
-            worker.panel.sections(force=refresh, choices=self._choices))
+        sections, states = await asyncio.gather(
+            asyncio.wrap_future(worker.panel.sections(force=refresh, choices=self._choices)),
+            asyncio.wrap_future(worker.panel.state(force=refresh, reads=self._reads)))
         agent_ready = worker.agent_ready()
         self._offered = offered_calls(sections)
         # The one place both halves exist: what a cluster is made of came from a
@@ -179,6 +185,8 @@ class PanelHandlers(Handlers):
             "running": sum(1 for c in cards if c.get("state") == "running"),
             "runs": unplaced,
             "sections": sections,
+            # MIMIR's state as its servers publish it, unread: the frontend draws it.
+            "state": states,
         })
 
     async def on_cancel_run(self, msg: dict) -> None:
