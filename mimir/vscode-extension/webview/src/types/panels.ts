@@ -212,6 +212,8 @@ export interface ListPanelMessage {
   choices?: Record<string, string>;
   /** The args each state is read with, by state name (which proxy, which tree). */
   reads?: Record<string, Record<string, string | boolean | string[]>>;
+  /** The states drawn elsewhere than in the drawer, not read for it. */
+  skip?: string[];
 }
 
 /** Ask for the workspace's code map, for the editor's map tab. */

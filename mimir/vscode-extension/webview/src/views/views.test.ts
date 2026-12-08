@@ -74,3 +74,36 @@ describe("the drawer's order", () => {
     expect(ordered.map((x) => x.section)).toEqual(["Machine", "Cluster", "Architecture", "Optimisation", "Weather"]);
   });
 });
+
+describe("the Architecture section", () => {
+  const arch = (over: Record<string, unknown> = {}) => entry("architecture", "mimir.architecture/1", {
+    schema: "mimir.architecture/1", root: "/w", files: 120, modules: 14,
+    languages: [{ lang: "cpp", files: 90 }, { lang: "python", files: 30 }],
+    rule_breaks: 2, first_break: "src/mesh/mesh.cc", cycles: 0, bindings: 3, unresolved: 0,
+    truncated: false, max_files: 20000,
+    components: [{ id: "src/mesh", name: "mesh", tier: 1, files: 40, breaks: 2, cycles: 0 }],
+    links: [{ from: "src/mesh", to: "src/core", n: 5, breaks: 1 }], ...over,
+  });
+
+  it("says what the code is made of, what to look at, and opens the map", () => {
+    const [section] = stateSections([arch()]);
+    expect(section.lines).toEqual([
+      { label: "code", value: "120 files · 14 modules" },
+      { label: "languages", value: "cpp 90, python 30" },
+      { label: "rule breaks", value: "2 · mesh.cc", state: "warn" },
+      { label: "cycles", value: "none", state: "" },
+      { label: "across languages", value: "3 bindings" },
+    ]);
+    expect(section.open).toBe("code_map");
+    expect(section.map?.components[0].name).toBe("mesh");
+    expect(section.map?.links).toEqual([{ from: "src/mesh", to: "src/core", n: 5, breaks: 1 }]);
+  });
+
+  it("says a scan cut short and a workspace with no code", () => {
+    expect(stateSections([arch({ truncated: true })])[0].lines)
+      .toContainEqual({ label: "scan", value: "stopped at 20000 files", state: "warn" });
+    const [empty] = stateSections([arch({ files: 0 })]);
+    expect(empty.lines).toEqual([]);
+    expect(empty.detail).toContain("No Python");
+  });
+});

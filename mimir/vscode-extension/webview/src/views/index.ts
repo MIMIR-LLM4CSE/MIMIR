@@ -3,6 +3,7 @@
 // decided here, one adapter per schema, a schema unknown here shown by its fields.
 
 import type { PanelSection, StateEntry } from "../types";
+import { architectureSection } from "./architecture";
 import { genericSection } from "./generic";
 import { machineSection } from "./machine";
 import type { Data } from "./read";
@@ -12,7 +13,11 @@ type Adapter = (data: Data, entry: StateEntry) => PanelSection | null;
 /** The adapter of each schema MIMIR ships, by its full name: another version is unknown. */
 const ADAPTERS: Record<string, Adapter> = {
   "mimir.machine/1": machineSection,
+  "mimir.architecture/1": architectureSection,
 };
+
+/** The states drawn elsewhere than in the drawer (the map tab's), never read for it. */
+export const DRAWN_ELSEWHERE = ["code_map", "optimisation.steps"];
 
 /** Nearest first: this host, the clusters it reaches, the code, what is optimised in it.
  *  The optimisation is last: it is the section a workspace most often has none of. */

@@ -1,9 +1,8 @@
 """The workspace's code map as this server reports it: whole for the editor's map tab,
-summed up for the model, and as the Architecture section of the drawer; the map of
-another tree (a proxy's living elsewhere) likewise."""
+summed up for the model, and its architecture in figures; the map of another tree (a
+proxy's living elsewhere) likewise."""
 from __future__ import annotations
 
-import posixpath
 import time
 from collections import Counter
 
@@ -29,36 +28,28 @@ def current(root: str, *, refresh: bool = False) -> dict:
     return found
 
 
-def panel(root: str, *, refresh: bool = False) -> dict:
-    """The Architecture section: what the code is made of and what to look at in it."""
+def architecture(root: str, *, refresh: bool = False) -> dict:
+    """What the code of *root* is made of and what to look at in it (``mimir.architecture/1``)."""
     m = current(root, refresh=refresh)
-    if not m["files"]:
-        return {"title": "Architecture", "lines": [],
-                "detail": "No Python, C/C++ or Fortran code in this workspace."}
     langs = Counter(f["lang"] for f in m["files"])
     breaks = [e for e in m["edges"] if e["breaks"]]
-    bindings = sum(1 for e in m["edges"] if e["kind"] == "binding")
-    lines = [
-        {"label": "code", "value": f"{len(m['files'])} files · {len(m['modules'])} modules"},
-        {"label": "languages", "value": ", ".join(f"{k} {v}" for k, v in langs.most_common())},
-        {"label": "rule breaks",
-         "value": f"{len(breaks)} · {posixpath.basename(breaks[0]['from'])}" if breaks else "none",
-         "state": "warn" if breaks else ""},
-        {"label": "cycles", "value": f"{len(m['cycles'])} between modules" if m["cycles"] else "none",
-         "state": "warn" if m["cycles"] else ""},
-    ]
-    if bindings:
-        lines.append({"label": "across languages", "value": f"{bindings} bindings"})
-    unresolved = sum(m["unresolved"].values())
-    if unresolved:
-        lines.append({"label": "not placed", "value": f"{unresolved} references"})
-    if m["truncated"]:
-        lines.append({"label": "scan", "value": f"stopped at {code_map.MAX_FILES} files", "state": "warn"})
-    return {"title": "Architecture", "lines": lines, "open": "code_map", "map": components(m)}
+    return {
+        "files": len(m["files"]),
+        "modules": len(m["modules"]),
+        "languages": [{"lang": lang, "files": n} for lang, n in langs.most_common()],
+        "rule_breaks": len(breaks),
+        "first_break": breaks[0]["from"] if breaks else "",
+        "cycles": len(m["cycles"]),
+        "bindings": sum(1 for e in m["edges"] if e["kind"] == "binding"),
+        "unresolved": sum(m["unresolved"].values()),
+        "truncated": bool(m["truncated"]),
+        "max_files": code_map.MAX_FILES,
+        **(components(m) if m["files"] else {"components": [], "links": []}),
+    }
 
 
 def components(m: dict) -> dict:
-    """The components and the links between them, tests aside: the drawer's small map."""
+    """The components and the links between them, tests aside: the code at a glance."""
     shown = {c["id"] for c in m["components"] if not c["tests"]}
     comp_of = {f["id"]: f["component"] for f in m["files"]}
     mod_comp = {mod["id"]: mod["component"] for mod in m["modules"]}

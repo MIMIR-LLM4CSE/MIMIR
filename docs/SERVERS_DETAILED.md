@@ -54,7 +54,7 @@ below with the arguments and the behaviour.
 | Server | Tools |
 |---|---|
 | `workspace/server_bash.py` | `bash_run`, `bash_job`, `bash_watch`, `bash_job_stop`, `report_verdict` |
-| `workspace/server_code_intel.py` | `find_definition`, `find_references`, `symbol_outline`, `hover`, `code_map`, `code_map_panel_report` |
+| `workspace/server_code_intel.py` | `find_definition`, `find_references`, `symbol_outline`, `hover`, `code_map` |
 | `workspace/server_files.py` | `write_file`, `append_file`, `delete_file`, `replace_in_file`, `replace_lines`, `replace_all_in_file` |
 | `workspace/server_search.py` | `read_file_lines`, `list_directory`, `tree_summary` |
 | `agent_state/server_memory.py` | `memory_add`, `memory_search`, `memory_list_all`, `memory_update`, `memory_delete`, `memory_clear` |
@@ -204,7 +204,10 @@ label, no line, no emphasis): how it is shown is the frontend's — the VS Code 
 `webview/src/views/`, one adapter per schema, a schema it does not know shown by its fields.
 The harness reads every state (`client/ui/ws/worker/panel.py: Panel.state`) and passes it
 on unread; a message cannot attach one (`resource_context.attachable`), since a state is
-for the user and is not context. Published so far: `mimir://machine` (`mimir.machine/1`).
+for the user and is not context. Published so far: `mimir://machine` (`mimir.machine/1`), `mimir://architecture`
+(`mimir.architecture/1`) and `mimir://code_map` (`mimir.code_map/1`). A frontend names
+the states it draws elsewhere than with the others (`skip`: the whole map is the map
+tab's), and those are not read for the drawer.
 
 ### Shared embeddings (`shared/embed.py`)
 
@@ -651,12 +654,15 @@ result (see *The round-trip* above), and the ctags `by_file` index is keyed the 
 
 ### The code map
 
-`code_map(detail)` (`CODE_MAP`) answers the architecture of the workspace's Python, C/C++
-and Fortran code, read by `shared/code_map`: by default a summary the model can use
-(components and their tiers, rule breaks, module cycles, bindings by kind, the most coupled
-modules); with `detail="full"` (`code_map.FULL_ARGS`) every file and edge, which the
-editor's map tab draws. `code_map_panel_report` fills the drawer's **Architecture**
-section and offers the map (`open: "code_map"`); `workspace/code_map_report` keeps the
+`code_map(detail)` answers the architecture of the workspace's Python, C/C++ and Fortran
+code to the model, read by `shared/code_map`: by default a summary (components and their
+tiers, rule breaks, module cycles, bindings by kind, the most coupled modules); with
+`detail="full"` (`code_map.FULL_ARGS`) every file and edge. For a frontend the same is two
+states: `mimir://code_map` (`mimir.code_map/1`, the whole map with its `root`, which the
+editor's map tab draws) and `mimir://architecture` (`mimir.architecture/1`: files,
+modules, languages, rule breaks and the first, cycles, bindings, references not placed,
+whether the scan stopped, and the components with their links), each of another tree with
+`root=` and said `unmapped` when that tree is gone. `workspace/code_map_report` keeps the
 last scan 30 s, and per-file parses are kept on mtime and size, so a refresh costs a walk.
 `code_map.definitions(rel, text)` gives the native functions a file defines with their
 Fortran module or C++ class and line (`fortran_reader.definitions`, `c_reader.definitions`),

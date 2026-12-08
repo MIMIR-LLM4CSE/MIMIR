@@ -781,13 +781,12 @@ def test_the_worker_reports_what_its_poll_learned():
 
 
 def test_the_sections_read_from_the_clusters_inwards():
-    """The clusters this host reaches, the code, then what is being optimised in it: the
-    optimisation is last because it is the section a workspace most often has none of.
-    The machine itself is a state (``mimir://machine``), placed first by the frontend."""
+    """The clusters this host reaches, then what is being optimised there: the optimisation
+    is last because it is the section a workspace most often has none of. The machine and
+    the code are states, placed by the frontend."""
     from mimir.tests.support import golden_caps as golden
     declared = panel_sections(golden.build_declared_registry())
-    assert [spec["section"] for _, spec in declared] == [
-        "Cluster", "Architecture", "Optimisation"]
+    assert [spec["section"] for _, spec in declared] == ["Cluster", "Optimisation"]
 
 
 def test_a_host_without_a_scheduler_reports_no_cluster_at_all():
@@ -888,38 +887,36 @@ def _worker_with(agent):
     return worker, loop
 
 
-def test_the_architecture_section_says_what_the_code_is_made_of(tmp_path):
-    """Files, languages, the rule breaks and the cycles, and a way to the map."""
+def test_the_architecture_says_what_the_code_is_made_of(tmp_path):
+    """Files, languages, the rule breaks and the cycles, and the components, as data."""
     from mimir.servers.workspace import code_map_report
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "__init__.py").write_text("")
     (tmp_path / "pkg" / "a.py").write_text("from . import b\n")
     (tmp_path / "pkg" / "b.py").write_text("from . import a\n")
-    section = code_map_report.panel(str(tmp_path), refresh=True)
-    lines = {line["label"]: line for line in section["lines"]}
-    assert section["open"] == "code_map"
-    assert lines["code"]["value"] == "3 files · 1 modules"
-    assert lines["languages"]["value"] == "python 3"
-    assert lines["rule breaks"]["value"] == "none"
-    assert section["map"]["components"] == [
+    found = code_map_report.architecture(str(tmp_path), refresh=True)
+    assert (found["files"], found["modules"]) == (3, 1)
+    assert found["languages"] == [{"lang": "python", "files": 3}]
+    assert found["rule_breaks"] == 0 and found["first_break"] == ""
+    assert found["components"] == [
         {"id": "pkg", "name": "pkg", "tier": 0, "files": 3, "breaks": 0, "cycles": 0}]
 
 
-def test_the_drawer_s_map_stacks_the_components_and_leaves_the_tests_out(tmp_path):
+def test_the_small_map_stacks_the_components_and_leaves_the_tests_out(tmp_path):
     from mimir.servers.workspace import code_map_report
     for rel, text in {"src/core/types.h": "", "src/mesh/mesh.h": '#include "types.h"\n',
                       "tests/test_mesh.cc": '#include "mesh.h"\n'}.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text)
-    small = code_map_report.panel(str(tmp_path), refresh=True)["map"]
-    assert [c["name"] for c in small["components"]] == ["mesh", "core"]
-    assert small["links"] == [{"from": "src/mesh", "to": "src/core", "n": 1, "breaks": 0}]
+    found = code_map_report.architecture(str(tmp_path), refresh=True)
+    assert [c["name"] for c in found["components"]] == ["mesh", "core"]
+    assert found["links"] == [{"from": "src/mesh", "to": "src/core", "n": 1, "breaks": 0}]
 
 
-def test_a_workspace_without_code_says_so_in_its_detail(tmp_path):
+def test_a_workspace_without_code_has_no_file(tmp_path):
     from mimir.servers.workspace import code_map_report
-    section = code_map_report.panel(str(tmp_path), refresh=True)
-    assert section["lines"] == [] and "No Python, C/C++ or Fortran" in section["detail"]
+    found = code_map_report.architecture(str(tmp_path), refresh=True)
+    assert found["files"] == 0 and found["components"] == []
 
 
 def test_a_section_s_view_to_open_travels_to_the_drawer():
@@ -958,27 +955,41 @@ def test_a_section_s_curve_travels_to_the_drawer_unread():
     assert sections[0]["chart"] == chart
 
 
-def test_the_code_map_is_asked_whole_of_whoever_declares_it():
-    """By capability, with the arguments the contract names; nothing when nobody answers."""
-    from mimir.client.tools.capabilities import CODE_MAP
-    from mimir.shared.code_map import FULL_ARGS
-    asked = []
+class _Server:
+    """A server as the panel reads it: its state by URI, its steps tool by name."""
 
-    class Connection:
-        async def call_tool(self, tool, args):
-            asked.append((tool, args))
-            return _mcp({"status": "ok", "files": [], "edges": []})
+    def __init__(self, state=None, steps=None):
+        self.state, self.steps, self.asked = state, steps, []
 
-    agent = fake_agent(
-        tool_caps={"code_map": ToolCaps(name="code_map", capabilities=frozenset({CODE_MAP}))},
-        tool_owner={"code_map": "code"}, sessions={"code": Connection()}, turn=TurnState())
+    async def read_resource(self, uri):
+        self.asked.append(str(uri))
+        return types.SimpleNamespace(contents=[types.SimpleNamespace(text=json.dumps(self.state))])
+
+    async def call_tool(self, tool, args):
+        self.asked.append((tool, args))
+        return _mcp(self.steps)
+
+
+def _code_map_agent(code, proxy=None):
+    from mimir.client.tools.capabilities import CODE_MAP_STEPS
+    return fake_agent(
+        resources={"mimir://code_map": {"name": "code_map", "session": "code", "state": "mimir.code_map/1"}},
+        tool_caps={"steps": ToolCaps(name="steps", capabilities=frozenset({CODE_MAP_STEPS}))} if proxy else {},
+        tool_owner={"steps": "proxy"} if proxy else {},
+        sessions={"code": code, **({"proxy": proxy} if proxy else {})}, turn=TurnState())
+
+
+def test_the_code_map_is_the_state_of_whoever_publishes_it():
+    """Read whole from the state; nothing when no server publishes it."""
+    code = _Server({"schema": "mimir.code_map/1", "root": "/w", "files": [], "edges": []})
+    agent = _code_map_agent(code)
     worker, loop = _worker_with(agent)
     future = worker.panel.code_map()
     _drain(loop, future)
     assert future.result(timeout=5)["map"]["files"] == []
-    assert asked == [("code_map", FULL_ARGS)]
+    assert code.asked == ["mimir://code_map"]
 
-    agent.tool_caps = {}
+    agent.resources = {}
     future = worker.panel.code_map()
     _drain(loop, future)
     assert future.result(timeout=5) == {}
@@ -987,27 +998,15 @@ def test_the_code_map_is_asked_whole_of_whoever_declares_it():
 
 def test_the_session_s_steps_ride_with_the_map_when_a_server_answers_them():
     """The map and the steps are asked together; a workspace without a session gets the map alone."""
-    from mimir.client.tools.capabilities import CODE_MAP, CODE_MAP_STEPS
-
-    class Connection:
-        def __init__(self, payload):
-            self.payload = payload
-
-        async def call_tool(self, tool, args):
-            return _mcp(self.payload)
-
-    caps = {"code_map": ToolCaps(name="code_map", capabilities=frozenset({CODE_MAP})),
-            "steps": ToolCaps(name="steps", capabilities=frozenset({CODE_MAP_STEPS}))}
-    session = {"status": "ok", "proxy": "solver", "steps": [{"n": 1, "axis": "tiling"}]}
-    agent = fake_agent(tool_caps=caps, tool_owner={"code_map": "code", "steps": "proxy"},
-                       sessions={"code": Connection({"files": [], "edges": []}),
-                                 "proxy": Connection(session)}, turn=TurnState())
+    code = _Server({"files": [], "edges": []})
+    proxy = _Server(steps={"status": "ok", "proxy": "solver", "steps": [{"n": 1, "axis": "tiling"}]})
+    agent = _code_map_agent(code, proxy)
     worker, loop = _worker_with(agent)
     future = worker.panel.code_map()
     _drain(loop, future)
     assert future.result(timeout=5)["session"]["steps"] == [{"n": 1, "axis": "tiling"}]
 
-    agent.sessions["proxy"] = Connection({"status": "ok"})
+    proxy.steps = {"status": "ok"}
     future = worker.panel.code_map()
     _drain(loop, future)
     assert "session" not in future.result(timeout=5)
@@ -1017,31 +1016,18 @@ def test_the_session_s_steps_ride_with_the_map_when_a_server_answers_them():
 def test_another_tree_is_asked_of_both_the_map_and_the_steps():
     """The tab moved to a tree where proxies live: its code and its steps; one that cannot
     be mapped is said apart from no map at all."""
-    from mimir.client.tools.capabilities import CODE_MAP, CODE_MAP_STEPS
-    from mimir.shared.code_map import FULL_ARGS
-    asked = []
-
-    class Connection:
-        def __init__(self, payload):
-            self.payload = payload
-
-        async def call_tool(self, tool, args):
-            asked.append((tool, args))
-            return _mcp(self.payload)
-
-    caps = {"code_map": ToolCaps(name="code_map", capabilities=frozenset({CODE_MAP})),
-            "steps": ToolCaps(name="steps", capabilities=frozenset({CODE_MAP_STEPS}))}
-    agent = fake_agent(tool_caps=caps, tool_owner={"code_map": "code", "steps": "proxy"},
-                       sessions={"code": Connection({"files": [], "edges": []}),
-                                 "proxy": Connection({"status": "ok", "steps": []})}, turn=TurnState())
+    from mimir.shared import state
+    code = _Server({"files": [], "edges": []})
+    proxy = _Server(steps={"status": "ok", "steps": []})
+    agent = _code_map_agent(code, proxy)
     worker, loop = _worker_with(agent)
     future = worker.panel.code_map({"proxy_name": "solver"}, "/far")
     _drain(loop, future)
     assert "map" in future.result(timeout=5)
-    assert sorted(asked) == [("code_map", {**FULL_ARGS, "root": "/far"}),
-                             ("steps", {"proxy_name": "solver", "root": "/far"})]
+    assert code.asked == [state.uri("code_map", root="/far")]
+    assert proxy.asked == [("steps", {"proxy_name": "solver", "root": "/far"})]
 
-    agent.sessions["code"] = Connection({"status": "error", "error": "/far is not a directory."})
+    code.state = {"schema": "mimir.code_map/1", "unmapped": "/far"}
     future = worker.panel.code_map({}, "/far")
     _drain(loop, future)
     assert future.result(timeout=5) == {"unmapped": "/far"}

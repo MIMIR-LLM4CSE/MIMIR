@@ -8,7 +8,7 @@ import type { ClientMessage, PanelGroupCall, PanelSection, SubAgent, SubAgentLev
 import type { ServerHandlers } from "../state/serverMessages";
 import { vscodePostMessage } from "./useWebSocket";
 import { readStoredRecord, storeRecord } from "../components/panelGroupUtils";
-import { orderSections, stateSections } from "../views";
+import { DRAWN_ELSEWHERE, orderSections, stateSections } from "../views";
 
 /** Where the reader's pins (`PanelChoice`) are kept between reloads. */
 const CHOICES_KEY = "mimir.panelChoices";
@@ -60,13 +60,13 @@ export function usePanels(send: (msg: ClientMessage) => void,
   // One call fills the whole drawer from the servers' caches. `build`: before the
   // first query there is no agent holding the servers; a no-op once one is up.
   const refreshPanel = useCallback(
-    () => send({ type: "list_panel", build: true, choices: panelChoices.current }),
+    () => send({ type: "list_panel", build: true, choices: panelChoices.current, skip: DRAWN_ELSEWHERE }),
     [send],
   );
   // The ⟳ alone reads past every cache, at the price of an ssh to each cluster.
   const reloadPanel = useCallback(() => {
     setPanelPending(true);
-    send({ type: "list_panel", build: true, refresh: true, choices: panelChoices.current });
+    send({ type: "list_panel", build: true, refresh: true, choices: panelChoices.current, skip: DRAWN_ELSEWHERE });
   }, [send]);
   // A pick is shown at once: the server answers with the section it names.
   const choosePanel = useCallback((section: string, value: string) => {

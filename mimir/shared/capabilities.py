@@ -66,9 +66,6 @@ MAIN_ONLY = "main_only"                # reserved to the orchestrating agent; ne
                                        # (the approved plan, the user's questions, the shared memory)
 PANEL_REPORT = "panel_report"          # fills one section of the scientific-computing panel, declared
                                        # with a `panel` spec {"section", "order", "args", "refresh_arg"?, "choice_arg"?}
-CODE_MAP = "code_map"                  # answers the workspace's code map: shared.code_map's dict
-                                       # when called with shared.code_map.FULL_ARGS, for the map tab;
-                                       # another tree's with a `root` argument
 CODE_MAP_STEPS = "code_map_steps"      # answers the optimisation session's steps for the map tab:
                                        # each run's verdict, metric and the files and edges it changed;
                                        # of a proxy living in another tree with a `root` argument
@@ -395,5 +392,5 @@ __all__ = [
     "REVERSIBLE", "RECOVERABLE", "IRREVERSIBLE", "REVERSIBILITY_LEVELS",
     "CODE_NAV", "ENV_DISCOVERY", "EXTERNAL_FETCH", "CLUSTER_SUBMIT", "ENV_MUTATE",
     "BACKGROUNDABLE", "DIVERTIBLE", "REMOVE", "OVERWRITE", "TASK_PLANNING", "CHECKLIST_STATE", "JUDGE",
-    "DELEGATE", "MAIN_ONLY", "PANEL_REPORT", "CODE_MAP", "CODE_MAP_STEPS", "CODE_MAP_MOVES",
+    "DELEGATE", "MAIN_ONLY", "PANEL_REPORT", "CODE_MAP_STEPS", "CODE_MAP_MOVES",
 ]

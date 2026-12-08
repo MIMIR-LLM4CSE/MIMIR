@@ -17,13 +17,12 @@ from ...shared.capabilities import (
     tool_caps,
     CACHEABLE,
     CANDIDATE_SEARCH,
-    CODE_MAP,
     CODE_NAV,
-    PANEL_REPORT,
     READ,
     SEARCH,
     SEARCH_WITH_PATH,
 )
+from ...shared import state
 from ...shared.responses import err, ok
 from .root_paths import require_absolute, resolve_path_in_root
 from ...shared.paths.approved_roots import approved_roots
@@ -559,7 +558,7 @@ def hover(path: str, line: int, symbol: str = "") -> dict:
 
 
 @mcp.tool(**tool_caps(kind="outline",
-    caps=[CODE_MAP, CACHEABLE],
+    caps=[CACHEABLE],
     read_only=True,
     label="Mapping the workspace's code",
 ))
@@ -585,21 +584,33 @@ def code_map(detail: str = "summary", root: str = "") -> dict:
     return ok(m if detail == FULL_ARGS["detail"] else summary(m))
 
 
-@mcp.tool(**tool_caps(kind="outline",
-    caps=[PANEL_REPORT],
-    read_only=True,
-    panel={"section": "Architecture", "order": 40, "refresh_arg": "refresh"},
-    label="Architecture status",
-))
-def code_map_panel_report(refresh: bool = False) -> dict:
-    """What the workspace's code is made of, in a form a panel can show.
+def _tree(args: dict) -> str:
+    """The tree a state is read of: *args*' ``root``, else the workspace."""
+    root = str(args.get("root") or "")
+    return os.path.abspath(os.path.expanduser(root)) if root else SEARCH_ROOT
 
-    Read-only and cheap: the scan is cached and per-file parses are kept between calls.
 
-    Args:
-        refresh: map the code again now rather than serve the last map (kept 30 s).
-    """
-    return code_map_report.panel(SEARCH_ROOT, refresh=refresh)
+@state.publish(mcp, "architecture", "mimir.architecture/1",
+               "What the workspace's code is made of: files, modules, languages, rule breaks, "
+               "cycles, bindings, and its components with the links between them. root=<tree> "
+               "for another; mapped again at most every 30 s, refresh=1 now.")
+def architecture_state(args: dict) -> dict:
+    """The code of the workspace (or of ``root``) in figures, ``mimir.architecture/1``."""
+    tree = _tree(args)
+    if not os.path.isdir(tree):
+        return {"unmapped": tree}
+    return {"root": tree, **code_map_report.architecture(tree, refresh=state.flag(args, "refresh"))}
+
+
+@state.publish(mcp, "code_map", "mimir.code_map/1",
+               "The workspace's code map whole: every file, module, component and edge "
+               "(shared.code_map's dict). root=<tree> for another; refresh=1 maps it again now.")
+def code_map_state(args: dict) -> dict:
+    """The whole map of the workspace (or of ``root``), ``mimir.code_map/1``."""
+    tree = _tree(args)
+    if not os.path.isdir(tree):
+        return {"unmapped": tree}
+    return {"root": tree, **code_map_report.current(tree, refresh=state.flag(args, "refresh"))}
 
 
 if __name__ == "__main__":

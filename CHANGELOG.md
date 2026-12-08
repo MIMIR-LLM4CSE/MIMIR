@@ -28,7 +28,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the harness carries it unread and the VS Code extension words, orders and draws it, a
   schema it does not know shown by its fields. A message cannot attach one. The Machine
   section is the first: `platform_panel_report` is gone from the model's tools, replaced
-  by `mimir://machine` (`mimir.machine/1`).
+  by `mimir://machine` (`mimir.machine/1`). Then the code: `code_map_panel_report` is
+  replaced by `mimir://architecture`, and the map tab reads `mimir://code_map` rather than
+  calling the model's `code_map` tool; the `CODE_MAP` capability is gone.
 - **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
   records the machine that sealed it (its config's `machine`), with a note when it is
   a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)

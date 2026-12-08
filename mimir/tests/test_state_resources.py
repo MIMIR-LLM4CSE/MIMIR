@@ -90,6 +90,34 @@ class TestTheMachine:
         assert data == {"schema": "mimir.machine/1", "probed": False}
 
 
+class TestTheCode:
+    def test_its_architecture_and_its_map_are_states_and_no_longer_a_tool(self):
+        from mimir.servers.workspace import server_code_intel as code
+        tools = {t.name for t in asyncio.run(code.mcp.list_tools())}
+        assert "code_map_panel_report" not in tools and "code_map" in tools
+        listed = {str(r.uri): r.meta for r in asyncio.run(code.mcp.list_resources())}
+        assert listed["mimir://architecture"] == {"schema": "mimir.architecture/1"}
+        assert listed["mimir://code_map"] == {"schema": "mimir.code_map/1"}
+
+    def test_another_tree_is_read_as_data(self, tmp_path):
+        from mimir.servers.workspace import server_code_intel as code
+        (tmp_path / "pkg").mkdir()
+        (tmp_path / "pkg" / "a.py").write_text("import os\n")
+        found = asyncio.run(_read(code.mcp, state.uri("architecture", root=str(tmp_path), refresh=True)))
+        assert found["schema"] == "mimir.architecture/1" and found["root"] == str(tmp_path)
+        assert found["files"] == 1 and found["languages"] == [{"lang": "python", "files": 1}]
+        assert_neutral(found)
+        whole = asyncio.run(_read(code.mcp, state.uri("code_map", root=str(tmp_path))))
+        assert [f["id"] for f in whole["files"]] == ["pkg/a.py"]
+
+    def test_a_tree_that_is_not_there_is_said_unmapped(self, tmp_path):
+        from mimir.servers.workspace import server_code_intel as code
+        gone = str(tmp_path / "gone")
+        for name in ("architecture", "code_map"):
+            found = asyncio.run(_read(code.mcp, state.uri(name, root=gone)))
+            assert found == {"schema": f"mimir.{name}/1", "unmapped": gone}
+
+
 class _Session:
     """A server's session as the harness reads it: by URI, one failing on demand."""
 
@@ -152,6 +180,11 @@ class TestTheHarnessCarriesIt:
     def test_a_server_that_cannot_answer_costs_its_own_state(self):
         found = _states(self._agent(platform=_Session(boom=True), proxy=_Session({"a": 1})))
         assert [e["name"] for e in found] == ["optimisation"]
+
+    def test_a_state_the_frontend_draws_elsewhere_is_not_read_for_the_drawer(self):
+        platform, proxy = _Session({}), _Session({})
+        found = _states(self._agent(platform=platform, proxy=proxy), skip=["optimisation"])
+        assert [e["name"] for e in found] == ["machine"] and proxy.asked == []
 
     def test_a_message_cannot_attach_a_state(self):
         from mimir.client.context.resource_context import attachable

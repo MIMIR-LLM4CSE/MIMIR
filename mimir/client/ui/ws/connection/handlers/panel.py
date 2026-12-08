@@ -54,6 +54,8 @@ class PanelHandlers(Handlers):
         self._choices: dict[str, str] = {}
         # The frontend's args per state (which proxy, which tree), as it last sent them.
         self._reads: dict[str, dict] = {}
+        # The states the frontend draws elsewhere than in the drawer (the whole code map).
+        self._skip: list[str] = []
 
     async def on_command_msg(self, msg: dict) -> None:
         await self.run_command((msg.get("text") or "").strip())
@@ -103,6 +105,9 @@ class PanelHandlers(Handlers):
         reads = msg.get("reads")
         if isinstance(reads, dict):
             self._reads = {str(k): v for k, v in reads.items() if isinstance(v, dict)}
+        skip = msg.get("skip")
+        if isinstance(skip, list):
+            self._skip = [str(n) for n in skip]
         if msg.get("build") and self.pool.get(self.view.active_session_id) is None:
             self.out.schedule(self._report_panel_once_built(self.screen.ensure_worker()))
         self._request_panel(refresh=bool(msg.get("refresh")))
@@ -160,7 +165,7 @@ class PanelHandlers(Handlers):
         worker = self.screen.worker
         sections, states = await asyncio.gather(
             asyncio.wrap_future(worker.panel.sections(force=refresh, choices=self._choices)),
-            asyncio.wrap_future(worker.panel.state(force=refresh, reads=self._reads)))
+            asyncio.wrap_future(worker.panel.state(force=refresh, reads=self._reads, skip=self._skip)))
         agent_ready = worker.agent_ready()
         self._offered = offered_calls(sections)
         # The one place both halves exist: what a cluster is made of came from a

@@ -846,6 +846,13 @@ not in another project.
 
 ### The scientific-computing panel
 
+The servers' **states** come first (`shared/state.py`; *State resources* in
+`SERVERS_DETAILED.md`): `Panel.state()` reads every resource registered with a `schema`
+(`published_states`), but those the frontend names in `skip`, with the frontend's args
+per state (`reads`) and `refresh` on the reader's ⟳, all at once, and passes each on
+unread as `{uri, name, schema, data}` in the report's `state`; `read_state` reads one. The
+frontend words and lays them out; this end never reshapes them.
+
 `tools.capabilities.panel_sections()` lists the tools that declared `PANEL_REPORT` with
 a `panel` spec (`{section, order, args}`), and `AgentWorker.panel_sections()` calls each one
 straight on its owning session — read-only, no observations, like the background watcher's
@@ -854,9 +861,9 @@ the panel renders what it is given and interprets nothing, which is what lets a 
 server add a section with no client edit.
 
 A section may name a view it offers (`open`, passed through like the rest).
-`Panel.code_map()` is the one such view the client serves: it calls the tools declaring
-`CODE_MAP` (`tools.capabilities.code_map_tools()`) with `shared.code_map.FULL_ARGS` and
-returns the first map that comes back, for the `code_map` message; the tools declaring
+`Panel.code_map()` is the one such view the client serves: it reads the state
+`mimir://code_map` (`read_state`, below) and returns its data as the map, for the
+`code_map` message; the tools declaring
 `CODE_MAP_STEPS` are asked at the same time, with the message's `proxy` and `combined`
 as `proxy_name` and `combined`, and their answer rides along as `session`. A message
 naming another tree (`root`, a proxy living elsewhere) passes it to both; a map that tree

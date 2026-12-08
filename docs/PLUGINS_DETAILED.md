@@ -190,7 +190,6 @@ def read_note(path: str) -> str:
 | **Panel** | `PANEL_REPORT` | Fills one section of the scientific-computing panel, declared with a `panel` spec (`section`, `order`, `args`, an optional `refresh_arg`, and an optional `choice_arg` carrying the reader's pick among the section's `choice`). |
 | **Panel** | `CODE_MAP_STEPS` | Answers the optimisation session's steps for the map tab: per settled run, its axis, verdict, metric beside the incumbent's, and the files and dependencies it changed; with `root`, of a proxy living in that tree, with the tree drawn and the others it may move to. |
 | **Panel** | `CODE_MAP_MOVES` | A call may change what the map tab draws (a run settled, a request recorded): after each successful one the client emits `code_map_stale`, and an open map tab maps the code again on its own. `map_moves_when={"arg": "op", "values": [...]}` narrows it to the invocations that write, so a polled read does not re-map. |
-| **Panel** | `CODE_MAP` | Answers the workspace's code map: a summary by default, the whole map (`shared/code_map`'s dict, which the editor's map tab draws) when called with `code_map.FULL_ARGS`; another tree's with `root`. |
 
 A server that has state worth showing publishes it as a **state resource**, data of a
 versioned schema with no word for the screen (`shared/state.publish`, see *State
