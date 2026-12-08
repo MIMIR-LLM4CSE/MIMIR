@@ -24,7 +24,6 @@ classifiers = [
 # Core runtime — enough to start every server registered by default.
 dependencies = [
     "mcp>=1.0.0,<2",
-    "ollama>=0.3.0",
     "openai>=1.0.0",
     "httpx>=0.27.0",
     "websockets>=14.0",
@@ -34,8 +33,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# vLLM is used through its OpenAI-compatible API, so the client only needs the
-# `openai` package (already in core). This extra exists so `pip install .[vllm]`
+# vLLM, the default backend, is used through its OpenAI-compatible API, so the client only
+# needs the `openai` package (already in core). This extra exists so `pip install .[vllm]`
 # stays a valid, documented command.
 vllm = ["openai>=1.0.0"]
 
@@ -43,6 +42,9 @@ vllm = ["openai>=1.0.0"]
 # `ray` package runs on the cluster, not here. Same contents as [vllm]; a separate
 # name so `pip install .[ray]` reads as the setup it belongs to.
 ray = ["openai>=1.0.0"]
+
+# A local Ollama server (`--backend ollama`), and its embeddings.
+ollama = ["ollama>=0.3.0"]
 
 # The hosted Claude API (`--backend anthropic`).
 anthropic = ["anthropic>=0.100.0"]

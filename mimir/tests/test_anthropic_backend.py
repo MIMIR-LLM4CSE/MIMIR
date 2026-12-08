@@ -264,3 +264,13 @@ class ThinkingOffTests(unittest.TestCase):
                 "claude-sonnet-5-5", [{"role": "user", "content": "hi"}], [], True, {})
         self.assertEqual(kw["thinking"]["type"], "adaptive")
         self.assertEqual(kw["output_config"], {"effort": "xhigh"})
+
+
+class MissingSdkTests(unittest.TestCase):
+    def test_a_missing_sdk_names_its_extra_and_is_not_retried(self) -> None:
+        import sys
+        from mimir.client.query_engine.streaming import _is_retryable
+        with patch.dict(sys.modules, {"anthropic": None}), self.assertRaises(ImportError) as caught:
+            AnthropicBackend()._get_client()
+        self.assertIn("mimir-agent[anthropic]", str(caught.exception))
+        self.assertFalse(_is_retryable(caught.exception))

@@ -165,7 +165,11 @@ class AnthropicBackend(LLMBackend):
 
     def _get_client(self) -> Any:
         if self._client is None:
-            import anthropic
+            try:
+                import anthropic
+            except ImportError as exc:
+                raise ImportError("LLM_BACKEND=anthropic needs the Claude SDK: pip install "
+                                  "'mimir-agent[anthropic]', or MIMIR_EXTRAS=vllm,anthropic ./install.sh") from exc
             extra: dict = {}
             if ca_bundle():
                 # The SDK trusts SSL_CERT_FILE by itself, not the site's named bundle.

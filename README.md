@@ -133,7 +133,7 @@ export VLLM_BASE_URL=http://<node>:8000        # vLLM is the default backend
 #   pip install ".[ray]" && export LLM_BACKEND=ray RAY_BASE_URL=http://<head>:8000
 
 # Ollama instead:
-#   pip install . && export LLM_BACKEND=ollama && ollama pull qwen3:8b
+#   pip install ".[ollama]" && export LLM_BACKEND=ollama && ollama pull qwen3:8b
 
 # Claude API instead:
 #   pip install ".[anthropic]" && export LLM_BACKEND=anthropic ANTHROPIC_API_KEY=sk-ant-...

@@ -1,8 +1,6 @@
-# Core MCP SDK and LLM backends
+# Core MCP SDK and the default LLM backend (vLLM, through its OpenAI-compatible API)
 mcp>=1.0.0,<2
-ollama>=0.3.0
 openai>=1.0.0
-anthropic>=0.116.0
 httpx>=0.27.0
 
 # WebSocket server (VS Code extension integration)
@@ -12,6 +10,10 @@ websockets>=14.0
 numpy>=1.24.0
 sympy>=1.12
 psutil>=5.9.0
+
+# Optional: the other LLM backends (`pip install ".[ollama]"`, `".[anthropic]"`)
+# ollama>=0.3.0
+# anthropic>=0.116.0
 
 # Optional: dev tooling — the two checks CI runs (`pip install -e ".[dev]"`)
 # pytest>=8.0.0

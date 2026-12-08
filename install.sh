@@ -6,12 +6,13 @@
 #
 # Then builds and installs the VS Code extension when npm is available.
 #
-#   ./install.sh                 # portable Python 3.10, into ./.venv-<os>-<arch>
+#   ./install.sh                 # vLLM only, portable Python 3.10, into ./.venv-<os>-<arch>
 #   PYTHON=python3.11 ./install.sh         # use this interpreter instead
 #   MIMIR_VENV=~/envs/mimir ./install.sh
-#   MIMIR_EXTRAS="vllm,anthropic,dev" ./install.sh   # adds pytest + ruff
-#   MIMIR_EXTRAS="ray" ./install.sh        # Ray Serve only, without the Claude SDK
-#   MIMIR_EXTRAS="vllm,anthropic,copilot" ./install.sh  # + GitHub Copilot (portable Python 3.12)
+#   MIMIR_EXTRAS="vllm,dev" ./install.sh   # adds pytest + ruff
+#   MIMIR_EXTRAS="ray" ./install.sh        # Ray Serve instead of vLLM
+#   MIMIR_EXTRAS="vllm,ollama,anthropic" ./install.sh  # + the Ollama client and the Claude SDK
+#   MIMIR_EXTRAS="vllm,copilot" ./install.sh  # + GitHub Copilot (portable Python 3.12)
 #   MIMIR_SKIP_EXTENSION=1 ./install.sh    # Python only
 set -euo pipefail
 
@@ -25,7 +26,7 @@ mimir_platform() {
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 platform="$(mimir_platform)"
 venv="${MIMIR_VENV:-$here/.venv-$platform}"
-extras="${MIMIR_EXTRAS:-vllm,anthropic}"
+extras="${MIMIR_EXTRAS:-vllm}"
 # The Copilot SDK needs Python >= 3.11; every other extra runs on 3.10.
 case ",$extras," in
   *,copilot,*) pyver=3.12 min_minor=11 ;;
@@ -221,8 +222,8 @@ fi
 
 cat <<'EOF'
 
-MIMIR talks to an LLM server you already run (vLLM, Ray Serve, Ollama, the
-Claude API, or GitHub Copilot with the copilot extra).
+MIMIR talks to an LLM server you already run (vLLM, Ray Serve, Ollama, the Claude API
+or GitHub Copilot; all but vLLM need their extra, MIMIR_EXTRAS="vllm,ollama,anthropic,copilot").
 Its address is entered in the MIMIR panel — see docs/SETUP.md.
 EOF
 

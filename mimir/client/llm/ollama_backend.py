@@ -80,7 +80,8 @@ class OllamaBackend(LLMBackend):
         messages = [_for_ollama(m) for m in messages]
 
         if ollama is None:
-            raise RuntimeError("LLM_BACKEND=ollama needs the 'ollama' package installed")
+            raise ImportError("LLM_BACKEND=ollama needs the Ollama client: pip install 'mimir-agent[ollama]', "
+                              "or MIMIR_EXTRAS=vllm,ollama ./install.sh")
         answer = ollama.chat(
             model=model,
             messages=messages,

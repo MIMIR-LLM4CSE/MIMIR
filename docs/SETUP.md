@@ -25,9 +25,9 @@ MIMIR is a normal Python package. Installing it pulls in everything the agent
 
 ### 2a. Quick install (recommended)
 
-One script: it creates a virtualenv, installs the package with the `vllm` and
-`anthropic` extras, runs a smoke test, and — when Node.js 20 or later is available —
-builds and installs the VS Code extension too.
+One script: it creates a virtualenv, installs the package for vLLM, the default backend
+(the other backends are extras, named in `MIMIR_EXTRAS`), runs a smoke test, and — when
+Node.js 20 or later is available — builds and installs the VS Code extension too.
 
 ```bash
 git clone https://github.com/MIMIR-LLM4CSE/MIMIR.git
@@ -55,7 +55,7 @@ in the *MIMIR Server* output and exits with code 127.
 Override the target venv, the extras, or skip the extension:
 
 ```bash
-MIMIR_VENV=~/envs/mimir MIMIR_EXTRAS="vllm,anthropic,dev" ./install.sh
+MIMIR_VENV=~/envs/mimir MIMIR_EXTRAS="vllm,anthropic,dev" ./install.sh   # + the Claude SDK and pytest/ruff
 MIMIR_SKIP_EXTENSION=1 ./install.sh          # Python only
 ```
 
@@ -67,7 +67,7 @@ its own, and the script prints the command to retry.
 ```bash
 cd /path/to/mimir            # repo root (contains pyproject.toml)
 python -m venv .venv && source .venv/bin/activate
-pip install .                # or:  pip install ".[vllm]"  /  ".[ray]"  /  ".[anthropic]"
+pip install .                # or:  pip install ".[vllm]"  /  ".[ray]"  /  ".[ollama]"  /  ".[anthropic]"
 # editable dev install + test tooling:
 pip install -e ".[dev]"
 ```
@@ -77,17 +77,20 @@ What the base install covers:
 | Group | Packages | Used by |
 |-------|----------|---------|
 | Core client + MCP | `mcp`, `httpx` | agent loop, all server transports |
-| LLM backends | `ollama`, `openai` | Ollama backend; vLLM and Ray Serve (OpenAI-compatible) backends |
+| LLM backends | `openai` | vLLM (the default) and Ray Serve, both OpenAI-compatible |
 | WebSocket frontend | `websockets` | `server/main.py` (VS Code extension) |
 | Scientific / utility servers | `numpy`, `sympy`, `psutil` | `math`, `symbolic_math`, `platform`, `system` servers |
 
 Optional extras (declared in `pyproject.toml`):
 
 - **`anthropic`** — the `anthropic` SDK, needed only for the hosted Claude API
-  backend. `install.sh` adds it by default.
+  backend. `install.sh` adds it when `MIMIR_EXTRAS` names it.
+
+- **`ollama`** — the `ollama` client, needed only for the Ollama backend and its
+  embeddings. `install.sh` adds it when `MIMIR_EXTRAS` names it.
 
 - **`copilot`** — the GitHub Copilot SDK (`microsoft-copilot-sdk`), needed only for the
-  `copilot` backend. It needs Python 3.11 or later: `MIMIR_EXTRAS="vllm,anthropic,copilot"
+  `copilot` backend. It needs Python 3.11 or later: `MIMIR_EXTRAS="vllm,copilot"
   ./install.sh` fetches a portable Python 3.12 for it (an existing 3.10 venv must be removed
   first). The SDK downloads its runtime on first use.
 
@@ -326,7 +329,9 @@ the engine, not the server in front of it.
    curl http://127.0.0.1:11434/api/tags     # what MIMIR reads for its dropdown
    ```
 
-4. Point the agent at it:
+4. Install MIMIR with the `ollama` extra (`MIMIR_EXTRAS="vllm,ollama" ./install.sh`,
+   or `pip install ".[ollama]"`): the Ollama client is not in the base install.
+5. Point the agent at it:
 
    ```bash
    mimir-server --backend ollama --ollama-base-url http://<host>:11434
@@ -338,8 +343,8 @@ environment to accept remote connections.
 
 ### Anthropic (hosted Claude API)
 
-No server to run. It needs the `anthropic` extra, which `install.sh` installs by
-default (`pip install ".[anthropic]"` otherwise). Export a key, or paste one into the
+No server to run. It needs the `anthropic` extra (`MIMIR_EXTRAS="vllm,anthropic" ./install.sh`,
+or `pip install ".[anthropic]"`). Export a key, or paste one into the
 Connect panel (it is passed to the server process in-memory and never written to disk):
 
 ```bash

@@ -54,3 +54,13 @@ class DoneReasonTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MissingClientTests(unittest.TestCase):
+    def test_a_missing_client_names_its_extra_and_is_not_retried(self) -> None:
+        from mimir.client.query_engine.streaming import _is_retryable
+        with patch.object(ob, "ollama", None), self.assertRaises(ImportError) as caught:
+            OllamaBackend().chat("m", [{"role": "user", "content": "q"}], [], False, False, {},
+                                 token_callback=lambda t: None)
+        self.assertIn("mimir-agent[ollama]", str(caught.exception))
+        self.assertFalse(_is_retryable(caught.exception))
