@@ -24,6 +24,8 @@ export interface ConfigMessage {
   rayBaseUrl?: string;
   ollamaBaseUrl?: string;
   anthropicModels?: string[];
+  /** GitHub Copilot model ids from settings, offered until a connected server lists the plan's. */
+  copilotModels?: string[];
   /** Endpoint the user asked the host to remember, if any. */
   remembered?: RememberedEndpoint | null;
   /** The server this workspace already has, when it has one.

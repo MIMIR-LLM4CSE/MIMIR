@@ -137,6 +137,10 @@ export VLLM_BASE_URL=http://<node>:8000        # vLLM is the default backend
 
 # Claude API instead:
 #   pip install ".[anthropic]" && export LLM_BACKEND=anthropic ANTHROPIC_API_KEY=sk-ant-...
+
+# GitHub Copilot's models instead (Copilot SDK, Python 3.11+; signed in by `copilot login`,
+# `gh auth login`, or a token):
+#   pip install ".[copilot]" && export LLM_BACKEND=copilot COPILOT_GITHUB_TOKEN=gho_...
 ```
 
 `pip install -r mimir/requirements.txt` still installs the same core dependencies, but it
@@ -150,10 +154,11 @@ Optional extras: `sudo apt-get install gfortran` for Fortran compilation;
 
 | Environment variable | Default | Purpose |
 |----------------------|---------|---------|
-| `LLM_BACKEND` | `vllm` | Backend selector: `vllm`, `ray`, `ollama`, or `anthropic` |
+| `LLM_BACKEND` | `vllm` | Backend selector: `vllm`, `ray`, `ollama`, `anthropic`, or `copilot` |
 | `MIMIR_DEFAULT_MODEL` | *(empty)* | Model selected at startup; overridden by `--model` or the UI |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama API endpoint |
 | `ANTHROPIC_API_KEY` | *(none)* | Key for the `anthropic` backend |
+| `COPILOT_GITHUB_TOKEN` | *(none)* | GitHub token for the `copilot` backend (else `GH_TOKEN`, `GITHUB_TOKEN`, `copilot login`, `gh auth`) |
 | `VLLM_BASE_URL` | `http://127.0.0.1:8000` | vLLM API base URL (client appends `/v1` if needed) |
 | `VLLM_API_KEY` | `EMPTY` | API key for vLLM OpenAI-compatible calls |
 | `RAY_BASE_URL` | `http://127.0.0.1:8000` | Ray Serve LLM router URL, route prefix included (client appends `/v1`) |
@@ -522,7 +527,7 @@ To run the WebSocket server yourself instead (headless, or on another host):
 python3 -m mimir.client.ui.ws.server.main --port 8765 \
     --backend vllm --vllm-base-url http://<host>:8000
 #   options: --host --port --model --cwd
-#            --backend {ollama,vllm,ray,anthropic} --vllm-base-url --vllm-api-key
+#            --backend {ollama,vllm,ray,anthropic,copilot} --vllm-base-url --vllm-api-key
 #            --ray-base-url --ray-api-key --ollama-base-url
 ```
 

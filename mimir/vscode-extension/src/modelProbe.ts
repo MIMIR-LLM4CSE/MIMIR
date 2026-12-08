@@ -34,6 +34,13 @@ export class ModelProbe {
       await this.probeAnthropic(apiKey || process.env.ANTHROPIC_API_KEY || "");
       return;
     }
+    if (backend === "copilot") {
+      // Copilot's own list needs a signed-in runtime: the form offers the one in settings,
+      // and the connected server sends the plan's models.
+      ++this.seq;
+      this.post({ type: "models", backend: "copilot", models: [] });
+      return;
+    }
     if (!ADDRESSED_BACKENDS.includes(backend)) {
       return;
     }

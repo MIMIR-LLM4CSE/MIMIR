@@ -47,6 +47,10 @@ ray = ["openai>=1.0.0"]
 # The hosted Claude API (`--backend anthropic`).
 anthropic = ["anthropic>=0.100.0"]
 
+# GitHub Copilot's models through the Copilot SDK (`--backend copilot`). The SDK needs
+# Python 3.11+; it downloads its runtime on first use.
+copilot = ["microsoft-copilot-sdk>=2.0.9,<3; python_version >= '3.11'"]
+
 # The published benchmarks of `mimir.evals` (SWE-bench, SciCode): their datasets, SciCode's
 # expected values, and SWE-bench's grading harness, which also needs Docker.
 bench = ["datasets>=2.18", "h5py>=3.8", "scipy>=1.10", "swebench>=4"]

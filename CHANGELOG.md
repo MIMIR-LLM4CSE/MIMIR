@@ -15,6 +15,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **GitHub Copilot's models, through the Copilot SDK** (`--backend copilot`,
+  `LLM_BACKEND=copilot`, the `copilot` extra, Python 3.11+). MIMIR keeps its own loop,
+  tools and approvals: the Copilot runtime is given MIMIR's system prompt and tools and
+  none of its own, and hands each tool call back, so a turn runs natively on one session.
+  It signs in with `COPILOT_GITHUB_TOKEN` (`GH_TOKEN`, `GITHUB_TOKEN`), `copilot login` or
+  `gh auth`; in VS Code, with the GitHub account you use there
+  (`mimir.copilot.useVSCodeAccount`). The connect form offers *GitHub Copilot*, with the
+  models of `mimir.copilotAvailableModels` until the connected server lists your plan's.
+  `MIMIR_COPILOT_EFFORT` (`mimir.copilot.effort`) and `MIMIR_COPILOT_MAX_INPUT_TOKENS`
+  (`mimir.copilot.maxInputTokens`) tune it. `MIMIR_EXTRAS=…,copilot ./install.sh` fetches a
+  portable Python 3.12 for it. Guidance nudges are off on it, as on the Claude API.
+
 ## [1.30.0] — 2026-12-07
 
 ### Added

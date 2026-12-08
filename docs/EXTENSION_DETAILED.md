@@ -78,10 +78,10 @@ any server exists:
 | Message | Direction | Meaning |
 |---|---|---|
 | `get_config` | webview → host | Send the connect form its starting values |
-| `config` | host → webview | Those values: `backend`, `vllmBaseUrl`, `rayBaseUrl`, `ollamaBaseUrl`, `anthropicModels`, `remembered` |
+| `config` | host → webview | Those values: `backend`, `vllmBaseUrl`, `rayBaseUrl`, `ollamaBaseUrl`, `anthropicModels`, `copilotModels`, `remembered` |
 | `fetch_models` | webview → host | `{backend, baseUrl}` — read the model list from that endpoint |
 | `models` | host → webview | `{backend, models, error?}` — the result, or why it failed |
-| `connect` | webview → host | `{model, backend, baseUrl, anthropicApiKey?, remember?}` — start the WS server and attach |
+| `connect` | webview → host | `{model, backend, baseUrl, anthropicApiKey?, remember?}` — start the WS server and attach; for `copilot`, the host first asks VS Code for the GitHub account's token (`copilotAuth.ts`) and gives it to the server as `COPILOT_GITHUB_TOKEN` |
 | `auto_connect` | host → webview | `{backend, baseUrl, model}` — the host reconnected on its own; show "connecting" |
 | `file_search` | webview → host | `{query}` — the workspace files matching what has been typed after an "@" |
 | `file_results` | host → webview | `{query, files}` — the ranked workspace-relative paths, with the query they answer |
@@ -91,8 +91,8 @@ any server exists:
 The connect form's **Remember this address** checkbox is what makes MIMIR come back on
 its own. Ticked, `connect` carries `remember: true` and the host stores
 `{backend, baseUrl, model}` under `mimir.rememberedEndpoint` in `globalState` — an
-address and a model name, never the Claude API key, which is why the checkbox is hidden
-for the Anthropic backend. Unticking it and connecting forgets the stored one.
+address and a model name, never the Claude API key or a GitHub token, which is why the
+checkbox is hidden for the Anthropic and Copilot backends. Unticking it and connecting forgets the stored one.
 
 The extension activates on `onStartupFinished` and probes that entry there, once per
 window, with the same `/v1/models` (or `/api/tags`) request the form makes, on a 3 s

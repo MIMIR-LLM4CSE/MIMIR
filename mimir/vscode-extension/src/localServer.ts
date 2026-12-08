@@ -21,6 +21,8 @@ export interface SpawnRequest {
   baseUrl: string;
   /** Reaches the server through its environment only, never its command line. */
   anthropicApiKey: string;
+  /** Variables that sign a hosted backend in (Copilot's token): environment only, likewise. */
+  authEnv?: Record<string, string>;
   /** A startup connect: the log channel is not brought to the front. */
   silent: boolean;
 }
@@ -48,7 +50,11 @@ const backendArgs = (backend: string, baseUrl: string): string[] =>
   : backend === "ray" ? ["--backend", "ray", "--ray-base-url", baseUrl]
   : backend === "ollama" ? ["--backend", "ollama", "--ollama-base-url", baseUrl]
   : backend === "anthropic" ? ["--backend", "anthropic"]
+  : backend === "copilot" ? ["--backend", "copilot"]
   : [];
+
+/** Backends reached over the internet, where the no-proxy list for an on-prem address has no place. */
+const HOSTED_BACKENDS: readonly string[] = ["anthropic", "copilot"];
 
 /** What the server answers a `shutdown` with. */
 const SHUTDOWN_ANSWERS = ["shutting_down", "shutdown_refused"] as const;
@@ -135,7 +141,7 @@ export class LocalServer {
     const { backend, baseUrl } = req;
     // An HTTP proxy silently swallows requests to an on-prem endpoint, so
     // ws_server would hang on model resolution before ever binding its port.
-    const noProxyEnv = backend === "anthropic" ? {} : noProxyFor(baseUrl);
+    const noProxyEnv = HOSTED_BACKENDS.includes(backend) ? {} : noProxyFor(baseUrl);
     // Only override ANTHROPIC_API_KEY when the webview actually supplied one;
     // otherwise inherit whatever is already exported (so users who set the key in
     // their shell don't have to retype it in the form).
@@ -149,7 +155,7 @@ export class LocalServer {
     // interpreter (see there).
     const env = {
       ...mimirServerEnv(), MCP_FILES_ROOT: cwd, ...noProxyEnv, ...settingsEnv(),
-      ...anthropicEnv,
+      ...anthropicEnv, ...(req.authEnv ?? {}),
     };
 
     // The log sits in the state dir the server's own environment resolves. Made here:
@@ -172,7 +178,7 @@ export class LocalServer {
     // file: a pipe held by this host would SIGPIPE a server meant to outlive the window.
     const args = serverArgs(cwd, [
       "--port", "0", ...(req.model ? ["--model", req.model] : []), ...backendArgs(backend, baseUrl)]);
-    // The command only: the Claude API key goes through the environment below, so it
+    // The command only: the Claude API key and Copilot's token go through the environment, so they
     // never lands in the output channel.
     outputChannel.appendLine(`Starting server: ${shown([pythonPath, ...args])}`);
 

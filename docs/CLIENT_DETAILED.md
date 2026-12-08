@@ -155,8 +155,8 @@ alias for `auto`. Sub-agents run at depth 0.
 Per-model and per-mode resolution, read from the matched vLLM profile.
 
 `enforcement_level(model, backend)` → `strict` | `light` (**default**) | `off`, and `off`
-on the Claude API (`anthropic` backend) whatever name it serves the model under, each
-nudge being a billed step more. It governs **only**
+on the Claude API (`anthropic` backend) whatever name it serves the model under, and on
+GitHub Copilot (`copilot` backend), each nudge being a billed step more. It governs **only**
 the guidance nudge layer and the plan-mode explore phase — never the verification nudges,
 and never the approval or write guards. Which categories survive at each
 `(enforcement, mode)` is the `GUIDANCE_BY_LEVEL_MODE` table in `guardrails/nudges/tiers.py`;
@@ -671,7 +671,7 @@ The pluggable LLM backends behind one interface, plus token counting.
 - `served_models()` reports the model ids an endpoint exposes, `[]` where a backend cannot
   enumerate itself. It is what lets the WS server resolve an unspecified model without
   testing which backend is active.
-- `get_backend()` reads `LLM_BACKEND` (`vllm` / `ray` / `anthropic` / `ollama`). Note the
+- `get_backend()` reads `LLM_BACKEND` (`vllm` / `ray` / `anthropic` / `ollama` / `copilot`). Note the
   `else` arm is Ollama, so an unrecognised name resolves there rather than raising. Shared
   process-wide, so token counts cached in the worker thread are reused by front-end budget
   checks.
@@ -688,6 +688,26 @@ The pluggable LLM backends behind one interface, plus token counting.
   `/v1/models` shape carries none, and `_tokenize_text()` latches after the first failure so a router
   without `/tokenize` costs one round trip rather than one per count. The `ray` package is
   not a client dependency — it runs on the cluster.
+- **Copilot** (`copilot_backend.py`) reaches GitHub Copilot's models through the Copilot SDK,
+  whose runtime runs an agent loop of its own. It is made to serve MIMIR's loop one step at a
+  time: a session (SDK `mode="empty"`) gets MIMIR's system prompt in replace mode, MIMIR's
+  tools as declarations without a handler, none of the runtime's own tools, no tool search,
+  no large-output rewriting and no compaction of its own. A tool call the model makes pauses
+  the runtime at `external_tool.requested`; `read_step` returns the step's text, reasoning,
+  calls and usage there (or at `session.idle`), and the next call answers the pending calls
+  with the results MIMIR appended (`handle_pending_tool_call`), so a whole turn runs on one
+  session, natively, as one Copilot request. A `Conversation` keeps a session for as long as
+  each call extends exactly the history it holds (message fingerprints, then the reply it
+  gave, then the results of its pending calls or one new user message); a call that does not
+  (compaction, a trimmed result, a retry, another system prompt or tool list) gets a fresh
+  session that imports the history through `session.history.importConversation` — tool calls
+  and results as native records — and is sent the last user message, or, when the history
+  ends with tool results, `CONTINUE_PROMPT` as the application rather than the user. Up to
+  `SESSION_CAP` sessions are kept, least recently used dropped and deleted. The SDK client
+  lives on an event loop of its own thread (`Runtime`), since the loop calls the model from
+  worker threads. Not being signed in is a `CopilotError` with status 401, never retried.
+  The context window is the model's `max_prompt_tokens` from `list_models()`, unless
+  `MIMIR_COPILOT_MAX_INPUT_TOKENS` pins it.
 
 ---
 

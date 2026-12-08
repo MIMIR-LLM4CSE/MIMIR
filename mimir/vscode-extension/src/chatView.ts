@@ -5,6 +5,7 @@
  */
 import * as vscode from "vscode";
 import { ServerConnection } from "./connection";
+import { copilotAuthEnv } from "./copilotAuth";
 import { openDiff, openFile, openPatch, openPreview } from "./editors";
 import {
   ADDRESSED_BACKENDS, REMEMBERED_KEY, validRemembered, type RememberedEndpoint,
@@ -343,6 +344,7 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
       rayBaseUrl: cfg.get<string>("rayBaseUrl") ?? DEFAULT_OPENAI_URL,
       ollamaBaseUrl: cfg.get<string>("ollamaUrl") ?? DEFAULT_OLLAMA_URL,
       anthropicModels: cfg.get<string[]>("anthropicAvailableModels") ?? [],
+      copilotModels: cfg.get<string[]>("copilotAvailableModels") ?? [],
       remembered: this.remembered() ?? null,
     });
   }
@@ -477,7 +479,7 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
     // environment, never a CLI arg, a setting or the disk.
     const anthropicApiKey = m.anthropicApiKey ?? "";
     // The addressed endpoints resolve the served model themselves.
-    if (!model && backend === "anthropic") {
+    if (!model && (backend === "anthropic" || backend === "copilot")) {
       showToast("error", "MIMIR: select a model before connecting.");
       return;
     }
@@ -491,7 +493,11 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
     this.pendingAutoConnect = undefined;
     this.autoConnectModels = undefined;
     this.autoConnectStarted = true;
-    void this.startServerAndConnect({ model, backend, baseUrl, anthropicApiKey, silent: false })
+    // Copilot signs in with the VS Code GitHub account, asked here: the consent is a click away.
+    const authEnv = backend === "copilot" ? copilotAuthEnv() : Promise.resolve({});
+    void authEnv
+      .then((env) => this.startServerAndConnect({
+        model, backend, baseUrl, anthropicApiKey, authEnv: env, silent: false }))
       .catch((err) => {
         serverChannel().appendLine(
           `Starting the server failed: ${err instanceof Error ? err.message : String(err)}`);

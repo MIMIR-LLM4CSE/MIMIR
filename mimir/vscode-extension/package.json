@@ -74,10 +74,11 @@
               "ollama",
               "vllm",
               "ray",
-              "anthropic"
+              "anthropic",
+              "copilot"
             ],
             "default": "vllm",
-            "description": "LLM backend: vllm (default, OpenAI-compatible API), ray (a Ray Serve LLM router — the same API, with the cluster placing and scaling the vLLM engines behind it), ollama, or anthropic (hosted Claude API)",
+            "description": "LLM backend: vllm (default, OpenAI-compatible API), ray (a Ray Serve LLM router — the same API, with the cluster placing and scaling the vLLM engines behind it), ollama, anthropic (hosted Claude API), or copilot (GitHub Copilot's models, through the Copilot SDK)",
             "order": 1
           },
           "mimir.vllmBaseUrl": {
@@ -111,6 +112,27 @@
               "claude-opus-5"
             ],
             "description": "Claude model IDs shown in the model selector when backend is Anthropic and the models the API key may use cannot be listed. Edit in settings.json to add or reorder models.",
+            "order": 5
+          },
+          "mimir.copilotAvailableModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [
+              "auto",
+              "claude-sonnet-5",
+              "claude-opus-5.5",
+              "gpt-5.3-codex",
+              "claude-haiku-5.5"
+            ],
+            "markdownDescription": "GitHub Copilot model IDs offered in the connect form when backend is Copilot (`auto` lets Copilot route each request). Once connected, the model selector lists the models your Copilot plan actually offers. Edit in settings.json to add or reorder models.",
+            "order": 5
+          },
+          "mimir.copilot.useVSCodeAccount": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Sign the Copilot backend in with the GitHub account you use in VS Code (VS Code asks once for consent). Ignored when `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` is exported. Uncheck to use the account of `copilot login` (or `gh auth login`) instead.",
             "order": 5
           },
           "mimir.vllmVerifySsl": {
@@ -200,6 +222,35 @@
             "minimum": 0,
             "markdownDescription": "Context window of the Claude model, in tokens. Leave at 0 to ask the API, falling back to the model's known window. Sets `MIMIR_ANTHROPIC_MAX_INPUT_TOKENS` for the server.",
             "order": 7
+          },
+          "mimir.copilot.effort": {
+            "type": "string",
+            "enum": [
+              "default",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "default",
+            "enumDescriptions": [
+              "The model's own default",
+              "Fastest, least thorough",
+              "Balanced",
+              "More thorough",
+              "Even more thorough, where the model offers it",
+              "Most thorough, slowest, where the model offers it"
+            ],
+            "markdownDescription": "Reasoning effort of GitHub Copilot models that take one (Copilot backend); with thinking off, `low`. Sets `MIMIR_COPILOT_EFFORT` for the server.",
+            "order": 8
+          },
+          "mimir.copilot.maxInputTokens": {
+            "type": "number",
+            "default": 0,
+            "minimum": 0,
+            "markdownDescription": "Context window of the Copilot model, in tokens. Leave at 0 to use the prompt limit Copilot reports for the model. Sets `MIMIR_COPILOT_MAX_INPUT_TOKENS` for the server.",
+            "order": 9
           }
         }
       },
