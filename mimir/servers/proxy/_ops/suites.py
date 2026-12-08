@@ -280,7 +280,7 @@ def run_suite(
     return ok(with_next(
         summary,
         f"proxy_get(op='report', name='{suite_name}') to re-read this summary, "
-        "or proxy_runs(op='aggregate', ...) to rank the runs."))
+        "or proxy_get(op='aggregate', ...) to rank the runs."))
 
 
 def benchmark_create(

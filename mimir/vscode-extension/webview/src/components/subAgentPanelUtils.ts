@@ -7,6 +7,7 @@
  * error: a child that died before finishing is exactly what the user needs to see.
  */
 import type { SubAgent } from "../types";
+import { noticeCard } from "../notices";
 
 /** What the row says the child is doing, in the user's words rather than the file's. */
 export function stateLabel(sub: SubAgent): string {
@@ -106,8 +107,9 @@ export interface ActivityRow {
 
 /**
  * The activity log, paired into rows: a call (`tc`) and its result (`tr`) make one row,
- * running until the result lands; a result whose call was trimmed is dropped. A status
- * line (`st`) is its own row, so the time between calls is not read as a hang.
+ * running until the result lands; a result whose call was trimmed is dropped. A notice
+ * (`nt`, worded by `notices.ts`) is its own row, so the time between calls is not read
+ * as a hang.
  */
 export function activityRows(activity: unknown): ActivityRow[] {
   if (!Array.isArray(activity)) return [];
@@ -126,7 +128,11 @@ export function activityRows(activity: unknown): ActivityRow[] {
       };
       rows.push(row);
       byId.set(id, row);
+    } else if (ev.t === "nt") {
+      const card = noticeCard({ notice: ev.n, ...((ev.f ?? {}) as Record<string, unknown>) });
+      if (card) rows.push({ id: "", name: "", label: card.title, detail: "", status: "note" });
     } else if (ev.t === "st") {
+      // A log written before notices: the status line as it was worded then.
       rows.push({
         id: "", name: "", label: String(ev.s ?? ""), detail: "", status: "note",
       });

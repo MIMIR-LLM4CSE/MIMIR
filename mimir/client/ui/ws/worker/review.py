@@ -6,6 +6,7 @@ import logging
 import os
 from typing import Any, Callable
 
+from ....context.paths import normalize_workspace_path
 from ....context.todo import load_todo_items
 from ..runtime import (
     todo_file_for_session,
@@ -47,7 +48,7 @@ class Review:
             after_lines  = current.splitlines(keepends=True)
             if before_lines == after_lines:
                 continue
-            rel = os.path.relpath(path)
+            rel = normalize_workspace_path(path, cwd=agent.workspace_root)
             diff_lines = list(difflib.unified_diff(
                 before_lines, after_lines,
                 fromfile="a/" + rel, tofile="b/" + rel, n=3,

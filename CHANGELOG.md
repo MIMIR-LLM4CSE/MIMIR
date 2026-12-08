@@ -27,6 +27,109 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `MIMIR_COPILOT_EFFORT` (`mimir.copilot.effort`) and `MIMIR_COPILOT_MAX_INPUT_TOKENS`
   (`mimir.copilot.maxInputTokens`) tune it. `MIMIR_EXTRAS=…,copilot ./install.sh` fetches a
   portable Python 3.12 for it. Guidance nudges are off on it, as on the Claude API.
+- **A reference is sealed on the compute node.** `proxy_cluster(op='reference')` and
+  `op='benchmark_create'` run `proxy_exec`'s job on the node: the proxy is built there
+  and its output sealed with the node's numbers. That is the route when the host
+  running MIMIR has no GPU, or another CPU, than the nodes the session measures on.
+  The job is read like a local one: its status, its cancel and the resume when it ends.
+
+### Changed
+- **MIMIR's state is published as data, and the frontend draws it.** What a server has to
+  show is a resource `mimir://<name>` of a versioned schema, with no word for the screen;
+  the harness carries it unread and the VS Code extension words, orders and draws it, a
+  schema it does not know shown by its fields. A message cannot attach one. The Machine
+  section is the first: `platform_panel_report` is gone from the model's tools, replaced
+  by `mimir://machine` (`mimir.machine/1`). Then the code: `code_map_panel_report` is
+  replaced by `mimir://architecture`, and the map tab reads `mimir://code_map` rather than
+  calling the model's `code_map` tool; the `CODE_MAP` capability is gone. Then the
+  optimisation: `proxy_panel_report` and `proxy_code_map_steps` are replaced by
+  `mimir://optimisation` (the sessions to follow and the one followed: state, best,
+  machine, runs with the best after each, hottest file) and `mimir://optimisation.steps`
+  (what the map tab draws), and `CODE_MAP_STEPS` is gone: the proxy sends the model nine
+  tools. The reader's pick of proxy travels as the state's `pick`. Then the cluster:
+  `hpc_panel_report` is replaced by `mimir://cluster` (`mimir.cluster/1`: the user's jobs
+  by state, each scheduler with its room, partitions and node kinds). What a state offers
+  to do is an action (`forget`, a call the client runs only if offered; `probe`, a request
+  to the model), and the extension places the runs on the machines they run on. The
+  panel is now states only: the `PANEL_REPORT` capability and its `panel` spec are gone,
+  and a server that has something to show publishes a state.
+- **VS Code shows what the agent tells you.** A reply cut at the output limit, a model
+  call retried or given up, a call blocked by the mode or refused as a repeated failure,
+  a turn that ended early and what it left behind, the plan's phases, what a context
+  pass did, an attachment: the engine and the harness now say these as notices (an id
+  and its facts), which the thread draws as a quiet rule or a warning. They used to be
+  terminal lines the extension dropped. The terminal keeps its sentences, and a
+  sub-agent's activity shows the same notices.
+- **The code map's requests are worded by the proxy server.** Profile, Merge, a request
+  from the form, Try it and Drop used to be messages the tab wrote, tool calls included.
+  The proxy server now publishes them as MCP prompts (`profile_session`,
+  `merge_proxies`, `open_request`, `try_request`, `drop_request`) and its map state offers
+  them; the tab sends what the reader chose, the harness asks only what was offered, and
+  the chat sends the server's text as before. A button the server does not offer is not
+  drawn.
+- **A state says when it changed.** A proxy tool that settles a run, reads a background
+  run's results, records a request or moves a merge now tells the client which states it
+  changed (MCP's `notifications/resources/updated`); the map tab maps the code again and
+  an open drawer reads its sections again, the drawer no longer waiting for its next
+  timer. The `CODE_MAP_MOVES` capability and its `map_moves_when` are gone: a server that
+  declared them announces through `shared.state.announces` instead.
+- **An approval card says what the call is about as the tool says it.** A tool names
+  the argument a person reads to judge it with the `subject` arg role
+  (`tool_caps(arg_roles={"subject": [...]})`), which the card carries; the proxy's gated
+  tools declare theirs, and the extension no longer lists their argument names. A
+  refused shell command is quoted by the call's declared family, no longer by a guess on
+  the tool's name.
+- **The proxy store stays out of the project's commits.** Once MIMIR writes a project's
+  `proxy_bench/`, it adds it to the repository's own `.git/info/exclude`, which no commit
+  carries and every worktree reads (a sub-agent's copy included). The project's
+  `.gitignore` is left alone, and nothing is written when it already ignores the store.
+  A store git already tracks stays tracked: a merge still refuses it and says how to
+  untrack it.
+- **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
+  records the machine that sealed it (its config's `machine`), with a note when it is
+  a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)
+  bounded by an absolute threshold is no longer compared on another machine than the
+  reference's: the run is `incomparable` (`unjudged: reference machine`), the baseline
+  included, and the next step names the seal on the node or a bound `of_baseline`. A
+  local run says it before it is spent. References sealed before keep working as they did.
+- **The measurement is pinned with the baseline.** The harness, the suite's cases, how the
+  proxy is built and run, and the references compared to are pinned when the baseline is
+  measured. A run measured otherwise is refused before it is spent, saying what changed,
+  until it is put back or the session rebaselined; a gain can no longer come from a smaller
+  problem or an edited harness. Build options to optimise go in a file of `optimize_paths`.
+- **`proxy_runs` is part of `proxy_get`.** Its operations are `proxy_get`'s `runs`,
+  `run_status`, `logs`, `diff`, `compare` and `aggregate`: one reader for the registry and
+  the runs outside a session, `proxy_eval_status` for the session. A watcher left by a job
+  submitted before the update names `proxy_runs` and finds nothing: read the job with
+  `proxy_get(op='run_status')`.
+- **The build's placement is declared once, at registration.** `proxy_cluster` no longer
+  takes `build_partition`, `build_constraint`, `build_cpus_per_task`, `build_mem`,
+  `build_wall_time` and `build_gpus`, nor `background` (it always detached): the build job
+  takes the registration's `build_*` metadata, and no GPU. These fields are checked when registered,
+  since they become scheduler directives; a newline or a malformed resource is refused.
+- The proxy tools' descriptions are shorter (`root` in one line); the model reads about a
+  tenth less of them.
+- **Each rule of the optimisation loop is said in one place.** The `proxy-optimize` skill
+  keeps the principles and the contracts (the spec, fidelity as a constraint, the bound,
+  the harness and its measured region, the invariants of the loop, the verdicts and when
+  to stop), about a third of its former length; what each verdict asks for is in the
+  run's reply, how to read a profile in the profile's, and the compute nodes in
+  `run-on-cluster`. A run's reply says how to read `where_time_goes`
+  (`where_time_goes_read`: never the harness's share; on a GPU, idle first, then copies,
+  then the costliest kernel). An `incomparable` run on another machine asks for the
+  original to be restored before a rebaseline, so the gains are not folded into it.
+
+### Fixed
+- A tool parameter documented over several lines lost its description to the next line
+  when that line read `word: ...`: `proxy_eval`'s `requirements` took the end of `spec`'s.
+  The `Args:` reader now takes a line deeper than the entries for a continuation.
+- Every verdict's next step told the model to edit the harness (`proxy_source_path`), the
+  one file a session never changes; it names the `optimize_paths` files.
+- The chat's list of changed files named a file from the server's cwd, as written: a path
+  through a link to the workspace (a `/home` linked to the shared file system) read
+  `../../home/…`. The list, the edit diffs, the previews and the rewind name a file
+  relative to the session's work root, links resolved, and an outside file by its
+  absolute path; keeping or reverting one file takes that name back.
 
 ## [1.30.0] — 2026-12-07
 
@@ -62,6 +165,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the host for a workstation, since a login node refuses a measured run (`on_login`),
   which a test now covers; the tests of Slurm's job states and of a fake `sbatch` pin a
   local Slurm, so a host with LSF no longer sends them to `bsub`.
+- **An optimisation tradeoff is sent to `proxy_judge`.** The proxy-optimize skill,
+  `proxy_eval`'s manual and the fallback next step of `results` still said to judge a
+  tradeoff with `report_verdict`, the shell's tool, which settles nothing in the
+  ratchet, so the run stayed unjudged. The cluster ops of `proxy_cluster` are named for
+  the cluster (`_CLUSTER_OPS`), and SERVERS_DETAILED counts the proxy's twelve tools.
 
 ## [1.29.0] — 2026-12-07
 

@@ -1,6 +1,7 @@
-// R&D requests from the code map: the form's draft, the message it puts to the agent, and
-// what the map draws of a request the server recorded (proxy_request). The tab writes no
-// request itself: the agent opens it from the message, through a tool and its approval.
+// R&D requests from the code map: the form's draft, what it asks the agent (the server's
+// open_request prompt), and what the map draws of a request the server recorded. The tab
+// writes no request itself: the agent opens it, through a tool and its approval.
+import type { Ask } from "./asks";
 
 export type Mode = "study" | "try";
 
@@ -34,6 +35,8 @@ export interface Request {
   /** The conversation it was put in: its study and outcome are the agent's answers there. */
   session?: string;
   proxy?: string; metric?: string; start_value?: number | null; steps: RequestStep[];
+  /** What the server offers to ask of it: to try what a study proposed, to drop it. */
+  actions?: Ask[];
 }
 
 /** A request sent from this tab that the server has not answered yet. */
@@ -97,66 +100,27 @@ export function ready(d: Draft): boolean {
   return !!d.idea.trim() && d.targets.length > 0;
 }
 
-/** The message the form puts to the agent, as the user's own: what to do, on what, and
- *  the call that records it first. *share* gives a target's share of the time, when the
- *  map has a profile. */
-export function requestPrompt(d: Draft, share: (t: Target) => string | null = () => null, findings: string[] = []): string {
+/** The args the form adds to the server's open_request: the draft, each target with its
+ *  *share* of the baseline's time when the map has a profile, and what the map *findings*
+ *  are around a refactor's targets. */
+export function requestArgs(d: Draft, share: (t: Target) => number | null = () => null, findings: string[] = []): Record<string, unknown> {
   const variants = variantsOf(d);
-  const kind = kindLabel(d.kind).toLowerCase();
-  const lines = [
-    "Request from the code map (token " + d.token + "): " + (d.mode === "study" ? "study" : "try") + " — " + kind + ".",
-    "",
-    "Targets:",
-    ...d.targets.map((t) => {
-      const where = t.function ? t.file + ": " + t.function + (t.line ? " (line " + t.line + ")" : "") : targetLabel(t);
+  return {
+    token: d.token, mode: d.mode, kind: d.kind, idea: d.idea.trim(),
+    targets: d.targets.map((t) => {
       const s = share(t);
-      return "- " + where + (s ? ", " + s + " of the baseline's time" : "");
+      return s === null ? t : { ...t, share: s };
     }),
-    "",
-    "Idea: " + d.idea.trim(),
-  ];
-  if (variants.length) {
-    lines.push("", "Variants, each measured from the same start:", ...variants.map((v, i) => i + 1 + ". " + v));
-  }
-  if (d.kind === "refactor" && findings.length) {
-    lines.push("", "What the map finds there:", ...findings.map((f) => "- " + f));
-  }
-  if (d.kind === "external" && d.source.trim()) {
-    lines.push("", "External code: " + d.source.trim() + " (anything to install or clone, ask me first)");
-  }
-  if (d.constraints.trim()) lines.push("", "Constraints: " + d.constraints.trim());
-  const args = [
-    "op='open'", "token=" + JSON.stringify(d.token), "mode=" + JSON.stringify(d.mode), "kind=" + JSON.stringify(d.kind),
-    "targets=" + JSON.stringify(d.targets), "idea=" + JSON.stringify(d.idea.trim()),
-    ...(variants.length ? ["variants=" + JSON.stringify(variants)] : []),
-    ...(d.kind === "external" && d.source.trim() ? ["source=" + JSON.stringify(d.source.trim())] : []),
-    ...(d.constraints.trim() ? ["constraints=" + JSON.stringify(d.constraints.trim())] : []),
-  ];
-  lines.push("", "Record it first with proxy_request(" + args.join(", ") + "), then follow the map-request skill."
-    + (d.mode === "study" ? " Study only: change no file." : ""));
-  return lines.join("\n");
-}
-
-/** What asks the agent to try a request it studied. */
-export function tryPrompt(r: Request): string {
-  return "Try request " + r.id + " as proposed, following the map-request skill: each variant from its start "
-    + "(proxy_eval(op='reset_to_request', request_id='" + r.id + "')), its runs tagged [" + r.id + ".k].";
-}
-
-/** What asks the agent to drop a request. */
-export function dropPrompt(r: Request): string {
-  return "Drop request " + r.id + ": proxy_request(op='update', request_id='" + r.id + "', status='dropped', "
-    + "summary='dropped from the code map'). Leave the code as the session's best.";
+    ...(variants.length ? { variants } : {}),
+    ...(d.kind === "external" && d.source.trim() ? { source: d.source.trim() } : {}),
+    ...(d.constraints.trim() ? { constraints: d.constraints.trim() } : {}),
+    ...(d.kind === "refactor" && findings.length ? { findings } : {}),
+  };
 }
 
 export const STATUS_LABEL: Record<string, string> = {
   sent: "sent", open: "open", studying: "studying", proposed: "proposed", trying: "trying", done: "done", dropped: "dropped",
 };
-
-/** Whether the agent is still at it: the tab keeps asking the server while one is. */
-export function live(status: string): boolean {
-  return status === "sent" || status === "open" || status === "studying" || status === "trying";
-}
 
 /** The request and variant an axis names (`[R3.2] …`), or null. */
 export function axisTag(axis: string): { id: string; variant: number | null } | null {

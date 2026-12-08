@@ -159,21 +159,20 @@ class FoundFromAnywhereTests(_Elsewhere):
         found = json.loads(server_proxy._session_resource("far"))["found"]
         self.assertEqual([f.get("root") for f in found], [None, self.far])
 
-    def test_the_panel_offers_it_and_shows_it_when_picked(self) -> None:
+    def test_the_state_offers_it_and_follows_it_when_picked(self) -> None:
         self._define()
-        res = server_proxy.proxy_panel_report()
-        options = res["choice"]["options"]
-        self.assertEqual(options[1]["value"], f"far@{self.far}")
-        res = server_proxy.proxy_panel_report(pick=f"far@{self.far}")
-        self.assertIn({"label": "lives in", "value": self.far}, res["lines"])
-        self.assertEqual(res["choice"]["value"], f"far@{self.far}")
+        res = server_proxy.optimisation_state({})
+        self.assertEqual([s["pick"] for s in res["sessions"]], [f"far@{self.far}"])
+        res = server_proxy.optimisation_state({"pick": f"far@{self.far}"})
+        self.assertEqual((res["session"]["root"], res["session"]["here"]), (self.far, False))
+        self.assertEqual((res["selected"], res["pinned"]), (f"far@{self.far}", True))
 
     def test_the_code_map_moves_to_its_tree_and_back(self) -> None:
         self._define()
         _eval(op="run", proxy_name="far", root=self.far, confirm=True)
-        here = server_proxy.proxy_code_map_steps()
+        here = server_proxy.steps_state({})
         self.assertEqual(here["trees"], [{"root": self.far, "here": False, "proxies": ["far"]}])
-        there = server_proxy.proxy_code_map_steps(root=self.far)
+        there = server_proxy.steps_state({"root": self.far})
         self.assertEqual((there["root"], there["here"], there["proxy"]), (self.far, False, "far"))
         self.assertEqual(there["trees"], [{"root": self.root, "here": True, "proxies": []}])
 

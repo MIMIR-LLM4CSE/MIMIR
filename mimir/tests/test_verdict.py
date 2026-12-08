@@ -251,9 +251,11 @@ class VerdictScopeResolutionTests(unittest.TestCase):
         events: list[dict] = []
         with event_sink(events.append):
             apply_verdict("fail", "something broke", "make -j8", ec)
-        text = " ".join(e.get("text", "") for e in events)
-        self.assertIn("matched no outstanding run", text)
-        self.assertIn("proxy_eval", text)  # names what it could have said
+        scoped = [e for e in events if e.get("notice") == "verdict_scope"]
+        self.assertEqual(len(scoped), 1, events)
+        self.assertEqual(scoped[0]["scope"], "make -j8")
+        # names what it could have said
+        self.assertTrue(any("proxy_eval" in run for run in scoped[0]["outstanding"]))
 
 
 class VerdictToolTests(unittest.TestCase):

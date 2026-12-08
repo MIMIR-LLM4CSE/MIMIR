@@ -24,7 +24,7 @@ from ._eval_validate import (
     check_reference_requirements,
     check_requirements,
 )
-from .._lib import requests, spec as spec_lib, tree_snapshot
+from .._lib import measurement, requests, spec as spec_lib, tree_snapshot
 from . import requests_ops
 from ._eval_ratchet import retire_failing_best
 from .code_map import session as code_map_session
@@ -515,7 +515,8 @@ def rebaseline(st: Store, proxy_name: str = "") -> dict:
                    hint="proxy_eval(op='stop', confirm=True), then retry.")
 
     current = tree_snapshot.fingerprint(st.real_root(), paths)
-    adopted = _run_of_this_tree(st, name, current)
+    measured = measurement.fingerprint(st, cfg)
+    adopted = _run_of_this_tree(st, name, current, measured)
     # The map is drawn from the ledger, which moves aside: what it drew is kept first.
     try:
         frozen = code_map_session.freeze(st, name, "rebaselined")
@@ -538,8 +539,9 @@ def rebaseline(st: Store, proxy_name: str = "") -> dict:
     cfg["baseline_id"] = baseline_id
     cfg["baseline_fingerprint"] = tree_snapshot.fingerprint(st.real_root(), paths)
     cfg["baseline_run_id"] = ""
-    # The next baseline run pins the session to wherever it executes.
+    # The next baseline run pins the session to wherever it executes, and what measures it.
     cfg.pop("machine", None)
+    cfg.pop("measurement", None)
     cfg["stall"] = 0
     cfg["stall_reviewed"] = False
     cfg["rebaselined_at"] = datetime.now(timezone.utc).isoformat()
@@ -549,6 +551,7 @@ def rebaseline(st: Store, proxy_name: str = "") -> dict:
         cfg["baseline_run_id"] = row["run_id"]
         if machine.get("machine_signature"):
             cfg["machine"] = machine
+        cfg["measurement"] = measured
         if isinstance(row.get("primary_spread"), (int, float)):
             cfg["noise_floor"] = float(row["primary_spread"])
         append_ledger(st, name, {**row, "verdict": "accept", "stall": 0, "adopted": True,
@@ -584,11 +587,12 @@ def rebaseline(st: Store, proxy_name: str = "") -> dict:
     }, NEXT_RUN + " to measure the new baseline"))
 
 
-def _run_of_this_tree(st: Store, name: str, fingerprint: str) -> tuple[dict, dict] | None:
-    """The latest judged run that measured exactly *fingerprint*, feasibly and quietly, and
-    its machine. One taken here counts only under this machine's clock settings now; one
-    taken elsewhere (a compute node, from the login node) counts, compared to there.
-    """
+def _run_of_this_tree(st: Store, name: str, fingerprint: str,
+                      measured: dict) -> tuple[dict, dict] | None:
+    """The latest judged run of exactly *fingerprint*, measured as *measured* (the harness,
+    suite, registration and references as they stand), feasibly and quietly, and its
+    machine. One taken here counts only under this machine's clock settings now; one taken
+    elsewhere (a compute node, from the login node) counts, compared to there."""
     from .._lib.ratchet import noise_limit
     from ....shared.cluster.cpu_facts import power_state
     cfg = st.load_opt_config(name) or {}
@@ -603,6 +607,8 @@ def _run_of_this_tree(st: Store, name: str, fingerprint: str) -> tuple[dict, dic
         run_dir = os.path.join(st.opt_session_runs_dir(name), row.get("run_id", ""))
         launch = read_json(os.path.join(run_dir, "tree_at_launch.json")) or {}
         if launch.get("fingerprint") != fingerprint:
+            continue
+        if (read_json(os.path.join(run_dir, "config.json")) or {}).get("measurement") != measured:
             continue
         machine = read_json(os.path.join(run_dir, "machine.json")) or {}
         if (machine.get("host") == socket.gethostname()

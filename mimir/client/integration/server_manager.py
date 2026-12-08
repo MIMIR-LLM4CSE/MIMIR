@@ -24,6 +24,7 @@ from ..config import paths
 from ..config.paths import GLOBAL_STATE_DIR, SERVER_BASE
 from ..config.servers import SERVER_SECRETS
 from ...shared.launcher import launch_argv
+from ...shared.state import SCHEMA_META, name_of
 from ..config.limits import (
     CHARS_PER_TOKEN,
     MCP_HANDSHAKE_TIMEOUT_SECS,
@@ -72,7 +73,8 @@ def _parse_args_block(doc: str) -> tuple[list[tuple[list[str], str, int, int]], 
             end = j
             break
         m = _ARGS_ENTRY_RE.match(line)
-        if m:
+        # Deeper than the entries, ``word: ...`` is prose continuing the entry above.
+        if m and not (entries and len(m.group(1)) > len(indent)):
             indent = m.group(1)
             names = [n.strip().lstrip("*") for n in m.group(2).split(",")]
             entries.append([names, m.group(3).strip(), j, j + 1])
@@ -303,6 +305,21 @@ def server_environment(agent: ConnectorAgent, name: str = "") -> dict[str, str]:
     }
 
 
+def _make_message_handler(agent: ConnectorAgent):
+    """Pass on what a server says of its states: a ``resources/updated`` naming one goes to
+    the front-end that draws it (``AgentHost.states_changed``), unread."""
+
+    async def _handler(message: Any) -> None:
+        root = getattr(message, "root", None)
+        if not isinstance(root, types.ResourceUpdatedNotification):
+            return
+        name = name_of(str(root.params.uri))
+        if name and agent.host.states_changed is not None:
+            agent.host.states_changed([name])
+
+    return _handler
+
+
 class ServerSession(ClientSession):
     """A session with one of the agent's servers, which knows how it was started.
 
@@ -347,6 +364,7 @@ async def _spawn_session(*, agent: ConnectorAgent, name: str, script: str,
     stdio, write = transport
     return await agent.exit_stack.enter_async_context(
         ServerSession(stdio, write, elicitation_callback=_make_elicitation_callback(agent),
+                      message_handler=_make_message_handler(agent),
                       name=name, script=script, restarts=restarts)
     )
 
@@ -543,6 +561,17 @@ async def connect_servers(
         await _register_session(agent=agent, name=name, session=session, listing=listing)
 
 
+def _state_mark(resource: Any) -> dict:
+    """``{"state": <schema>}`` for a state resource (``shared.state``), else ``{}``.
+
+    A state is the frontend's to show, not context to attach: the picker and the
+    mentions leave it out.
+    """
+    meta = getattr(resource, "meta", None)
+    schema = meta.get(SCHEMA_META) if isinstance(meta, dict) else None
+    return {"state": str(schema)} if schema else {}
+
+
 async def register_resources(*, agent: ConnectorAgent, name: str, session: Any) -> int:
     """Discover a server's MCP resources into ``agent.resources``; return the count (fail-open)."""
     n_resources = 0
@@ -558,6 +587,7 @@ async def register_resources(*, agent: ConnectorAgent, name: str, session: Any) 
             "description": resource.description or "",
             "mimeType": getattr(resource, "mimeType", None),
             "session": name,
+            **_state_mark(resource),
         }
         n_resources += 1
     # Templates name a family of resources (``run://{proxy}/{run_id}``): a mention of one
@@ -574,6 +604,7 @@ async def register_resources(*, agent: ConnectorAgent, name: str, session: Any) 
             "mimeType": getattr(template, "mimeType", None),
             "session": name,
             "template": True,
+            **_state_mark(template),
         }
         n_resources += 1
     return n_resources

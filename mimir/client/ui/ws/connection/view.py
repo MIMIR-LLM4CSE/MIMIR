@@ -91,9 +91,9 @@ class Sender:
             logger.debug("send: the client went away mid-send", exc_info=True)
             return False
 
-    async def notify(self, text: str) -> None:
-        """One line of chrome, outside any conversation. Never raises."""
-        await self.try_send({"type": "output", "text": f"  {text}\n"})
+    async def notify(self, event: dict) -> None:
+        """A notice (``protocol.notices``) outside any conversation. Never raises."""
+        await self.try_send(event)
 
     @staticmethod
     def schedule(coro: Any) -> None:

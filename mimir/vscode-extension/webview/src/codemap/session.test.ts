@@ -149,6 +149,7 @@ describe("every proxy at once", () => {
   const all: Session = {
     proxy: "solver, mesh", metric: "vs baseline", goal: "min", combined: true,
     baseline: { run_id: "", value: 1, profile: null },
+    actions: [{ id: "profile", prompt: "profile_session" }],
     steps: [
       { ...step(1, "accept", null), proxy: "solver", metric: "time_s", value: 0.8, incumbent_value: 1, delta: -0.2 },
       { ...step(2, "accept", null), proxy: "mesh", metric: "gflops", value: 0.5, incumbent_value: 1, delta: -0.5 },
@@ -167,12 +168,16 @@ describe("every proxy at once", () => {
     const card = stepCard(all, 2, (f, r) => f + " " + r);
     expect(card).toContain("<span>proxy</span>");
     expect(card).toContain("gflops × baseline");
-    expect(card).toContain("proxy_name='mesh'");
+    expect(card).toContain("&quot;args&quot;:{&quot;proxy&quot;:&quot;mesh&quot;}");
+  });
+
+  it("offers no profile the server does not offer", () => {
+    expect(stepCard({ ...all, actions: [] }, 3, (f, r) => f + " " + r)).not.toContain("Profile");
   });
 
   it("offers a profile on each proxy's latest step only", () => {
-    expect(stepCard(all, 1, (f, r) => f + " " + r)).not.toContain("data-prompt");
-    expect(stepCard(all, 3, (f, r) => f + " " + r)).toContain("proxy_name='solver'");
+    expect(stepCard(all, 1, (f, r) => f + " " + r)).not.toContain("data-ask");
+    expect(stepCard(all, 3, (f, r) => f + " " + r)).toContain("&quot;proxy&quot;:&quot;solver&quot;");
   });
 });
 

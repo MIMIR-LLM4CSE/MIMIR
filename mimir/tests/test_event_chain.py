@@ -22,7 +22,7 @@ from mimir.client.core.turn_state import TurnState
 
 # What a turn that runs one tool actually puts on the queue, in order.
 _TURN = [
-    {"type": "status", "text": "  → bash_run\n"},
+    {"type": "notice", "notice": "skill", "skill": "s", "how": "loaded"},
     {"type": "tool_call", "id": "c1", "tool": "bash_run", "divertible": True},
     {"type": "tool_result", "id": "c1", "ok": True},
     {"type": "answer", "text": "the job is running", "cancelled": False,
@@ -144,7 +144,7 @@ class ATurnReachesTheClientTests(_ChainCase):
         await self._run(sess, pool, ws)
 
         kinds = self._kinds(ws)
-        for expected in ("ready", "session_loaded", "status", "tool_call",
+        for expected in ("ready", "session_loaded", "notice", "tool_call",
                          "tool_result", "answer"):
             self.assertIn(expected, kinds, f"{expected} never reached the client")
 
@@ -177,7 +177,7 @@ class ATurnReachesTheClientTests(_ChainCase):
         logged, _truncated = journal.read_since("s1", 0)
         kinds = [e["type"] for e in logged]
         self.assertEqual(kinds[0], "query", "the client's own line is not recorded")
-        for expected in ("status", "tool_call", "tool_result", "answer"):
+        for expected in ("notice", "tool_call", "tool_result", "answer"):
             self.assertIn(expected, kinds)
 
     async def test_a_second_turn_also_arrives(self):
@@ -212,7 +212,7 @@ class ATurnReachesTheClientTests(_ChainCase):
         await self._run(sess, pool, ws)
 
         kinds = self._kinds(ws)
-        for expected in ("status", "tool_call", "tool_result", "answer"):
+        for expected in ("notice", "tool_call", "tool_result", "answer"):
             self.assertIn(expected, kinds,
                           f"{expected} was silenced in a new conversation")
         self.assertEqual(sess.view.sub.filtered, 0)
@@ -410,7 +410,7 @@ class ComingBackToARunningTurnTests(_ChainCase):
 
         # Mid-turn output, produced while nothing is attached.
         worker.query_session_id = "s1"
-        worker.out_q.put({"type": "status", "text": "  → still going\n",
+        worker.out_q.put({"type": "notice", "notice": "background_run", "state": "running",
                           "session_id": "s1"})
 
         second = _WS([], linger=0.4)
@@ -418,7 +418,7 @@ class ComingBackToARunningTurnTests(_ChainCase):
 
         replayed = [e["type"] for m in second.sent if m.get("type") == "replay"
                     for e in m["events"]]
-        self.assertIn("status", replayed,
+        self.assertIn("notice", replayed,
                       "what the turn produced while away did not come back")
 
 

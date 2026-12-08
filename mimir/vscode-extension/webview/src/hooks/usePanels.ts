@@ -8,6 +8,7 @@ import type { ClientMessage, PanelGroupCall, PanelSection, SubAgent, SubAgentLev
 import type { ServerHandlers } from "../state/serverMessages";
 import { vscodePostMessage } from "./useWebSocket";
 import { readStoredRecord, storeRecord } from "../components/panelGroupUtils";
+import { DRAWN_ELSEWHERE, orderSections, placeRuns, readsFor, stateSections } from "../views";
 
 /** Where the reader's pins (`PanelChoice`) are kept between reloads. */
 const CHOICES_KEY = "mimir.panelChoices";
@@ -59,13 +60,15 @@ export function usePanels(send: (msg: ClientMessage) => void,
   // One call fills the whole drawer from the servers' caches. `build`: before the
   // first query there is no agent holding the servers; a no-op once one is up.
   const refreshPanel = useCallback(
-    () => send({ type: "list_panel", build: true, choices: panelChoices.current }),
+    () => send({ type: "list_panel", build: true, reads: readsFor(panelChoices.current),
+                 skip: DRAWN_ELSEWHERE }),
     [send],
   );
   // The ⟳ alone reads past every cache, at the price of an ssh to each cluster.
   const reloadPanel = useCallback(() => {
     setPanelPending(true);
-    send({ type: "list_panel", build: true, refresh: true, choices: panelChoices.current });
+    send({ type: "list_panel", build: true, refresh: true, reads: readsFor(panelChoices.current),
+           skip: DRAWN_ELSEWHERE });
   }, [send]);
   // A pick is shown at once: the server answers with the section it names.
   const choosePanel = useCallback((section: string, value: string) => {
@@ -126,6 +129,14 @@ export function usePanels(send: (msg: ClientMessage) => void,
     return () => clearInterval(timer);
   }, [busy, runningSubAgents, pollCards]);
 
+  // What a server said changed: an open map tab reads its states again, and an open
+  // drawer the ones it draws. A ref, so the handlers below keep their identity.
+  const onStateChanged = useRef<(names: string[]) => void>(() => undefined);
+  onStateChanged.current = (names) => {
+    if (names.some((n) => DRAWN_ELSEWHERE.includes(n))) vscodePostMessage({ type: "code_map_stale" });
+    if (showSciencePanel && names.some((n) => !DRAWN_ELSEWHERE.includes(n))) refreshPanel();
+  };
+
   const on: ServerHandlers = useMemo(() => ({
     subagents_list: (msg) => {
       setSubAgents(msg.subagents ?? []);
@@ -140,12 +151,16 @@ export function usePanels(send: (msg: ClientMessage) => void,
       setRunningSubAgents(msg.running ?? 0);
       // Before the agent is up an empty report keeps what is on screen; the drawer
       // asks again on `ready`.
-      if (msg.agent_ready !== false || (msg.sections?.length ?? 0) > 0) {
-        setPanelSections(msg.sections ?? []);
-        setPanelRuns(msg.runs ?? []);
+      // The states are drawn here (`views/`), and the runs go on the machines they run on.
+      const { sections, unplaced } = placeRuns(
+        orderSections(stateSections(msg.state ?? [])), msg.runs ?? []);
+      if (msg.agent_ready !== false || sections.length > 0) {
+        setPanelSections(sections);
+        setPanelRuns(unplaced);
       }
     },
     subagent: (msg) => setOpenedSubAgent(msg.subagent ?? null),
+    state_changed: (msg) => onStateChanged.current(msg.names ?? []),
     code_map: (msg) => {
       if (msg.map) vscodePostMessage({ type: "show_code_map", map: msg.map, session: msg.session,
                                        focus: mapFocus.current });

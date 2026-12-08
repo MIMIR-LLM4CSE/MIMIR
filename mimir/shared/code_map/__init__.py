@@ -39,7 +39,7 @@ _BUILD_DIR_RE = re.compile(r"^(build|cmake-build)[-_.]", re.I)
 _BENCH_DIR = PROXY_STORE_DIRNAME
 _BENCH_OUTPUT = frozenset({"runs", "opt_runs", "references", "suites", "history", "opt.git"})
 MAX_FILES = 20000
-# What a ``CODE_MAP`` tool is called with to answer the whole map rather than its summary.
+# What the ``code_map`` tool is called with to answer the whole map rather than its summary.
 FULL_ARGS = {"detail": "full"}
 
 _CACHE: dict[tuple[str, str], tuple[float, int, Facts]] = {}

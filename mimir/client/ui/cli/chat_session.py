@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
+import json
+
 from .chat_commands import CliHost, run_cli_command
+from .notices import words
 from ...tools.capabilities import name_with_arg_role
 from ...context.resource_context import augment_query_with_resources
 from ...context.todo import load_todo_items
@@ -132,6 +135,14 @@ def _offer_session_resume(todo_file: str) -> bool:
 _COMPACT_COOLDOWN_TURNS: int = 3
 
 
+def print_event(event: dict) -> None:
+    """An engine event in the terminal: a notice worded, any other as its JSON line."""
+    if event.get("type") == "notice":
+        print("\n".join(words(event)), flush=True)
+    else:
+        print(json.dumps(event), flush=True)
+
+
 class CliSession:
     """The terminal conversation: in memory only, written by the same commit rule as
     the WebSocket front-end."""
@@ -225,7 +236,8 @@ class CliSession:
         print("\n🟩 Agent:\n")
         submitted = len(self.conversation.history)
         answer = await agent.run(effective_query, history=self.conversation.history,
-                                 thinking=agent.thinking, streaming=agent.streaming)
+                                 thinking=agent.thinking, streaming=agent.streaming,
+                                 event_callback=print_event)
         if was_plan_mode and not _is_proceed_signal(query):
             agent.last_plan_query = query
 

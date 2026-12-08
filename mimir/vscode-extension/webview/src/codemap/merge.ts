@@ -5,7 +5,7 @@
 // merge (proxies ticked) it is the forecast, with a Merge button that asks the agent for it.
 
 import { esc, pct } from "./format";
-import { mergePrompt } from "./picker";
+import { askAttr, askOf, type Ask } from "./asks";
 
 /** A relative is a value against its baseline, lower is better whatever the goal: 0.8 is
  *  a fifth better. */
@@ -30,6 +30,8 @@ export interface MergeState {
 export interface Forecast {
   sources: MergeSource[]; pairs: MergePair[];
   refused?: { proxy: string; why: string }[]; refusal?: string;
+  /** The merge of the proxies ticked, when the server offers it. */
+  actions?: Ask[];
 }
 
 /** Where one source stands, and its kernel that did worst in the merge. */
@@ -97,14 +99,14 @@ function summary(shown: MergeState | Forecast, m: MergeState | null, f: Forecast
   return parts.join(" · ");
 }
 
-/** The forecast's Merge button: the proxies ticked, put to the agent, whatever the forecast
- *  says; it is the agent's to say what cannot be merged. */
+/** The forecast's Merge button: the proxies ticked, as the server offers to merge them
+ *  whatever the forecast says; it is the agent's to say what cannot be merged. */
 function mergeButton(f: Forecast): string {
-  const names = [...f.sources.map((s) => s.proxy), ...(f.refused ?? []).map((r) => r.proxy)];
-  const ok = names.length > 1;
-  return '<button class="open merge-go" data-prompt="' + esc(ok ? mergePrompt(names) : "") + '"' + (ok ? "" : " disabled")
+  const merge = askOf(f.actions, "merge");
+  const names = merge?.args?.proxies;
+  return '<button class="open merge-go"' + (merge ? askAttr(merge) : " disabled")
     + ' title="Ask the agent to merge them with git in a copy of its own and measure the whole">Merge'
-    + (ok ? " " + names.length : "") + "</button>";
+    + (Array.isArray(names) ? " " + names.length : "") + "</button>";
 }
 
 /** The graph, *width* pixels wide: a merge session's (it has a phase) or a forecast. */

@@ -7,6 +7,7 @@ import shutil
 from datetime import datetime, timezone
 
 from . import check_name, with_next, err, ok
+from .._lib.procs import validate_batch_args, validate_batch_token
 from .._lib import build
 from .._lib.command import PARAM_EXT
 from .._lib.procs import run_state
@@ -69,6 +70,20 @@ def _check_metadata(metadata: dict | None) -> str | None:
     bad_env = build.check_env(metadata.get("build_env"))
     if bad_env:
         return bad_env
+    # The build's placement lands in #SBATCH or #BSUB lines: a newline would forge more.
+    for field in ("build_partition", "build_constraint"):
+        bad = validate_batch_token(str(metadata.get(field) or ""), field)
+        if bad:
+            return bad
+    if any(metadata.get(k) for k in ("build_cpus_per_task", "build_mem", "build_wall_time")):
+        try:
+            cpus = int(metadata.get("build_cpus_per_task") or 1)
+        except (TypeError, ValueError):
+            return "build_cpus_per_task is a whole number of cores."
+        bad = validate_batch_args("build", 0, cpus, str(metadata.get("build_mem") or "1G"),
+                                  str(metadata.get("build_wall_time") or "01:00:00"))
+        if bad:
+            return f"{bad} (in the build's placement)"
     return None
 
 

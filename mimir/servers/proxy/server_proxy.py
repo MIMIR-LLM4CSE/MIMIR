@@ -1,6 +1,6 @@
 """MCP Proxy Server: registration, benchmarking and iterative optimization of proxy codes.
 
-Read-only ``proxy_get``, ``proxy_runs``, ``proxy_eval_status``; confirmed ``proxy_manage``,
+Read-only ``proxy_get``, ``proxy_eval_status``; confirmed ``proxy_manage``,
 ``proxy_exec``, ``proxy_eval``; cluster ``proxy_cluster``. Templates, the metrics block,
 storage and the ratchet flow are in docs/SERVERS_DETAILED.md, "proxy".
 """
@@ -27,14 +27,12 @@ from ...shared.capabilities import (
     DIVERTIBLE,
     IRREVERSIBLE,
     RECOVERABLE,
-    PANEL_REPORT,
-    CODE_MAP_MOVES,
-    CODE_MAP_STEPS,
 )
+from ...shared import state
 from ...shared.responses import err, ok
 from ._lib.execute import DEFAULT_MAX_OUTPUT_MB, REF_RUN_TIMEOUT
 from ._lib.store import Store
-from ._lib.procs import validate_batch_args, validate_batch_comment, validate_batch_token
+from ._lib.procs import validate_batch_args, validate_batch_comment
 from ...shared.cluster.script import validate_target
 from ._ops import (
     batch,
@@ -57,6 +55,7 @@ from ._ops import (
 )
 from ._ops._eval_ratchet import judge_run
 from ._ops.code_map import tab as code_map_tab
+from ._ops import asks
 
 mcp = FastMCP(
     "ProxyServer",
@@ -65,9 +64,7 @@ mcp = FastMCP(
 )
 
 
-ROOT_DOC = ("The directory the proxy lives in: the tree it measures, with its proxy_bench/ "
-            "as its store. Empty: this workspace. Any directory works, from any session: "
-            "a proxy is where it lives, not where the agent is.")
+ROOT_DOC = "The directory the proxy lives in (its tree, with proxy_bench/); empty: this workspace."
 
 # A call a reply proposes ("proxy_eval(op='run', confirm=True)"), and what it may lack.
 _PROPOSED = re.compile(r"\b(proxy_[a-z_]+)\((?:op='([a-z_]+)')?")
@@ -92,6 +89,10 @@ def _address(text: str, name: str, root: str) -> str:
         said = ", ".join(add)
         return m.group(0) + (f", {said}" if op else said + (", " if rest.strip() else ""))
     return _PROPOSED.sub(fill, text)
+
+
+# The states a session's write changes: the drawer's sessions and the map's steps.
+_SESSIONS = ("optimisation", "optimisation.steps")
 
 
 def _addressed(name_arg: str | None = "proxy_name"):
@@ -152,7 +153,8 @@ def _missing_args(op: str, **required) -> dict | None:
 
 # ── read-only tools ───────────────────────────────────────────────────────────
 
-_GET_OPS = ("proxies", "proxy", "references", "suites", "suite", "report", "help")
+_GET_OPS = ("proxies", "proxy", "references", "suites", "suite", "report",
+            "runs", "run_status", "logs", "diff", "compare", "aggregate", "help")
 
 
 @mcp.tool(**tool_caps(kind="proxy", label="Proxy info: {op}"))
@@ -163,9 +165,12 @@ def proxy_get(
         json_schema_extra={"enum": list(_GET_OPS)},
     )],
     name: str = "", run_timestamp: str = "",
+    run_id: str = "", run_a: str = "", run_b: str = "", reference_name: str = "",
+    tail: int = 100, run_ids: list[str] | None = None, metrics: list[str] | None = None,
     root: Annotated[str, Field(description=ROOT_DOC)] = "",
 ) -> dict:
-    """Inspect registered proxies, references, benchmark suites, and reports.
+    """Read the proxies, their references, suites and runs outside a session (read-only);
+    a session's runs are proxy_eval_status's.
 
     Operations (set ``op``):
       proxies     -> list all registered proxies
@@ -175,12 +180,26 @@ def proxy_get(
       suite       -> suite definition + validation status (requires: name)
       report      -> aggregated results table of a suite run (requires: name;
                      run_timestamp optional, defaults to the latest run)
+      runs        -> run history, newest first (name: one proxy's)
+      run_status  -> state of a run or job ('pending'|'running'|'done'|'crashed'),
+                     with progress and metrics when it has them (requires: run_id)
+      logs        -> last `tail` lines of a run's output (requires: run_id)
+      diff        -> config + metric diff of two runs (default: the two newest)
+      compare     -> field-difference norms of a run vs a reference
+                     (requires: run_id, reference_name)
+      aggregate   -> table across completed runs (requires: run_ids)
       help        -> a proxy tool's reference in full: every operation and parameter
                      (requires: name, the tool's name)
 
     Args:
-        name: Proxy name (op='proxy'), suite name (op='suite'/'report') or tool name (op='help').
+        name: Proxy name ('proxy', 'runs'), suite name ('suite', 'report') or tool name ('help').
         run_timestamp: For 'report': timestamp tag of the suite run to show.
+        run_id: Run id ('my_proxy/20250101T120000Z') or absolute path, a job directory too.
+        run_a, run_b: For 'diff': run ids or absolute paths.
+        reference_name: For 'compare' and 'aggregate': the reference compared to.
+        tail: For 'logs': lines from the end (default 100).
+        run_ids: For 'aggregate': run ids or absolute paths.
+        metrics: For 'aggregate': extra scalar metric columns.
     """
     st = Store.at(root)
     if op == "proxies":
@@ -195,6 +214,19 @@ def proxy_get(
         return _missing_args(op, name=name) or suites.inspect_suite(st, name)
     if op == "report":
         return _missing_args(op, name=name) or suites.report(st, name, run_timestamp)
+    if op == "runs":
+        return runs.list_runs(st, name)
+    if op == "run_status":
+        return _missing_args(op, run_id=run_id) or runs.run_status(st, run_id)
+    if op == "logs":
+        return _missing_args(op, run_id=run_id) or runs.run_logs(st, run_id, tail)
+    if op == "diff":
+        return runs.runs_diff(st, run_a, run_b)
+    if op == "compare":
+        return (_missing_args(op, run_id=run_id, reference_name=reference_name)
+                or runs.compare(st, run_id, reference_name))
+    if op == "aggregate":
+        return _missing_args(op, run_ids=run_ids) or runs.aggregate(st, run_ids or [], metrics, reference_name)
     if op == "help":
         return _missing_args(op, name=name) or _manual(name)
     return _unknown_op(op, _GET_OPS)
@@ -209,68 +241,6 @@ def _manual(tool: str) -> dict:
                         "descriptions are complete.")
     return ok({"tool": tool.strip(), "reference": manual})
 
-
-_RUNS_OPS = ("list", "status", "logs", "diff", "compare", "aggregate")
-
-
-@mcp.tool(**tool_caps(kind="proxy", label="Proxy runs: {op}"))
-@_addressed()
-def proxy_runs(
-    op: Annotated[str, Field(
-        description="Which operation to perform (default 'list'). It selects everything else, and the parameters each one needs.",
-        json_schema_extra={"enum": list(_RUNS_OPS)},
-    )] = 'list',
-    proxy_name: str = "",
-    run_id: str = "",
-    run_a: str = "",
-    run_b: str = "",
-    reference_name: str = "",
-    tail: int = 100,
-    run_ids: list[str] | None = None,
-    metrics: list[str] | None = None,
-    root: Annotated[str, Field(description=ROOT_DOC)] = "",
-) -> dict:
-    """Monitor and analyze proxy run history (read-only).
-
-    Operations (set ``op``):
-      list      -> run history, newest first (proxy_name optional filter)
-      status    -> state of one run ('pending'|'running'|'done'|'crashed') with
-                   progress and metrics when it has them (requires: run_id)
-      logs      -> last `tail` lines of a run's stdout log (requires: run_id)
-      diff      -> config + metric diff between two runs (run_a/run_b default
-                   to the two newest runs)
-      compare   -> field-difference norms of a completed run vs a reference
-                   (requires: run_id, reference_name)
-      aggregate -> comparison table across arbitrary completed runs (requires:
-                   run_ids; `metrics` adds extra columns; reference_name
-                   computes missing field comparisons)
-
-    Args:
-        proxy_name: For 'list': restrict to one proxy's runs.
-        run_id: Run ID (e.g. 'my_proxy/20250101T120000Z') or absolute path.
-            Required for 'status' and 'logs'.
-        run_a, run_b: For 'diff': run IDs or absolute paths. For 'patch': the run, and
-            optionally the run to compare it with.
-        reference_name: Reference dataset name for 'compare'/'aggregate'.
-        tail: For 'logs': number of lines from the end (default 100).
-        run_ids: For 'aggregate': list of run IDs or absolute paths.
-        metrics: For 'aggregate': extra scalar metric columns.
-    """
-    st = Store.at(root)
-    if op == "list":
-        return runs.list_runs(st, proxy_name)
-    if op == "status":
-        return _missing_args(op, run_id=run_id) or runs.run_status(st, run_id)
-    if op == "logs":
-        return _missing_args(op, run_id=run_id) or runs.run_logs(st, run_id, tail)
-    if op == "diff":
-        return runs.runs_diff(st, run_a, run_b)
-    if op == "compare":
-        return (_missing_args(op, run_id=run_id, reference_name=reference_name)
-                or runs.compare(st, run_id, reference_name))
-    if op == "aggregate":
-        return _missing_args(op, run_ids=run_ids) or runs.aggregate(st, run_ids or [], metrics, reference_name)
-    return _unknown_op(op, _RUNS_OPS)
 
 
 # What this server itself saw of a run, for the client's run ledger. `state` comes from
@@ -292,9 +262,9 @@ _EVAL_STATUS_OPS = ("status", "results", "log", "runs", "diff", "patch", "config
 
 
 # Polled while a run is going: only reading the results records its verdict.
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy eval", caps=[CODE_MAP_MOVES], label="Proxy eval status: {op}",
-                      map_moves_when={"arg": "op", "values": ["results"]},
+@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy eval", label="Proxy eval status: {op}",
                       run_outcome=_RUN_OUTCOME))
+@state.announces(mcp, *_SESSIONS, when={"op": ["results"]})
 @_addressed()
 def proxy_eval_status(
     op: Annotated[str, Field(
@@ -599,7 +569,8 @@ _EXEC_OPS = ("run", "reference", "suite", "benchmark_create", "cancel")
 _EXEC_JOB_TIMEOUT = 1200
 
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE],
+@mcp.tool(**tool_caps(arg_roles={"subject": ["proxy_name", "reference_name", "suite_name", "benchmark_name", "run_id"]},
+                      skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE],
                       reversibility=RECOVERABLE, non_batch=True,
                       label="Proxy exec: {op}",
                       run_outcome={**_RUN_OUTCOME,
@@ -635,7 +606,7 @@ async def proxy_exec(
 
     Operations (set ``op``; all require confirm=True):
       run              -> non-blocking background run of one proxy (requires:
-                          proxy_name); monitor with proxy_runs()
+                          proxy_name); monitor with proxy_get(op='runs')
       reference        -> run whose output is sealed as an immutable
                           reference dataset (requires: proxy_name, reference_name)
       suite            -> run of every case×sweep in a suite; writes
@@ -748,7 +719,7 @@ satisfies every constraint AND improves the primary metric is *accepted* and
 becomes the new best-so-far; a run that regresses (breaks a constraint, or is
 no better) is *rejected* and ``results`` steers you to revert with
 ``reset_to_best``. A run better on one objective of the spec and worse on another
-is a ``tradeoff``, judged with report_verdict. After ``max_stall`` non-improving
+is a ``tradeoff``, judged with ``proxy_judge``. After ``max_stall`` non-improving
 feasible runs the session reports ``converged`` when the best is near the
 hardware's bound (the spec's ``bound``, else the roofline of the proxy's flops and
 bytes_moved against its registered peaks); otherwise ``stalled`` first, asking for
@@ -937,10 +908,12 @@ Parameters in detail:
 _EVAL_RUN_TIMEOUT = 1800
 
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy eval", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE, CODE_MAP_MOVES],
+@mcp.tool(**tool_caps(arg_roles={"subject": ["proxy_name", "benchmark_name", "run_id"]},
+                      skill="proxy-optimize", kind="proxy eval", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE],
                       reversibility=RECOVERABLE, non_batch=True,
                       label="Proxy eval: {op}", run_outcome=_RUN_OUTCOME,
                       timeout_secs=_EVAL_RUN_TIMEOUT))
+@state.announces(mcp, *_SESSIONS)
 @_addressed()
 async def proxy_eval(
     op: Annotated[str, Field(
@@ -1036,8 +1009,8 @@ async def proxy_eval(
             ('py-spy', 'perf', 'callgrind', 'cprofile'), when that one missed the code.
         request_id: For 'reset_to_request': the request ("R3").
         run_id: For 'apply_run': the run whose edit to apply.
-        spec: For 'init' or 'configure', in place of primary_metric/primary_goal/
-            requirements: objectives, constraints, directives, declare, bound,
+        spec: For 'init' or 'configure', in place of primary_metric, primary_goal and
+            requirements; keys objectives, constraints, directives, declare, bound,
             bound_basis, reason (see the help).
         confirm: Must be True to apply any operation.
     """
@@ -1096,19 +1069,18 @@ async def proxy_eval(
 
 # ── cluster tool (confirm=True required; consumes allocation hours) ───────────
 
-_SLURM_OPS = ("run", "suite", "eval")
+_CLUSTER_OPS = ("run", "suite", "eval", "reference", "benchmark_create")
 _REQUEST_OPS = ("open", "update", "list", "get")
 _MERGE_OPS = ("plan", "start", "next", "resolved", "pause", "drop", "report")
 
 # op-dispatch cross-reference, for the _unknown_op redirect hint (see above).
 _TOOL_BY_OPS: dict[tuple[str, ...], str] = {
     _GET_OPS: "proxy_get",
-    _RUNS_OPS: "proxy_runs",
     _EVAL_STATUS_OPS: "proxy_eval_status",
     _MANAGE_OPS: "proxy_manage",
     _EXEC_OPS: "proxy_exec",
     _EVAL_OPS: "proxy_eval",
-    _SLURM_OPS: "proxy_cluster",
+    _CLUSTER_OPS: "proxy_cluster",
     _REQUEST_OPS: "proxy_request",
     _MERGE_OPS: "proxy_merge",
 }
@@ -1145,11 +1117,21 @@ refuses to compare timings taken on different machines.
 
 Operations (set ``op``; all require confirm=True):
   run   -> one job for a single proxy run (requires: proxy_name); monitor
-           with proxy_runs()
+           with proxy_get(op='runs')
   suite -> one job per case×sweep point of a suite (requires: suite_name);
            aggregate afterwards with proxy_get(op='report', ...)
   eval  -> an optimization-session run: one job, or two when the build is sent
-           to a partition of its own (see build_partition)
+           to a partition of its own (the registration's build_partition)
+  reference -> proxy_exec(op='reference') on the node: the proxy built there and
+           its output sealed (requires: proxy_name, reference_name)
+  benchmark_create -> proxy_exec(op='benchmark_create') on the node (requires:
+           proxy_name, benchmark_name)
+
+Seal a reference where the session runs. An error to a reference (l2_rel, linf_rel,
+l2_abs, linf_abs) holds the machine that sealed it as much as the run's: another
+architecture, SIMD width or GPU rounds differently. When an absolute threshold bounds
+it, a run on another machine than the reference's is not compared (verdict
+incomparable); a bound of_baseline takes the difference in.
 
 Every op returns while its job is still queued, and a watcher tracks the job
 from there: end your turn instead of polling, and you are auto-resumed with the
@@ -1158,10 +1140,13 @@ aggregate it yourself with proxy_get(op='report', ...) once they are done.)
 
 Parameters in detail:
     partition: Slurm partition or LSF queue (required for every op).
-    proxy_name: For 'run' and 'eval' (required).
+    proxy_name: For 'run', 'eval', 'reference' and 'benchmark_create' (required).
     suite_name: For 'suite': suite to submit.
-    extra_params: For 'run': additional CLI flags forwarded to the proxy.
-    param_overrides: For 'run': key/value pairs patching the param file
+    reference_name, benchmark_name, param_sweeps, reference_params,
+        extra_metrics, description, max_output_mb: For 'reference' and
+        'benchmark_create', as proxy_exec's.
+    extra_params: For 'run' and 'reference': additional CLI flags forwarded to the proxy.
+    param_overrides: For 'run' and 'reference': key/value pairs patching the param file
         and run_cmd_template placeholders.
     compare_to_reference: For 'run': reference to compare against after the run.
     gpus: GPUs per node (0 for CPU-only).
@@ -1179,39 +1164,24 @@ Parameters in detail:
         submission was for, for whoever reads the queue later. Single line,
         under 512 characters. For 'suite' it labels every job of the suite;
         for 'eval' the build job carries the same text as the run job.
-    build_partition: For 'eval': send the build to this partition instead of
-        building on the node that measures. A node dedicated to GPU
-        simulation is not a node to compile on. Setting it splits the run
-        into a build job and a run job chained behind it (Slurm's
-        --dependency=afterok, LSF's -w done()), both sharing one run directory — so the build
-        node and the run node must see the same filesystem. A failed build
-        kills the run job rather than leaving it queued. Defaults to the
-        proxy's registered 'build_partition' metadata; empty on both means
-        one job that builds and measures, as before.
-    build_constraint: For 'eval': feature expression for the build job. Never
-        inherited from `constraint` — that would pin the build to the very
-        hardware the split exists to keep it off.
-    build_cpus_per_task: For 'eval': cores for the build job (0 = reuse
-        cpus_per_task). A build is usually the phase that wants many cores.
-    build_mem: For 'eval': memory for the build job ('' = reuse mem).
-    build_wall_time: For 'eval': wall-clock limit for the build job
-        ('' = reuse wall_time).
-    build_gpus: For 'eval': GPUs for the build job (default 0 — nothing
-        compiles faster for holding one).
-    background: Accepted for symmetry with proxy_eval and ignored — a
-        submitted job is detached either way, and is watched either way.
+    Where the build goes is the registration's (metadata build_partition,
+        build_constraint, build_cpus_per_task, build_mem, build_wall_time),
+        said once since the ratchet submits the same run many times: a
+        build_partition splits 'eval' into a build job and a run job chained
+        behind it (Slurm's --dependency=afterok, LSF's -w done()), sharing one
+        run directory, so the two partitions must see one filesystem. A node
+        dedicated to GPU simulation is not a node to compile on. A failed build
+        kills the run job rather than leaving it queued.
     axis: For 'eval': what this run tries, in a few words; kept in the
         session's ledger like proxy_eval(op='run')'s.
     beyond_ceiling: For 'eval': what the edit changes that the best run's
         profile cannot see; without it an edit whose ceiling is under the
         session's margin is refused before the job is submitted (see
         proxy_eval's).
-    constraint: Slurm feature expression selecting the kind of node
-        (e.g. 'icelake', 'a100|h100').
-    nodelist: Specific node(s), as a Slurm hostlist.
     ntasks: Tasks in the job (default 1; more for an MPI proxy).
     exclusive: Reserve the whole node. Defaults to True for 'eval' and
-        'suite', whose timings a neighbour's job would distort, and False for 'run'.
+        'suite', whose timings a neighbour's job would distort, and False for 'run',
+        'reference' and 'benchmark_create'.
     scheduler: Which scheduler to submit to — 'local' for this machine's own, or
         a hostname. With more than one reachable this is required: the choice
         follows the job's resources and the filesystem holding the run
@@ -1223,21 +1193,29 @@ Parameters in detail:
     confirm: Must be True to submit.
 """
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CLUSTER_SUBMIT, BACKGROUNDABLE], reversibility=IRREVERSIBLE, non_batch=True,
+@mcp.tool(**tool_caps(arg_roles={"subject": ["proxy_name", "reference_name", "suite_name", "benchmark_name"]},
+                      skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CLUSTER_SUBMIT, BACKGROUNDABLE], reversibility=IRREVERSIBLE, non_batch=True,
                       label="Proxy cluster: {op}",
                       risk_note="Submits Slurm or LSF batch jobs that consume cluster allocation hours."))
 @_addressed()
 def proxy_cluster(
     op: Annotated[str, Field(
         description="Which operation to perform. Required — it selects everything else, and the parameters each one needs.",
-        json_schema_extra={"enum": list(_SLURM_OPS)},
+        json_schema_extra={"enum": list(_CLUSTER_OPS)},
     )],
     partition: str,
     proxy_name: str = "",
     suite_name: str = "",
+    reference_name: str = "",
+    benchmark_name: str = "",
     extra_params: str = "",
     param_overrides: dict | None = None,
     compare_to_reference: str = "",
+    param_sweeps: list[dict] | None = None,
+    reference_params: dict | None = None,
+    extra_metrics: list[str] | None = None,
+    description: str = "",
+    max_output_mb: int = DEFAULT_MAX_OUTPUT_MB,
     gpus: int = 0,
     cpus_per_task: int = 8,
     mem: str = "32G",
@@ -1247,13 +1225,6 @@ def proxy_cluster(
     constraint: str = "",
     nodelist: str = "",
     comment: str = "",
-    build_partition: str = "",
-    build_constraint: str = "",
-    build_cpus_per_task: int = 0,
-    build_mem: str = "",
-    build_wall_time: str = "",
-    build_gpus: int = 0,
-    background: bool = False,
     axis: str = "",
     beyond_ceiling: str = "",
     ntasks: int = 1,
@@ -1279,15 +1250,27 @@ def proxy_cluster(
       run   -> one job for a single proxy run (requires: proxy_name)
       suite -> one job per case x sweep point of a suite (requires: suite_name)
       eval  -> an optimisation-session run: one job, or a build job and a run job
-               chained when the build has a partition of its own (build_partition)
+               chained when the registration gives the build a partition of its own
+               (metadata build_partition, build_constraint, build_cpus_per_task,
+               build_mem, build_wall_time)
+      reference, benchmark_create -> proxy_exec's, on the node: the proxy built there
+               and its output sealed (requires: proxy_name, and reference_name or
+               benchmark_name). Seal where the session runs: an error to a reference
+               holds its machine, and under an absolute threshold a run elsewhere is
+               not compared.
 
     Args:
         partition: Slurm partition or LSF queue (required for every op).
-        proxy_name: For 'run' and 'eval' (required).
+        proxy_name: For 'run', 'eval', 'reference' and 'benchmark_create' (required).
         suite_name: For 'suite': the suite to submit.
-        extra_params: For 'run': CLI flags forwarded to the proxy.
-        param_overrides: For 'run': values patching the param file and placeholders.
+        reference_name: For 'reference': name for the sealed reference.
+        benchmark_name: For 'benchmark_create': names the suite and (with '_ref') the reference.
+        extra_params: For 'run' and 'reference': CLI flags forwarded to the proxy.
+        param_overrides: For 'run' and 'reference': values patching the param file and placeholders.
         compare_to_reference: For 'run': the reference to compare against afterwards.
+        param_sweeps, reference_params, extra_metrics, description: For
+            'benchmark_create', as proxy_exec's.
+        max_output_mb: For 'reference': max field output size to store (default 512).
         gpus: GPUs per node (0 for CPU-only).
         cpus_per_task: CPU cores to allocate (default 8).
         mem: Memory per node, Slurm format (default '32G').
@@ -1297,28 +1280,19 @@ def proxy_cluster(
         constraint: Feature expression choosing the kind of node ('a100', 'bigmem&avx512').
         nodelist: Explicit nodes, as a Slurm hostlist ('node[01-04]').
         comment: One line under 512 characters stored with the job: what it was for.
-        build_partition: For 'eval': build there, not on the node that measures (the two
-            must share a filesystem); defaults to the registration's build_partition.
-        build_constraint: For 'eval': feature expression for the build job (never
-            inherited from constraint).
-        build_cpus_per_task: For 'eval': cores for the build job (0 = cpus_per_task).
-        build_mem: For 'eval': memory for the build job ('' = mem).
-        build_wall_time: For 'eval': limit for the build job ('' = wall_time).
-        build_gpus: For 'eval': GPUs for the build job (default 0).
-        background: Accepted for symmetry with proxy_eval and ignored: a job is detached.
         axis: For 'eval': what this run tries, in a few words; kept in the ledger.
         beyond_ceiling: For 'eval': as proxy_eval's, what the edit changes past the
             best run's profile.
         ntasks: Tasks in the job (default 1; more for an MPI proxy).
         exclusive: Reserve the whole node; defaults to True for 'eval' and 'suite',
-            False for 'run'.
+            False otherwise.
         scheduler: 'local' or a hostname; required with more than one reachable
             (cluster_schedulers() lists them).
         confirm: Must be True to submit.
     """
     st = Store.at(root)
-    if op not in _SLURM_OPS:
-        return _unknown_op(op, _SLURM_OPS)
+    if op not in _CLUSTER_OPS:
+        return _unknown_op(op, _CLUSTER_OPS)
     if not confirm:
         return err("Not confirmed.", hint="Set confirm=True to submit.")
     batch_err = (validate_batch_args(partition, gpus, cpus_per_task, mem, wall_time)
@@ -1327,29 +1301,13 @@ def proxy_cluster(
         return err(batch_err)
     target = {
         "ntasks": ntasks, "constraint": constraint, "nodelist": nodelist,
-        "exclusive": (op != "run") if exclusive is None else bool(exclusive),
+        "exclusive": (op in ("eval", "suite")) if exclusive is None else bool(exclusive),
     }
-    # The build fields are not part of a node target, so they are checked here. They
-    # land in #SBATCH directive lines rather than in a shell, so what has to be refused
-    # is a newline: one of those turns the rest of the value into directives of the
-    # caller's choosing.
-    for value, field in ((build_partition, "build_partition"),
-                         (build_constraint, "build_constraint")):
-        token_err = validate_batch_token(value, field)
-        if token_err:
-            return err(token_err)
     # A comment is free text, so it gets the looser check: no control characters
     # (a newline would forge a directive line) and a length Slurm will store.
     comment_err = validate_batch_comment(comment)
     if comment_err:
         return err(comment_err)
-    if build_partition or build_mem or build_wall_time or build_cpus_per_task:
-        build_err = validate_batch_args(
-            build_partition or partition, build_gpus,
-            build_cpus_per_task or cpus_per_task, build_mem or mem,
-            build_wall_time or wall_time)
-        if build_err:
-            return err(build_err, hint="This is about the build job's resources.")
 
     if op == "run":
         return (_missing_args(op, proxy_name=proxy_name)
@@ -1363,23 +1321,37 @@ def proxy_cluster(
                 or batch.submit_suite(st, suite_name, partition, gpus, cpus_per_task,
                                       mem, wall_time, account, target=target,
                                       comment=comment, scheduler=scheduler))
+    if op == "reference":
+        return (_missing_args(op, proxy_name=proxy_name, reference_name=reference_name)
+                or batch.submit_job(st, op, {
+                    "proxy_name": proxy_name, "reference_name": reference_name,
+                    "extra_params": extra_params, "param_overrides": param_overrides,
+                    "max_output_mb": max_output_mb, "timeout_s": REF_RUN_TIMEOUT,
+                }, partition, gpus, cpus_per_task, mem, wall_time, account, job_name,
+                    target=target, comment=comment, scheduler=scheduler))
+    if op == "benchmark_create":
+        return (_missing_args(op, proxy_name=proxy_name, benchmark_name=benchmark_name)
+                or batch.submit_job(st, op, {
+                    "proxy_name": proxy_name, "benchmark_name": benchmark_name,
+                    "param_sweeps": param_sweeps, "reference_params": reference_params,
+                    "extra_metrics": extra_metrics, "description": description,
+                    "timeout_s": REF_RUN_TIMEOUT,
+                }, partition, gpus, cpus_per_task, mem, wall_time, account, job_name,
+                    target=target, comment=comment, scheduler=scheduler))
     # op == "eval"
     held = _missing_args(op, proxy_name=proxy_name) or merge.held_against(st, proxy_name)
     if held:
         return held
-    return batch.submit_eval(st, partition, proxy_name, background, gpus, cpus_per_task,
+    return batch.submit_eval(st, partition, proxy_name, gpus, cpus_per_task,
                              mem, wall_time, account, job_name or "proxy_opt",
-                             target=target, comment=comment,
-                             build_partition=build_partition,
-                             build_constraint=build_constraint,
-                             build_cpus_per_task=build_cpus_per_task,
-                             build_mem=build_mem, build_wall_time=build_wall_time,
-                             build_gpus=build_gpus, scheduler=scheduler, axis=axis,
+                             target=target, comment=comment, scheduler=scheduler, axis=axis,
                              beyond_ceiling=beyond_ceiling)
 
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED, CODE_MAP_MOVES],
+@mcp.tool(**tool_caps(arg_roles={"subject": ["run_id"]},
+                      skill="proxy-optimize", kind="proxy", caps=[PLAN_BLOCKED],
                       reversibility=RECOVERABLE, non_batch=True, label="Proxy judge: {run_id}"))
+@state.announces(mcp, *_SESSIONS)
 @_addressed(None)
 def proxy_judge(run_id: str, decision: str, reason: str,
                 root: Annotated[str, Field(description=ROOT_DOC)] = "") -> dict:
@@ -1399,33 +1371,18 @@ def proxy_judge(run_id: str, decision: str, reason: str,
     return judge_run(st, run_id, decision, reason)
 
 
-@mcp.tool(**tool_caps(kind="proxy",
-    caps=[PANEL_REPORT],
-    read_only=True,
-    panel={"section": "Optimisation", "order": 50, "choice_arg": "pick"},
-    label="Optimisation status",
-))
-def proxy_panel_report(proxy_name: str = "",
-                       root: Annotated[str, Field(description=ROOT_DOC)] = "",
-                       pick: str = "") -> dict:
-    """Where an optimisation stands, in a form a panel can show: *proxy_name*'s, else
-    the only one's, else the choice of which.
-
-    Read-only and cheap: the panel calls it on every refresh. It reports in this
-    server's own words — the client renders the lines it is given and knows nothing
-    about proxies, which is what lets another server add a section of its own. With
-    several sessions, those of proxies living elsewhere included, it offers the choice
-    of which to show (``choice``), and the panel passes the reader's pick back as *pick*.
-
-    Args:
-        proxy_name: The proxy to report on; empty when there is one only.
-        pick: The panel's: the value of the option the reader chose.
-    """
-    return panel.report(Store.at(root), proxy_name, pick)
+@state.publish(mcp, "optimisation", "mimir.optimisation/1",
+               "Where the optimisations stand: the sessions to follow (those of proxies living "
+               "elsewhere included) and the one followed: its state, metric, baseline, best, "
+               "machine, runs with the best after each, and where the best spends its time. "
+               "pick=<name or name@root>; root=<tree> for another store.")
+def optimisation_state(args: dict) -> dict:
+    """Where the optimisations stand, ``mimir.optimisation/1`` (``_ops/panel.report``)."""
+    return panel.report(Store.at(str(args.get("root") or "")), str(args.get("pick") or ""))
 
 
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", caps=[CODE_MAP_MOVES], label="R&D request: {op}",
-                      map_moves_when={"arg": "op", "values": ["open", "update"]}))
+@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy", label="R&D request: {op}"))
+@state.announces(mcp, "optimisation.steps", when={"op": ["open", "update"]})
 @_addressed()
 def proxy_request(
     op: Annotated[str, Field(
@@ -1552,9 +1509,10 @@ Parameters in detail:
     confirm: Must be True for every operation but plan and report.
 """
 
-@mcp.tool(**tool_caps(skill="proxy-merge", kind="proxy", caps=[PLAN_BLOCKED, CODE_MAP_MOVES], reversibility=RECOVERABLE,
-                      label="Proxy merge: {op}",
-                      map_moves_when={"arg": "op", "values": ["start", "next", "resolved", "pause", "drop"]}))
+@mcp.tool(**tool_caps(arg_roles={"subject": ["proxy_name"]},
+                      skill="proxy-merge", kind="proxy", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE,
+                      label="Proxy merge: {op}"))
+@state.announces(mcp, *_SESSIONS, when={"op": ["start", "next", "resolved", "pause", "drop"]})
 @_addressed()
 def proxy_merge(
     op: Annotated[str, Field(
@@ -1620,33 +1578,21 @@ def proxy_merge(
     return merge.next_(st, proxy_name)
 
 
-@mcp.tool(**tool_caps(kind="proxy",
-    caps=[CODE_MAP_STEPS],
-    read_only=True,
-    label="Optimisation steps on the code map",
-))
-def proxy_code_map_steps(proxy_name: str = "", combined: bool = False,
-                         proxies: list[str] | None = None,
-                         root: Annotated[str, Field(description=ROOT_DOC)] = "") -> dict:
-    """The optimisation session's runs as the code map draws them.
+@state.publish(mcp, "optimisation.steps", "mimir.optimisation.steps/1",
+               "An optimisation session's runs as the code map draws them: per settled run its "
+               "axis, verdict, metric beside the incumbent's, the files it changed and the "
+               "dependencies those changes add or drop; the proxies with a session and the trees "
+               "holding them. proxy_name=<one>, combined=1 for every proxy, proxies=<two or more> "
+               "with what merging them promises; root=<tree>.")
+def steps_state(args: dict) -> dict:
+    """The sessions' steps for the map, ``mimir.optimisation.steps/1`` (``code_map_tab.answer``)."""
+    return code_map_tab.answer(Store.at(str(args.get("root") or "")), str(args.get("proxy_name") or ""),
+                               state.flag(args, "combined"), state.many(args, "proxies"))
 
-    For each settled run after the baseline: its axis, its verdict, its metric beside the
-    incumbent it was measured against, the files it changed, and the dependencies those
-    changes add or drop. Also the proxies with a session (`proxies`), the tree drawn
-    (`root`, `here` when it is the workspace's) and the user's other trees holding proxies
-    (`trees`). No steps when no session is open in this store nor in another.
 
-    Args:
-        proxy_name: A proxy with a session, to draw its steps; empty for the one that ran
-            last.
-        combined: Every proxy's steps together, in the order they settled, each value a
-            multiple of its own proxy's baseline (lower is better).
-        proxies: Two proxies or more to draw together the same way, with what merging
-            them promises (`forecast`: each one's gain alone, the files they share, the
-            conflicts to resolve, and whether two ran together in one tree).
-    """
-    st = Store.at(root)
-    return ok(code_map_tab.answer(st, proxy_name, combined, proxies))
+# What the map tab asks the model, offered as actions by mimir://optimisation.steps.
+for _ask in asks.PROMPTS:
+    mcp.prompt()(_ask)
 
 
 def _attached(found: list[tuple[Store, dict]], missing: dict) -> str:

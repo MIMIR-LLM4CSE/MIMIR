@@ -63,7 +63,7 @@ export interface PanelGroup {
   groups?: PanelGroup[];
   action?: PanelGroupAction;
   call?: PanelGroupCall;
-  /** Runs the client found to be on this machine. Attached on the way out. */
+  /** Runs found to be on this machine, placed by `views/runs`. */
   badges?: WatchedRun[];
 }
 
@@ -85,8 +85,8 @@ export interface PanelSection {
 }
 
 /**
- * A pick the section offers, in its server's words: `value` is the one shown ("" for the
- * server's own default), and the pick goes back with every ask (`ListPanelMessage.choices`).
+ * A pick the section offers: `value` is the one shown ("" for the state's own default),
+ * and the pick goes back as the state's read (`views/readsFor`, `ListPanelMessage.reads`).
  */
 export interface PanelChoice {
   label: string;
@@ -116,17 +116,31 @@ export interface PanelMiniMap {
   links: { from: string; to: string; n: number; breaks: number }[];
 }
 
+/**
+ * One of MIMIR's states as a server published it (`mimir://<name>`): data of a versioned
+ * `schema`, carried unread by the harness. How it is shown is decided here
+ * (`views/`), never by the server.
+ */
+export interface StateEntry {
+  uri: string;
+  name: string;
+  schema: string;
+  data: Record<string, unknown>;
+}
+
 export interface PanelReportMessage {
   type: "panel_report";
+  /** MIMIR's states, unread by the harness: drawn by `views/`. */
+  state?: StateEntry[];
   /** Whether a conversation's agent was there to ask. A report from one that has none
-   *  yet carries no sections — the servers that fill them are not running — which is
+   *  yet carries no state — the servers that publish it are not running — which is
    *  not the same answer as "this workspace reaches no clusters". */
   agent_ready?: boolean;
   subagent_level: SubAgentLevel;
   subagents: SubAgent[];
   running?: number;
+  /** Every run the watchers hold, as they hold it: `views/runs` places them. */
   runs: WatchedRun[];
-  sections: PanelSection[];
 }
 
 /** One sub-agent of the session in view, as the spawn server's card describes it. */
@@ -193,9 +207,10 @@ export interface ListPanelMessage {
   type: "list_panel";
   build?: boolean;
   refresh?: boolean;
-  /** The reader's pick per section (`PanelChoice`), by section id; a section absent
-   *  shows its server's default. */
-  choices?: Record<string, string>;
+  /** The args each state is read with, by state name (which proxy, which tree). */
+  reads?: Record<string, Record<string, string | boolean | string[]>>;
+  /** The states drawn elsewhere than in the drawer, not read for it. */
+  skip?: string[];
 }
 
 /** Ask for the workspace's code map, for the editor's map tab. */
@@ -208,17 +223,16 @@ export interface CodeMapRequestMessage {
 export interface CodeMapMessage {
   type: "code_map";
   map?: unknown;
-  /** The optimisation session's steps, when a server answers them (``CODE_MAP_STEPS``). */
+  /** The optimisation session's steps, when a server publishes them (`mimir://optimisation.steps`). */
   session?: unknown;
   unmapped?: string;
 }
 
-/** A request the code map tab puts to the agent (its Profile button), sent as the
- *  user's own message: from the extension host, not the server. */
-/** A call has changed what the map tab draws (a run settled, a request recorded): an
- *  open tab maps the code again. From the server, after a tool that declares it. */
-export interface CodeMapStaleMessage {
-  type: "code_map_stale";
+/** States a server said changed (`resources/updated`), by name: whatever draws one
+ *  reads it again. */
+export interface StateChangedMessage {
+  type: "state_changed";
+  names: string[];
 }
 
 /** The map tab asks to show a request's conversation and the agent's answer to it: from
@@ -229,8 +243,16 @@ export interface RevealRequestMessage {
   session?: string;
 }
 
-export interface MapPromptMessage {
-  type: "map_prompt";
+/** Ask the harness for a prompt a state offered (`panel_prompt`). */
+export interface PanelPromptMessage {
+  type: "panel_prompt";
+  name: string;
+  args: Record<string, unknown>;
+}
+
+/** The text of an offered prompt, as its server worded it: sent as the user's turn. */
+export interface PromptTextMessage {
+  type: "prompt_text";
   text: string;
 }
 

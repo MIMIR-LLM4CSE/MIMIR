@@ -74,7 +74,7 @@ def list_runs(st: Store, proxy_name: str = "") -> dict:
 
     return ok(with_next(
         {"runs": runs, "count": len(runs)},
-        "proxy_runs(op='logs', run_id=...) to read one, or op='diff' to compare two."))
+        "proxy_get(op='logs', run_id=...) to read one, or op='diff' to compare two."))
 
 
 def run_status(st: Store, run_id: str) -> dict:
@@ -91,9 +91,9 @@ def run_status(st: Store, run_id: str) -> dict:
         payload["metrics"] = metrics
     return ok(with_next(
         payload,
-        f"proxy_runs(op='logs', run_id='{run_id}') to read its output."
+        f"proxy_get(op='logs', run_id='{run_id}') to read its output."
         if rs["state"] in ("pending", "running") else
-        f"proxy_runs(op='compare', run_id='{run_id}', reference_name=...) "
+        f"proxy_get(op='compare', run_id='{run_id}', reference_name=...) "
         "to score it against a reference."))
 
 
@@ -108,7 +108,7 @@ def run_logs(st: Store, run_id: str, tail: int = 100) -> dict:
         # like a run nobody can account for.
         return ok(with_next({"run_id": run_id, "state": run_state(run_dir)["state"],
                               "lines": [], "note": "Log not yet created."},
-                             f"proxy_runs(op='logs', run_id='{run_id}') again once it starts."))
+                             f"proxy_get(op='logs', run_id='{run_id}') again once it starts."))
     try:
         with open(lp, errors="replace") as fh:
             all_lines = fh.readlines()
@@ -119,7 +119,7 @@ def run_logs(st: Store, run_id: str, tail: int = 100) -> dict:
     return ok(with_next(
         {"run_id": run_id, "state": rs["state"],
          "total_lines": len(all_lines), "tail": tail, "lines": lines},
-        f"proxy_runs(op='compare', run_id='{run_id}', reference_name=...) "
+        f"proxy_get(op='compare', run_id='{run_id}', reference_name=...) "
         "to score it against a reference."))
 
 
@@ -140,7 +140,7 @@ def runs_diff(st: Store, run_a: str = "", run_b: str = "") -> dict:
     if error:
         return err(error, hint="Run more experiments first.")
     return ok(with_next(payload,
-                         "proxy_runs(op='aggregate', ...) for a table across all runs."))
+                         "proxy_get(op='aggregate', ...) for a table across all runs."))
 
 
 def compare(st: Store, run_id: str, reference_name: str) -> dict:
@@ -155,7 +155,7 @@ def compare(st: Store, run_id: str, reference_name: str) -> dict:
     result = compare_with_reference(st, os.path.join(run_dir, f"output.{ext}"), reference_name, output_format)
     return ok(with_next(
         {"run_dir": run_dir, "reference": reference_name, "comparison": result},
-        "proxy_runs(op='aggregate', ...) to compare this against the other runs."))
+        "proxy_get(op='aggregate', ...) to compare this against the other runs."))
 
 
 def aggregate(
@@ -210,7 +210,7 @@ def aggregate(
         rows.append(row)
 
     return ok(with_next({"rows": rows, "count": len(rows), "errors": errors},
-                         "proxy_runs(op='diff', run_a=..., run_b=...) to detail two of them."))
+                         "proxy_get(op='diff', run_a=..., run_b=...) to detail two of them."))
 
 
 # ── mutations (confirm already checked by the dispatch tool) ──────────────────
@@ -289,7 +289,7 @@ def launch_run(
         "pid":                  pid,
         "log":                  log_file,
         "compare_to_reference": compare_to_reference or None,
-    }, "proxy_runs() to monitor completion."))
+    }, "proxy_get(op='runs') to monitor completion."))
 
 
 def cancel(st: Store, run_id: str) -> dict:
@@ -300,4 +300,4 @@ def cancel(st: Store, run_id: str) -> dict:
     if "error" in result:
         return err(result["error"])
     return ok(with_next({"run_id": run_id, **result},
-                         "proxy_runs() to confirm the run is no longer active."))
+                         "proxy_get(op='runs') to confirm the run is no longer active."))

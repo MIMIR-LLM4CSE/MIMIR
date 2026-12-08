@@ -227,8 +227,9 @@ class AttachedToEveryRunTests(_Ledgered):
             self.assertEqual(eval_observe.axes_tried(self.st, "solver"), {})
 
 
-class PanelLinesTests(unittest.TestCase):
-    """The session in the drawer: a curve of its runs, and the code map for the rest."""
+class SessionViewTests(unittest.TestCase):
+    """The session as the optimisation state says it: its runs with the best after each,
+    and where the best spends its time."""
 
     CFG = {"baseline_run_id": "r0", "primary_metric": "time_s", "primary_goal": "min"}
     ROWS = [{"run_id": "r0", "verdict": "accept", "primary_value": 10.0},
@@ -247,21 +248,19 @@ class PanelLinesTests(unittest.TestCase):
              mock.patch("mimir.servers.proxy._lib.ratchet.read_ledger", return_value=rows):
             return proxy_panel._session_view(self.st, "solver", self.CFG)
 
-    def test_the_curve_carries_every_run_and_the_best_after_it(self):
-        chart = self._view(self.ROWS, {"primary_value": 8.0})["chart"]
-        self.assertEqual((chart["metric"], chart["goal"], chart["baseline"], chart["best"]),
-                         ("time_s", "min", 10.0, 8.0))
-        self.assertEqual((chart["tried"], chart["kept"]), (2, 1))
-        self.assertEqual([(p["n"], p["axis"], p["value"], p["kind"], p["best"]) for p in chart["points"]],
-                         [(1, "tiling", 8.0, "kept", 8.0), (2, "simd", 9.0, "not kept", 8.0)])
+    def test_every_run_carries_its_verdict_and_the_best_after_it(self):
+        view = self._view(self.ROWS, {"primary_value": 8.0})
+        self.assertEqual(view["baseline"], 10.0)
+        self.assertEqual([(r["n"], r["axis"], r["value"], r["verdict"], r["best"]) for r in view["runs"]],
+                         [(1, "tiling", 8.0, "accept", 8.0), (2, "simd", 9.0, "reject", 8.0)])
 
-    def test_a_run_that_measured_nothing_or_ran_elsewhere_says_so(self):
+    def test_a_run_that_measured_nothing_or_ran_elsewhere_moves_no_best(self):
         rows = self.ROWS[:1] + [
-            {"run_id": "r1", "verdict": "reject", "feasible": False, "primary_value": None},
+            {"run_id": "r1", "verdict": "accept", "feasible": False, "primary_value": None},
             {"run_id": "r2", "verdict": "incomparable", "primary_value": 7.0}]
-        points = self._view(rows, {"primary_value": 10.0})["chart"]["points"]
-        self.assertEqual([(p["kind"], p["best"]) for p in points],
-                         [("failed", 10.0), ("elsewhere", 10.0)])
+        runs = self._view(rows, {"primary_value": 10.0})["runs"]
+        self.assertEqual([(r["verdict"], r["feasible"], r["value"], r["best"]) for r in runs],
+                         [("accept", False, None, 10.0), ("incomparable", True, 7.0, 10.0)])
 
     def test_the_best_run_s_profile_names_the_hottest_file(self):
         runs = tempfile.mkdtemp()
@@ -270,10 +269,10 @@ class PanelLinesTests(unittest.TestCase):
             json.dump({"tool": "py-spy", "files": {"src/solver/kernel.cpp": 0.41, "src/io.py": 0.1}}, fh)
         with mock.patch.object(Store, "opt_session_runs_dir", return_value=runs):
             view = self._view(self.ROWS, {"primary_value": 8.0, "run_id": "r1"})
-        self.assertEqual(view["lines"], [{"label": "hottest", "value": "kernel.cpp · 41% of the best run"}])
+        self.assertEqual(view["hottest"], {"run_id": "r1", "file": "src/solver/kernel.cpp", "share": 0.41})
 
-    def test_a_session_that_has_run_only_its_baseline_draws_no_curve(self):
-        self.assertNotIn("chart", self._view(self.ROWS[:1], {"primary_value": 10.0}))
+    def test_a_session_that_has_run_only_its_baseline_has_no_run(self):
+        self.assertEqual(self._view(self.ROWS[:1], {"primary_value": 10.0})["runs"], [])
 
     def test_a_settled_run_shows_up_on_the_next_refresh(self):
         """Cached on the ledger's own mtime: the moment a run settles, the next refresh
@@ -288,11 +287,11 @@ class PanelLinesTests(unittest.TestCase):
             with mock.patch("mimir.servers.proxy._lib.ratchet.load_best",
                             return_value={"primary_value": 8.0}):
                 second = proxy_panel._session_view(self.st, "solver", self.CFG)
-        self.assertEqual(second["chart"]["tried"], 2)
+        self.assertEqual(len(second["runs"]), 2)
         self.assertNotEqual(second, first)
 
     def test_the_panel_survives_a_store_it_cannot_read(self):
-        """One section that cannot answer costs its own lines, never the drawer."""
+        """A store that cannot be read costs its own session, never the state."""
         from mimir.servers.proxy._ops import panel as proxy_panel
         proxy_panel._STEPS.update({"key": None, "value": {}})
         with mock.patch.object(Store, "opt_ledger_file",

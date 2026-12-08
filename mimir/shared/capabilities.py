@@ -64,18 +64,6 @@ DELEGATE = "delegate"                  # hands a self-contained sub-task to a fr
                                        # runs to completion and returns its answer
 MAIN_ONLY = "main_only"                # reserved to the orchestrating agent; never granted to a child
                                        # (the approved plan, the user's questions, the shared memory)
-PANEL_REPORT = "panel_report"          # fills one section of the scientific-computing panel, declared
-                                       # with a `panel` spec {"section", "order", "args", "refresh_arg"?, "choice_arg"?}
-CODE_MAP = "code_map"                  # answers the workspace's code map: shared.code_map's dict
-                                       # when called with shared.code_map.FULL_ARGS, for the map tab;
-                                       # another tree's with a `root` argument
-CODE_MAP_STEPS = "code_map_steps"      # answers the optimisation session's steps for the map tab:
-                                       # each run's verdict, metric and the files and edges it changed;
-                                       # of a proxy living in another tree with a `root` argument
-CODE_MAP_MOVES = "code_map_moves"      # a call may change what the map tab draws (a run settled, a
-                                       # request recorded): the client says so after it, and an open
-                                       # tab maps the code again; `map_moves_when` {"arg", "values"}
-                                       # narrows it to the invocations that write
 
 # --- Reversibility: how much of an action can be taken back ----------------
 # One ordered dimension, the *declared* one, from which SENSITIVE below is derived
@@ -216,18 +204,6 @@ def _norm_scope(scope: dict[str, Any] | None) -> dict[str, Any] | None:
     return norm if norm.get("kind") and norm.get("args") else None
 
 
-def _norm_panel(panel: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Which section of the client's panel this tool fills, its order and call args."""
-    if not panel or not panel.get("section"):
-        return None
-    norm = {"section": str(panel["section"]), "order": int(panel.get("order") or 100),
-            "args": dict(panel.get("args") or {})}
-    for key in ("refresh_arg", "choice_arg"):
-        if panel.get(key):
-            norm[key] = str(panel[key])
-    return norm
-
-
 def _norm_when(when: dict[str, Any] | None) -> dict[str, Any] | None:
     """``{"arg", "values"}``: the argument values a per-invocation trait holds for."""
     if when and when.get("arg") and when.get("values"):
@@ -285,9 +261,7 @@ def build_descriptor(
     preview: dict[str, Any] | None = None,
     timeout_secs: int | None = None,
     readonly_when: dict[str, Any] | None = None,
-    map_moves_when: dict[str, Any] | None = None,
     run_outcome: dict[str, Any] | None = None,
-    panel: dict[str, Any] | None = None,
     skill: str | None = None,
 ) -> dict[str, Any]:
     """The ``meta["mimir"]`` descriptor dict (stdlib only, testable without ``mcp``).
@@ -302,12 +276,10 @@ def build_descriptor(
         "kind": _norm_kind(kind),
         "scope": _norm_scope(scope),
         "risk_note": risk_note or None,
-        "panel": _norm_panel(panel),
         # A tool's own wall, which the client clamps.
         "timeout_secs": timeout_secs if isinstance(timeout_secs, int) and timeout_secs > 0
         else None,
         "readonly_when": _norm_when(readonly_when),
-        "map_moves_when": _norm_when(map_moves_when),
         "preview": _norm_preview(preview),
         "run_outcome": _norm_run_outcome(run_outcome),
         # The skill whose method this tool's work follows: the client joins it to the
@@ -332,9 +304,7 @@ def tool_caps(
     preview: dict[str, Any] | None = None,
     timeout_secs: int | None = None,
     readonly_when: dict[str, Any] | None = None,
-    map_moves_when: dict[str, Any] | None = None,
     run_outcome: dict[str, Any] | None = None,
-    panel: dict[str, Any] | None = None,
     skill: str | None = None,
     read_only: bool | None = None,
     destructive: bool | None = None,
@@ -358,9 +328,7 @@ def tool_caps(
         preview=preview,
         timeout_secs=timeout_secs,
         readonly_when=readonly_when,
-        map_moves_when=map_moves_when,
         run_outcome=run_outcome,
-        panel=panel,
         skill=skill,
     )
     kwargs: dict[str, Any] = {"meta": {"mimir": descriptor}}
@@ -395,5 +363,5 @@ __all__ = [
     "REVERSIBLE", "RECOVERABLE", "IRREVERSIBLE", "REVERSIBILITY_LEVELS",
     "CODE_NAV", "ENV_DISCOVERY", "EXTERNAL_FETCH", "CLUSTER_SUBMIT", "ENV_MUTATE",
     "BACKGROUNDABLE", "DIVERTIBLE", "REMOVE", "OVERWRITE", "TASK_PLANNING", "CHECKLIST_STATE", "JUDGE",
-    "DELEGATE", "MAIN_ONLY", "PANEL_REPORT", "CODE_MAP", "CODE_MAP_STEPS", "CODE_MAP_MOVES",
+    "DELEGATE", "MAIN_ONLY",
 ]

@@ -207,9 +207,12 @@ class AgentWorker:
 
             # Approvals, outside paths and questions become cards on this socket; a
             # long run is detached and this worker wakes the turn when it ends; what
-            # the user types while the agent works is drained at each step boundary.
+            # the user types while the agent works is drained at each step boundary; a
+            # state a server says changed is passed on, for the frontend to read again.
             agent.attach(AgentHost(human=self.human, watcher=self.jobs,
-                                   steer=self._drain_steer_q))
+                                   steer=self._drain_steer_q,
+                                   states_changed=lambda names: self.out_q.put(
+                                       {"type": "state_changed", "names": names})))
 
             self._agent = agent
             self.out_q.put({"type": "ready", "model": self.model, "agent_ready": True})

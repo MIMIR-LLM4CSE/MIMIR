@@ -417,7 +417,7 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
   /** What the code map tab asks of the chat: the map again, a request put to the agent, the workspace's files. */
   private readonly mapActions: MapActions = {
     refresh: (pick) => this.forwardToServer(JSON.stringify({ type: "code_map", ...pick })),
-    prompt: (text) => this.post({ type: "map_prompt", text }),
+    prompt: (name, args) => this.forwardToServer(JSON.stringify({ type: "panel_prompt", name, args })),
     reveal: (token, session) => {
       // The chat is brought forward first, so the answer it scrolls to is in sight.
       this.view?.show?.(true);

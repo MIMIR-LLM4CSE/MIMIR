@@ -187,10 +187,16 @@ def read_note(path: str) -> str:
 | **Reach & cost** | `EXTERNAL_FETCH` | Opens a socket to a host (network / remote API). Carried by the HTTP and GitHub tools. No core gate consumes it — it exists as the rename-proof handle an application policy keys off, which is why the drift guard scans the shipped example packs as well as `client/`. |
 | | `CLUSTER_SUBMIT` | Expensive cluster launch (Slurm submit / batch run); held until local validation. |
 | | `ENV_MUTATE` | Mutates a Python environment (pip install / create / delete). |
-| **Panel** | `PANEL_REPORT` | Fills one section of the scientific-computing panel, declared with a `panel` spec (`section`, `order`, `args`, an optional `refresh_arg`, and an optional `choice_arg` carrying the reader's pick among the section's `choice`). |
-| **Panel** | `CODE_MAP_STEPS` | Answers the optimisation session's steps for the map tab: per settled run, its axis, verdict, metric beside the incumbent's, and the files and dependencies it changed; with `root`, of a proxy living in that tree, with the tree drawn and the others it may move to. |
-| **Panel** | `CODE_MAP_MOVES` | A call may change what the map tab draws (a run settled, a request recorded): after each successful one the client emits `code_map_stale`, and an open map tab maps the code again on its own. `map_moves_when={"arg": "op", "values": [...]}` narrows it to the invocations that write, so a polled read does not re-map. |
-| **Panel** | `CODE_MAP` | Answers the workspace's code map: a summary by default, the whole map (`shared/code_map`'s dict, which the editor's map tab draws) when called with `code_map.FULL_ARGS`; another tree's with `root`. |
+
+A server that has state worth showing publishes it as a **state resource**, data of a
+versioned schema with no word for the screen (`shared/state.publish`, see *State
+resources* in `SERVERS_DETAILED.md`); a frontend draws it, and one that does not know the
+schema shows its fields. What may be done on an entity is an action in its data: `{id,
+tool, args}`, a call run once the reader confirms it and only if offered, `{id, ask}`, a
+request to the model, or `{id, prompt, args}`, one of the server's MCP prompts the reader
+completes. A tool that changes a state says so (`state.announces(mcp, *names, when=…)`,
+`notifications/resources/updated`), and whatever draws it reads it again. There is no
+panel tool: the model's tools are what it does.
 
 The vocabulary is defined once in `mimir/shared/capabilities.py` (the client re-exports
 it from `mimir/client/tools/capabilities.py`), and the other docs point here rather than
@@ -271,6 +277,11 @@ know that your HTTP tool *sends* rather than reads.
 A server still passing the older `sensitive=True` keeps its prompt (read as
 `RECOVERABLE`), but new tools should state a level: one fact about the effect, rather
 than two that can drift apart.
+
+The approval card shows, under its header, the one argument a person reads to judge the
+call. Name it with the `subject` arg role, in order of preference:
+`tool_caps(arg_roles={"subject": ["proxy_name", "run_id"]})`. A tool that names none is
+read by the usual names (`command`, `path`, `name`, `url`…), then by its first string.
 
 The [`policy`](../mimir/examples/plugins/policy_example.py) and
 [`nudge`](../mimir/examples/plugins/nudge_example.py) examples show capabilities in use.

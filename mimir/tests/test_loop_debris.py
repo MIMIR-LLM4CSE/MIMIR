@@ -92,23 +92,19 @@ class EmptyTurnDebrisTests(_LoopRunner):
 
     def test_the_empty_turn_is_diagnosed(self) -> None:
         _, _, emitted, _ = self._run([{"content": ""}, {"content": "the answer"}])
-        notes = [e for e in emitted
-                 if e.get("type") == "status" and "Empty turn diagnostics" in e.get("text", "")]
+        notes = [e for e in emitted if e.get("notice") == "empty_turn"]
         self.assertEqual(len(notes), 1)
-        text = notes[0]["text"]
-        self.assertIn("messages", text)
-        self.assertIn("finish_reason=", text)
-        self.assertIn("tail:", text)
+        self.assertGreater(notes[0]["messages"], 0)
+        self.assertIn("finish_reason", notes[0])
+        self.assertTrue(notes[0]["tail"])
 
     def test_the_diagnostic_names_the_reminders_in_the_prompt(self) -> None:
         """Neither trace tied 'a reminder fired' to 'the turn came back empty'."""
         _, _, emitted, _ = self._run([{"content": ""}, {"content": ""}, {"content": "ok"}])
-        notes = [e["text"] for e in emitted
-                 if e.get("type") == "status" and "Empty turn diagnostics" in e.get("text", "")]
+        notes = [e for e in emitted if e.get("notice") == "empty_turn"]
         self.assertEqual(len(notes), 2)
         # The second empty turn was produced by a prompt that carried the retry reminder.
-        self.assertIn("reminders in prompt=1", notes[1])
-        self.assertIn("empty_turn", notes[1])
+        self.assertEqual(notes[1]["reminders"], ["empty_turn"])
 
 
 class TransientReminderTests(_LoopRunner):

@@ -5,7 +5,6 @@ The probes are ``host_probe``; the module tree's searchable index is ``module_ca
 kept under ``<STATE_DIR>/platform/modules/``.
 """
 
-import asyncio
 import json
 import os
 import platform
@@ -16,7 +15,8 @@ import time
 
 from mcp.server.fastmcp import FastMCP
 
-from ...shared.capabilities import tool_caps, CACHEABLE, ENV_DISCOVERY, PANEL_REPORT
+from ...shared import state
+from ...shared.capabilities import tool_caps, CACHEABLE, ENV_DISCOVERY
 from ...shared.clock import utc_stamp
 from ...shared.cluster.cpu_facts import execution_context, local_os, machine_signature
 from ...shared.responses import ok
@@ -218,70 +218,45 @@ def _panel_profile(force: bool = False) -> dict:
     return dict(_PANEL_PROFILE["profile"])
 
 
-@mcp.tool(**tool_caps(kind="modules",
-    caps=[PANEL_REPORT, ENV_DISCOVERY],
-    read_only=True,
-    panel={"section": "Machine", "order": 10, "refresh_arg": "refresh"},
-    label="Machine profile",
-))
-async def platform_panel_report(refresh: bool = False) -> dict:
-    """The host MIMIR runs on, in a form a panel can show: a few lines, no probing.
+@state.publish(mcp, "machine", "mimir.machine/1",
+               "The host MIMIR runs on: CPU, memory, GPUs and whether a scheduler answers "
+               "here. Probed at most every few minutes; refresh=1 probes again.")
+def machine_state(args: dict) -> dict:
+    """The host MIMIR runs on, as data (``mimir.machine/1``).
 
-    Deliberately narrow. On a cluster this is the login node — the one machine nothing
-    is measured on — so it is a landmark, not the answer to "what will this run on";
-    the Cluster section answers that. It sits first all the same: it is the one section
-    that is always there and always cheap, so the drawer has something true in it before
-    anything has been asked of a scheduler. On a laptop it is the whole story.
-
-    The profile is probed at most once every few minutes (see ``_panel_profile``): the
-    panel refreshes on a timer while it is open and whenever a turn ends, and hardware
-    does not change between two of those.
-
-    Args:
-        refresh: Probe this machine again rather than serving the held profile — a GPU
-            that was busy, a module system loaded since. The reader's own refresh.
+    On a cluster this is the login node, the one machine nothing is measured on: a
+    landmark, not where work runs (``mimir://cluster`` says that). Probed at most once
+    every few minutes (``_panel_profile``); ``refresh`` probes again.
     """
-    # Off the server's loop: a sync tool holds every other call to this server for as
-    # long as the probe runs.
-    return await asyncio.to_thread(_platform_panel_report, refresh)
-
-
-def _platform_panel_report(refresh: bool) -> dict:
     with _PANEL_LOCK:
-        profile = _panel_profile(force=refresh)
+        profile = _panel_profile(force=state.flag(args, "refresh"))
     if not profile:
-        return ok({"title": "Machine", "lines": [],
-                   "detail": "The machine could not be probed."})
-
+        return {"probed": False}
     cpu = profile.get("cpu") or {}
     gpu = profile.get("gpu") or {}
-    mem = profile.get("memory") or {}
     scheduler = profile.get("scheduler") or {}
-    devices = gpu.get("devices") or []
-    lines = [
-        {"label": "host", "value": str(profile.get("hostname", "?"))},
-        # The model name is empty on hosts whose lscpu does not print one, so the
-        # architecture stands in rather than a blank before the count.
-        {"label": "cpu", "value": f"{cpu.get('model') or cpu.get('arch') or '?'}"
-                                  f" × {cpu.get('logical_cpus', '?')}"},
-    ]
-    if mem.get("total_gb"):
-        lines.append({"label": "memory", "value": f"{mem['total_gb']} GB"})
-    if devices:
-        first = devices[0].get("name", "?")
-        lines.append({"label": "gpu",
-                      "value": f"{len(devices)} × {first}" if len(devices) > 1 else first})
-    elif gpu.get("available"):
-        lines.append({"label": "gpu", "value": ", ".join(gpu.get("vendors") or ["present"])})
-    # No scheduler line here: the partitions, the queue and the hardware of the
-    # nodes work actually runs on are a section of their own, filled by the server that
-    # can read them (hpc_panel_report). Repeating the partition names here said nothing
-    # about them and invited the login node's CPU to be read as the cluster's.
-    detail = "The host MIMIR runs on."
-    if scheduler.get("available"):
-        detail += " Submitted work runs on the cluster's nodes, not here — see Cluster."
-    return ok({"title": "Machine", "lines": lines,
-               "detail": f"{detail} Probed {profile.get('timestamp', '?')}."})
+
+    def count(value):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+    return {
+        "probed": True,
+        "probed_at": profile.get("timestamp") or "",
+        "host": profile.get("hostname") or "",
+        "cpu": {"model": cpu.get("model") or "", "arch": cpu.get("arch") or "",
+                "logical_cpus": count(cpu.get("logical_cpus")),
+                "sockets": count(cpu.get("sockets")),
+                "cores_per_socket": count(cpu.get("cores_per_socket")),
+                "threads_per_core": count(cpu.get("threads_per_core")),
+                "simd": sorted(k for k, v in (cpu.get("simd") or {}).items() if v)},
+        "memory_gb": (profile.get("memory") or {}).get("total_gb"),
+        "gpu": {"present": bool(gpu.get("available")), "vendors": list(gpu.get("vendors") or []),
+                "devices": [{k: d.get(k) for k in ("name", "memory", "compute_cap") if d.get(k)}
+                            for d in gpu.get("devices") or []]},
+        "scheduler": {"here": bool(scheduler.get("available")), "kind": scheduler.get("kind") or ""},
+    }
 
 
 if __name__ == "__main__":

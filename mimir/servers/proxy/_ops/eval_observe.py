@@ -15,7 +15,7 @@ from .._lib.procs import (
 )
 from .._lib.ratchet import incumbent_of, load_best, read_ledger
 from .._lib.report import diff_run_pair, parse_runner_log
-from ._eval_ratchet import ratchet_state
+from ._eval_ratchet import TRADEOFF_STEP, ratchet_state
 from ....shared import build_progress
 from .._lib import build, build_files, profiling, requests
 from .._lib.store import run_dir_names
@@ -28,6 +28,8 @@ from .eval_common import (
     NEXT_RUN,
     eval_background_descriptor,
     opt_tail_log,
+    said_of_reference_elsewhere,
+    where_time_goes_read,
 )
 from .._lib.store import Store
 
@@ -265,8 +267,20 @@ _REDRAW_REPEAT = 9
 _REDRAW_MAX_S = 60.0
 
 
-def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
-    """``(meaning, next_step)`` for the settled verdict: the loop's script."""
+def _code_said(optimize_paths: list) -> str:
+    """The code a next edit goes to, as a next step names it: never the harness."""
+    paths = [str(p) for p in optimize_paths or []]
+    if len(paths) == 1:
+        return f"'{paths[0]}'"
+    shown = ", ".join(os.path.basename(p) for p in paths[:4])
+    return f"the optimize_paths files ({shown}{', ...' if len(paths) > 4 else ''})"
+
+
+def _recommend(r: dict, summary: dict, code: str) -> tuple[str, str]:
+    """``(meaning, next_step)`` for the settled verdict: the loop's script.
+
+    *code* is what an edit goes to (`_code_said`).
+    """
     verdict  = r["verdict"]
     best     = r.get("best")
     best_id  = best.get("run_id") if best else None
@@ -291,6 +305,8 @@ def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
             "much as an edit does, so best and stall are unchanged. Put the settings back, or "
             "if these are the ones to keep, proxy_eval(op='rebaseline') under them.",
             "restore the clock settings and run again, or proxy_eval(op='rebaseline')")
+    if verdict == "incomparable" and r.get("reference"):
+        return said_of_reference_elsewhere(r["reference"])
     if verdict == "incomparable":
         ran, base = r["machine"]["run"], r["machine"]["baseline"]
         return (
@@ -300,9 +316,10 @@ def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
             f"({base.get('cpu_model') or base.get('arch', '?')}). "
             f"A {pm} measured on other hardware says nothing about the edit, so best and "
             "stall are unchanged. Run on the baseline's kind of machine again, or — if "
-            "this machine is the real target — re-measure the baseline here.",
-            "run again where the baseline ran, or proxy_eval(op='rebaseline', "
-            "confirm=True) then run on the target")
+            "this machine is the real target — re-measure the original here: reset first, "
+            "so the gains are counted from it rather than folded into the new baseline.",
+            "run again where the baseline ran, or proxy_eval(op='reset', confirm=True), "
+            "proxy_eval(op='rebaseline', confirm=True), then run on the target")
     if verdict == "stalled":
         return (
             f"Stalled, not converged: {r['max_stall']} runs without a gain on {pm} (best run "
@@ -326,19 +343,21 @@ def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
         return (
             f"A tradeoff: better on {', '.join(r.get('better') or [])}, worse on "
             f"{', '.join(r.get('worse') or [])} past its tolerance. It is not the best until judged.",
-            r.get("next_step") or "judge it with report_verdict naming this run")
+            r.get("next_step") or TRADEOFF_STEP.format(
+                run="<this run>", better=", ".join(r.get("better") or []),
+                worse=", ".join(r.get("worse") or [])))
     if verdict == "accept":
         return (
             f"Accepted — new best for {pm} ({pv}) with all requirements passing. "
             f"Try to improve {pm} further, or restore the best and summarize if "
             f"satisfied.",
-            f"edit '{proxy_source}' to improve {pm}, then {NEXT_RUN} "
+            f"edit {code} to improve {pm}, then {NEXT_RUN} "
             f"(or {NEXT_RESET_BEST} + summarize)")
     if verdict == "reject":
         if r.get("broken"):
             names = ", ".join(sorted({b["metric"] for b in r["broken"]}))
             return (f"Rejected: it breaks a constraint relative to the baseline ({names}).",
-                    NEXT_RESET_BEST + f", then edit '{proxy_source}' and {NEXT_RUN}")
+                    NEXT_RESET_BEST + f", then edit {code} and {NEXT_RUN}")
         if r.get("regressed") is not None:
             return (_diagnose(r["regressed"]),
                     "profile this tree down to the instructions, then " + NEXT_RESET_BEST)
@@ -354,13 +373,14 @@ def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
                     f"({r['near_miss']:+.1%}), but its draws did not rank apart from the best's "
                     f"(p={r.get('p_value')}), so the gain is not shown and it is not kept.{again}",
                     (f"configure repeat={_REDRAW_REPEAT}, apply_run this run and " + NEXT_RUN)
-                    if again else NEXT_RESET_BEST + f", then edit '{proxy_source}' and {NEXT_RUN}")
+                    if again else NEXT_RESET_BEST + f", then edit {code} and {NEXT_RUN}")
         if r.get("near_miss") is not None:
             return (f"Requirements pass and {pm}={pv} went the right way ({r['near_miss']:+.1%}) but "
                     f"by less than the margin ({r.get('min_improvement', 0):.1%}), so it is not kept. It "
                     "stays on record: proxy_eval(op='apply_run', run_id=<this run>) puts it back on the "
-                    "tree, to combine with another small gain and measure together.",
-                    NEXT_RESET_BEST + f", then edit '{proxy_source}' and {NEXT_RUN}")
+                    "tree, to combine with another small gain and measure together (one run, "
+                    "axis='combine: A + B').",
+                    NEXT_RESET_BEST + f", then edit {code} and {NEXT_RUN}")
         if r["feasible"]:
             why = (f"Requirements still pass but {pm}={pv} did not beat the best "
                    f"({best_val}). This version is not an improvement — revert to the "
@@ -368,15 +388,15 @@ def _recommend(r: dict, summary: dict, proxy_source: str) -> tuple[str, str]:
         else:
             why = ("This change regressed: requirements no longer pass. Revert to "
                    "the best-so-far and try a different modification.")
-        return why, NEXT_RESET_BEST + f", then edit '{proxy_source}' and {NEXT_RUN}"
+        return why, NEXT_RESET_BEST + f", then edit {code} and {NEXT_RUN}"
 
     # verdict is None — not feasible yet, and no best to fall back on.
     passed = summary.get("cases_passed", 0)
     total  = summary.get("cases_total", 0)
     return (
         f"{total - passed} of {total} case(s) failed requirements. "
-        f"Read and modify '{proxy_source}' with the file tools, then run again.",
-        f"edit '{proxy_source}', then {NEXT_RUN}")
+        f"Read and modify {code} with the file tools, then run again.",
+        f"edit {code}, then {NEXT_RUN}")
 
 
 def results(st: Store, proxy_name: str = "") -> dict:
@@ -393,7 +413,7 @@ def results(st: Store, proxy_name: str = "") -> dict:
     final_metrics = read_json(os.path.join(run_dir, "metrics.json"))
 
     cfg          = st.load_opt_config(proxy_name)
-    proxy_source = cfg.get("proxy_source_path", "")
+    code         = _code_said(cfg.get("optimize_paths"))
     complete     = isinstance(final_metrics, dict) and "all_passed" in final_metrics
 
     # A run stopped by its build has no metrics.json, which without this would be
@@ -433,7 +453,7 @@ def results(st: Store, proxy_name: str = "") -> dict:
     best_val = best.get("primary_value") if best else None
     pm, pv   = r["primary_metric"], r["primary_value"]
 
-    recommendation, next_step = _recommend(r, summary, proxy_source)
+    recommendation, next_step = _recommend(r, summary, code)
 
     if r.get("timing_warning"):
         recommendation += " WARNING: " + r["timing_warning"]
@@ -480,7 +500,8 @@ def results(st: Store, proxy_name: str = "") -> dict:
         **({"axes_tried": tried} if tried else {}),
         **({"request_progress": follow} if follow else {}),
         # Same reason: where this code spends its time is what picks the next axis.
-        **({"where_time_goes": profiling.top(prof)} if prof else {}),
+        **({"where_time_goes": (view := profiling.top(prof)),
+            "where_time_goes_read": where_time_goes_read(view)} if prof else {}),
         **({"where_time_goes_best": profiling.top(best_prof)} if best_prof else {}),
         **{k: r[k] for k in ("values", "better", "worse", "broken", "regressed", "near_miss",
                              "p_value", "unjudged", "bound", "bound_basis", "bound_ratio")

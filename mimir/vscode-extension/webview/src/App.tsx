@@ -128,8 +128,8 @@ export const App: React.FC = () => {
   // The parts that hold their own state answer through these tables; what is left is
   // the reducer's.
   const tablesRef = useRef<ServerHandlers[]>([]);
-  // The chat's own send, for a request that comes from the host (the code map's
-  // Profile button); set below once it exists.
+  // The chat's own send, for a request the code map's buttons asked for (`prompt_text`);
+  // set below once it exists.
   const sendPromptRef = useRef<(text: string) => void>(() => undefined);
 
   /** A request asked for by the map tab, once its conversation is the one on screen: the
@@ -166,14 +166,9 @@ export const App: React.FC = () => {
         handleReady();
         return;
 
-      case "code_map_stale":
-        // Passed on to the map tab, if one is open; it asks for the map again itself.
-        vscodePostMessage({ type: "code_map_stale" });
-        return;
-
-      case "map_prompt":
-        // The code map tab's buttons: the request goes out as the user's own, in agent
-        // mode whatever the chat was in — a study profiles and measures too.
+      case "prompt_text":
+        // The code map tab's asks, worded by the server that offered them, go out as the
+        // user's own, in agent mode whatever the chat was in: a study profiles and measures too.
         if (msg.text) {
           if (settingsRef.current.agentMode !== "agent") settingsRef.current.changeMode("agent");
           sendPromptRef.current(msg.text);
@@ -202,7 +197,7 @@ export const App: React.FC = () => {
     }
 
     if (routed) return;
-    // Remaining message-state types (output/status/token/file_progress/
+    // Remaining message-state types (output/notice/token/file_progress/
     // approval/thinking*/answer/error) are handled by the reducer; dispatch and
     // run the matching scroll side-effect afterwards.
     if (msg.type === "approval" && isForeign(msg)) {
@@ -215,7 +210,7 @@ export const App: React.FC = () => {
     } else if (msg.type === "file_progress") {
       if ((msg.diffs ?? []).length > 0) scrollToApproval();
     } else if (
-      msg.type === "output" || msg.type === "status" ||
+      msg.type === "output" || msg.type === "notice" ||
       msg.type === "command_output" ||
       msg.type === "token" || msg.type === "thinking" ||
       msg.type === "answer" || msg.type === "error" ||

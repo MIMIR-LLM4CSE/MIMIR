@@ -4,6 +4,7 @@
 // session, or every proxy's at once: their steps in the order they settled, each value as a
 // multiple of its own proxy's baseline (lower is better), since their metrics differ.
 
+import { askAttr, askOf, type Ask } from "./asks";
 import { axisTag, type Request } from "./request";
 import { basename, esc, signed } from "./format";
 import type { Forecast, MergeState } from "./merge";
@@ -74,6 +75,8 @@ export interface Session {
   /** The tree drawn, whether it is the workspace's, its proxy store, and the user's other
    *  trees the map can move to. */
   root?: string; here?: boolean; store?: string; trees?: Tree[];
+  /** What the map may ask the model (`asks`): a request, a merge, a profile. */
+  actions?: Ask[];
 }
 
 /** The time the map shows at a step: whose profile, and the one it is compared with. */
@@ -285,9 +288,6 @@ export function strip(session: Session, k: number, scope: Scope, width = 760): s
 }
 
 /** The card of step *k* in the side pane, for when nothing on the map is selected. */
-const profilePrompt = (proxy?: string) => "Profile the optimisation session's code as it stands now with "
-  + "proxy_eval(op='profile'" + (proxy ? ", proxy_name='" + proxy + "'" : "") + ", confirm=True), then tell me where its time goes.";
-
 /** Whether *s* is the last step of its session: of its own proxy, for every proxy at once. */
 function latest(session: Session, s: Step): boolean {
   return !session.steps.some((x) => x.n > s.n && x.proxy === s.proxy);
@@ -304,8 +304,9 @@ function timeBlock(session: Session, s: Step, fileRow: Row): string {
   }
   if (usable(p)) return "";
   if (latest(session, s)) {
-    return '<button class="open" data-prompt="' + esc(profilePrompt(session.combined ? s.proxy : undefined))
-      + '">Profile the code as it is now</button>';
+    const profile = askOf(session.actions, "profile");
+    return profile ? '<button class="open"' + askAttr(profile, session.combined ? { proxy: s.proxy } : {})
+      + ' data-asked="Asked the agent to profile">Profile the code as it is now</button>' : "";
   }
   return note("Not profiled. Only the code as it is now can be profiled.");
 }

@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from collections import deque
 
+from mimir.client.protocol.notices import notice
 from mimir.client.query_engine.jobs import RunWatcher, checkin_steer, wake_text
 from mimir.shared.atomic import write_json
 from mimir.shared.paths.state import RUNS_FILENAME, session_file
@@ -88,8 +89,8 @@ class ChildWatcher(RunWatcher):
         self._steers.append(wake_text(event))
         if self._on_activity is not None:
             try:
-                self._on_activity({"type": "status", "text": f"background job "
-                                   f"{event.get('job_key')}: {event.get('state')}"})
+                self._on_activity(notice("background_run", job_key=event.get("job_key"),
+                                         state=event.get("state")))
             except Exception:
                 pass   # a child's activity line must not fail its run
 

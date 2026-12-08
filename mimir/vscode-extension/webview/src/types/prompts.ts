@@ -35,6 +35,8 @@ export interface ApprovalMessage extends Attributed {
   /** The tool's family of work, so the card carries the same icon as the activity row
    *  for this call. Absent on a card from a server that predates the field. */
   kind?: string;
+  /** The args the tool says the call is about (its `subject` role), in its order. */
+  subject?: string[];
   /** Set when the call is held because it touches paths outside the workspace.
    *  Every outside path the call names travels in this one card — the user judges
    *  the call, not each of its operands. The rest of the card describes the tool

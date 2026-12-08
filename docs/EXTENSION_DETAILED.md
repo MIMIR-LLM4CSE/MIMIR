@@ -166,7 +166,9 @@ control's rungs. The rungs are the served family's own (a token ladder for
 sent back is always a `THINKING_DEPTH` index, so the rest of the protocol is
 unchanged.
 
-There are two emission paths into the WS layer. Messages originated by the connection itself (session lifecycle, errors, todos, context-usage) are sent directly through its `Sender` or placed on the worker's `out_q`. Structured events originated by the **engine** (`status` / `tool_call` / `tool_result` / `diff`, plus streamed `token` / `thinking`) flow through callbacks instead of stdout: `_run_query()` binds an `event_callback` (and the token callbacks) that put the event dict straight onto `out_q`, which the pool's `EventBus` drains and each connection's `EventRouter` forwards to its WebSocket. The engine calls `emit()` (`protocol/event_sink.py`); when no callback is bound — e.g. the CLI front-end — `emit()` prints the event as a JSON line. The `sys.stdout` router (`ui/ws/runtime.py`) is a catch-all for stray prints.
+There are two emission paths into the WS layer. Messages originated by the connection itself (session lifecycle, errors, todos, context-usage) are sent directly through its `Sender` or placed on the worker's `out_q`. Structured events originated by the **engine** (`notice` / `tool_call` / `tool_result` / `diff`, plus streamed `token` / `thinking`) flow through callbacks instead of stdout: `_run_query()` binds an `event_callback` (and the token callbacks) that put the event dict straight onto `out_q`, which the pool's `EventBus` drains and each connection's `EventRouter` forwards to its WebSocket. The engine calls `emit()` (`protocol/event_sink.py`); the CLI binds its own callback (`ui/cli/chat_session.print_event`), which words a notice and prints any other event as a JSON line. The `sys.stdout` router (`ui/ws/runtime.py`) is a catch-all for stray prints, sent as `output`.
+
+**What MIMIR tells the user of is a notice, never a sentence.** The engine and the harness emit `{"type": "notice", "notice": <id>, ...fields}` (`protocol/notices.py`, whose `NOTICES` is the vocabulary): a reply cut at the output limit, a model call retried or given up, a call blocked by the mode or refused by the loop, a turn that ended early and what it left, a plan phase, what a context pass did, an attachment, an agent slot freed. The webview words it in `notices.ts` (`noticeCard`: the sentence, a tone, whether it is kept in the stored transcript, or `null` for one it does not show — a background run's ticks, which its row already draws, and the empty-turn diagnostic, which is for the log) and draws it as a command card with no command: a rule across the thread, or a warning with its rows. A notice it does not know is shown by its fields. Stray `output` is never read for its meaning: it only closes the bubble in progress (`noteActivity`). A sub-agent's activity log keeps a notice as data (`nt` rows), worded by the same table.
 
 ---
 
@@ -220,6 +222,9 @@ webview/src/
 │                               hooks that hold its state
 ├── App.tsx                   ← root component: wires the hooks, the reducer and the layout
 │                               (BottomToolbar, EmptyState, ReconnectPanel, EndpointForm)
+├── notices.ts                ← the notices worded as cards (`noticeCard`)
+├── approvalSubject.ts        ← what an approval is about (`subjectOf`: the tool's `subject`
+│                               arg role first) and whether it runs a shell (`isShell`, by kind)
 └── components/
     ├── StatusBar.tsx          ← the bar above the chat: drawer toggles, connection, model
     ├── Composer.tsx           ← the message box and the controls beside it
@@ -513,7 +518,7 @@ server side is in docs/CLIENT_DETAILED.md, "Rewinding to a message".
    async def on_my_action(self, msg: dict) -> None:
        param = msg.get("param", "")
        # do something
-       await self.out.send({"type": "output", "text": f"did: {param}\n"})
+       await self.out.send(notice("my_notice", param=param))   # worded in notices.ts
    ```
 
 ---
@@ -532,18 +537,19 @@ summary (`chat_session.format_ledger_summary`, `/ledger` to expand).
 
 ## The scientific-computing panel
 
-A drawer beside the session list, opened with the `⚗` button. Its sections are filled by
-whichever servers declared `PANEL_REPORT`, asked by capability rather than by name. The
-panel renders what a server chose to say and interprets none of it, which is what lets a
+A drawer beside the session list, opened with the `⚗` button. Its sections are the
+states the servers publish (`mimir://<name>`, data of a versioned schema), drawn by
+`webview/src/views/`: one adapter per schema words and lays it out (`machine`, `cluster`,
+`architecture`, `optimisation`), the drawer's order is decided there (`orderSections`),
+and a schema it does not know is shown by its fields (`generic`), which is what lets a
 plugin server add a section with no change here. The sub-agent rung is not here: how far
 delegation may go is an agent setting, and it sits in the settings popover beside
 thinking depth and enforcement.
 
 **Two asks, and they are not the same request.** Opening the drawer and the 20s timer
 while it is open send `list_panel` with `build`; pressing `⟳` adds `refresh`. `refresh`
-travels to each section's tool as the argument that tool declared in its `panel`
-descriptor (`refresh_arg`), which is what makes the button read past the server's own
-cache — the HPC section's per-host digest is otherwise memoised for the life of the
+travels to each state as `refresh=1`, which is what makes the button read past the
+server's own cache — the cluster's per-host digest is otherwise memoised for the life of the
 server, so a cluster unreachable at startup would stay invisible. It is the reader's
 button alone because it costs an `ssh` to every cluster; a drawer that re-probed each
 time it was opened took seconds to say what it already knew. `build` starts the
@@ -554,22 +560,24 @@ had been asked of the model. The build is never awaited — the report goes out 
 again. Until then the drawer keeps what it showed and lists no cluster from the registry
 alone: a name nothing has read yet may not be a cluster at all.
 
-The sections are asked all at once rather than in turn: they are owned by different
+The states are read all at once rather than in turn: they are owned by different
 processes, and the slow ones are slow because they are waiting on a scheduler. The
-drawer costs the longest of those waits, not their sum — the same reason `_host_tree`
-reaches every registered scheduler concurrently.
+drawer costs the longest of those waits, not their sum — the same reason the cluster's
+state reaches every registered scheduler concurrently.
 
-A section may answer with a tree as well as with lines. `groups` is recursive
+A section may be a tree as well as lines. `groups` is recursive
 (`{id, label, value?, lines?, table?, nodes?, detail?, groups?, action?, call?, badges?}`, a
 `table` being `{columns, rows}` of strings, drawn above the lines) and
-`PanelGroupList` renders any depth of it, so the shape is the server's decision: the HPC
-server fills it with the schedulers this workspace reaches, the kinds of node on each,
-and what a probe read on one of them. A `call` (`{label, tool, args, confirm}`) is a
-button run past the model once the reader confirms what `confirm` says: the webview sends
-`panel_call` with the tool and its arguments, and the client runs it on the owning server
-only if the last report offered exactly that call (`panel_runs.offered_calls`), then serves
-the panel again. `attach_runs` puts a run's badge on any group under
-its host whose `nodes` name the run's node, at whatever depth. Only what the user can submit to is there: the
+`PanelGroupList` renders any depth of it. The Cluster section is `views/cluster.ts`'s
+reading of `mimir.cluster/1`: the schedulers this workspace reaches, the kinds of node on
+each, and what a probe read on one of them, with the ids rows are kept open by
+(`host:<name>`, `host:<name>/kinds`, the kind's own). A `call` (`{label, tool, args,
+confirm}`) is a button run past the model once the reader confirms what `confirm` says,
+worded here from the state's action (`forget`): the webview sends `panel_call` with the
+tool and its arguments, and the client runs it on the owning server only if the last
+report offered exactly that call (`panel_actions.offered_calls`), then serves the panel
+again. `views/runs.placeRuns` puts a run's badge on its host's row and on any group under
+it whose `nodes` name the run's node, at whatever depth. Only what the user can submit to is there: the
 partitions `sinfo` lists without `--all` (hidden ones and those closed to the user's
 groups are not), up, not root-only and open to one of the user's accounts
 (`scontrol show partition`, `sacctmgr`), and the nodes in one of them; a node down,
@@ -606,17 +614,16 @@ shaded. Hovering a run's column reads it out below the plot (number, axis, value
 went); otherwise the latest run is read out. The plot takes the drawer's width from a
 `ResizeObserver`, so its marks stay round. The client passes `chart` through unread.
 
-**A section may offer a pick.** A section answering a `choice` (`{label, value, options}`,
+**A section may offer a pick.** A section with a `choice` (`{label, value, options}`,
 `PanelChoice`) gets a selector at its head: the Optimisation section offers every proxy
 with a session, those living in the user's other trees too, named with their root, when
 there is a choice to make (`""` asks for a pick; no run moves it). The pick is the reader's: `usePanels` keeps it per
 section (`choosePanel`, in `localStorage` across reloads) and sends it with every
-`list_panel` as `choices`; the client
-keeps the last one for the reports it serves on its own and passes it to the section's
-tool as the argument its `panel` spec names (`choice_arg`). The server echoes the pick in
-`value`, `""` when it is no longer a session.
+`list_panel` as the state's read (`readsFor`: the Optimisation pick is
+`reads.optimisation.pick`); the client keeps the last reads for the reports it serves on
+its own. The state echoes the pick as `selected`, `""` when it is no longer a session.
 
-**A section may offer a view.** A section answering `open: "code_map"` (the Architecture
+**A section may offer a view.** A section with `open: "code_map"` (the Architecture
 section) may also send a small `map` of it — components and the links between them —
 which `PanelMiniMap` draws in the section: cards in bands by tier, highest first, the
 links traced over them once placed (red for one carrying a rule break), ✕ and ↻ counts on
@@ -662,9 +669,19 @@ not at all when no function of the map's files took time, the legend then naming
 files the time went to; the side pane lists them always —
 over the whole code, and for the module or file selected — a double-click opening one at
 its line. The card lists where the step's time goes, its costliest functions too, or
-offers **Profile the code as it is now** on the latest step, which sends the request to
-the agent as the user's own message (`map_prompt`, through the host to the chat). Its MIMIR skin follows the VS Code
+offers **Profile the code as it is now** on the latest step when the state offers a
+`profile`, which asks the agent (see *What the map asks* below). Its MIMIR skin follows the VS Code
 theme, the Light one is fixed, and the choice is kept in the tab's state.
+
+**What the map asks.** The tab words no request to the agent. The steps' state offers
+prompts as actions, `{id, prompt, args}` (`codemap/asks.ts`): `request`, `profile` and
+`merge` at its top, `try` and `drop` on a request, `merge` on a forecast with its proxies.
+A button carries its offer (`askAttr`), the reader's args added under the ones the server
+fixed; the tab posts `prompt` to the host, which forwards `panel_prompt {name, args}` to
+the harness. The harness asks only a prompt a state offered, every fixed arg unchanged,
+gets its text from the server (`prompts/get`) and sends `prompt_text`, which the chat
+sends as the user's own message, in agent mode whatever it was in (a study profiles and
+measures too). The button then says it asked.
 
 **R&D requests.** The tab puts a request to the agent on part of the code: a numerical
 method, an algorithm, external code to bring in, parallelism, data layout, precision, or
@@ -685,10 +702,11 @@ they are all there: a band is a component, and a tier may hold several.
 A refactor's form lists what the map finds in its scope: module cycles, rule breaks, the
 most coupled modules. Opening the form brings it into view when it is out of sight (a narrow tab stacks the
 pane under the map), pulses it once and puts the cursor in its idea; the header's button
-stays pressed while the whole code's analysis is open. The draft is kept in the tab's state. **Send to the agent** puts a
-message into the chat as the user's own, through the same `prompt` path as the profile
-button: the agent records it with `proxy_request(op='open', token=…)` and follows the
-map-request skill, every tool with its own approval. The tab writes nothing itself.
+stays pressed while the whole code's analysis is open. The draft is kept in the tab's state. **Send to the agent** asks the state's `request`
+offer (and is disabled while there is none) with the draft as its args (`request.requestArgs`: each target with its share of the
+baseline's time, a refactor's findings): the server's message has the agent record it with
+`proxy_request(op='open', token=…)` and follow the map-request skill, every tool with its
+own approval. The tab writes nothing itself.
 
 The requests come back with the session's steps (`session.requests`). A **Requests**
 section heads the pane (those sent and not yet recorded marked *sent*, by their token);
@@ -698,20 +716,19 @@ selecting its step. What the agent found is its answer in the chat, not a copy i
 forward and sends it `reveal_request` with the request's token and conversation (recorded
 when it was opened); the chat switches to that conversation if needed and scrolls to the
 agent's last answer in the turn the request's message opened, marking it a moment.
-**Try it** (a proposed study) and **Drop** ask the agent. A message from the map always
-goes out in agent mode — a study profiles and measures too — the chat's mode switching
-to it first. Each module a request targets carries an `R3` pill coloured by
+**Try it** and **Drop** are the request's own offers (`try` for a proposed study, `drop`
+for one at work), the request's id fixed by the server. Each module a request targets carries an `R3` pill coloured by
 status, and the strip's chips name a step's request (`R3.2`).
 
-**The tab follows the session on its own.** A tool that may change what the map draws
-declares `CODE_MAP_MOVES` (`proxy_eval`, `proxy_eval_status`, `proxy_request`, `proxy_merge`: a
-run settled, a background run's results read, a request recorded, a merge moved), narrowed by
-`map_moves_when` to the ops that write (`proxy_eval_status` only for `results`,
-`proxy_request` only for `open` and `update`, `proxy_merge` not for `plan` nor `report`: a status poll while a run goes re-maps
-nothing); after each such successful call the client's dispatch emits `code_map_stale`, the chat passes it to the host
-(`codeMapStale`), and an open tab maps the code again with its own pick of proxy, as ⟳
-does and saying so. A sub-agent's run reaches no dispatch of this window (a detached one
-not even its parent's), so the open tab also watches `proxy_bench/`'s ledgers, profiles,
+**The tab follows the session on its own.** A proxy tool that writes what the map draws
+says so (`state.announces`: a run settled, a background run's results read, a request
+recorded, a merge moved; a status poll while a run goes says nothing), as MCP's
+`notifications/resources/updated` naming the state. The harness passes the names on
+(`state_changed`), the chat's `usePanels` sends the host `code_map_stale` when the map's
+own states are among them (`codeMapStale`), and an open tab maps the code again with its
+own pick of proxy, as ⟳ does and saying so; an open drawer reads the states it draws again.
+A sub-agent's servers are its own: its run says nothing to this window (a detached one
+not even to its parent), so the open tab also watches `proxy_bench/`'s ledgers, profiles,
 frozen sessions (`history`) and `requests.json` (`BENCH_GLOB`), and the store it draws when
 that is outside the workspace (`STORE_FILES` under the answer's `store`), and calls `codeMapStale` when one is written. A burst of calls is one re-map (1.5 s), a tab out of sight waits until
 it is seen, and no event, no scan: nothing polls. The host answers a refresh without
@@ -731,10 +748,10 @@ cursor. Escape and a click outside close the list, the arrows move through it. T
 (`""`, a name, `*`, or the ticked names joined by commas) is kept in the tab's state and
 sent with its `refresh` (`proxy`, `combined` or `proxies`), which the host forwards on
 the `code_map` message; it never moves what the agent works on. **Merge** under the
-list, with two proxies ticked or more, puts `proxy_merge(op='plan', …)` to the chat with
-the proxy-merge skill (`picker.mergePrompt`): the merge runs on a branch of its own in
-the workspace, which comes back to the user's branch once measured; what cannot be merged
-is the agent's to say.
+list, with two proxies ticked or more, asks the state's `merge` offer with the ticked
+proxies (`PickerHost.merge`): the server's message has the agent plan the merge with the
+proxy-merge skill, on a branch of its own in the workspace, which comes back to the
+user's branch once measured; what cannot be merged is the agent's to say.
 
 **Other trees.** A proxy lives in its root, wherever that is (a copy on `$WORK`, another
 project). Under the proxies the picker lists the user's other trees the answer offers
@@ -772,9 +789,10 @@ charts sideways and the pane's lists while their selection stays (`keepScroll`):
 is built aside and swapped in whole, so the page never holds an empty one. The strip and
 the merge graph keep their least width and scroll sideways in a narrow tab.
 
-**Badges are the runs, on the machines they are running on.** The client joins them in
-`connection/panel_runs.attach_runs` before the message goes out, because that is the one place both
-halves exist. They include the runs of the sub-agents still working, read from the
+**Badges are the runs, on the machines they are running on.** The client sends the runs
+its watchers hold as they are, and the webview places them (`views/runs.placeRuns`) on
+the rows the states drew: what a cluster is made of came from a server, what runs on it
+from this client. They include the runs of the sub-agents still working, read from the
 `runs.json` each child's watcher writes (`session.store.subagent_runs`; read-only, so
 none offers Cancel), a run the parent's watcher already holds being listed once. A badge
 names the partition then the node (`gpu · gpu007`; a queued job, its partition and id),
@@ -1063,18 +1081,16 @@ The declared word is both what the row shows and what the icon is drawn from, so
 two cannot disagree. A family with no icon still renders — its word, with the default
 glyph — and `mimir/tests/test_phase_b_servers.py` fails if a tool declares none at all.
 
-### Example 3 — Filter out a noisy status message from the thinking block
+### Example 3 — Word a new notice, or leave one unshown
 
-`state/reducer/stream.ts`, in `noteActivity` (which `output` and `status` share):
+`notices.ts`, in `WORDING`: one entry per notice id, returning the card or `null`.
 ```typescript
-if (
-  t.startsWith("my noisy prefix")  // ← add this line
-  || t.startsWith("✓")
-  || ...
-) {
-  return state;
-}
+my_notice: (f) => quiet(`Did ${s(f.param)}`),
+noisy_notice: () => null,   // in the log, not in the thread
 ```
+The id is added to `protocol/notices.NOTICES` with its fields and worded for the
+terminal in `ui/cli/notices._WORDS`; `mimir/tests/test_notices.py` fails while one of the
+three lacks it.
 
 ### Example 4 — Add a badge to the approval card showing the affected file count
 

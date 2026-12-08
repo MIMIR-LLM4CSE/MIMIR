@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { gainOf, mergeFiles, mergeGraph, outcome, type MergeState } from "./merge";
-import { mergePrompt, picked, pickerHtml, pickLabel, reachable, ticked, type ProxyMeta } from "./picker";
+import { picked, pickerHtml, pickLabel, reachable, ticked, type ProxyMeta } from "./picker";
 
 const sources = [
   { proxy: "pa", relative: 0.8, files: ["a.py"] },
@@ -74,20 +74,23 @@ describe("the merge graph", () => {
   });
 
   it("is a forecast for proxies ticked, with its conflicts to resolve", () => {
-    const html = mergeGraph({ sources, pairs, refused: [{ proxy: "pd", why: "no run accepted beyond its baseline" }] }, 600);
+    const merge = { id: "merge", prompt: "merge_proxies", args: { proxies: ["pa", "pc", "pb", "pd"] } };
+    const html = mergeGraph({ sources, pairs, refused: [{ proxy: "pd", why: "no run accepted beyond its baseline" }],
+      actions: [merge] }, 600);
     expect(html).toContain("Merge forecast: pa + pc + pb");
     expect(html).toContain("1</b> conflict to resolve");
     expect(html).toContain("left out: pd");
     expect(html).toContain("conflict: to resolve when merged");
     expect(html).not.toContain("better in the merge");      // nothing measured, no such link
-    // Its Merge button asks the agent for every proxy ticked; the agent says what cannot be merged.
+    // Its Merge button asks what the server offers: every proxy ticked.
     expect(html).toContain(">Merge 4</button>");
-    expect(html).toContain("proxy_merge(op='plan', proxies=['pa', 'pc', 'pb', 'pd'])");
+    expect(html).toContain("&quot;proxies&quot;:[&quot;pa&quot;,&quot;pc&quot;,&quot;pb&quot;,&quot;pd&quot;]");
   });
 
   it("offers Merge even when the server would refuse, and draws no legend for nothing", () => {
     const html = mergeGraph({ sources: [sources[2]], pairs: [], refused: [{ proxy: "pz", why: "no run accepted beyond its baseline" }],
-      refusal: "A merge needs two proxies at least that kept an accepted run." });
+      refusal: "A merge needs two proxies at least that kept an accepted run.",
+      actions: [{ id: "merge", prompt: "merge_proxies", args: { proxies: ["pb", "pz"] } }] });
     expect(html).toContain(">Merge 2</button>");
     expect(html).not.toContain("mlegend");
   });
@@ -175,8 +178,10 @@ describe("the proxy picker", () => {
     expect(some).toMatch(/data-tick-group="Running" data-some/);
   });
 
-  it("asks the agent to plan the merge", () => {
-    expect(mergePrompt(["pa", "pb"])).toContain("proxy_merge(op='plan', proxies=['pa', 'pb'])");
+  it("offers the merge the server offers, with its proxies", () => {
+    const merge = { id: "merge", prompt: "merge_proxies", args: { proxies: ["pa", "pc", "pb"] } };
+    expect(mergeGraph({ sources, pairs, actions: [merge] })).toContain("Merge 3</button>");
+    expect(mergeGraph({ sources, pairs })).toContain('class="open merge-go" disabled');
   });
 });
 

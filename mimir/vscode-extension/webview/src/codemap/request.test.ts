@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { axisTag, live, newDraft, ready, requestPrompt, targetLabel, tiersOf, toggleComponents, touches, variantRows, withTarget, type Request } from "./request";
+import { axisTag, newDraft, ready, requestArgs, targetLabel, tiersOf, toggleComponents, touches, variantRows, withTarget, type Request } from "./request";
 import { formHtml, requestDetail, requestsSection, tierButtons } from "./requestView";
 
 const draft = () => ({
@@ -7,31 +7,22 @@ const draft = () => ({
   mode: "try" as const, idea: "multigrid instead of Jacobi", variants: "V-cycle\n\n W-cycle ",
 });
 
-describe("the request's message", () => {
-  it("names the targets, the variants, and the call that records it", () => {
-    const text = requestPrompt(draft(), () => "30%");
-    expect(text).toContain("Request from the code map (token tok123): try — numerical method.");
-    expect(text).toContain("- pkg/solver.py: relax (line 12), 30% of the baseline's time");
-    expect(text).toContain("1. V-cycle\n2. W-cycle");
-    expect(text).toContain('proxy_request(op=\'open\', token="tok123", mode="try", kind="method", '
-      + 'targets=[{"file":"pkg/solver.py","function":"relax","line":12}], idea="multigrid instead of Jacobi", '
-      + 'variants=["V-cycle","W-cycle"])');
-    expect(text).not.toContain("External code");
+describe("what the request asks", () => {
+  it("sends the draft as the server's args, each target with its share", () => {
+    expect(requestArgs(draft(), () => 0.3)).toEqual({
+      token: "tok123", mode: "try", kind: "method", idea: "multigrid instead of Jacobi",
+      targets: [{ file: "pkg/solver.py", function: "relax", line: 12, share: 0.3 }],
+      variants: ["V-cycle", "W-cycle"],
+    });
   });
 
-  it("gives the source only for external code, and a study changes no file", () => {
-    const ext = { ...draft(), kind: "external", source: "petsc4py", mode: "study" as const };
-    expect(requestPrompt(ext)).toContain("External code: petsc4py");
-    expect(requestPrompt(ext)).toContain("Study only: change no file.");
-    expect(requestPrompt({ ...draft(), source: "petsc4py" })).not.toContain("petsc4py");
-  });
-
-  it("carries what the map found, for a refactor", () => {
+  it("gives the source only for external code, and the findings only for a refactor", () => {
+    const ext = { ...draft(), kind: "external", source: " petsc4py " };
+    expect(requestArgs(ext).source).toBe("petsc4py");
+    expect(requestArgs({ ...draft(), source: "petsc4py" })).not.toHaveProperty("source");
     const r = { ...draft(), kind: "refactor", targets: [{ all: true }] };
-    const text = requestPrompt(r, () => null, ["module cycle: a → b → a"]);
-    expect(text).toContain("- the whole code");
-    expect(text).toContain("What the map finds there:\n- module cycle: a → b → a");
-    expect(requestPrompt(draft(), () => null, ["module cycle: a → b → a"])).not.toContain("What the map finds");
+    expect(requestArgs(r, () => null, ["module cycle: a → b → a"]).findings).toEqual(["module cycle: a → b → a"]);
+    expect(requestArgs(draft(), () => null, ["module cycle: a → b → a"])).not.toHaveProperty("findings");
   });
 
   it("is ready with an idea and a target, and adds a target once", () => {
@@ -71,7 +62,6 @@ describe("a recorded request", () => {
     expect(touches(request, "pkg/solver", "pkg", new Set(["pkg/solver.py"]))).toBe(true);
     expect(touches(request, "mesh/io", "mesh", new Set(["mesh/io.py"]))).toBe(true);
     expect(touches(request, "pkg/other", "pkg", new Set(["pkg/other.py"]))).toBe(false);
-    expect(live("trying") && !live("done")).toBe(true);
   });
 
   it("shows its variants against the start, a click on one selecting its step", () => {
@@ -79,7 +69,15 @@ describe("a recorded request", () => {
     expect(html).toContain("Variants against the start (time_s 10)");
     expect(html).toContain('<tr data-step-n="4" tabindex="0"><td>1. CG</td><td><span class="is-ok">✓ kept</span></td><td>−20%</td></tr>');
     expect(html).toContain("<td>3. GMRES</td><td><span class=\"empty\">not run</span>");
-    expect(html).toContain("data-ask=");
+    expect(html).not.toContain("data-ask=");
+  });
+
+  it("offers what the server offers of it, and only that", () => {
+    const drop = { id: "drop", prompt: "drop_request", args: { request_id: "R3" } };
+    const html = requestDetail({ ...request, actions: [drop] }, (t) => targetLabel(t), () => null);
+    expect(html).toContain(">Drop</button>");
+    expect(html).not.toContain("Try it");
+    expect(html).toContain("&quot;prompt&quot;:&quot;drop_request&quot;");
   });
 
   it("points to the chat for what the agent found, rather than repeating it", () => {
@@ -103,6 +101,8 @@ describe("the form", () => {
     expect(formHtml(draft(), "", [])).not.toContain("rq-source");
     expect(formHtml({ ...draft(), kind: "external" }, "", [])).toContain("rq-source");
     expect(formHtml(draft(), "", [])).toContain("<button class=\"open\" data-send>");
+    // Nothing to send through while the server offers no request.
+    expect(formHtml(draft(), "", [], false)).toContain("data-send disabled title=");
     expect(formHtml({ ...draft(), idea: "" }, "", [])).toContain("data-send disabled");
   });
 });

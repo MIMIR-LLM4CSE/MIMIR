@@ -9,7 +9,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from ....shared.cluster.cpu_facts import execution_context
+from ....shared.cluster.cpu_facts import execution_context, local_machine
 from ....shared.launcher import launch_argv
 from . import with_next, err, ok
 from .._lib.procs import (
@@ -22,9 +22,9 @@ from .._lib.procs import (
     opt_active_run_dir,
     update_opt_active_link,
 )
-from .._lib.ratchet import effective_repeat
+from .._lib.ratchet import bounded_references, effective_repeat, reference_elsewhere
 from ....shared import run_channel
-from .._lib import tree_snapshot
+from .._lib import measurement, tree_snapshot
 from ....shared.atomic import write_json
 from . import eval_ceiling, requests_ops
 from .eval_common import (
@@ -32,6 +32,7 @@ from .eval_common import (
     NEXT_RUN,
     NEXT_STATUS,
     eval_background_descriptor,
+    said_of_reference_elsewhere,
 )
 from .eval_observe import results
 from .._lib.store import Store
@@ -110,6 +111,19 @@ def prepare_run(
                      "run once to measure it, then optimize from there. When the original "
                      "itself cannot run, fix it and proxy_eval(op='rebaseline', confirm=True)."), ""
 
+    # The baseline pinned what measures the code; a run measured otherwise compares nothing.
+    measured = measurement.fingerprint(st, cfg)
+    if cfg.get("baseline_run_id"):
+        if cfg.get("measurement") is None:  # a session from before the pin: pinned from here
+            cfg["measurement"] = measured
+            st.save_opt_config(cfg)
+        elif moved := measurement.changed(cfg["measurement"], measured):
+            return {}, err(
+                f"Since the baseline, {', '.join(moved)} changed: a run now would measure "
+                "differently, and its verdict would credit the code with what the measurement did.",
+                hint="Put it back as it was, or, if the new one is right, "
+                     "proxy_eval(op='rebaseline', confirm=True): the runs so far are archived and "
+                     "the next run measures the baseline again."), ""
 
     # Freeze what is about to run. The accepted state must be the code that PRODUCED
     # the run, not whatever the files hold when it settles — the agent may edit while a
@@ -132,6 +146,7 @@ def prepare_run(
         "python_executable": cfg.get("python_executable", ""),
         "deadline_s":        (cfg.get("max_hours") or 24.0) * 3600,
         "convergence":       cfg.get("convergence") or {},
+        "measurement":       measured,
         "primary_metric":    cfg.get("primary_metric", "time_s"),
         "repeat":            effective_repeat(cfg),
         # What this run is trying, in the caller's words. Recorded with the run rather
@@ -173,6 +188,15 @@ def run(st: Store, proxy_name: str = "", background: bool = False, axis: str = "
             hint="Measure on a compute node: proxy_cluster(op='eval', ...) submits the run "
                  "there. proxy_eval(op='run', on_login=True) measures here anyway, for a "
                  "check that is not about speed.")
+    # Here the run's machine is this one, so a reference sealed elsewhere is said before the
+    # run is spent; a submitted run is held back when it settles.
+    session = st.load_opt_config(proxy_name) or {}
+    bounded = bounded_references(st, session)
+    found = reference_elsewhere(st, session, local_machine(), bounded) if bounded else None
+    if found is not None:
+        meaning, step = said_of_reference_elsewhere({**found, "proxy": session.get("proxy_name")},
+                                                    before_run=True)
+        return err(meaning, hint=step)
     cfg, error, run_dir = prepare_run(st, proxy_name, axis, profile, beyond_ceiling)
     if error:
         return error

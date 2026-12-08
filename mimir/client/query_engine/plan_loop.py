@@ -16,6 +16,7 @@ from ..tools.capabilities import DELEGATE, arg_role, names_with_arg_role, names_
 from ..context.execution_context import ExecutionContext, plan_evidence_ready
 from ..core.ports import AgentPort
 from ..protocol.event_sink import emit
+from ..protocol.notices import notice
 from ..guardrails.nudges import inject_reminder
 from ..guardrails.policy.toollist import tools_for_plan_mode
 from ..guardrails.nudges.messages import message, plan_revision_nudge
@@ -77,7 +78,7 @@ def _pin_plan_title(tool_calls: list[Any], agent: AgentPort, title: str) -> list
         if not arg or str(args.get(arg) or "").strip() == title:
             pinned.append(tc)
             continue
-        emit({"type": "status", "text": f"  ↻ Revising the plan in place: {title}"})
+        emit(notice("plan", phase="revising", title=title))
         args[arg] = title
         fn["arguments"] = args
         tc_d["function"] = fn
@@ -93,7 +94,7 @@ def _reject_stalled_calls(tool_calls: list[Any], messages: list[dict]) -> None:
     """
     for tc in tool_calls:
         name = as_dict(as_dict(tc).get("function", {})).get("name", "")
-        emit({"type": "status", "text": f"  ⏭ Plan already recorded — skipped '{name}'"})
+        emit(notice("plan", phase="already_recorded", tool=name))
         messages.append(refusal_reply(tc, message("plan_already_recorded_error")))
 
 
@@ -304,10 +305,10 @@ class PlanLoop(StepLoop):
             return
         if plan_evidence_ready(self.ec):
             self.exploring = False
-            emit({"type": "status", "text": "  ✔ Exploration complete — drafting the plan"})
+            emit(notice("plan", phase="explored"))
         elif self.explore_turns >= PLAN_EXPLORE_MAX_TURNS:
             self.exploring = False
-            emit({"type": "status", "text": "  ⚠ Exploration thin — unlocking the plan tool"})
+            emit(notice("plan", phase="explore_thin"))
             inject_reminder(self.messages, message("plan_explore_budget_spent"), category="plan_explore",
                             tagged=False, execution_context=self.ec, step=self.step)
         if self.exploring:
@@ -320,7 +321,7 @@ class PlanLoop(StepLoop):
         for tc in tool_calls:
             name = as_dict(as_dict(tc).get("function", {})).get("name", "")
             if name in document_tools:
-                emit({"type": "status", "text": f"  \u26a0 '{name}' waits for the exploration"})
+                emit(notice("plan", phase="waits_exploration", tool=name))
                 self.messages.append(refusal_reply(tc, message("plan_explore_first")))
             else:
                 kept.append(tc)
@@ -371,7 +372,7 @@ class PlanLoop(StepLoop):
                           mode="plan")
             return "deliver"
         if decision == "accept":
-            emit({"type": "status", "text": "  ✔ Plan approved — switching to agent mode"})
+            emit(notice("plan", phase="approved"))
             # Persisted so the in-session default flips to "agent" and the front-end
             # toggle syncs via the "mode" event.
             try:
@@ -386,19 +387,19 @@ class PlanLoop(StepLoop):
             self.messages.append({"role": "user", "content": message("plan_approved_execute")})
             return ModeSwitch("agent", agent_system)
         if decision == "revise":
-            emit({"type": "status", "text": "  ↻ Reworking the plan per your feedback"})
+            emit(notice("plan", phase="reworking"))
             self.messages.append({"role": "user", "content": plan_revision_nudge(feedback)})
             self.back_to_drafting()
             return "continue"
         if decision == "rework":
-            emit({"type": "status", "text": "  ↺ Plan sent back — reworking from scratch"})
+            emit(notice("plan", phase="rework"))
             self.messages.append({"role": "user", "content": message("plan_rework_nudge")})
             self.back_to_drafting()
             return "continue"
         if decision == "reject":
             # Hard stop: the plan is dropped and nothing is executed. The denial is
             # recorded in history so the next query knows this plan was turned down.
-            emit({"type": "status", "text": "  ✗ Plan denied — stopping here"})
+            emit(notice("plan", phase="denied"))
             self.messages.append({"role": "user", "content": message("plan_rejected_stop")})
             self.answer = message("plan_rejected_answer")
             return "deliver"

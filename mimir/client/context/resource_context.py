@@ -81,6 +81,12 @@ def _resolve_token(token: str, registry: dict[str, dict[str, Any]]) -> str | Non
     return None
 
 
+def attachable(resources: dict[str, dict] | None) -> dict[str, dict]:
+    """The resources a message may attach: every one but the states, which are a
+    frontend's to show (``shared.state``)."""
+    return {uri: info for uri, info in (resources or {}).items() if not info.get("state")}
+
+
 def parse_resource_mentions(
     text: str, registry: dict[str, dict[str, Any]]
 ) -> tuple[str, list[str]]:
@@ -244,7 +250,7 @@ async def augment_query_with_resources(
     if "@" not in text:
         return text, []
 
-    registry = agent.resources or {}
+    registry = attachable(agent.resources)
     # Resource mentions first (they win over a like-named file); file mentions then scan
     # whatever survived — unresolved resource tokens are left verbatim for the file pass.
     cleaned, uris = parse_resource_mentions(text, registry) if registry else (text, [])
@@ -270,6 +276,7 @@ async def augment_query_with_resources(
 
 
 __all__ = [
+    "attachable",
     "parse_resource_mentions",
     "parse_file_mentions",
     "read_file_slice",

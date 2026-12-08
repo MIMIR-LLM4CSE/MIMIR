@@ -1,6 +1,6 @@
-"""Where each phase of a Slurm eval run goes: the build's placement, resolved once.
+"""Where each phase of a cluster eval run goes: the build's placement, resolved once.
 
-Call argument > registration metadata > the run phase's value. ``constraint``,
+The registration's metadata, else the run phase's value. ``constraint``,
 ``nodelist``, ``gpus``, ``ntasks`` and ``exclusive`` never fall through to the build;
 ``comment`` does. ``resolve_build`` is None without a build partition (one job).
 """
@@ -43,40 +43,21 @@ def run_placement(
     }
 
 
-def _first(*candidates):
-    """The first candidate that is set (0 and '' both count as unset here)."""
-    for value in candidates:
-        if value:
-            return value
-    return None
-
-
-def resolve_build(
-    entry: dict,
-    run: dict,
-    *,
-    build_partition: str = "",
-    build_constraint: str = "",
-    build_cpus_per_task: int = 0,
-    build_mem: str = "",
-    build_wall_time: str = "",
-    build_gpus: int = 0,
-) -> dict | None:
+def resolve_build(entry: dict, run: dict) -> dict | None:
     """Where this proxy's build goes, or None to keep build and run in one job.
 
-    *entry* is the registry entry (its ``build_*`` metadata is the standing default),
-    *run* the placement returned by :func:`run_placement`.
+    *entry* is the registry entry, whose ``build_*`` metadata says it once for every run
+    the ratchet submits; *run* the placement returned by :func:`run_placement`.
     """
-    partition = _first(build_partition, entry.get("build_partition", ""))
+    partition = entry.get("build_partition", "")
     if not partition:
         return None
 
     out = {
         "partition":  partition,
-        "constraint": _first(build_constraint,
-                             entry.get("build_constraint", "")) or "",
+        "constraint": entry.get("build_constraint", "") or "",
         "nodelist":   "",
-        "gpus":       build_gpus or 0,
+        "gpus":       0,  # nothing compiles faster for holding one
         "ntasks":     1,
         "exclusive":  False,
         # The comment labels the submission, not a phase of it: both jobs of a split
@@ -84,14 +65,6 @@ def resolve_build(
         # from either one.
         "comment":    run.get("comment", "") or "",
     }
-    overrides = {
-        "cpus_per_task": (build_cpus_per_task,
-                          entry.get("build_cpus_per_task", 0)),
-        "mem":           (build_mem, entry.get("build_mem", "")),
-        "wall_time":     (build_wall_time, entry.get("build_wall_time", "")),
-        "account":       ("", ""),
-    }
     for field in _INHERITED:
-        call_value, registered = overrides[field]
-        out[field] = _first(call_value, registered, run.get(field)) or run.get(field)
+        out[field] = entry.get(f"build_{field}") or run.get(field)
     return out

@@ -6,6 +6,7 @@ toggle panel, the approval cards — so these are the terminal's.
 from __future__ import annotations
 
 from ...config import THINKING_DEPTH_LABELS
+from ...context.resource_context import attachable
 from .base import Command, CommandHost, CommandResult, Item
 from .settings import APPROVAL_LABELS, on_off
 
@@ -64,7 +65,7 @@ class ResourcesCommand(Command):
                   "e.g. @src/foo.py:10-20.")
 
     async def run(self, host: CommandHost, args: list[str]) -> CommandResult:
-        resources = host.agent.resources or {}
+        resources = attachable(host.agent.resources)
         if not resources:
             return CommandResult("No MCP resources are declared by connected servers.",
                                  note=self._FILE_HINT, tone="empty")

@@ -976,7 +976,7 @@ class AChildKeepsItsJournalTests(unittest.TestCase):
     def _run(self, session: str) -> None:
         async def _drive(*a, **kw):
             on_event = a[6]
-            on_event({"type": "status", "text": "reading the parser"})
+            on_event({"type": "notice", "notice": "skill", "skill": "parser", "how": "loaded"})
             on_event({"type": "nudge_injected", "category": "todo"})
             return {"answer": "the parser is fine", "completed": True, "files_read": [],
                     "files_written": [], "blocked_by_mode": [], "error": None}
@@ -990,7 +990,7 @@ class AChildKeepsItsJournalTests(unittest.TestCase):
         self._run("parent/subagents/sub-1")
         events = read_transcript("parent/subagents/sub-1")
         self.assertEqual([e["type"] for e in events],
-                         ["query", "status", "nudge_injected", "answer"])
+                         ["query", "notice", "nudge_injected", "answer"])
         self.assertEqual([e["seq"] for e in events], [1, 2, 3, 4])
         self.assertEqual(events[0]["text"], "check the parser")
         self.assertEqual(events[-1]["text"], "the parser is fine")
@@ -1253,8 +1253,8 @@ class AChildWatchesItsOwnRunsTests(unittest.TestCase):
         async def body():
             watcher.register(_bash_descriptor())
             await asyncio.sleep(0.05)
-            self.assertEqual([e["type"] for e in seen], ["status"])
-            self.assertIn("k1", seen[0]["text"])
+            self.assertEqual([e["type"] for e in seen], ["notice"])
+            self.assertEqual(seen[0]["job_key"], "k1")
             await watcher.close()
 
         self._run(body)
@@ -2284,29 +2284,27 @@ class AbandonedChildTests(unittest.TestCase):
         self.assertEqual(outcome.final_state(None, {"completed": False}), "finished")
 
 
-class StatusForwardingTests(unittest.TestCase):
-    """The step-level lines that make a silent gap readable.
+class NoticeForwardingTests(unittest.TestCase):
+    """The step-level notices that make a silent gap readable.
 
     A step is not one model call: an empty turn is retried, a nudge is answered, a
     checklist refresh re-asks. None is a tool call, and each can run for the child's
     whole per-step ceiling — so dropped, they left minutes of log with nothing in them.
     """
 
-    def test_a_status_line_is_forwarded_as_its_own_row(self):
+    def test_a_notice_is_forwarded_as_its_own_row(self):
         out = output.compact_event(
-            {"type": "status", "text": "  ↻ Empty turn from the model — retrying (1/3)."})
-        self.assertEqual(out["t"], "st")
-        self.assertIn("Empty turn", out["s"])
+            {"type": "notice", "notice": "empty_turn_retry", "attempt": 1, "of": 3})
+        self.assertEqual(out["t"], "nt")
+        self.assertEqual(out["n"], "empty_turn_retry")
+        self.assertEqual(out["f"], {"attempt": 1, "of": 3})
 
-    def test_a_blank_status_is_not_a_row(self):
-        # The loop emits blank status as a spacer for a terminal; here it would read
-        # as an event whose text went missing.
-        self.assertIsNone(output.compact_event({"type": "status", "text": "   "}))
-        self.assertIsNone(output.compact_event({"type": "status"}))
+    def test_a_status_is_no_longer_a_row(self):
+        self.assertIsNone(output.compact_event({"type": "status", "text": "anything"}))
 
-    def test_a_long_status_is_clipped_like_every_other_field(self):
-        out = output.compact_event({"type": "status", "text": "x" * 500})
-        self.assertLessEqual(len(out["s"]), 160)
+    def test_a_long_field_is_clipped_like_every_other_field(self):
+        out = output.compact_event({"type": "notice", "notice": "model_failed", "error": "x" * 500})
+        self.assertLessEqual(len(out["f"]["error"]), 160)
 
     def test_tokens_and_thinking_still_do_not_travel(self):
         for kind in ("token", "thinking", "diff"):

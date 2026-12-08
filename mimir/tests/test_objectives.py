@@ -9,7 +9,7 @@ import unittest
 
 from mimir.servers.proxy import server_proxy
 from mimir.servers.proxy._lib import ratchet, spec as spec_lib
-from mimir.servers.proxy._ops import _eval_ratchet
+from mimir.servers.proxy._ops import _eval_ratchet, eval_observe
 from mimir.servers.workspace import server_bash
 from mimir.tests.support.proxy import _eval
 from mimir.tests.test_proxy_opt_loop import _RatchetFixture
@@ -115,6 +115,43 @@ class SettleTests(_RatchetFixture):
         self.assertEqual(server_proxy.proxy_judge(run_id="nope", decision="accept", reason="x")["status"], "error")
         # The shell's verdict tool judges a run's output, never the ratchet.
         self.assertNotIn("ratchet", server_bash.report_verdict(verdict="pass", run="r2", reason="x"))
+
+    def test_a_tradeoff_without_its_next_step_still_names_proxy_judge(self) -> None:
+        """A settled tradeoff whose state lost its next step is still sent to the
+        optimisation server's judgement, never to the shell's verdict tool."""
+        r = {"verdict": "tradeoff", "primary_metric": "time_s", "primary_value": 8.0,
+             "better": ["time_s"], "worse": ["err"]}
+        _meaning, step = eval_observe._recommend(r, {}, "'solver.py'")
+        self.assertIn("proxy_judge(run_id=", step)
+        self.assertIn("worsened err", step)
+        self.assertNotIn("report_verdict", step)
+
+    def test_where_the_time_goes_is_read_with_it(self) -> None:
+        """A file view says how it is read; its GPU part only when the run used a GPU."""
+        from mimir.servers.proxy._ops.eval_common import where_time_goes_read
+        cpu = where_time_goes_read({"files": {"a.py": 0.9}})
+        self.assertIn("harness", cpu)
+        self.assertIn("level='function'", cpu)
+        self.assertNotIn("idle", cpu)
+        self.assertNotIn("idle", where_time_goes_read({"gpu": {"unavailable": "no nsys"}}))
+        gpu = where_time_goes_read({"gpu": {"busy": 0.4, "idle": 0.5}})
+        self.assertIn("idle", gpu)
+        self.assertIn("level='kernel'", gpu)
+
+    def test_a_next_edit_goes_to_the_code_never_the_harness(self) -> None:
+        """Every verdict's next step names the optimize_paths files: the harness is
+        the measuring instrument, and an edit to it is refused."""
+        one = eval_observe._code_said(["/w/pkg/solver.py"])
+        self.assertEqual(one, "'/w/pkg/solver.py'")
+        many = eval_observe._code_said(["/w/a.py", "/w/b.py"])
+        self.assertIn("optimize_paths", many)
+        self.assertIn("b.py", many)
+        for r in ({"verdict": "accept"}, {"verdict": "reject", "feasible": True},
+                  {"verdict": "reject", "near_miss": 0.01, "feasible": True}, {"verdict": None}):
+            r = {"primary_metric": "time_s", "primary_value": 8.0, **r}
+            meaning, step = eval_observe._recommend(r, {}, one)
+            self.assertIn("/w/pkg/solver.py", step, r)
+            self.assertNotIn("harness", meaning + step, r)
 
     def test_a_tightened_constraint_retires_a_best_that_fails_it(self) -> None:
         """A best fast because it was wrong is no value to beat: once the constraint that

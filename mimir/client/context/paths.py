@@ -13,15 +13,26 @@ def absolute_workspace_path(path: str, *, cwd: str | None = None) -> str:
     return os.path.abspath(os.path.join(cwd or os.getcwd(), path))
 
 
+def _inside(path: str, root: str) -> str | None:
+    """*path* relative to *root* when it lies inside it, else None."""
+    if path == root or path.startswith(root.rstrip(os.sep) + os.sep):
+        return os.path.normpath(os.path.relpath(path, root))
+    return None
+
+
 def normalize_workspace_path(path: str | None, *, cwd: str | None = None) -> str:
-    """*path* relative to the workspace when it lies inside it, normalised either way."""
+    """*path* relative to the workspace (*cwd*, else the process cwd) when it lies inside
+    it, normalised either way. Inside is read as written, then resolved: ``getcwd``
+    resolves links, a path the model writes may go through one."""
     if not path:
         return ""
     normalized = os.path.normpath(str(path).strip())
     if os.path.isabs(normalized):
         root = os.path.normpath(cwd or os.getcwd())
-        if normalized == root or normalized.startswith(root + os.sep):
-            return os.path.normpath(os.path.relpath(normalized, root))
+        rel = (_inside(normalized, root)
+               or _inside(os.path.realpath(normalized), os.path.realpath(root)))
+        if rel is not None:
+            return rel
     return normalized
 
 

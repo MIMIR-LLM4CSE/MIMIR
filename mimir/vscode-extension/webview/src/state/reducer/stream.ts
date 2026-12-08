@@ -4,23 +4,14 @@
 import type { ChatMessage, DiffEntry } from "../../types";
 import { type ChatHandlers, type ChatState } from "../chatState";
 import { appendStamped, flushLive, commitDraft } from "./transcript";
+import { noticeCard } from "../../notices";
 
 /**
- * Transient status and tool output: dropped (decorrelated from both thinking and
- * tools), but noted, so the next token opens a fresh bubble. Most file-operation
- * statuses do not even count: diffs and approvals drive that part of the UI.
+ * Stray output (whatever a tool printed): not shown, but noted, so the next token opens
+ * a fresh bubble. Never read for its meaning: what MIMIR says comes as a `notice`.
  */
 function noteActivity(state: ChatState, text: string): ChatState {
-  const t = text.trim().toLowerCase();
-  if (
-    !t ||
-    t.startsWith("✓") ||
-    t.startsWith("performing tool") ||
-    (t.startsWith("reading") && !/^reading (?:lines? \d|from line \d)/.test(t))
-  ) {
-    return state;
-  }
-  return { ...state, toolCallAfterToken: true };
+  return text.trim() ? { ...state, toolCallAfterToken: true } : state;
 }
 
 export const STREAM_HANDLERS: ChatHandlers = {
@@ -137,7 +128,25 @@ export const STREAM_HANDLERS: ChatHandlers = {
   },
 
   output: (state, action) => noteActivity(state, action.text),
-  status: (state, action) => noteActivity(state, action.text),
+
+  // What the engine or the harness tells of, worded here (`notices.ts`), as a command
+  // card without a command: a rule across the thread, or a warning.
+  notice: (state, action, makeId) => {
+    const card = noticeCard(action);
+    if (!card) return state;
+    const s = commitDraft(state, makeId);
+    return {
+      ...s,
+      nextSeq: s.nextSeq + 1,
+      messages: appendStamped(s.messages, {
+        id: makeId(), seq: s.nextSeq, role: "agent", kind: "command",
+        command: {
+          type: "command_output", command: "", title: card.title, items: card.items ?? [],
+          note: card.note ?? "", tone: card.tone, transient: card.transient ?? false,
+        },
+      }),
+    };
+  },
 
   // The answer to a command the user typed. Unlike "output" — transient tool
   // chatter this reducer deliberately drops — it is rendered, because dropping it

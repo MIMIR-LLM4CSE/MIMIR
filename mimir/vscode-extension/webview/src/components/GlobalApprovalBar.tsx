@@ -1,46 +1,11 @@
 import React from "react";
 import type { ApprovalMessage } from "../types";
 import { iconForKind } from "./toolIcons";
+import { asText, subjectOf } from "../approvalSubject";
 
 interface Props {
   approval: ApprovalMessage;
   onRespond: (choice: "y" | "n" | "a") => void;
-}
-
-// Bookkeeping args that carry no meaning for a human reading the card: the
-// dispatch op is already surfaced in the header label, and confirm/booleans are
-// plumbing. Everything else is a candidate "subject" for the tool call.
-const META_ARGS = new Set(["op", "confirm"]);
-
-// Preference order for the single most meaningful arg to show as the subject —
-// the *object* the operation acts on. Command/query text first, then file
-// paths, then the named entity op-dispatched tools operate on (proxy_name, …).
-const SUBJECT_KEYS = [
-  "command", "cmd", "script", "code", "query", "text",
-  "path", "filepath", "filePath", "file_path", "file",
-  "proxy_name", "reference_name", "suite_name", "benchmark_name",
-  "run_id", "name", "url", "pattern",
-];
-
-function asText(v: unknown): string | null {
-  return typeof v === "string" && v.trim() ? v.trim() : null;
-}
-
-/** The single most meaningful string to show under the header, or "" if the
- *  header label already says everything (no descriptive arg to add). */
-function getSubject(approval: ApprovalMessage): string {
-  const args = approval.args ?? {};
-  for (const key of SUBJECT_KEYS) {
-    const v = asText(args[key]);
-    if (v) return v;
-  }
-  // Fallback: first non-meta, non-empty string arg.
-  for (const [key, val] of Object.entries(args)) {
-    if (META_ARGS.has(key)) continue;
-    const v = asText(val);
-    if (v) return v;
-  }
-  return "";
 }
 
 /** Header label: canonical server-supplied label ("Proxy exec: run") when
@@ -73,7 +38,7 @@ export const GlobalApprovalBar: React.FC<Props> = ({ approval, onRespond }) => {
   const badge = level ?? (risk || "risk");
 
   const header = getHeaderLabel(approval);
-  const subject = getSubject(approval);
+  const subject = subjectOf(approval);
   // Don't repeat the subject when the header already ends with it.
   const showSubject = subject && !header.endsWith(subject);
   // Same family, same glyph as the row for this call — the server sends the kind.

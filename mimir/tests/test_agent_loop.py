@@ -1711,7 +1711,7 @@ class MidQueryModeSwitchTests(RunAgentQueryNonInteractiveTests):
         # The switch is reported, and the front-end toggle is synced.
         self.assertIn({"type": "mode", "mode": "ask"}, emitted)
         self.assertTrue(any(
-            e["type"] == "status" and "ask mode mid-run" in e.get("text", "")
+            e["type"] == "notice" and e["notice"] == "mode_switched" and e["mode"] == "ask"
             for e in emitted
         ))
 
@@ -1814,7 +1814,7 @@ class EmptyTurnTests(unittest.TestCase):
         from mimir.client.guardrails.nudges.messages import EMPTY_TURN_OPENING
         self.assertIn(EMPTY_TURN_OPENING, retry[-1]["content"])
         self.assertTrue(any(
-            e["type"] == "status" and "Empty turn" in e.get("text", "") for e in emitted
+            e.get("notice") == "empty_turn_retry" for e in emitted
         ))
 
     def test_retries_are_bounded(self) -> None:
@@ -1882,9 +1882,10 @@ class ProviderStopTests(unittest.TestCase):
         # The second call is measured against a ceiling below what was refused.
         self.assertIsNone(fitted[0])
         self.assertIsNotNone(fitted[-1])
-        overflow = [e for e in emitted if (e.get("context") or {}).get("kind") == "overflow"]
+        overflow = [e for e in emitted
+                    if e.get("notice") == "context" and e.get("kind") == "overflow"]
         self.assertEqual(len(overflow), 1)
-        self.assertLess(overflow[0]["context"]["after"], overflow[0]["context"]["before"])
+        self.assertLess(overflow[0]["after"], overflow[0]["before"])
 
 
 class PlanLoopModeSwitchTests(unittest.TestCase):

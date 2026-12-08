@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 from ....shared.atomic import read_json, write_json
 from . import metric_catalog
+from .spec import absolute
 from .store import Store
 
 
@@ -489,3 +490,36 @@ def effective_min_improvement(cfg: dict) -> tuple[float, str]:
     if not isinstance(floor, (int, float)) or floor <= configured:
         return configured, "configured"
     return float(floor), "measured noise floor"
+
+
+def bounded_references(st: Store, cfg: dict) -> list[dict]:
+    """The session's references an absolute threshold bounds an error to, with the metrics
+    bounded and the machine that sealed each. A bound of_baseline is read against the
+    baseline's own error, measured where the session runs, so it is not listed; nor is a
+    reference sealed before machines were recorded: nothing says where it came from."""
+    out, seen = [], set()
+    session = cfg.get("requirements") or []
+    for case in (st.load_suite(cfg.get("benchmark_name", "")) or {}).get("cases") or []:
+        reference = case.get("reference_name") or ""
+        bounded = [r["metric"] for r in absolute(case.get("requirements") or session)
+                   if r.get("metric") in metric_catalog.REFERENCE_ERRORS]
+        sealed = ((st.load_ref_config(reference) or {}).get("machine") or {}) if reference else {}
+        if bounded and sealed.get("machine_signature") and reference not in seen:
+            seen.add(reference)
+            out.append({"reference": reference, "metrics": bounded, "sealed_on": sealed})
+    return out
+
+
+def reference_elsewhere(st: Store, cfg: dict, machine: dict,
+                        bounded: list[dict] | None = None) -> dict | None:
+    """The first of *bounded* (``bounded_references``) sealed on another machine than
+    *machine*, with where the run is; else None. An error to it holds both machines: a
+    login node and a GPU node differ in their last bits whatever the edit. A run that
+    recorded no machine is not held back."""
+    ran = machine.get("machine_signature") or ""
+    if not ran:
+        return None
+    for found in bounded_references(st, cfg) if bounded is None else bounded:
+        if found["sealed_on"]["machine_signature"] != ran:
+            return {**found, "run_on": machine}
+    return None

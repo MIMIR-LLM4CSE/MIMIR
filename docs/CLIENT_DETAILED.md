@@ -195,11 +195,12 @@ The contracts the layers above agree on.
 | `human.py` | the two `HumanIO`s that need nothing but the agent: `TerminalHuman` (stdin; EOF answers no) and `Unattended` (the benchmark runner) |
 
 What a front-end lends the agent is one `AgentHost` (`MimirAgent.attach`): its `HumanIO`,
-a watcher for the runs the agent detaches (a `RunWatcher`), and the steer channel the user
-types into while a turn runs. The terminal lends a person only (`TerminalHuman`, `CliHuman`);
-the WebSocket worker lends its `HumanBridge`, its `JobWatcher` and its steer queue; the
-sub-agent server lends the relay to the delegating session, its `ChildWatcher` and that
-watcher's steers.
+a watcher for the runs the agent detaches (a `RunWatcher`), the steer channel the user
+types into while a turn runs, and where to say a state changed (`states_changed`). The
+terminal lends a person only (`TerminalHuman`, `CliHuman`); the WebSocket worker lends its
+`HumanBridge`, its `JobWatcher`, its steer queue, and its outbox for `state_changed
+{names}`, which the journal does not keep; the sub-agent server lends the relay to the
+delegating session, its `ChildWatcher` and that watcher's steers.
 
 ---
 
@@ -638,6 +639,8 @@ half-built agent.
 Every session is a `ServerSession`, which knows its server's name and script. A request
 the client stops waiting for (Stop, a call past its budget) is cancelled on the server too
 (`notifications/cancelled`), so the work behind it ends rather than running on unread.
+A server's `notifications/resources/updated` naming a state goes to the front-end, its
+name unread (`_make_message_handler`, `AgentHost.states_changed`).
 `restart_server()` starts a server whose process died again, in a task of its own that
 holds the new transport until the agent closes (a restart happens inside whatever call
 found the server dead, and anyio's contexts must be left by the task that entered them).
@@ -866,36 +869,34 @@ not in another project.
 
 ### The scientific-computing panel
 
-`tools.capabilities.panel_sections()` lists the tools that declared `PANEL_REPORT` with
-a `panel` spec (`{section, order, args}`), and `AgentWorker.panel_sections()` calls each one
-straight on its owning session — read-only, no observations, like the background watcher's
-probes. Each server answers with render-ready content (`{title, lines, groups?, detail}`):
-the panel renders what it is given and interprets nothing, which is what lets a plugin
-server add a section with no client edit.
+The panel is the servers' **states** (`shared/state.py`; *State resources* in
+`SERVERS_DETAILED.md`): `Panel.state()` reads every resource registered with a `schema`
+(`published_states`), but those the frontend names in `skip`, with the frontend's args
+per state (`reads`) and `refresh` on the reader's ⟳, all at once, and passes each on
+unread as `{uri, name, schema, data}` in the report's `state`; `read_state` reads one. The
+frontend words and lays them out; this end never reshapes them.
 
-A section may name a view it offers (`open`, passed through like the rest).
-`Panel.code_map()` is the one such view the client serves: it calls the tools declaring
-`CODE_MAP` (`tools.capabilities.code_map_tools()`) with `shared.code_map.FULL_ARGS` and
-returns the first map that comes back, for the `code_map` message; the tools declaring
-`CODE_MAP_STEPS` are asked at the same time, with the message's `proxy` and `combined`
-as `proxy_name` and `combined`, and their answer rides along as `session`. A message
+`Panel.code_map()` serves the map tab: it reads the state
+`mimir://code_map` (`read_state`, below) and returns its data as the map, for the
+`code_map` message; the state `mimir://optimisation.steps` is read at the same time,
+with the message's `proxy`, `combined` and `proxies` as `proxy_name`, `combined` and
+`proxies`, and its data rides along as `session`. A message
 naming another tree (`root`, a proxy living elsewhere) passes it to both; a map that tree
 cannot give answers `{"unmapped": root}`, which the tab reads as the tree gone, apart from
 no map at all.
 
-`groups` is the nested half, for a server whose answer is a tree rather than a list — the
-schedulers this workspace reaches, the kinds of machine on each, what a probe found on
-one. Recursive, and passed through unread exactly as `lines` are. A section is dropped
-when it has none of the three, so a facility this machine does not have grows no heading;
-one that answers with a tree and nothing flat is kept.
-
-`connection/panel_runs.attach_runs()` then hangs the runs the watcher is holding on the machines they
-are running on, which is the one place both halves exist: what a cluster is made of came
-from a server, and what is running on it is this client's own watcher state that no MCP
-server can see. A run lands on its host's row and on the row of the node kind whose nodes
-include one of its own; a run with no scheduler is on this machine, which is what `local`
-on a group means. A run no group claimed still travels, under `runs`, for the flat list —
-a run the user cannot see is worse than one shown out of place.
+The report carries the runs the watchers hold, and those the sub-agents still working
+wrote of theirs, as they are (`runs`): the frontend places them on the machines its states
+drew, since what a cluster is made of came from a server and what is running on it is this
+client's own watcher state, which no MCP server can see. The calls a button may run are
+those the report offered, a state's `actions` at any depth or a section row's `call`
+(`connection/panel_actions.offered_calls`); `panel_call` runs one only if it is there,
+exactly as offered. A prompt a state offers (`{id, prompt, args}`, the map's asks) is
+kept per state, from the report and from the map tab's steps (`offered_prompts`);
+`panel_prompt {name, args}` asks one only if a state offered it with every arg it fixed
+unchanged (`prompt_offered`), of the server publishing that state
+(`worker/panel.get_prompt`, `prompts/get`, any arg not a string sent as JSON, since MCP's
+are strings), and answers `prompt_text` with what the server worded.
 
 ### `nudges/`
 
@@ -1210,7 +1211,9 @@ optimization server's record, not the command's effect. See
   fills in the line range a bare read left out, so every read says what it asks for.
 - `protocol/tool_result.py` — `normalize_tool_content()`,
   `json_error_payload()`, `parse_tool_payload()`. The path rules
-  (`normalize_workspace_path()` and its kin) are `context/paths.py`.
+  (`normalize_workspace_path()` and its kin) are `context/paths.py`; a path is inside
+  the root as written or with its links resolved, and every file name the user reads
+  (review bar, diffs, previews, rewind) is that form, from the agent's `workspace_root`.
 - `tools/display.py` — `tool_status_message()` derives a human-readable status from
   the tool *name*, with no per-tool table: a verb is located in a reusable lexicon, rendered
   as a gerund, and the remaining tokens appended. `shorten_display_args()` reduces declared
@@ -1308,7 +1311,10 @@ turns into a `Conversation` (in memory) by the same commit as the socket, and tr
 budget `context_budget_for` gives the model. It also splits the ledger block off the answer
 for a one-line summary, expanded on `/ledger`, while the block stays in history for the
 model. `chat_commands.py` is the terminal's side of the [slash commands](#slash-commands):
-its `CliHost`, `/compact` and `/ledger`, and the text rendering.
+its `CliHost`, `/compact` and `/ledger`, and the text rendering. `notices.py` words the
+notices (`protocol/notices.py`: the facts, an id and its fields) in the terminal's
+sentences; `chat_session.print_event` prints them, and any other engine event as its JSON
+line.
 
 ### `ui/ws/`
 
@@ -1322,7 +1328,7 @@ in [`EXTENSION_DETAILED.md`](EXTENSION_DETAILED.md).
 | `process/registry.py`, `process/detach.py` | this process as others see it: the registry of live servers other windows find it by; detaching from the terminal. Apart from `server/`, which builds the pool and the connections, since both of those read it |
 | `connection/connection.py` | `Connection`, one connection: the handshake, the dispatch, the replay. Its handler groups in `connection/handlers/` — `conversations`, `turns`, `cards`, `detach`, `panel`, `rewind` — share its `ViewState`, `Sender` and `Screen` |
 | `connection/router.py` | `EventRouter`: the connection's share of the stream, sent to its client, one handler per event type |
-| `connection/commands.py`, `connection/panel_runs.py` | the socket's side of the slash commands (`WsCommandHost`, `/cancel`, `/diag`); the runs the panel shows |
+| `connection/commands.py`, `connection/panel_actions.py` | the socket's side of the slash commands (`WsCommandHost`, `/cancel`, `/diag`); the calls the panel may run |
 | `pool/bus.py` | the pump: drains every worker, journals, hands answers and finished runs to the pool, fans out to subscriptions |
 | `pool/pool.py` | `AgentPool`: one worker per conversation, built on demand, queued past the cap; owns the `Conversations` |
 | `pool/lifecycle.py`, `pool/writer.py`, `pool/settings_record.py` | when an idle worker or the whole server goes; every write of a conversation (`commit_turn`, `submit_turn`, `save_conversation`); the settings replayed onto later workers |
@@ -2120,7 +2126,8 @@ Every message is one JSON object per send.
                                "thinking": {"mechanism": "kwarg|directive|effort",
                                             "levels": [...], "can_disable": bool},
                                "temperature": {"supported": bool, "value": float|null}}
-    {"type": "output",         "text": "..."}          # stdout (tool status + LLM tokens)
+    {"type": "output",         "text": "..."}          # stray stdout, never read for meaning
+    {"type": "notice",         "notice": "<id>", ...}  # what MIMIR tells of (protocol/notices)
     {"type": "enforcement",    "mode": "strict"|"light"|"off"}  # active guidance-nudge level
     {"type": "mode",           "mode": "agent"|"plan"|"ask"}    # server-driven mode switch
                                                                 # (plan approval → agent),
@@ -2371,8 +2378,8 @@ integration**; only the integration knows both.
   (`streaming` for the loop, `agent_core` for a compaction), telling them apart by
   `llm.base.call_purpose` (`side_call("compaction")`). It sums the usage every call reports
   (`CALL_USAGE_KEYS`: prompt, completion, prefix-cached tokens) and keeps each loop call's
-  prompt size. `_measures` counts the `status` events whose `context` names a pass of the
-  history's fitting (`compact`, `trim`, `bound`, `elide`, `backstop`).
+  prompt size. `_measures` counts the `context` notices, by the pass of the
+  history's fitting they name (`compact`, `trim`, `bound`, `elide`, `backstop`).
 - **Context**: `_hold_context` applies a task's `context_mode`, `max_context_tokens` and
   `compaction` (`agent.intra_query_compaction`; off, `StepLoop.compact_fn` is `None`).
 
@@ -2391,7 +2398,7 @@ installed.
 | `test_agent_loop.py` | the loop functions — intra-query compaction, `post_dispatch_inject`, `finalize_answer` (including the turn boundary surviving an in-turn rewrite, and matching on identity so two byte-identical job wakes are not confused), plan mode, and the non-interactive path. Plus the failing-call guard and the identical-success annotation |
 | `test_completion_honesty.py` | the end-of-run honesty surface: the ledger's rows and statuses, the marker contract, the tier-qualified completion sentence, `needs_incomplete_finalization`, the `unfinished_plan` nudge, and the checklist reader's fail-closed behaviour |
 | `test_observations.py` | the observer dispatch order, bash classification and credit, run-ledger keying, verdict grammar, exit attribution, `ValidationTierTests` (per-checker tiers, an execution earning none however green, a printed invariant earning nothing, monotonicity, retraction), and `DeclaredEditSetTests` (a revised checklist retracts what it dropped) |
-| `test_event_chain.py` | coming back to a running turn — the conversation restored under the level it was left on, a rebuilt worker coming up on it too, an ordinary connect deciding nothing about it, a turn in flight reported as running and an idle one not, and what the turn produced while away coming back — that an absence keeps the prose: the record interleaving what was said with what was called, the aggregate not being sent to a client that already had the deltas, a reconnect replaying both, and a blank block not recorded — plus the whole chain with the real objects: handshake, query, and the turn's `status` / `tool_call` / `tool_result` / `answer` arriving, nothing lost to the watermark, the journal holding the same turn the client saw, a second turn arriving, a brand-new conversation not silenced by an inherited watermark, the approval card reaching the client and its answer coming back — plus the ways a chat *can* go quiet, pinned so each is deliberate |
+| `test_event_chain.py` | coming back to a running turn — the conversation restored under the level it was left on, a rebuilt worker coming up on it too, an ordinary connect deciding nothing about it, a turn in flight reported as running and an idle one not, and what the turn produced while away coming back — that an absence keeps the prose: the record interleaving what was said with what was called, the aggregate not being sent to a client that already had the deltas, a reconnect replaying both, and a blank block not recorded — plus the whole chain with the real objects: handshake, query, and the turn's `notice` / `tool_call` / `tool_result` / `answer` arriving, nothing lost to the watermark, the journal holding the same turn the client saw, a second turn arriving, a brand-new conversation not silenced by an inherited watermark, the approval card reaching the client and its answer coming back — plus the ways a chat *can* go quiet, pinned so each is deliberate |
 | `test_event_bus.py` | the pump: that it drains and journals with nobody attached, that `seq` has one writer per session and no gaps, that the private answer keys reach the committer but neither the journal nor the wire, that an error writes nothing, that a streamed delta is delivered live and never recorded, that an overflowing subscriber is gapped rather than allowed to stall the pump, and what counts as a session having *concluded* |
 | `test_conversation.py` | one conversation, one copy: `commit_answer` (the full transcript or the answer alone, a deferral stored as the card to put back, an empty answer adding no bubble), `Conversations` handing every asker the same object and saving a new one only once it has something in it, the resume window, unread steering moved by identity — and the pump committing every answer, attached or not, a cancelled turn included, once — then the store's revision guard |
 | `test_reattach_replay.py` | that the gate cannot silence a stream — a watermark above the journal is not honoured, the stream still arrives after one, a filtered event is counted rather than vanishing, and a stream delta bypasses the gate (which is why the failure looks like a half-working chat) — and that a new conversation clears the watermark instead of inheriting it, and that one conversation's gate never silences another's live events while still holding for its own; then the watermark: everything replayed to a client that has seen nothing, only the tail to one that has seen some, nothing to one that is current; that the gate lands where the replay ended so an event is never both replayed and delivered live; that nothing produced between subscribing and reading is lost; framing, the cap keeping the end and saying so, a socket dying mid-replay leaving the gate alone; and that streamed deltas are absent while their aggregates are not |
@@ -2424,4 +2431,5 @@ installed.
 
 Documented in its own reference: [`EXTENSION_DETAILED.md`](EXTENSION_DETAILED.md). On the
 Python side the emission paths are `emit()` / `protocol/event_sink.py` and the drain loop in
-`server/main.py`.
+`server/main.py`; what MIMIR tells the user of goes as a notice (`protocol/notices.notice`),
+which each frontend words.

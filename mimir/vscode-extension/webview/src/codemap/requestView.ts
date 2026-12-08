@@ -1,9 +1,10 @@
 // The side pane's R&D requests: the form that writes one, the list of those sent, and one
 // request whole with its variants side by side. Plain HTML; index.ts binds the events.
 
+import { askAttr, askOf } from "./asks";
 import { esc, signed } from "./format";
 import {
-  dropPrompt, holdsAll, KINDS, kindLabel, live, ready, STATUS_LABEL, targetLabel, tryPrompt, variantRows,
+  holdsAll, KINDS, kindLabel, ready, STATUS_LABEL, targetLabel, variantRows,
   type Draft, type Request, type Sent, type Target,
 } from "./request";
 import { kept, notKept } from "./session";
@@ -34,7 +35,8 @@ export function tierButtons(tiers: [number, string[]][], targets: Target[]): str
 
 /** The form, filled in from *d*. *adders* are what add to the targets (the file search, the
  *  tiers, the targets' costliest functions); *findings* what the map sees in a refactor's scope. */
-export function formHtml(d: Draft, adders: string, findings: string[]): string {
+/** The request form; *offered* is whether the server offers to send one (`asks`). */
+export function formHtml(d: Draft, adders: string, findings: string[], offered = true): string {
   // The label's end (the file, the function) is what tells two targets apart: cut at its start.
   const chips = d.targets.map((t, i) => '<span class="tchip" title="' + esc(targetLabel(t)) + '"><span class="tl"><bdi>'
     + esc(targetLabel(t)) + "</bdi></span>"
@@ -62,7 +64,8 @@ export function formHtml(d: Draft, adders: string, findings: string[]): string {
     + (d.kind === "external" ? field("Source", '<input id="rq-source" placeholder="pip or conda package, local path, git repository" value="'
       + esc(d.source) + '">', "installing asks you first") : "")
     + field("Constraints", '<input id="rq-constraints" placeholder="keep the API, error under 1e-6, …" value="' + esc(d.constraints) + '">')
-    + '<div class="actions"><button class="open" data-send' + (ready(d) ? "" : " disabled")
+    + '<div class="actions"><button class="open" data-send' + (ready(d) && offered ? "" : " disabled")
+    + (offered ? "" : ' title="The agent offers no request here yet: is it connected?"')
     + ">Send to the agent</button><button class=\"link\" data-cancel>Cancel</button></div></div>";
 }
 
@@ -90,8 +93,9 @@ export function requestDetail(r: Request, targetRow: (t: Target) => string, step
           : '<span class="empty">not run</span>')
         + "</td><td>" + (step ? delta(step.delta) : "") + "</td></tr>";
     }).join("") + "</table>" : "";
-  const asks = (r.mode === "study" && r.status === "proposed" ? '<button class="open" data-ask="' + esc(tryPrompt(r)) + '">Try it</button> ' : "")
-    + (live(r.status) || r.status === "proposed" ? '<button class="open ghost" data-ask="' + esc(dropPrompt(r)) + '">Drop</button>' : "");
+  const tryIt = askOf(r.actions, "try"), drop = askOf(r.actions, "drop");
+  const asks = (tryIt ? '<button class="open"' + askAttr(tryIt) + ">Try it</button> " : "")
+    + (drop ? '<button class="open ghost"' + askAttr(drop) + ">Drop</button>" : "");
   return '<div class="section sel rq"><div class="title">' + esc(r.id) + " · " + (r.mode === "study" ? "Study" : "Try") + " · "
     + esc(kindLabel(r.kind)) + "</div>" + statusPill(r.status)
     + '<div class="idea">' + esc(r.idea) + "</div>"

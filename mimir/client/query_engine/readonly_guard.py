@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..protocol.event_sink import emit
+from ..protocol.notices import notice
 from ..tools.capabilities import (
     PLAN_BLOCKED,
     PLAN_READONLY,
@@ -65,10 +66,10 @@ def filter_readonly_tool_calls(
         fn = as_dict(as_dict(tc).get("function", {}))
         tc_name = fn.get("name", "")
         if has_cap(tc_name, PLAN_BLOCKED, agent.tool_caps):
-            emit({"type": "status", "text": f"  ⚠ Blocked '{tc_name}' in {mode_label} mode"})
+            emit(notice("blocked", tool=tc_name, mode=mode_label, why="tool"))
             messages.append(refusal_reply(tc, f"Tool '{tc_name}' is not available in {mode_label} mode. Use exploration tools only."))
         elif tc_name in no_planning:
-            emit({"type": "status", "text": f"  ⚠ Blocked '{tc_name}' in {mode_label} mode"})
+            emit(notice("blocked", tool=tc_name, mode=mode_label, why="tool"))
             messages.append(refusal_reply(tc, f"Tool '{tc_name}' is not available in {mode_label} mode. " + _NO_PLANNING_REASON.get(mode_label, "")))
         elif has_cap(tc_name, PLAN_READONLY, agent.tool_caps):
             args = normalize_arguments(fn.get("arguments") or {})
@@ -80,11 +81,12 @@ def filter_readonly_tool_calls(
             if spec is not None:
                 value = str(args.get(spec["arg"], "")).strip().lower()
                 allowed = [v.lower() for v in spec["values"]]
-                emit({"type": "status", "text": f"  ⚠ Blocked '{tc_name}' ({spec['arg']}={value or 'unset'}) in {mode_label} mode"})
+                emit(notice("blocked", tool=tc_name, mode=mode_label, why="arg",
+                            arg=spec["arg"], value=value or ""))
                 messages.append(refusal_reply(tc, f"In {mode_label} mode '{tc_name}' is available only with {spec['arg']}={' or '.join(allowed)} — nothing may write, execute or mutate. Re-issue the call that way."))
             else:
                 cmd = shell_command_of(tc_name, args, agent.tool_caps)
-                emit({"type": "status", "text": f"  ⚠ Blocked exec command in {mode_label} mode: {tc_name}"})
+                emit(notice("blocked", tool=tc_name, mode=mode_label, why="exec"))
                 messages.append(refusal_reply(tc, f"Only read-only discovery commands are allowed in {mode_label} mode. '{cmd}' runs code or mutates state — use it for inspection only (e.g. search, list, read files)."))
         else:
             safe.append(tc)

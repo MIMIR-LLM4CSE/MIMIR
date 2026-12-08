@@ -18,9 +18,10 @@ logger = logging.getLogger(__name__)
 
 # Streamed deltas: hundreds per turn, and each one's content is already covered by the
 # aggregate event that closes the block. Logging them would make the file unreadable. A
-# stream_reset takes back deltas, so it goes with them.
+# stream_reset takes back deltas, so it goes with them. A state_changed is a cue to read
+# a state again: nothing to replay.
 _SKIPPED_TYPES = frozenset({"token", "thinking", "stream_reset", "context_usage",
-                            "batch_status", "todo"})
+                            "batch_status", "todo", "state_changed"})
 
 
 def transcript_path(session_id: str | None) -> str | None:

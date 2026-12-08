@@ -211,3 +211,59 @@ class RevertProtectsConcurrentWorkTests(unittest.TestCase):
             self.assertFalse(CardHandlers._revert_one(view, path, "original\n"))
             with open(path) as fh:
                 self.assertEqual(fh.read(), "edited again elsewhere\n")
+
+
+class ReviewBarNamesTests(unittest.TestCase):
+    """The review bar names a file relative to the agent's work root, whatever the process
+    cwd and however the path was written, and takes that name back to keep or revert it."""
+
+    def _view(self, root: str, path: str, original: str):
+        import types
+        from mimir.client.guardrails.policy.approval import ApprovalManager
+        from mimir.tests.support.workers import bare_worker
+        approvals = ApprovalManager()
+        approvals.batch.snapshots[path] = original
+        worker = bare_worker(agent=fake_agent(approvals=approvals, workspace_root=root))
+        worker.review._out_q = types.SimpleNamespace(put=lambda _msg: None)
+        return worker, types.SimpleNamespace(worker=worker)
+
+    def test_a_path_through_a_link_to_the_root_is_named_from_the_root(self) -> None:
+        from mimir.client.context.paths import normalize_workspace_path
+        with tempfile.TemporaryDirectory() as d:
+            real = os.path.join(d, "real")
+            os.makedirs(os.path.join(real, "pkg"))
+            os.symlink(real, os.path.join(d, "link"))
+            linked = os.path.join(d, "link", "pkg", "new.py")    # need not exist
+            self.assertEqual(normalize_workspace_path(linked, cwd=real), "pkg/new.py")
+            self.assertEqual(normalize_workspace_path(linked, cwd=os.path.join(d, "link")),
+                             "pkg/new.py")
+            outside = os.path.join(d, "elsewhere.py")
+            self.assertEqual(normalize_workspace_path(outside, cwd=real), outside)
+
+    def test_the_bar_names_files_from_the_work_root_not_the_cwd(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as other:
+            path = os.path.join(root, "pkg", "f.py")
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w") as fh:
+                fh.write("edited\n")
+            worker, _screen = self._view(root, path, "original\n")
+            with patch("os.getcwd", return_value=other):
+                files = worker.review.batch_status()
+            self.assertEqual([f["file"] for f in files], ["pkg/f.py"])
+            self.assertIn("+++ b/pkg/f.py", files[0]["patch"])
+
+    def test_a_file_is_reverted_by_the_name_the_bar_gave_it(self) -> None:
+        import asyncio
+        from mimir.client.ui.ws.connection.handlers.cards import CardHandlers
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "f.py")
+            with open(path, "w") as fh:
+                fh.write("edited\n")
+            worker, screen = self._view(root, path, "original\n")
+            name = worker.review.batch_status()[0]["file"]
+            self.assertEqual(name, "f.py")
+            handlers = CardHandlers(view=None, out=None, pool=None, screen=screen)
+            asyncio.run(handlers.on_batch_review_revert_file({"file": name}))
+            with open(path) as fh:
+                self.assertEqual(fh.read(), "original\n")
+            self.assertEqual(worker.agent.approvals.batch.snapshots, {})

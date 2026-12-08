@@ -39,6 +39,14 @@ class ArgsBlockParsingTests(unittest.TestCase):
         )
         self.assertEqual(got, {"op": "The operation, which selects the rest."})
 
+    def test_a_continuation_shaped_like_an_entry_stays_a_continuation(self) -> None:
+        got = _args_block_descriptions(
+            "Args:\n    spec: In place of\n        requirements: and the rest.\n"
+            "    requirements: Constraints.\n"
+        )
+        self.assertEqual(got, {"spec": "In place of requirements: and the rest.",
+                               "requirements": "Constraints."})
+
     def test_grouped_names_share_one_description(self) -> None:
         # How these docstrings are actually written: `run_a, run_b: ...`.
         got = _args_block_descriptions("Args:\n    run_a, run_b: Run IDs to diff.\n")

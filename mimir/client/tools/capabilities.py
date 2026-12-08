@@ -22,9 +22,6 @@ from ...shared.capabilities import (  # noqa: F401  (re-exported)
     CHECK_EXISTENCE,
     CLUSTER_SUBMIT,
     CODE_EXEC,
-    CODE_MAP,
-    CODE_MAP_MOVES,
-    CODE_MAP_STEPS,
     CODE_NAV,
     CONTENT_WRITE,
     DELEGATE,
@@ -39,7 +36,6 @@ from ...shared.capabilities import (  # noqa: F401  (re-exported)
     MAIN_ONLY,
     NON_BATCH,
     OVERWRITE,
-    PANEL_REPORT,
     PLAN_BLOCKED,
     PLAN_READONLY,
     READ,
@@ -109,20 +105,11 @@ class ToolCaps:
     # invocations that are the read-only ones. None -> the guard falls back to
     # classifying the shell command it carries.
     readonly_when: dict[str, Any] | None = None
-    # For a CODE_MAP_MOVES tool: {"arg": name, "values": [...]} naming the invocations
-    # that write what the map draws. None -> every successful call may move it.
-    map_moves_when: dict[str, Any] | None = None
     # What the server itself saw of a run it performed: {"id": field, "crashed_when":
     # {...}, "failed_when": {...}, "rows": {...}}. The floor under the model's stated
     # verdict for a non-shell execution tool; withholds credit only, never grants it.
     # None -> the client has no machine reading of this tool's runs.
     run_outcome: dict[str, Any] | None = None
-    # Which section of the scientific-computing panel this tool fills, and how to call
-    # it: {"section", "order", "args", "refresh_arg"?, "choice_arg"?}. Read by
-    # ``panel_sections``. ``refresh_arg`` names the parameter that bypasses the tool's own
-    # cache, set only when the reader asked for a re-read rather than when a timer did;
-    # ``choice_arg`` the one that carries the reader's pick among the section's ``choice``.
-    panel: dict[str, Any] | None = None
     # The skill whose method this tool's work follows, joined to the first successful
     # reply of such a tool in a conversation. None -> no skill comes with it.
     skill: str | None = None
@@ -213,8 +200,6 @@ def _caps_from_meta(name: str, desc: dict[str, Any]) -> ToolCaps:
     preview = dict(preview) if isinstance(preview, dict) else None
     outcome = desc.get("run_outcome")
     outcome = dict(outcome) if isinstance(outcome, dict) else None
-    panel = desc.get("panel")
-    panel = dict(panel) if isinstance(panel, dict) else None
     return ToolCaps(
         name=name,
         capabilities=frozenset(caps),
@@ -228,9 +213,7 @@ def _caps_from_meta(name: str, desc: dict[str, Any]) -> ToolCaps:
         reversibility=reversibility,
         timeout_secs=_declared_timeout(desc.get("timeout_secs")),
         readonly_when=_when(desc.get("readonly_when")),
-        map_moves_when=_when(desc.get("map_moves_when")),
         run_outcome=outcome,
-        panel=panel,
         skill=desc.get("skill") if isinstance(desc.get("skill"), str) else None,
     )
 
@@ -314,26 +297,6 @@ def names_with_cap(cap: str, registry: dict[str, ToolCaps] | None = None) -> set
 def has_cap(name: str, cap: str, registry: dict[str, ToolCaps] | None = None) -> bool:
     c = _registry(registry).get(name)
     return bool(c and cap in c.capabilities)
-
-
-def panel_sections(registry: dict[str, ToolCaps] | None = None) -> list[tuple[str, dict[str, Any]]]:
-    """The tools that fill a panel section, in the order they declared, as (name, spec).
-
-    By capability, so the panel asks whoever can answer — a plugin server adds its own
-    section by declaring ``PANEL_REPORT`` and a ``panel`` spec, with no client edit.
-    """
-    reg = _registry(registry)
-    found = [
-        (name, dict(c.panel or {}))
-        for name, c in reg.items()
-        if PANEL_REPORT in c.capabilities and c.panel and c.panel.get("section")
-    ]
-    return sorted(found, key=lambda item: (item[1].get("order", 100), item[0]))
-
-
-def code_map_tools(registry: dict[str, ToolCaps] | None = None, cap: str = CODE_MAP) -> list[str]:
-    """The tools that answer the code map (or, with *cap*, its session's steps), in name order."""
-    return sorted(name for name, c in _registry(registry).items() if cap in c.capabilities)
 
 
 def reserved_for_main(registry: dict[str, ToolCaps] | None = None) -> set[str]:
@@ -458,17 +421,6 @@ def readonly_invocation_spec(name: str, registry: dict[str, ToolCaps] | None = N
     """A dual-use tool's declared read-only-invocation spec, if it has one."""
     c = _registry(registry).get(name)
     return c.readonly_when if c else None
-
-
-def moves_code_map(name: str, args: dict[str, Any] | None,
-                   registry: dict[str, ToolCaps] | None = None) -> bool:
-    """Whether this call may change what the map tab draws: the tool declares
-    CODE_MAP_MOVES and, when it narrows it, *args* name one of the writing invocations."""
-    c = _registry(registry).get(name)
-    if not c or CODE_MAP_MOVES not in c.capabilities:
-        return False
-    when = c.map_moves_when
-    return when is None or str((args or {}).get(when["arg"])) in when["values"]
 
 
 def timeout_for(name: str, registry: dict[str, ToolCaps] | None = None) -> int:
@@ -639,7 +591,6 @@ __all__ = [
     "build_tool_caps",
     "names_with_cap",
     "has_cap",
-    "moves_code_map",
     "is_write",
     "clears_edit_loop",
     "name_for_cap",
@@ -664,6 +615,5 @@ __all__ = [
     "PLAN_BLOCKED", "PLAN_READONLY", "SENSITIVE", "NON_BATCH",
     "CODE_NAV", "ENV_DISCOVERY", "EXTERNAL_FETCH", "CLUSTER_SUBMIT", "ENV_MUTATE",
     "BACKGROUNDABLE", "DIVERTIBLE", "REMOVE", "OVERWRITE", "TASK_PLANNING", "CHECKLIST_STATE", "JUDGE",
-    "DELEGATE", "MAIN_ONLY", "PANEL_REPORT", "CODE_MAP", "CODE_MAP_STEPS", "CODE_MAP_MOVES", "reserved_for_main",
-    "panel_sections", "code_map_tools",
+    "DELEGATE", "MAIN_ONLY", "reserved_for_main",
 ]

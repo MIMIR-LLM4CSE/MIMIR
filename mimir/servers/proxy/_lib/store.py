@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 from ....shared import exec_seals, locks
 from ....shared.atomic import read_json, write_json
+from ....shared.git_project import keep_out_of_commits
 from ....shared.paths.protected import PROXY_STORE_DIRNAME
 from ....shared.paths.state import global_state_dir
 from ....shared.paths.work_root import current_store_dir, store_dir_of, workspace_root
@@ -104,8 +105,11 @@ class Store:
         return self != Store.at()
 
     def remember(self) -> None:
-        """Put this store among the user's (``known``), once. Its tree is the one it
-        belongs to: a ``proxy_bench/`` is its directory's, whichever copy shares it."""
+        """Put this store among the user's (``known``), once, and keep it out of its
+        project's commits (``git_project.keep_out_of_commits``, asked until there is a
+        repository). Its tree is the one it belongs to: a ``proxy_bench/`` is its
+        directory's, whichever copy shares it."""
+        keep_out_of_commits(self.dir)
         key = os.path.realpath(self.dir)
         index = read_json(_index_path(), {}) or {}
         if key in index:
@@ -333,6 +337,9 @@ class Store:
 
     def load_ref_metrics(self, reference_name: str) -> dict | None:
         return read_json(os.path.join(self.reference_dir(reference_name), "metrics.json"))
+
+    def load_ref_config(self, reference_name: str) -> dict | None:
+        return read_json(os.path.join(self.reference_dir(reference_name), "config.json"))
 
     def ref_output_path(self, reference_name: str) -> str | None:
         rd = self.reference_dir(reference_name)

@@ -299,3 +299,28 @@ class ExpiryClosesTheCardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardSubjectTests(unittest.TestCase):
+    def test_the_card_carries_what_the_tool_says_the_call_is_about(self) -> None:
+        import types
+        from mimir.client.tools.capabilities import ToolCaps
+
+        class _Held(Exception):
+            pass
+
+        w = _make_worker()
+        agent = types.SimpleNamespace(
+            tool_owner={"proxy_judge": "proxy"},
+            tool_caps={"proxy_judge": ToolCaps(name="proxy_judge", arg_roles={"subject": ("run_id",)})},
+            approvals=types.SimpleNamespace(describe_risk=lambda tool: "",
+                                            _approval_scope_label=lambda tool, server, args: ""))
+        cards: list[dict] = []
+        w.human.emit_prompt = lambda payload, **_kw: cards.append(payload)
+
+        def _stop(_req_id):
+            raise _Held
+        w.human.await_response = _stop
+        with self.assertRaises(_Held):
+            w.human.approve_tool(agent, "proxy_judge", {"run_id": "r3", "decision": "reject"})
+        self.assertEqual(cards[0]["subject"], ["run_id"])

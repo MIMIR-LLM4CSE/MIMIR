@@ -1,6 +1,6 @@
 ---
 name: run-on-cluster
-description: Use when work runs on a Slurm cluster — choosing the partition and node type, building for the hardware that runs it, sizing and submitting the job, reading what came back.
+description: Use when work runs on a cluster (Slurm or LSF) — choosing the partition and node type, building for the hardware that runs it, sizing and submitting the job, reading what came back.
 disable-model-invocation: false
 ---
 
@@ -187,16 +187,25 @@ instead, and the difference is not convenience — it is whether the result coun
   and the accept/reject margin apply to what comes back. A hand-submitted run of the
   same code measures the same seconds and establishes nothing, because nothing compared
   it to the baseline or checked it against the reference.
+- `proxy_cluster(op='reference', ...)` or `op='benchmark_create'` to seal a reference on
+  the node the session measures on: an error to a reference holds the machine that
+  sealed it, so one sealed on the login node does not compare to a node's run.
 - `proxy_cluster(op='run', proxy_name=..., ...)` for a single run outside a session, and
   `op='suite'` for one job per case×sweep point of a benchmark suite — aggregate that
   one yourself with `proxy_get(op='report', ...)`, since it submits many jobs.
-- Say where the **build** goes, separately from the run: `build_partition` (with
-  `build_constraint`, `build_cpus_per_task`) sends the compile to a partition of its own
-  and chains the two jobs. This is where the GPU-allocation waste above actually bites,
-  and declaring it once at registration beats passing it per call.
-- `constraint=` and `nodelist=` pin the hardware, for the same reason as any other
-  submission: two runs of a ratchet on two node types are not a comparison, and the
-  ratchet will happily accept the difference between the nodes as an improvement.
+- Say where the **build** goes, separately from the run, once at registration:
+  `proxy_manage(op='update', metadata={'build_partition': ..., 'build_constraint': ...,
+  'build_cpus_per_task': ...})` sends the compile to a partition of its own and chains the
+  two jobs. This is where the GPU-allocation waste above actually bites.
+- `constraint=` and `nodelist=` pin the hardware: two runs of a ratchet on two node types
+  are not a comparison, and the ratchet does not compare them (`incomparable`). Pick the
+  node kind before the baseline — the one the user named or the code calls for, from
+  `cluster_node_profile(partition=...)` — and keep it: the session is pinned to the
+  baseline's machine. A baseline measured on the login node describes the login node; to
+  move a session to the nodes, `proxy_eval(op='reset')`, `proxy_eval(op='rebaseline')`,
+  then run there.
+- Inside an allocation MIMIR already runs on the node: `proxy_eval(op='run')` is the node
+  run, and `proxy_exec(op='reference')` seals there.
 - Validate locally with `proxy_exec` before submitting. A batch job that fails on a
   missing module consumed its allocation to tell you that.
 

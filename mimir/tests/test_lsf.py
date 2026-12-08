@@ -173,9 +173,9 @@ class ProxyOnLsfTests(_TmpStorageTest):
                 for n in sorted(os.listdir(self.scripts), key=int)]
 
     def test_a_split_eval_is_two_chained_lsf_jobs_read_and_cancelled_through_lsf(self) -> None:
-        self._session(metadata={"build_cmd": "make all"})
+        self._session(metadata={"build_cmd": "make all", "build_partition": "compile"})
         res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="gpu", constraint="a100",
-                                       build_partition="compile", confirm=True)
+                                       confirm=True)
         self.assertEqual(res.get("status"), "ok", msg=res)
         self.assertEqual((res["build_job_id"], res["slurm_job_id"]), (501, 502))
 

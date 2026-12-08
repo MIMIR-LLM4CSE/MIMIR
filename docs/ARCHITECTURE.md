@@ -177,7 +177,7 @@ readers:
 
 | Reader | Modules |
 |---|---|
-| **The client and the servers**: the contract between them, and what both run | `paths/state` (the on-disk layout), `checklist` (the task checklist's file, read and written by both ends, and its one rendering), `exec_seals` (the files a server seals, for every conversation, which the guardrails refuse to run directly), `jobs` (the run contract), `run_channel` (the divert channel), `capabilities` (the vocabulary a server declares with), `responses` (the shape of a tool answer), `shell/` (how a command line is read: `vocabulary`, `quoting`, `syntax`, `operands`), `paths/trusted_read_roots`, `paths/extensions`, `paths/protected`, `tls`, `locks`, `diff_text`, `skill_file`, `launcher`, `atomic`, `processes`, `embed`, `code_map` (a workspace's code read as a map, and the arguments a `CODE_MAP` tool answers it whole to), `user_question` (how long a question to the user stays open), `memory_refs` (the files a memory names, recorded by the memory server and checked by the prompt) |
+| **The client and the servers**: the contract between them, and what both run | `paths/state` (the on-disk layout), `checklist` (the task checklist's file, read and written by both ends, and its one rendering), `exec_seals` (the files a server seals, for every conversation, which the guardrails refuse to run directly), `jobs` (the run contract), `run_channel` (the divert channel), `capabilities` (the vocabulary a server declares with), `responses` (the shape of a tool answer), `shell/` (how a command line is read: `vocabulary`, `quoting`, `syntax`, `operands`), `paths/trusted_read_roots`, `paths/extensions`, `paths/protected`, `tls`, `locks`, `diff_text`, `skill_file`, `launcher`, `atomic`, `processes`, `embed`, `code_map` (a workspace's code read as a map, and the arguments the `code_map` tool answers it whole to), `state` (how a server publishes its state as data for a frontend), `user_question` (how long a question to the user stays open), `memory_refs` (the files a memory names, recorded by the memory server and checked by the prompt) |
 | **The servers only**: what two domains or more share | `cluster/` (`site`, `schedulers`, `script`, `cpu_facts`, `module_env`), `shell_activity`, `build_progress`, `paths/approved_roots`, `clock` |
 
 ## The servers
@@ -208,8 +208,8 @@ Beside the client and the servers, two packages drive the agent without a person
   graded run by run (`score`), or as a `BatchAdapter`, whose grader runs once over every
   answer: `collect` keeps what it needs of each workspace, `grade` settles the batch.
   A run is measured by the backend it calls (`_CountingBackend`, the loop's steps told
-  from side calls by `llm.base.call_purpose`) and by the `context` the fitting passes put
-  on their `status` events.
+  from side calls by `llm.base.call_purpose`) and by the `context` notices the fitting
+  passes emit.
 - `mimir/evals` repeats a benchmark under prose variants (`prompt/variants`: the prompt's
   sections and the constant messages, reworded by id) and compares the reports with
   intervals, so a wording is changed on a measured gap. The adapters sit in

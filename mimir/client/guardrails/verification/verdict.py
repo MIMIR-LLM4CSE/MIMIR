@@ -10,6 +10,7 @@ from typing import Any
 
 from ...context import VERDICTS, failed_runs, unsettled_runs
 from ...protocol.event_sink import emit
+from ...protocol.notices import notice
 from .ladder import register_run_failure
 from ...context.execution_context import ExecutionContext
 
@@ -24,11 +25,7 @@ _NARROW_VERDICTS = ("pass", "rejected")
 
 def _warn_unmatched_scope(scope: str, runs: dict[str, Any]) -> None:
     """Tell the model a ``fail``'s scope matched nothing, and what it could have named."""
-    keys = ", ".join(sorted(runs)[:6]) or "none"
-    emit({"type": "status", "text": (
-        f"  ⚠ Verdict scope '{scope}' matched no outstanding run — applied to all "
-        f"of them. Outstanding: {keys}"
-    )})
+    emit(notice("verdict_scope", scope=scope, outstanding=sorted(runs)[:6]))
 
 
 def _runs_addressed(runs: dict[str, Any], scope: str) -> dict[str, Any]:

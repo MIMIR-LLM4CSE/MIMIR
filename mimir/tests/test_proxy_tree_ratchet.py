@@ -227,25 +227,44 @@ class RebaselineTests(_Workspace):
                                  {"run_id": "r1", "primary_value": 0.0538})
         return eval_session, store
 
-    def test_a_run_that_measured_this_very_tree_becomes_the_baseline(self) -> None:
-        from mimir.servers.proxy._lib import ratchet, tree_snapshot
-        eval_session, store = self._session()
+    def _judged_run_of_this_tree(self) -> str:
+        """A judged run r1 of the tree as it stands, measured as the session measures now."""
+        from mimir.servers.proxy._lib import measurement, tree_snapshot
         run_dir = os.path.join(self.st.opt_session_runs_dir("p"), "r1")
         os.makedirs(run_dir, exist_ok=True)
         write_json(os.path.join(run_dir, "tree_at_launch.json"), {
             "fingerprint": tree_snapshot.fingerprint(self.st.real_root(), [self.a, self.b])})
+        write_json(os.path.join(run_dir, "config.json"), {
+            "measurement": measurement.fingerprint(self.st, self.st.load_opt_config("p"))})
         write_json(os.path.join(run_dir, "machine.json"), {"host": "a-compute-node",
                                                           "machine_signature": "sig"})
         with open(self.st.opt_ledger_file("p"), "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"run_id": "r1", "primary_value": 0.0538, "feasible": True,
                                  "verdict": "accept", "primary_spread": 0.01,
                                  "primary_replicates": [0.053, 0.0538, 0.054]}) + "\n")
+        return run_dir
+
+    def test_a_run_that_measured_this_very_tree_becomes_the_baseline(self) -> None:
+        from mimir.servers.proxy._lib import ratchet
+        eval_session, store = self._session()
+        self._judged_run_of_this_tree()
         out = eval_session.rebaseline(self.st, "p")
         self.assertEqual(out["adopted_run"], "r1")
         cfg = self.st.load_opt_config("p")
         self.assertEqual((cfg["baseline_run_id"], cfg["machine"]["machine_signature"]), ("r1", "sig"))
+        self.assertIn("measurement", cfg)
         self.assertEqual(ratchet.load_best(self.st, "p")["replicates"], [0.053, 0.0538, 0.054])
         self.assertIn("edit", out["next_step"])
+
+    def test_a_run_of_this_tree_measured_by_another_harness_is_not_adopted(self) -> None:
+        """Rebaselining because the harness changed must measure again: the run of this
+        tree on record measured with the old harness."""
+        eval_session, store = self._session()
+        self._judged_run_of_this_tree()
+        self._write(self.harness, "# the harness, changed\n")
+        out = eval_session.rebaseline(self.st, "p")
+        self.assertNotIn("adopted_run", out)
+        self.assertNotIn("measurement", self.st.load_opt_config("p"))
 
     def test_a_run_of_other_code_is_not_adopted(self) -> None:
         eval_session, store = self._session()
