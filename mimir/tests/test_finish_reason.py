@@ -70,9 +70,7 @@ class TruncationNoticeTests(unittest.TestCase):
         emitted: list[dict] = []
         with patch("mimir.client.query_engine.streaming.emit", emitted.append):
             note_truncated_turn({"finish_reason": "length"}, step=7)
-        self.assertEqual(len(emitted), 1)
-        self.assertIn("finish_reason=length", emitted[0]["text"])
-        self.assertIn("step 7", emitted[0]["text"])
+        self.assertEqual(emitted, [{"type": "notice", "notice": "output_truncated", "step": 7}])
 
     def test_a_normal_turn_says_nothing(self) -> None:
         emitted: list[dict] = []

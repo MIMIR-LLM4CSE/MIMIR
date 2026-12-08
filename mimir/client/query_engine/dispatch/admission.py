@@ -21,6 +21,7 @@ from ...tools.capabilities import is_write, shell_command_args
 from ...context.execution_context import ExecutionContext
 from ...core.ports import DispatchAgent
 from ...protocol.event_sink import emit
+from ...protocol.notices import notice
 from ...protocol.tool_call import DOING_ARG, UNPARSED_ARGUMENTS, as_dict, normalize_arguments
 from ...protocol.tool_result import json_error_payload
 from ...tool_execution.normalizer import make_hashable
@@ -90,7 +91,7 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
                 hint="Issue the call again, complete. For a large write, split it into "
                      "several smaller calls.",
             )
-            emit({"type": "status", "text": f"  ⛔ Not running {call.name}: its arguments were cut off"})
+            emit(notice("call_refused", tool=call.name, why="args_cut"))
             admission.calls.append(call)
             continue
         key = call.key
@@ -113,7 +114,7 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
             # Hard backstop: an identical non-write call that already failed this often
             # gets feedback instead of spinning to the step ceiling.
             call.refused = _repeat_blocked_payload(call.name, lc.call_fails[key])
-            emit({"type": "status", "text": f"  ⛔ Blocking repeated failing call: {call.name}"})
+            emit(notice("call_refused", tool=call.name, why="repeated_failure"))
         # A run a watcher is already holding answers both of these on its own: asking
         # whether it is done, and spending the turn waiting for it. Refused rather than
         # nudged — the fact is a lookup, not a judgement. Outside the write/non-write
@@ -123,12 +124,10 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
             watched_key = _asks_whether_a_watched_run_is_done(agent, call.name, call.args)
             if watched_key:
                 call.refused = _watched_poll_blocked_payload(watched_key)
-                emit({"type": "status", "text":
-                      "  ⛔ Already watching that run — you will be resumed when it ends"})
+                emit(notice("call_refused", tool=call.name, why="already_watched"))
             elif _waits_by_blocking_the_turn(agent, call.name, call.args):
                 call.refused = _blocking_wait_payload()
-                emit({"type": "status", "text":
-                      "  ⛔ Not waiting in-turn — a watcher already holds that run"})
+                emit(notice("call_refused", tool=call.name, why="in_turn_wait"))
         admission.calls.append(call)
     return admission
 

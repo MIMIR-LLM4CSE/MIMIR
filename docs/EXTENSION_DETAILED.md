@@ -166,7 +166,9 @@ control's rungs. The rungs are the served family's own (a token ladder for
 sent back is always a `THINKING_DEPTH` index, so the rest of the protocol is
 unchanged.
 
-There are two emission paths into the WS layer. Messages originated by the connection itself (session lifecycle, errors, todos, context-usage) are sent directly through its `Sender` or placed on the worker's `out_q`. Structured events originated by the **engine** (`status` / `tool_call` / `tool_result` / `diff`, plus streamed `token` / `thinking`) flow through callbacks instead of stdout: `_run_query()` binds an `event_callback` (and the token callbacks) that put the event dict straight onto `out_q`, which the pool's `EventBus` drains and each connection's `EventRouter` forwards to its WebSocket. The engine calls `emit()` (`protocol/event_sink.py`); when no callback is bound — e.g. the CLI front-end — `emit()` prints the event as a JSON line. The `sys.stdout` router (`ui/ws/runtime.py`) is a catch-all for stray prints.
+There are two emission paths into the WS layer. Messages originated by the connection itself (session lifecycle, errors, todos, context-usage) are sent directly through its `Sender` or placed on the worker's `out_q`. Structured events originated by the **engine** (`notice` / `tool_call` / `tool_result` / `diff`, plus streamed `token` / `thinking`) flow through callbacks instead of stdout: `_run_query()` binds an `event_callback` (and the token callbacks) that put the event dict straight onto `out_q`, which the pool's `EventBus` drains and each connection's `EventRouter` forwards to its WebSocket. The engine calls `emit()` (`protocol/event_sink.py`); the CLI binds its own callback (`ui/cli/chat_session.print_event`), which words a notice and prints any other event as a JSON line. The `sys.stdout` router (`ui/ws/runtime.py`) is a catch-all for stray prints, sent as `output`.
+
+**What MIMIR tells the user of is a notice, never a sentence.** The engine and the harness emit `{"type": "notice", "notice": <id>, ...fields}` (`protocol/notices.py`, whose `NOTICES` is the vocabulary): a reply cut at the output limit, a model call retried or given up, a call blocked by the mode or refused by the loop, a turn that ended early and what it left, a plan phase, what a context pass did, an attachment, an agent slot freed. The webview words it in `notices.ts` (`noticeCard`: the sentence, a tone, whether it is kept in the stored transcript, or `null` for one it does not show — a background run's ticks, which its row already draws, and the empty-turn diagnostic, which is for the log) and draws it as a command card with no command: a rule across the thread, or a warning with its rows. A notice it does not know is shown by its fields. Stray `output` is never read for its meaning: it only closes the bubble in progress (`noteActivity`). A sub-agent's activity log keeps a notice as data (`nt` rows), worded by the same table.
 
 ---
 
@@ -513,7 +515,7 @@ server side is in docs/CLIENT_DETAILED.md, "Rewinding to a message".
    async def on_my_action(self, msg: dict) -> None:
        param = msg.get("param", "")
        # do something
-       await self.out.send({"type": "output", "text": f"did: {param}\n"})
+       await self.out.send(notice("my_notice", param=param))   # worded in notices.ts
    ```
 
 ---
@@ -1066,18 +1068,16 @@ The declared word is both what the row shows and what the icon is drawn from, so
 two cannot disagree. A family with no icon still renders — its word, with the default
 glyph — and `mimir/tests/test_phase_b_servers.py` fails if a tool declares none at all.
 
-### Example 3 — Filter out a noisy status message from the thinking block
+### Example 3 — Word a new notice, or leave one unshown
 
-`state/reducer/stream.ts`, in `noteActivity` (which `output` and `status` share):
+`notices.ts`, in `WORDING`: one entry per notice id, returning the card or `null`.
 ```typescript
-if (
-  t.startsWith("my noisy prefix")  // ← add this line
-  || t.startsWith("✓")
-  || ...
-) {
-  return state;
-}
+my_notice: (f) => quiet(`Did ${s(f.param)}`),
+noisy_notice: () => null,   // in the log, not in the thread
 ```
+The id is added to `protocol/notices.NOTICES` with its fields and worded for the
+terminal in `ui/cli/notices._WORDS`; `mimir/tests/test_notices.py` fails while one of the
+three lacks it.
 
 ### Example 4 — Add a badge to the approval card showing the affected file count
 

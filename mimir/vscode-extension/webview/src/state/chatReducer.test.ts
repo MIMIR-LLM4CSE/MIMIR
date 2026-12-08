@@ -95,10 +95,10 @@ describe("chatReducer", () => {
     expect(cards[0].approval?.ids).toEqual(["a1"]);
   });
 
-  it("coalesces token text across an intervening status into one draft", () => {
+  it("coalesces token text across stray output into one draft", () => {
     const state = run([
       { type: "token", text: "Hello" },
-      { type: "status", text: "Running bash command" },
+      { type: "output", text: "configuring…" },
       { type: "token", text: " world" },
     ]);
 
@@ -106,11 +106,28 @@ describe("chatReducer", () => {
     // turn has reached the transcript yet.
     expect(state.draft).toBe("Hello world");
     expect(state.messages).toHaveLength(0);
-    // Status text is dropped (decorrelated); it only flags a step boundary, which
-    // is consumed by the second token. No thinking/tools messages are created.
+    // What a tool printed is not shown; it only flags a step boundary, which is
+    // consumed by the second token. No thinking/tools messages are created.
     expect(state.messages.filter((m) => m.kind === "thinking")).toHaveLength(0);
     expect(state.messages.filter((m) => m.kind === "tools")).toHaveLength(0);
     expect(state.toolCallAfterToken).toBe(false);
+  });
+
+  it("shows a notice in the thread, after the prose written before it", () => {
+    const state = run([
+      { type: "token", text: "Reading the solver" },
+      { type: "notice", notice: "output_truncated", step: 4 },
+      { type: "token", text: "Next" },
+    ]);
+    expect(state.messages.map((m) => m.kind)).toEqual(["text", "command"]);
+    expect(state.messages[1].command).toMatchObject({ command: "", tone: "warn", note: "At step 4." });
+    expect(state.messages[1].command!.title).toContain("incomplete");
+    expect(state.draft).toBe("Next");
+  });
+
+  it("leaves out a notice the thread does not show", () => {
+    const state = run([{ type: "notice", notice: "empty_turn", step: 2, messages: 9 }]);
+    expect(state.messages).toHaveLength(0);
   });
 
   it("takes back what a failed model call streamed, and keeps what came before it", () => {

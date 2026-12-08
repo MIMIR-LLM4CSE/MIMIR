@@ -22,6 +22,7 @@ from ..skill_invocation import joined_skill_block
 from ...context.execution_context import ExecutionContext
 from ...core.ports import DispatchAgent
 from ...protocol.event_sink import emit
+from ...protocol.notices import notice
 from ...tools.bash_classify import call_may_write
 from ...tools.exec_preview import exec_input_preview
 from ...tools.display import (
@@ -230,7 +231,7 @@ def _pin_loaded_skill(
     loaded: dict = execution_context.bookkeeping.skills_loaded
     _move_pin(execution_context, loaded.get(skill), call_id)
     loaded[skill] = call_id
-    emit({"type": "status", "text": f"  \u2295 Skill loaded: {skill}"})
+    emit(notice("skill", skill=skill, how="loaded"))
 
 
 def _join_skill(
@@ -258,7 +259,7 @@ def _join_skill(
         return result
     _move_pin(execution_context, None, call_id)
     execution_context.bookkeeping.skills_loaded[skill] = call_id
-    emit({"type": "status", "text": f"  \u2295 Skill joined: {skill}"})
+    emit(notice("skill", skill=skill, how="joined"))
     return str(result) + joined_skill_block(skill, content)
 
 

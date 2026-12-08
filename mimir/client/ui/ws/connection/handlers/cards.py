@@ -10,6 +10,7 @@ import os
 
 from .....query_engine.deferral import KIND_CALLS, take_deferred_calls
 from ...worker.worker import AgentWorker
+from .....protocol.notices import notice
 from .base import Handlers
 
 logger = logging.getLogger(__name__)
@@ -139,11 +140,7 @@ class CardHandlers(Handlers):
         if not moved:
             return
         try:
-            await self.out.send({
-                "type": "status",
-                "text": ("  ⚠ Left unchanged — changed since you were shown the diff, so "
-                         "reverting would discard that too: " + ", ".join(sorted(moved))),
-            })
+            await self.out.send(notice("revert_skipped", files=sorted(moved)))
         except Exception:
             logger.debug("_report_unreverted: the client went away mid-send", exc_info=True)
 

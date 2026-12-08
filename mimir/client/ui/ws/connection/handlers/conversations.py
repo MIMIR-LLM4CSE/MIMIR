@@ -17,6 +17,7 @@ from .....session.summary import PROVISIONAL_VERSION, SUMMARY_VERSION, generate_
 from ...pool.pool import AgentPool
 from ..screen import Screen
 from ..view import Sender, ViewState
+from .....protocol.notices import notice
 from .base import Handlers
 
 logger = logging.getLogger(__name__)
@@ -121,11 +122,7 @@ class ConversationHandlers(Handlers):
                 snapshot_at=session.updated_at,
             ):
                 try:
-                    await self.out.send({
-                        "type": "status",
-                        "text": ("  ⓘ Kept the checklist already on disk — it is newer "
-                                 "than this session's saved copy."),
-                    })
+                    await self.out.send(notice("checklist_kept"))
                 except Exception:
                     logger.debug("_load_session: the client went away mid-send", exc_info=True)
         try:
@@ -161,10 +158,7 @@ class ConversationHandlers(Handlers):
         live = self._live_jobs_of(session_id)
         if not live:
             return
-        what = "run is" if len(live) == 1 else "runs are"
-        await self.out.notify(f"⏳ {len(live)} {what} still going in this conversation, "
-                           f"untracked since the agent last restarted — ask for their "
-                           f"state to pick the tracking back up: {'; '.join(live[:3])}")
+        await self.out.notify(notice("untracked_runs", count=len(live), runs=live[:3]))
 
     def _restore_todos(
         self, todos: list[dict], todo_deps: list | None = None,

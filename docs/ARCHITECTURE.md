@@ -208,8 +208,8 @@ Beside the client and the servers, two packages drive the agent without a person
   graded run by run (`score`), or as a `BatchAdapter`, whose grader runs once over every
   answer: `collect` keeps what it needs of each workspace, `grade` settles the batch.
   A run is measured by the backend it calls (`_CountingBackend`, the loop's steps told
-  from side calls by `llm.base.call_purpose`) and by the `context` the fitting passes put
-  on their `status` events.
+  from side calls by `llm.base.call_purpose`) and by the `context` notices the fitting
+  passes emit.
 - `mimir/evals` repeats a benchmark under prose variants (`prompt/variants`: the prompt's
   sections and the constant messages, reworded by id) and compares the reports with
   intervals, so a wording is changed on a measured gap. The adapters sit in

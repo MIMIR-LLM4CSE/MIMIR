@@ -202,7 +202,7 @@ export const App: React.FC = () => {
     }
 
     if (routed) return;
-    // Remaining message-state types (output/status/token/file_progress/
+    // Remaining message-state types (output/notice/token/file_progress/
     // approval/thinking*/answer/error) are handled by the reducer; dispatch and
     // run the matching scroll side-effect afterwards.
     if (msg.type === "approval" && isForeign(msg)) {
@@ -215,7 +215,7 @@ export const App: React.FC = () => {
     } else if (msg.type === "file_progress") {
       if ((msg.diffs ?? []).length > 0) scrollToApproval();
     } else if (
-      msg.type === "output" || msg.type === "status" ||
+      msg.type === "output" || msg.type === "notice" ||
       msg.type === "command_output" ||
       msg.type === "token" || msg.type === "thinking" ||
       msg.type === "answer" || msg.type === "error" ||

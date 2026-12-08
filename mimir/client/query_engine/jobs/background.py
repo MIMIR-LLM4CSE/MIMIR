@@ -11,6 +11,7 @@ import json
 import logging
 
 from ...protocol.event_sink import emit
+from ...protocol.notices import notice
 from ....shared import jobs
 from ...tools.capabilities import BACKGROUNDABLE, has_cap
 from ...protocol.tool_result import parse_tool_payload
@@ -154,7 +155,7 @@ class _InTurnWait(RunWatcher):
         # asked about, and "background run: " with nothing after it is noise in the
         # one place the caller is watching this run from.
         if tick.answered:
-            emit({"type": "status", "text": f"background run: {tick.state}"})
+            emit(notice("background_run", state=tick.state, job_key=job_key))
 
     def deliver(self, event: dict) -> None:
         self.event = event

@@ -26,10 +26,10 @@ class _Stub:
     def __init__(self) -> None:
         self.out_q: queue.Queue = queue.Queue()
 
-    def messages(self) -> list[str]:
+    def messages(self) -> list[dict]:
         out = []
         while not self.out_q.empty():
-            out.append(self.out_q.get()["text"])
+            out.append(self.out_q.get())
         return out
 
 
@@ -136,8 +136,9 @@ class TestReporting:
         said = stub.messages()
         # During startup the WS port is not bound, so this also goes to stdout —
         # what the output channel shows while the user waits.
-        assert "https://endpoint.internal/v1/models" in said[0]
-        assert any("ready" in m for m in said)
+        assert said[0]["phase"] == "waiting"
+        assert "https://endpoint.internal/v1/models" in said[0]["url"]
+        assert any(m["phase"] == "ready" for m in said)
 
 
 class TestOtherBackends:

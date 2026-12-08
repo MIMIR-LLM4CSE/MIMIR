@@ -1,4 +1,4 @@
-// A turn as it streams: prose, reasoning, status, the command replies, the answer or error
+// A turn as it streams: prose, reasoning, notices, the command replies, the answer or error
 // that ends it, and what the user sends into it.
 
 import type { ChatMessage } from "./chat";
@@ -10,9 +10,12 @@ export interface OutputMessage {
   text: string;
 }
 
-export interface StatusMessage {
-  type: "status";
-  text: string;
+/** Something the engine or the harness tells the user of, as facts: `notice` is the id,
+ *  the other fields its data. Worded by `notices.ts`. */
+export interface NoticeMessage {
+  type: "notice";
+  notice: string;
+  [field: string]: unknown;
 }
 
 /** One row of a command answer: a name, optionally what it is. */

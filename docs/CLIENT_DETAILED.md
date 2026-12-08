@@ -1281,7 +1281,10 @@ turns into a `Conversation` (in memory) by the same commit as the socket, and tr
 budget `context_budget_for` gives the model. It also splits the ledger block off the answer
 for a one-line summary, expanded on `/ledger`, while the block stays in history for the
 model. `chat_commands.py` is the terminal's side of the [slash commands](#slash-commands):
-its `CliHost`, `/compact` and `/ledger`, and the text rendering.
+its `CliHost`, `/compact` and `/ledger`, and the text rendering. `notices.py` words the
+notices (`protocol/notices.py`: the facts, an id and its fields) in the terminal's
+sentences; `chat_session.print_event` prints them, and any other engine event as its JSON
+line.
 
 ### `ui/ws/`
 
@@ -2093,7 +2096,8 @@ Every message is one JSON object per send.
                                "thinking": {"mechanism": "kwarg|directive|effort",
                                             "levels": [...], "can_disable": bool},
                                "temperature": {"supported": bool, "value": float|null}}
-    {"type": "output",         "text": "..."}          # stdout (tool status + LLM tokens)
+    {"type": "output",         "text": "..."}          # stray stdout, never read for meaning
+    {"type": "notice",         "notice": "<id>", ...}  # what MIMIR tells of (protocol/notices)
     {"type": "enforcement",    "mode": "strict"|"light"|"off"}  # active guidance-nudge level
     {"type": "mode",           "mode": "agent"|"plan"|"ask"}    # server-driven mode switch
                                                                 # (plan approval → agent),
@@ -2344,8 +2348,8 @@ integration**; only the integration knows both.
   (`streaming` for the loop, `agent_core` for a compaction), telling them apart by
   `llm.base.call_purpose` (`side_call("compaction")`). It sums the usage every call reports
   (`CALL_USAGE_KEYS`: prompt, completion, prefix-cached tokens) and keeps each loop call's
-  prompt size. `_measures` counts the `status` events whose `context` names a pass of the
-  history's fitting (`compact`, `trim`, `bound`, `elide`, `backstop`).
+  prompt size. `_measures` counts the `context` notices, by the pass of the
+  history's fitting they name (`compact`, `trim`, `bound`, `elide`, `backstop`).
 - **Context**: `_hold_context` applies a task's `context_mode`, `max_context_tokens` and
   `compaction` (`agent.intra_query_compaction`; off, `StepLoop.compact_fn` is `None`).
 
@@ -2397,4 +2401,5 @@ installed.
 
 Documented in its own reference: [`EXTENSION_DETAILED.md`](EXTENSION_DETAILED.md). On the
 Python side the emission paths are `emit()` / `protocol/event_sink.py` and the drain loop in
-`server/main.py`.
+`server/main.py`; what MIMIR tells the user of goes as a notice (`protocol/notices.notice`),
+which each frontend words.

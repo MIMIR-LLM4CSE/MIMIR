@@ -22,6 +22,7 @@ from ..llm.base import (
 from ..protocol.tool_call import as_dict
 from ..llm.factory import get_backend
 from ..protocol.event_sink import emit
+from ..protocol.notices import notice
 from ..config.limits import (
     LLM_RETRY_ATTEMPTS,
     LLM_RETRY_BASE_DELAY_SECS,
@@ -86,11 +87,7 @@ def note_truncated_turn(msg: dict, step: int | None = None) -> None:
     """Announce a turn the provider cut at its output cap (a status in the transcript)."""
     if msg.get("finish_reason") != "length":
         return
-    where = f" at step {step}" if step is not None else ""
-    emit({"type": "status", "text": (
-        f"  ⚠ Output cut short by the model's max_tokens "
-        f"(finish_reason=length){where} — this turn is incomplete."
-    )})
+    emit(notice("output_truncated", step=step))
 
 
 class DraftHold:
@@ -258,11 +255,8 @@ def stream_chat(model: str,
             if streamed.text_chars or streamed.thinking_chars:
                 emit({"type": "stream_reset", "text_chars": streamed.text_chars,
                       "thinking_chars": streamed.thinking_chars})
-            emit({
-                "type": "status",
-                "text": f"  ⚠ Model call failed ({_describe(exc)}); retrying in "
-                        f"{delay:.1f}s (attempt {attempt + 1}/{LLM_RETRY_ATTEMPTS})",
-            })
+            emit(notice("model_retry", error=_describe(exc), delay_s=round(delay, 1),
+                        attempt=attempt + 1, of=LLM_RETRY_ATTEMPTS))
             if on_retry is not None:
                 on_retry()
             # A Stop during a 30 s backoff must not wait it out.
@@ -274,9 +268,5 @@ def stream_chat(model: str,
     assert last_exc is not None
     logger.warning("model call given up: %s", _describe(last_exc), exc_info=last_exc)
     if not _is_retryable(last_exc) and not is_context_overflow(last_exc):
-        emit({
-            "type": "status",
-            "text": f"  ⚠ Model call failed ({_describe(last_exc)}); not retried — "
-                    f"the same request would fail the same way",
-        })
+        emit(notice("model_failed", error=_describe(last_exc)))
     raise last_exc

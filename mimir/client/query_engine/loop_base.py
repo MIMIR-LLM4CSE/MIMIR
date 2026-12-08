@@ -17,6 +17,7 @@ from ..config.limits import AGENT_EMPTY_TURN_RETRIES, OVERFLOW_SHRINK
 from ..config.models import READONLY_MODES, VALID_MODES
 from ..config.settings import THINKING_DEPTH_AUTO
 from ..protocol.event_sink import emit
+from ..protocol.notices import notice
 from ..protocol.messages import tools_wire_form
 from ..guardrails.nudges import drop_transient_reminders, inject_reminder
 from ..guardrails.nudges.messages import empty_turn_retry_message, message
@@ -154,7 +155,7 @@ async def _apply_mode_switch(
     agent: AgentPort, messages: list[dict], *, new_mode: str, execution_context: ExecutionContext,
 ) -> str:
     """Rebuild the mode-dependent system prompt after a mid-run mode change; return it."""
-    emit({"type": "status", "text": f"  ↻ Switched to {new_mode} mode mid-run"})
+    emit(notice("mode_switched", mode=new_mode))
     emit({"type": "mode", "mode": new_mode})
     system_content = await rebuild_system_content(agent, new_mode, execution_context)
     if messages and messages[0].get("role") == "system":
@@ -189,13 +190,9 @@ def _note_empty_turn(msg: dict, messages: list[dict], execution_context: Executi
     # Read after the fact: the reminders that were in this prompt have already been
     # taken back out by the time the turn is judged empty.
     cats = list(execution_context.nudges.last_call_reminders or [])
-    emit({"type": "status", "text": (
-        f"  ⓘ Empty turn diagnostics — step {step}, {len(messages)} messages, "
-        f"finish_reason={msg.get('finish_reason') or 'none'}, "
-        f"reminders in prompt={len(cats)}"
-        + (f" ({', '.join(sorted(set(cats)))})" if cats else "")
-        + f", tail: {tail}"
-    )})
+    emit(notice("empty_turn", step=step, messages=len(messages),
+                finish_reason=msg.get("finish_reason") or "none",
+                reminders=sorted(set(cats)) if cats else [], tail=tail))
 
 
 # ── The loop ────────────────────────────────────────────────────────────────────
@@ -316,11 +313,7 @@ class StepLoop:
             logger.debug("bound_results: a best-effort step failed and was skipped", exc_info=True)
             return results
         for before, after in cut:
-            emit({"type": "status", "context": {"kind": "bound", "before": before,
-                                                "after": after}, "text": (
-                f"  \u2702 Context: a tool result of {before:,} tokens was cut to "
-                f"{after:,} to fit the step budget."
-            )})
+            emit(notice("context", kind="bound", before=before, after=after))
         return bounded
 
     def enforce_budget(self, tools: list[dict]) -> None:
@@ -410,11 +403,7 @@ class StepLoop:
         if self.context_ceiling:
             ceiling = min(ceiling, self.context_ceiling)
         self.context_ceiling = ceiling
-        emit({"type": "status", "context": {"kind": "overflow", "before": sent,
-                                            "after": ceiling}, "text": (
-            f"  \u2702 Context: the provider refused {sent:,} tokens as over its window; "
-            f"fitting to {ceiling:,} and sending again."
-        )})
+        emit(notice("context", kind="overflow", before=sent, after=ceiling))
         self.enforce_budget(tools)
 
     def refuse_cut_calls(self, msg: dict) -> bool:
@@ -426,10 +415,7 @@ class StepLoop:
         calls = msg.get("tool_calls") or []
         if msg.get("finish_reason") != "length" or not calls:
             return False
-        emit({"type": "status", "text": (
-            f"  \u26a0 The reply reached the output limit inside a tool call; "
-            f"{len(calls)} call(s) not run, the model is asked to split it."
-        )})
+        emit(notice("cut_in_tool_call", calls=len(calls)))
         for call in calls:
             self.messages.append(refusal_reply(call, message("cut_call_refused")))
         return True
@@ -462,10 +448,7 @@ class StepLoop:
         _note_empty_turn(msg, self.messages, self.ec, self.step)
         if self.empty_turns > AGENT_EMPTY_TURN_RETRIES:
             return await self.finalize(self.EMPTY_TURNS_ANSWER)
-        emit({"type": "status", "text": (
-            f"  ↻ Empty turn from the model — retrying "
-            f"({self.empty_turns}/{AGENT_EMPTY_TURN_RETRIES})."
-        )})
+        emit(notice("empty_turn_retry", attempt=self.empty_turns, of=AGENT_EMPTY_TURN_RETRIES))
         inject_reminder(self.messages,
                         empty_turn_retry_message(self.ec, attempt=self.empty_turns),
                         category="empty_turn", tagged=False,

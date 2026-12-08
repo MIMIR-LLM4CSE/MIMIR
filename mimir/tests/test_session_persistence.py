@@ -589,8 +589,8 @@ class TodoRestoreTests(unittest.IsolatedAsyncioTestCase):
         sess, todo_file = self._sess_with_todo_file(self.LIVE, mtime_offset=+60)
         await self._load(sess, todo_file, self.SNAPSHOT, now.isoformat())
         self.assertTrue(
-            any("newer" in payload for payload in sess.ws.sent),
-            f"no status about keeping the newer checklist: {sess.ws.sent}",
+            any('"checklist_kept"' in payload for payload in sess.ws.sent),
+            f"no notice about keeping the newer checklist: {sess.ws.sent}",
         )
 
     async def test_an_older_file_is_still_restored(self) -> None:

@@ -292,12 +292,12 @@ class PanelHandlers(Handlers):
         model = (msg.get("model") or "").strip()
         if not model:
             await self.out.send({
-                "type": "error", "text": "  ✗ No model name given.\n",
+                "type": "error", "text": "No model name given.",
             })
             return
         error = next(iter(self.pool.set_model(model)), "")
         if error:
-            await self.out.send({"type": "error", "text": f"  ✗ {error}\n"})
+            await self.out.send({"type": "error", "text": error})
             return
         await self.out.send({
             "type": "model_changed",

@@ -43,6 +43,9 @@ class _StubWorker:
     def is_busy(self) -> bool:
         return self.busy
 
+    def rearm_detached_jobs(self) -> dict:
+        return {}
+
     def watched_job_keys(self) -> list:
         return list(self.watches)
 
@@ -451,7 +454,7 @@ class AdmissionLatencyTests(_PoolCase):
         await sess.screen.admit_waiting()
         notices = [m for m in sess.ws.sent if m.get("session_id") == "s2"]
         self.assertEqual(len(notices), 1)
-        self.assertIn("starting", notices[0]["text"])
+        self.assertEqual(notices[0]["notice"], "slot_freed")
 
     async def test_a_turn_ending_here_or_elsewhere_admits(self) -> None:
         import types

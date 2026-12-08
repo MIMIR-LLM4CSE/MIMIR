@@ -401,10 +401,10 @@ class UsageTests(unittest.TestCase):
 
     def test_context_passes_are_counted_by_kind(self) -> None:
         from mimir.runner.engine import _CountingBackend, _measures
-        events = [{"type": "status", "text": "x", "context": {"kind": "compact"}},
-                  {"type": "status", "text": "y", "context": {"kind": "trim"}},
-                  {"type": "status", "text": "z", "context": {"kind": "trim"}},
-                  {"type": "status", "text": "plain"}]
+        events = [{"type": "notice", "notice": "context", "kind": "compact"},
+                  {"type": "notice", "notice": "context", "kind": "trim"},
+                  {"type": "notice", "notice": "context", "kind": "trim"},
+                  {"type": "notice", "notice": "compacting"}]
         measures = _measures(events, _CountingBackend(lambda: None), 0.0)
         self.assertEqual(measures["context_events"], {"compact": 1, "trim": 2})
 

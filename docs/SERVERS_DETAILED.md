@@ -1687,9 +1687,9 @@ Tools:
     8192-token per-step ceiling (`SUBAGENT_ANSWER_TOKENS`), none of them a tool call.
     The activity log recorded only tool calls, so a child spending four minutes that
     way was, from the panel, indistinguishable from one that had hung. `compact_event`
-    now forwards the loop's `status` lines as `st` rows — blank ones dropped, clipped
-    to 160 chars like every other field — and the panel renders them recessed between
-    the tool rows. The token and diff streams still do not travel: those are per-token,
+    now forwards the loop's notices as `nt` rows — the id and its fields, a string
+    clipped to 160 chars like every other field — which the panel words with the
+    thread's own table (`notices.ts`) and renders recessed between the tool rows. The token and diff streams still do not travel: those are per-token,
     this is per step.
 
 - **Reaching the user.** A child whose delegating call is still open gets its

@@ -71,7 +71,8 @@ class ContextEventTests(unittest.TestCase):
         seen: list[dict] = []
         with event_sink(seen.append):
             run()
-        return [e["context"] for e in seen if isinstance(e.get("context"), dict)]
+        return [{k: v for k, v in e.items() if k not in ("type", "notice")}
+                for e in seen if e.get("notice") == "context"]
 
     def test_a_compaction_says_what_it_brought_the_context_to(self) -> None:
         messages = _conversation(8)

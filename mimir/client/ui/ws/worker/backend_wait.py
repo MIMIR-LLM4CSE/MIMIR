@@ -12,6 +12,7 @@ from ....llm.factory import get_backend
 from ..runtime import (
     ORIGINAL_STDOUT,
 )
+from ....protocol.notices import notice
 from .outbox import Outbox
 
 logger = logging.getLogger(__name__)
@@ -42,8 +43,8 @@ async def wait_for_backend(out_q: Outbox) -> None:
     last_progress = loop.time()
     progress_interval = 10.0
 
-    def _say(text: str) -> None:
-        out_q.put({"type": "output", "text": text})
+    def _say(text: str, event: dict) -> None:
+        out_q.put(event)
         print(text.rstrip("\n"), file=ORIGINAL_STDOUT, flush=True)
 
     def _get(url: str) -> tuple[bool, str]:
@@ -88,12 +89,13 @@ async def wait_for_backend(out_q: Outbox) -> None:
         alt_ready, _ = _get(fallback_url)
         return alt_ready, "" if alt_ready else reason
 
-    _say(f"⏳ Waiting for LLM backend ({backend}) at {health_url} …\n")
+    _say(f"⏳ Waiting for LLM backend ({backend}) at {health_url} …\n",
+         notice("backend", phase="waiting", backend=backend, url=health_url))
 
     while True:
         ready, permanent = await loop.run_in_executor(None, _check)
         if ready:
-            _say("✅ LLM backend is ready.\n")
+            _say("✅ LLM backend is ready.\n", notice("backend", phase="ready", backend=backend))
             return
         if permanent:
             raise RuntimeError(f"LLM backend unreachable: {permanent}")
@@ -106,7 +108,8 @@ async def wait_for_backend(out_q: Outbox) -> None:
             )
         if now - last_progress >= progress_interval:
             elapsed = int(now - (deadline - timeout))
-            _say(f"⏳ Still waiting for LLM backend … ({elapsed}s elapsed)\n")
+            _say(f"⏳ Still waiting for LLM backend … ({elapsed}s elapsed)\n",
+                 notice("backend", phase="still_waiting", backend=backend, elapsed_s=elapsed))
             last_progress = now
 
         await asyncio.sleep(poll)

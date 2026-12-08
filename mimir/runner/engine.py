@@ -212,8 +212,8 @@ def _measures(events: list[dict], counter: _CountingBackend, started: float,
         if event.get("type") == "nudge_injected":
             category = str(event.get("category") or "?")
             nudges[category] = nudges.get(category, 0) + 1
-        elif event.get("type") == "status" and isinstance(event.get("context"), dict):
-            kind = str(event["context"].get("kind") or "?")
+        elif event.get("type") == "notice" and event.get("notice") == "context":
+            kind = str(event.get("kind") or "?")
             context[kind] = context.get(kind, 0) + 1
     now = time.monotonic()
     return {

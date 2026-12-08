@@ -55,7 +55,7 @@ def clip(value: Any, limit: int) -> str:
 
 
 def compact_event(ev: dict) -> dict | None:
-    """One child event in wire form (tool activity and step status), or None."""
+    """One child event in wire form (tool activity and notices), or None."""
     kind = ev.get("type")
     if kind == "tool_call":
         return {
@@ -83,11 +83,11 @@ def compact_event(ev: dict) -> dict | None:
         if isinstance(ev.get("target"), dict):
             out["f"] = ev["target"]
         return out
-    if kind == "status":
-        text = clip(ev.get("text"), 160).strip()
-        # The loop emits a blank status as a spacer for a terminal that has rows to
-        # separate. This log has none, and a blank line here reads as a lost event.
-        return {"v": 1, "t": "st", "s": text} if text else None
+    if kind == "notice":
+        # As data, worded by whoever shows the log; a string field clipped as the rest.
+        fields = {k: clip(v, 160) if isinstance(v, str) else v
+                  for k, v in ev.items() if k not in ("type", "notice", "session_id")}
+        return {"v": 1, "t": "nt", "n": str(ev.get("notice") or ""), "f": fields}
     return None
 
 

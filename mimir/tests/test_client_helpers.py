@@ -1155,8 +1155,8 @@ class ClientHelperTests(unittest.TestCase):
                 model="m", messages=[], tools=[], thinking=False, streaming=True,
                 options={}, token_callback=shown.append,
             )
-        kinds = [e["type"] for e in events]
-        self.assertLess(kinds.index("stream_reset"), kinds.index("status"))
+        kinds = [e.get("notice", e["type"]) for e in events]
+        self.assertLess(kinds.index("stream_reset"), kinds.index("model_retry"))
         reset = events[kinds.index("stream_reset")]
         self.assertEqual((reset["text_chars"], reset["thinking_chars"]), (11, 0))
 

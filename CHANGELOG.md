@@ -42,6 +42,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   to the model), and the extension places the runs on the machines they run on. The
   panel is now states only: the `PANEL_REPORT` capability and its `panel` spec are gone,
   and a server that has something to show publishes a state.
+- **VS Code shows what the agent tells you.** A reply cut at the output limit, a model
+  call retried or given up, a call blocked by the mode or refused as a repeated failure,
+  a turn that ended early and what it left behind, the plan's phases, what a context
+  pass did, an attachment: the engine and the harness now say these as notices (an id
+  and its facts), which the thread draws as a quiet rule or a warning. They used to be
+  terminal lines the extension dropped. The terminal keeps its sentences, and a
+  sub-agent's activity shows the same notices.
 - **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
   records the machine that sealed it (its config's `machine`), with a note when it is
   a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)

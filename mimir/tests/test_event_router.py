@@ -55,9 +55,9 @@ class WaitingTests(_RouterCase):
                 self.router._next(self.sess.view.sub.queue), 1.0))
 
     async def test_an_event_is_returned_as_soon_as_it_is_there(self) -> None:
-        self.sess.view.sub.offer({"type": "status", "text": "x", "session_id": "s1"})
+        self.sess.view.sub.offer({"type": "notice", "notice": "slot_freed", "session_id": "s1"})
         ev, _extras = await asyncio.wait_for(self.router._next(self.sess.view.sub.queue), 1.0)
-        self.assertEqual(ev["type"], "status")
+        self.assertEqual(ev["type"], "notice")
 
 
 class PerEventTests(_RouterCase):

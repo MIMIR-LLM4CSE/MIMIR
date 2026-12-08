@@ -16,6 +16,7 @@ from ......shared.checklist import read_deps
 from .....context.todo import load_todo_items
 from ...runtime import get_backend, todo_file_for_session
 from ...worker.worker import AgentWorker
+from .....protocol.notices import notice
 from .base import Handlers
 
 logger = logging.getLogger(__name__)
@@ -51,9 +52,8 @@ class TurnHandlers(Handlers):
         if not committed:
             return
         title = committed.get("title") or ""
-        await self.out.notify(f"“{title}” is waiting for your decision."
-                           if committed.get("deferred")
-                           else f"“{title}” finished its background turn.")
+        await self.out.notify(notice("detached_answer", title=title,
+                                     deferred=bool(committed.get("deferred"))))
         await self.screen.send_sessions_list()
 
     async def _compact_history(self) -> bool:
@@ -63,8 +63,7 @@ class TurnHandlers(Handlers):
         middle = history[1:end]
         if len(middle) < 3:
             return False
-        await self.out.send({"type": "output",
-            "text": "  ⚡ Context budget reached — compacting older history…\n"})
+        await self.out.send(notice("history_fit", how="compact"))
         try:
             summary = await asyncio.wrap_future(self.screen.worker.usage.compact_middle(list(middle)))
         except Exception:
@@ -116,8 +115,7 @@ class TurnHandlers(Handlers):
                 used_tokens = sum(counts)
                 await self.screen.emit_context_usage()
         if used_tokens >= usable_tokens and len(history) > 1:
-            await self.out.send({"type": "output",
-                "text": "  ⚡ Context budget reached — trimming oldest history…\n"})
+            await self.out.send(notice("history_fit", how="trim"))
             dropped = trim_front(history, counts, usable_tokens)
             self.screen.conv.window_rewritten()
             # `history_full` is deliberately untouched above — this records what the
@@ -167,10 +165,7 @@ class TurnHandlers(Handlers):
             except Exception:
                 attached_uris = []
         if attached_uris:
-            await self.out.send({
-                "type": "output",
-                "text": "📎 Attached: " + ", ".join(attached_uris) + "\n",
-            })
+            await self.out.send(notice("attached", uris=list(attached_uris)))
 
         # The client's id for the bubble: a later edit of this message rewinds to here.
         message_id = str(msg.get("message_id") or "")
@@ -311,7 +306,4 @@ class TurnHandlers(Handlers):
         channel = self.view.rows_for(self.view.active_session_id).get(str(msg.get("id") or ""))
         if channel is None or run_channel.request_divert(
                 channel, paths.STATE_DIR, self.view.active_session_id) is None:
-            await self.out.send({
-                "type": "status",
-                "text": "  ⓘ Nothing to move — that run had already finished.",
-            })
+            await self.out.send(notice("nothing_to_move"))

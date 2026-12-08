@@ -13,6 +13,7 @@ from ....session.conversation import Conversation
 from ..pool.pool import AgentPool
 from ..runtime import context_budget_for, get_backend
 from ..worker.worker import AgentWorker
+from ....protocol.notices import notice
 from .view import Sender, ViewState
 
 logger = logging.getLogger(__name__)
@@ -252,11 +253,7 @@ class Screen:
         """
         try:
             for session_id in await self.pool.pump():
-                await self.out.send({
-                    "type": "status",
-                    "session_id": session_id,
-                    "text": "  ▶ An agent slot freed — this conversation is starting.",
-                })
+                await self.out.send({**notice("slot_freed"), "session_id": session_id})
         except Exception:
             logger.warning("could not admit a queued conversation", exc_info=True)
 

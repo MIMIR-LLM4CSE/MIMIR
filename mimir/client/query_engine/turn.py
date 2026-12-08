@@ -14,6 +14,7 @@ from ..context.execution_context import ExecutionContext
 from ..core.ports import AgentPort
 from ..core.settings import normalize_mode
 from ..protocol.event_sink import emit
+from ..protocol.notices import notice
 from ..protocol.messages import reconcile_tool_pairs
 from ..prompt.system_prompt import CHECKLIST_NOTE_HEAD, checklist_note
 from .agent_loop import AgentLoop
@@ -65,12 +66,7 @@ def _emit_interrupted_state(execution_context: ExecutionContext) -> None:
         ledger = build_ledger(execution_context)
         if ledger is None:
             return
-        emit({
-            "type": "status",
-            "text": "  ⚠ Query ended early — state left behind: " + ledger["summary"],
-        })
-        for row in ledger["rows"]:
-            emit({"type": "status", "text": f"    · {row}"})
+        emit(notice("interrupted", summary=ledger["summary"], rows=list(ledger["rows"])))
     except Exception:  # noqa: BLE001 — never mask the failure being reported
         logger.debug("_emit_interrupted_state: a best-effort step failed and was skipped", exc_info=True)
 
@@ -116,7 +112,7 @@ def _say_invoked_skills(agent: AgentPort, query: str, messages: list[dict],
         skill_block(name, agent.skills[name]["content"]) for name in invoked)
     for name in invoked:
         execution_context.bookkeeping.skills_loaded.setdefault(name, "")
-        emit({"type": "status", "text": f"  \u2299 Skill invoked: {name}"})
+        emit(notice("skill", skill=name, how="invoked"))
 
 
 async def run_agent_query(

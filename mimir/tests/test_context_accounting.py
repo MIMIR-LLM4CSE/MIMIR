@@ -459,7 +459,8 @@ class EnforceBudgetIntegrationTests(unittest.TestCase):
                 messages, "sys", None, build_execution_context(), "m", "full", None, lambda t: len(t) // 4,
             )
         self.assertIn("elided", messages[1]["tool_calls"][0]["function"]["arguments"]["content"])
-        self.assertTrue(any("failed tool call" in e.get("text", "") for e in emitted))
+        self.assertTrue(any(e.get("notice") == "context" and e.get("kind") == "elide"
+                            for e in emitted), emitted)
 
 
 class InterruptedQueryStateTests(unittest.TestCase):
@@ -473,9 +474,9 @@ class InterruptedQueryStateTests(unittest.TestCase):
         events: list[dict] = []
         with event_sink(events.append):
             turn_module._emit_interrupted_state(self._context_with_unfinished_work())
-        text = " ".join(e.get("text", "") for e in events)
-        self.assertIn("ended early", text)
-        self.assertIn("abc.py", text)
+        notices = [e for e in events if e.get("notice") == "interrupted"]
+        self.assertEqual(len(notices), 1, events)
+        self.assertIn("abc.py", " ".join(map(str, notices[0].get("rows", []))))
 
     def test_a_clean_context_says_nothing(self) -> None:
         events: list[dict] = []
