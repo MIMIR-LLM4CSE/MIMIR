@@ -592,6 +592,33 @@ class OpeningAConversationCostsNothingTests(_PoolCase):
         await sess.panel.on_panel_call({"tool": "cluster_schedulers", "args": {"forget": "hpc1"}})
         self.assertEqual(calls, [("cluster_schedulers", {"forget": "hpc1"})])
 
+    async def test_a_prompt_is_asked_only_as_a_state_offered_it(self) -> None:
+        """The reader fills what the state left open, never what it fixed: an unoffered
+        prompt, or one whose fixed args changed, is refused; an offered one goes out worded."""
+        import concurrent.futures
+        import types
+        from mimir.tests.support.connections import bare_session
+        pool = self._pool(cap=1)
+        worker = await pool.worker_for("s1")
+        asked: list = []
+
+        def _prompt(of, name, args):
+            asked.append((of, name, args))
+            fut: concurrent.futures.Future = concurrent.futures.Future()
+            fut.set_result(f"worded {name}")
+            return fut
+        worker.panel = types.SimpleNamespace(prompt=_prompt)
+        sess = bare_session(pool, active="s1")
+        sess.panel._prompts = {"optimisation.steps": [
+            {"prompt": "drop_request", "args": {"request_id": "R3"}},
+            {"prompt": "open_request", "args": {}}]}
+        await sess.panel.on_panel_prompt({"name": "drop_request", "args": {"request_id": "R4"}})
+        await sess.panel.on_panel_prompt({"name": "profile_session", "args": {}})
+        self.assertEqual(asked, [])
+        await sess.panel.on_panel_prompt({"name": "open_request", "args": {"idea": "fft"}})
+        self.assertEqual(asked, [("optimisation.steps", "open_request", {"idea": "fft"})])
+        self.assertEqual(sess.ws.sent[-1], {"type": "prompt_text", "text": "worded open_request"})
+
     async def test_a_map_ask_does_not_hold_the_read_loop(self) -> None:
         """The map is built beside the read loop: picking another proxy while one map is
         on its way is read at once, and each answer goes out as it lands."""

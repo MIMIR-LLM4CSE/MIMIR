@@ -18,6 +18,9 @@ from ..runtime import (
 
 logger = logging.getLogger(__name__)
 
+# The state the map tab draws its steps from, which offers what it asks the model.
+STEPS = "optimisation.steps"
+
 
 class Panel:
     """What the side panel reads of one worker's agent, on that agent's loop.
@@ -106,16 +109,26 @@ class Panel:
             where = {"root": root} if root else {}
             found, steps = await asyncio.gather(
                 read_state(agent, "code_map", where),
-                read_state(agent, "optimisation.steps", {**(steps_args or {}), **where}))
+                read_state(agent, STEPS, {**(steps_args or {}), **where}))
             data = (found or {}).get("data") or {}
             session = (steps or {}).get("data") or {}
             if "files" not in data:
                 # Another tree that cannot be mapped (moved, deleted) is said apart from
                 # no map at all: the tab goes back to the workspace's.
                 return {"unmapped": root} if root else {}
-            return {"map": data, **({"session": session} if session.get("steps") is not None else {})}
+            return {"map": data, **({"session": session} if session else {})}
 
         return asyncio.run_coroutine_threadsafe(_run(), loop)
+
+    def prompt(self, of: str, name: str, args: dict) -> Any:
+        """The text of the prompt *name* with *args*, asked of the server publishing the
+        state *of*, as a future; None when there is no agent or the server cannot answer."""
+        agent, loop = self._agent(), self._loop()
+        if agent is None or loop is None:
+            fut: Any = concurrent.futures.Future()
+            fut.set_result(None)
+            return fut
+        return asyncio.run_coroutine_threadsafe(get_prompt(agent, of, name, args), loop)
 
 
 def published_states(agent: Any) -> list[str]:
@@ -143,3 +156,20 @@ async def read_state(agent: Any, name: str, args: dict) -> dict | None:
     if not isinstance(data, dict):
         return None
     return {"uri": target, "name": name, "schema": info["state"], "data": data}
+
+
+async def get_prompt(agent: Any, of: str, name: str, args: dict) -> str | None:
+    """The prompt *name* of the server publishing the state *of*, its messages' text
+    joined; MCP's arguments are strings, so any other value goes as JSON."""
+    info = (agent.resources or {}).get(state.uri(of))
+    session = agent.sessions.get((info or {}).get("session", "")) if info and info.get("state") else None
+    if session is None:
+        return None
+    sent = {str(k): v if isinstance(v, str) else json.dumps(v) for k, v in args.items() if v is not None}
+    try:
+        result = await session.get_prompt(name, sent)
+    except Exception as exc:
+        logger.debug("prompt %r of %r failed: %s", name, of, exc)
+        return None
+    texts = [m.content.text for m in result.messages if getattr(m.content, "text", None)]
+    return "\n\n".join(texts) or None

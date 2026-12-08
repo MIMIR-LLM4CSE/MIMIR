@@ -8,7 +8,7 @@ const trees: Tree[] = [
   { root: "/ws", here: true, proxies: [] },
   { root: "/scratch/copy", here: false, proxies: ["solver", "kernel"] },
 ];
-const host = { choose: () => undefined, prompt: () => undefined };
+const host = { choose: () => undefined, merge: () => undefined };
 
 describe("the other trees in the picker", () => {
   it("lists them, the workspace by name, each with its proxies", () => {

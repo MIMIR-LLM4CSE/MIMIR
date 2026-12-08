@@ -49,6 +49,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and its facts), which the thread draws as a quiet rule or a warning. They used to be
   terminal lines the extension dropped. The terminal keeps its sentences, and a
   sub-agent's activity shows the same notices.
+- **The code map's requests are worded by the proxy server.** Profile, Merge, a request
+  from the form, Try it and Drop used to be messages the tab wrote, tool calls included.
+  The proxy server now publishes them as MCP prompts (`profile_session`,
+  `merge_proxies`, `open_request`, `try_request`, `drop_request`) and its map state offers
+  them; the tab sends what the reader chose, the harness asks only what was offered, and
+  the chat sends the server's text as before. A button the server does not offer is not
+  drawn.
 - **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
   records the machine that sealed it (its config's `machine`), with a note when it is
   a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)

@@ -13,9 +13,10 @@ from .....session.commands import CommandResult
 from .....session.store import list_subagents as _list_subagents
 from .....session.store import read_subagent as _read_subagent
 from .....session.store import subagent_runs as _subagent_runs
-from ..panel_actions import call_key, offered_calls
+from ..panel_actions import call_key, offered_calls, offered_prompts, prompt_offered
 from ..commands import WS_COMMANDS, WsCommandHost
 from ...pool.pool import AgentPool
+from ...worker.panel import STEPS
 from ..screen import Screen
 from ..view import Sender, ViewState
 from .base import Handlers
@@ -38,6 +39,7 @@ class PanelHandlers(Handlers):
         "read_subagent": "on_read_subagent",
         "cancel_run": "on_cancel_run",
         "panel_call": "on_panel_call",
+        "panel_prompt": "on_panel_prompt",
     }
 
     def __init__(self, view: ViewState, out: Sender, pool: AgentPool, screen: Screen) -> None:
@@ -48,6 +50,8 @@ class PanelHandlers(Handlers):
         self._panel_again: dict | None = None
         # The calls the last report offered (`panel_actions`): the only ones `panel_call` runs.
         self._offered: set[str] = set()
+        # The prompts each state last offered, by its name: the only ones `panel_prompt` asks.
+        self._prompts: dict[str, list[dict]] = {}
         # The frontend's args per state (which proxy, which tree), as it last sent them.
         self._reads: dict[str, dict] = {}
         # The states the frontend draws elsewhere than in the drawer (the whole code map).
@@ -127,6 +131,7 @@ class PanelHandlers(Handlers):
     async def _serve_code_map(self, steps_args: dict, root: str) -> None:
         try:
             result = await asyncio.wrap_future(self.screen.worker.panel.code_map(steps_args, root))
+            self._prompts[STEPS] = offered_prompts(result.get("session"))
             await self.out.send({"type": "code_map", **result})
         except Exception:
             logger.debug("code map: a best-effort step failed and was skipped", exc_info=True)
@@ -160,6 +165,7 @@ class PanelHandlers(Handlers):
             worker.panel.state(force=refresh, reads=self._reads, skip=self._skip))
         agent_ready = worker.agent_ready()
         self._offered = offered_calls([s.get("data") for s in states])
+        self._prompts.update({s["name"]: offered_prompts(s.get("data")) for s in states})
         # The runs this client's watchers hold and those the sub-agents still working
         # wrote of theirs, as they are: the frontend places them on the machines.
         cards = _list_subagents(self.view.active_session_id or "")
@@ -224,6 +230,25 @@ class PanelHandlers(Handlers):
             await self.screen.command_reply("panel", f"{tool} failed",
                                             note=str(payload.get("error") or ""), tone="warn")
         self._request_panel()
+
+    async def on_panel_prompt(self, msg: dict) -> None:
+        """Ask the model what a state offered (a prompt action), as the user's own turn.
+
+        Only a prompt a state offered is asked, every arg it fixed unchanged; the
+        reader's args fill the rest. Its server words it; the frontend sends the text.
+        """
+        name = str(msg.get("name") or "")
+        args = msg.get("args") if isinstance(msg.get("args"), dict) else {}
+        of = next((s for s, offers in self._prompts.items() if prompt_offered(offers, name, args)), None)
+        if of is None:
+            await self.screen.command_reply("panel", "This request is no longer offered.", tone="warn")
+            return
+        text = await asyncio.wrap_future(self.screen.worker.panel.prompt(of, name, args))
+        if not text:
+            await self.screen.command_reply("panel", f"Could not word {name}",
+                                            note="its server did not answer", tone="warn")
+            return
+        await self.out.send({"type": "prompt_text", "text": text})
 
     async def on_list_subagents(self, msg: dict) -> None:
         """Serve the sub-agents of the session in view.

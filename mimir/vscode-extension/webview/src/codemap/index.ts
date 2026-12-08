@@ -3,10 +3,11 @@
 // what the server answered (`shared.code_map`) and reads nothing else.
 
 import { STYLE } from "./style";
+import { askOf, asked, fromButton, type Ask } from "./asks";
 import { basename, esc, signed } from "./format";
 import { barWidth, cap, countersBlock, fnParts, functionsBlock, gpuBlock, kernelBlock, memoryBlock, note, overlay, pctOf,
   fnRowsOnMap, stepCard, strip, timeAt, topFunctions, type Overlay, type RowExtra, type Scope, type Session, type TimeView } from "./session";
-import { newDraft, ready, requestPrompt, sameTarget, targetLabel, tiersOf, toggleComponents, touches, withTarget,
+import { newDraft, ready, requestArgs, sameTarget, targetLabel, tiersOf, toggleComponents, touches, withTarget,
   type Draft, type Request, type Sent, type Target } from "./request";
 import { formHtml, requestDetail, requestsSection, tierButtons } from "./requestView";
 import { TargetSearch } from "./targetSearch";
@@ -61,13 +62,18 @@ let cols = 5, boxW = BW;
 // is asked of the server.
 const picker = new Picker(vscode.getState()?.pick ?? "", {
   choose: () => { remember(); remap(); },
-  prompt: (text) => vscode.postMessage({ type: "prompt", text }),
+  merge: (proxies) => {
+    const merge = askOf(offers, "merge");
+    if (merge) vscode.postMessage(asked(merge, { proxies }));
+  },
 }, vscode.getState()?.root ?? "");
 
 // The request being written, the ones sent and not yet recorded, and the recorded ones.
 let draft: Draft | null = vscode.getState()?.draft ?? null;
 let sent: Sent[] = vscode.getState()?.sent ?? [];
 let requests: Request[] = [];
+// What the server offers to ask the model from the map (`asks`), as it last answered.
+let offers: Ask[] = [];
 
 function remember(): void {
   vscode.setState({ skin, tests: showTests, fns: showFns, pick: picker.pick, root: picker.root, draft, sent });
@@ -653,22 +659,32 @@ function addTarget(t: Target): void {
   render();
 }
 
+/** Asks the agent what button *b* carries (`asks`), once: it then says it asked. */
+function askAgent(b: HTMLElement): void {
+  const m = fromButton(b);
+  if (!m || b.hasAttribute("disabled")) return;
+  vscode.postMessage(m);
+  b.setAttribute("disabled", "");
+  b.textContent = b.dataset.asked ?? "Asked the agent";
+}
+
 /** The draft sent to the agent as the user's message: it stays listed as sent until the
  *  server has recorded it. */
 function sendDraft(v: View): void {
-  if (!draft || !ready(draft)) return;
+  const open = askOf(offers, "request");
+  if (!draft || !ready(draft) || !open) return;
   const t = time();
   const share = (x: Target) => {
     if (!t) return null;
     if (x.function && x.file) {
       const f = t.functions?.[x.file + "::" + x.function];
-      return f ? pctOf(f.self) : null;
+      return f ? f.self : null;
     }
-    if (x.file) return t.files[x.file] ? pctOf(t.files[x.file]) : null;
+    if (x.file) return t.files[x.file] || null;
     const total = modulesOf(v, x).reduce((n, m) => n + moduleTime(v, m, t.files), 0);
-    return total ? pctOf(total) : null;
+    return total || null;
   };
-  vscode.postMessage({ type: "prompt", text: requestPrompt(draft, share, findings(v, draft.targets)) });
+  vscode.postMessage(asked(open, requestArgs(draft, share, findings(v, draft.targets))));
   sent.push({ token: draft.token, idea: draft.idea.trim(), mode: draft.mode, targets: draft.targets });
   draft = null;
   remember();
@@ -739,19 +755,10 @@ function renderSide(v: View): void {
   side.querySelectorAll<HTMLElement>("[data-reveal]").forEach((b) => b.addEventListener("click", () => {
     vscode.postMessage({ type: "reveal_in_chat", token: b.dataset.reveal!, session: b.dataset.session || undefined });
   }));
-  side.querySelectorAll<HTMLElement>("[data-ask]").forEach((b) => b.addEventListener("click", () => {
-    vscode.postMessage({ type: "prompt", text: b.dataset.ask! });
-    b.setAttribute("disabled", "");
-    b.textContent = "Asked the agent";
-  }));
+  side.querySelectorAll<HTMLElement>("[data-ask]").forEach((b) => b.addEventListener("click", () => askAgent(b)));
   document.getElementById("back")?.addEventListener("click", () => { sel = null; render(); });
   side.querySelectorAll<HTMLElement>("[data-module]").forEach((b) => b.addEventListener("click", () => { sel = { kind: "module", id: b.dataset.module! }; render(); }));
   side.querySelectorAll<HTMLElement>("[data-comp]").forEach((b) => b.addEventListener("click", () => { sel = { kind: "comp", id: b.dataset.comp! }; scrollToBand = true; render(); }));
-  side.querySelectorAll<HTMLElement>("[data-prompt]").forEach((b) => b.addEventListener("click", () => {
-    vscode.postMessage({ type: "prompt", text: b.dataset.prompt! });
-    b.setAttribute("disabled", "");
-    b.textContent = "Asked the agent to profile";
-  }));
   side.querySelectorAll<HTMLElement>("[data-open]").forEach((b) => b.addEventListener("click", () => {
     openRel(b.dataset.open!, b.dataset.line ? Number(b.dataset.line) : undefined);
   }));
@@ -851,9 +858,7 @@ function renderSession(): void {
   el.querySelectorAll<HTMLElement>("[data-scope]").forEach((b) => b.addEventListener("click", () => {
     scope = b.dataset.scope === "all" ? "all" : "step"; render();
   }));
-  el.querySelectorAll<HTMLButtonElement>("[data-prompt]").forEach((b) => b.addEventListener("click", () => {
-    if (!b.disabled) vscode.postMessage({ type: "prompt", text: b.dataset.prompt! });
-  }));
+  el.querySelectorAll<HTMLButtonElement>("[data-ask]").forEach((b) => b.addEventListener("click", () => askAgent(b)));
 }
 
 let view: View | null = null;
@@ -1050,6 +1055,7 @@ function mount(): void {
         || rootOf(session) !== rootOf(msg.session)) step = steps;
     session = steps ? msg.session! : null;
     requests = msg.session?.requests ?? [];
+    offers = msg.session?.actions ?? [];
     // A request the server has recorded is no longer only sent.
     const seen = new Set(requests.map((r) => r.token));
     if (sent.some((x) => seen.has(x.token))) { sent = sent.filter((x) => !seen.has(x.token)); remember(); }

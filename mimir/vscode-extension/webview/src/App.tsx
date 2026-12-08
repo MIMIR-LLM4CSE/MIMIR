@@ -128,8 +128,8 @@ export const App: React.FC = () => {
   // The parts that hold their own state answer through these tables; what is left is
   // the reducer's.
   const tablesRef = useRef<ServerHandlers[]>([]);
-  // The chat's own send, for a request that comes from the host (the code map's
-  // Profile button); set below once it exists.
+  // The chat's own send, for a request the code map's buttons asked for (`prompt_text`);
+  // set below once it exists.
   const sendPromptRef = useRef<(text: string) => void>(() => undefined);
 
   /** A request asked for by the map tab, once its conversation is the one on screen: the
@@ -171,9 +171,9 @@ export const App: React.FC = () => {
         vscodePostMessage({ type: "code_map_stale" });
         return;
 
-      case "map_prompt":
-        // The code map tab's buttons: the request goes out as the user's own, in agent
-        // mode whatever the chat was in — a study profiles and measures too.
+      case "prompt_text":
+        // The code map tab's asks, worded by the server that offered them, go out as the
+        // user's own, in agent mode whatever the chat was in: a study profiles and measures too.
         if (msg.text) {
           if (settingsRef.current.agentMode !== "agent") settingsRef.current.changeMode("agent");
           sendPromptRef.current(msg.text);

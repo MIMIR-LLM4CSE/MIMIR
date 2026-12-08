@@ -24,7 +24,7 @@ type TabMessage =
   | { type: "ready" }
   | { type: "refresh"; proxy?: string; combined?: boolean; proxies?: string[]; root?: string }
   | { type: "open_file"; file: string; rel?: string; line?: number }
-  | { type: "prompt"; text: string }
+  | { type: "prompt"; prompt: string; args?: Record<string, unknown> }
   | { type: "reveal_in_chat"; token: string; session?: string }
   | { type: "file_search"; query: string };
 
@@ -36,7 +36,8 @@ export interface StepsPick { proxy?: string; combined?: boolean; proxies?: strin
  *  workspace's files the chat's "@" lists. */
 export interface MapActions {
   refresh: (pick: StepsPick) => void;
-  prompt: (text: string) => void;
+  /** Ask the agent what a state offered: the prompt's name, with the reader's args. */
+  prompt: (name: string, args: Record<string, unknown>) => void;
   /** Show, in the chat, the conversation of a request and the agent's answer to it. */
   reveal: (token: string, session?: string) => void;
   files: (query: string) => Promise<string[]>;
@@ -95,7 +96,9 @@ function createPanel(extensionUri: vscode.Uri, actions: MapActions): void {
           ? { proxies: m.proxies } : {}),
       });
     }
-    else if (m?.type === "prompt" && typeof m.text === "string") actions.prompt(m.text);
+    else if (m?.type === "prompt" && typeof m.prompt === "string") {
+      actions.prompt(m.prompt, m.args && typeof m.args === "object" ? m.args : {});
+    }
     else if (m?.type === "reveal_in_chat" && typeof m.token === "string") {
       actions.reveal(m.token, typeof m.session === "string" && m.session ? m.session : undefined);
     }

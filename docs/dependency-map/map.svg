@@ -243,7 +243,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M410.5,72 C410.5,52 316,52 316,72" stroke-width="3.6"><title>client.ui.ws.connection → client.ui.ws · 5 import(s)</title></path>
 <path class="edge" d="M410.5,72 C410.5,52 512,52 512,72" stroke-width="4.2"><title>client.ui.ws.connection → client.ui.ws.pool · 8 import(s)</title></path>
 <path class="edge" d="M410.5,72 C410.5,52 602.5,52 602.5,72" stroke-width="2.6"><title>client.ui.ws.connection → client.ui.ws.process · 2 import(s)</title></path>
-<path class="edge" d="M410.5,72 C410.5,52 794,52 794,72" stroke-width="3.3"><title>client.ui.ws.connection → client.ui.ws.worker · 4 import(s)</title></path>
+<path class="edge" d="M410.5,72 C410.5,52 794,52 794,72" stroke-width="3.6"><title>client.ui.ws.connection → client.ui.ws.worker · 5 import(s)</title></path>
 <path class="edge" d="M410.5,98 C410.5,426 380,426 380,754" stroke-width="2"><title>client.ui.ws.connection → shared.checklist · 1 import(s)</title></path>
 <path class="edge" d="M410.5,98 C410.5,446 386.5,446 386.5,794" stroke-width="2.6"><title>client.ui.ws.connection → shared.run_channel · 2 import(s)</title></path>
 <path class="edge" d="M512,98 C512,328 562,328 562,558" stroke-width="2"><title>client.ui.ws.pool → client.context · 1 import(s)</title></path>

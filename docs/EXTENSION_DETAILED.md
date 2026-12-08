@@ -666,9 +666,19 @@ not at all when no function of the map's files took time, the legend then naming
 files the time went to; the side pane lists them always —
 over the whole code, and for the module or file selected — a double-click opening one at
 its line. The card lists where the step's time goes, its costliest functions too, or
-offers **Profile the code as it is now** on the latest step, which sends the request to
-the agent as the user's own message (`map_prompt`, through the host to the chat). Its MIMIR skin follows the VS Code
+offers **Profile the code as it is now** on the latest step when the state offers a
+`profile`, which asks the agent (see *What the map asks* below). Its MIMIR skin follows the VS Code
 theme, the Light one is fixed, and the choice is kept in the tab's state.
+
+**What the map asks.** The tab words no request to the agent. The steps' state offers
+prompts as actions, `{id, prompt, args}` (`codemap/asks.ts`): `request`, `profile` and
+`merge` at its top, `try` and `drop` on a request, `merge` on a forecast with its proxies.
+A button carries its offer (`askAttr`), the reader's args added under the ones the server
+fixed; the tab posts `prompt` to the host, which forwards `panel_prompt {name, args}` to
+the harness. The harness asks only a prompt a state offered, every fixed arg unchanged,
+gets its text from the server (`prompts/get`) and sends `prompt_text`, which the chat
+sends as the user's own message, in agent mode whatever it was in (a study profiles and
+measures too). The button then says it asked.
 
 **R&D requests.** The tab puts a request to the agent on part of the code: a numerical
 method, an algorithm, external code to bring in, parallelism, data layout, precision, or
@@ -689,10 +699,11 @@ they are all there: a band is a component, and a tier may hold several.
 A refactor's form lists what the map finds in its scope: module cycles, rule breaks, the
 most coupled modules. Opening the form brings it into view when it is out of sight (a narrow tab stacks the
 pane under the map), pulses it once and puts the cursor in its idea; the header's button
-stays pressed while the whole code's analysis is open. The draft is kept in the tab's state. **Send to the agent** puts a
-message into the chat as the user's own, through the same `prompt` path as the profile
-button: the agent records it with `proxy_request(op='open', token=…)` and follows the
-map-request skill, every tool with its own approval. The tab writes nothing itself.
+stays pressed while the whole code's analysis is open. The draft is kept in the tab's state. **Send to the agent** asks the state's `request`
+offer with the draft as its args (`request.requestArgs`: each target with its share of the
+baseline's time, a refactor's findings): the server's message has the agent record it with
+`proxy_request(op='open', token=…)` and follow the map-request skill, every tool with its
+own approval. The tab writes nothing itself.
 
 The requests come back with the session's steps (`session.requests`). A **Requests**
 section heads the pane (those sent and not yet recorded marked *sent*, by their token);
@@ -702,9 +713,8 @@ selecting its step. What the agent found is its answer in the chat, not a copy i
 forward and sends it `reveal_request` with the request's token and conversation (recorded
 when it was opened); the chat switches to that conversation if needed and scrolls to the
 agent's last answer in the turn the request's message opened, marking it a moment.
-**Try it** (a proposed study) and **Drop** ask the agent. A message from the map always
-goes out in agent mode — a study profiles and measures too — the chat's mode switching
-to it first. Each module a request targets carries an `R3` pill coloured by
+**Try it** and **Drop** are the request's own offers (`try` for a proposed study, `drop`
+for one at work), the request's id fixed by the server. Each module a request targets carries an `R3` pill coloured by
 status, and the strip's chips name a step's request (`R3.2`).
 
 **The tab follows the session on its own.** A tool that may change what the map draws
@@ -735,10 +745,10 @@ cursor. Escape and a click outside close the list, the arrows move through it. T
 (`""`, a name, `*`, or the ticked names joined by commas) is kept in the tab's state and
 sent with its `refresh` (`proxy`, `combined` or `proxies`), which the host forwards on
 the `code_map` message; it never moves what the agent works on. **Merge** under the
-list, with two proxies ticked or more, puts `proxy_merge(op='plan', …)` to the chat with
-the proxy-merge skill (`picker.mergePrompt`): the merge runs on a branch of its own in
-the workspace, which comes back to the user's branch once measured; what cannot be merged
-is the agent's to say.
+list, with two proxies ticked or more, asks the state's `merge` offer with the ticked
+proxies (`PickerHost.merge`): the server's message has the agent plan the merge with the
+proxy-merge skill, on a branch of its own in the workspace, which comes back to the
+user's branch once measured; what cannot be merged is the agent's to say.
 
 **Other trees.** A proxy lives in its root, wherever that is (a copy on `$WORK`, another
 project). Under the proxies the picker lists the user's other trees the answer offers

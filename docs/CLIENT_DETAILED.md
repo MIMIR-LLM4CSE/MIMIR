@@ -868,7 +868,12 @@ drew, since what a cluster is made of came from a server and what is running on 
 client's own watcher state, which no MCP server can see. The calls a button may run are
 those the report offered, a state's `actions` at any depth or a section row's `call`
 (`connection/panel_actions.offered_calls`); `panel_call` runs one only if it is there,
-exactly as offered.
+exactly as offered. A prompt a state offers (`{id, prompt, args}`, the map's asks) is
+kept per state, from the report and from the map tab's steps (`offered_prompts`);
+`panel_prompt {name, args}` asks one only if a state offered it with every arg it fixed
+unchanged (`prompt_offered`), of the server publishing that state
+(`worker/panel.get_prompt`, `prompts/get`, any arg not a string sent as JSON, since MCP's
+are strings), and answers `prompt_text` with what the server worded.
 
 ### `nudges/`
 

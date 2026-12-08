@@ -244,8 +244,16 @@ export interface RevealRequestMessage {
   session?: string;
 }
 
-export interface MapPromptMessage {
-  type: "map_prompt";
+/** Ask the harness for a prompt a state offered (`panel_prompt`). */
+export interface PanelPromptMessage {
+  type: "panel_prompt";
+  name: string;
+  args: Record<string, unknown>;
+}
+
+/** The text of an offered prompt, as its server worded it: sent as the user's turn. */
+export interface PromptTextMessage {
+  type: "prompt_text";
   text: string;
 }
 

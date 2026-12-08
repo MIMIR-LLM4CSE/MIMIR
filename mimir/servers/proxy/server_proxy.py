@@ -56,6 +56,7 @@ from ._ops import (
 )
 from ._ops._eval_ratchet import judge_run
 from ._ops.code_map import tab as code_map_tab
+from ._ops import asks
 
 mcp = FastMCP(
     "ProxyServer",
@@ -1577,6 +1578,11 @@ def steps_state(args: dict) -> dict:
     """The sessions' steps for the map, ``mimir.optimisation.steps/1`` (``code_map_tab.answer``)."""
     return code_map_tab.answer(Store.at(str(args.get("root") or "")), str(args.get("proxy_name") or ""),
                                state.flag(args, "combined"), state.many(args, "proxies"))
+
+
+# What the map tab asks the model, offered as actions by mimir://optimisation.steps.
+for _ask in asks.PROMPTS:
+    mcp.prompt()(_ask)
 
 
 def _attached(found: list[tuple[Store, dict]], missing: dict) -> str:

@@ -56,15 +56,6 @@ export function gainText(g: number | null): string {
   return g > 0 ? pct(g) + " better" : g < 0 ? pct(g) + " worse" : "even";
 }
 
-/** What the "Merge" button puts to the agent. */
-export function mergePrompt(names: string[]): string {
-  const list = names.map((n) => "'" + n + "'").join(", ");
-  return "Merge the kept optimisations of the proxies " + names.join(", ") + " with git and measure the whole: "
-    + "proxy_merge(op='plan', proxies=[" + list + "]), then follow the proxy-merge skill. The merge runs "
-    + "on a branch of its own in my workspace, which comes back to my branch once it is measured. Resolve the "
-    + "trivial conflicts, ask me about a choice of method.";
-}
-
 /** A checkbox that ticks every proxy of *names* at once: ticked when all are, half when some are. */
 function tickAll(names: string[], ticks: Set<string>, attr: string, label: string): string {
   const n = names.filter((x) => ticks.has(x)).length;
@@ -168,7 +159,7 @@ export function reachable(p: string, proxies: string[], latest: string): string 
 }
 
 /** What the tab is told when the pick moves (to ask the server for it) or Merge is pressed. */
-export interface PickerHost { choose(): void; prompt(text: string): void }
+export interface PickerHost { choose(): void; merge(proxies: string[]): void }
 
 /** A tree and a pick in it, as one value to compare. */
 const at = (root: string, pick: string) => root + "\n" + pick;
@@ -300,7 +291,7 @@ export class Picker {
       const names = [...this.ticks];
       if (names.length < 2) return;
       this.close();
-      this.host.prompt(mergePrompt(names));
+      this.host.merge(names);
     }
   }
 

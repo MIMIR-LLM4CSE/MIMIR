@@ -10,6 +10,7 @@ from ..._lib import history, requests
 from .....shared.atomic import read_json
 from ..._lib.ratchet import baseline_value, load_best, read_ledger, relative
 from .. import merge_sources
+from ..asks import offer
 from .session import delta, merged, session
 from ..._lib.store import Store
 
@@ -51,9 +52,10 @@ def answer(st: Store, proxy_name: str = "", combined: bool = False, selected: li
     (``root``, ``here`` when it is the workspace's, ``store``) and the others (``trees``)."""
     known = proxies(st)
     asked = requests_view(st)
-    place = {"root": st.root, "here": not st.elsewhere(), "store": st.dir, "trees": trees(st)}
+    place = {"root": st.root, "here": not st.elsewhere(), "store": st.dir, "trees": trees(st),
+             "actions": asks_for(known)}
     if not known:
-        return {"steps": [], "requests": asked, **place} if asked or place["trees"] else {}
+        return {"steps": [], "requests": asked, **place} if asked or place["trees"] else {"actions": asks_for(known)}
     picked = [n for n in dict.fromkeys(selected or []) if n in known]
     # A name the tab sends is one it was given; any other reads as the latest.
     latest = _latest(st, known)
@@ -66,7 +68,11 @@ def answer(st: Store, proxy_name: str = "", combined: bool = False, selected: li
            "combined": bool(together and value), "requests": asked, **place}
     if len(picked) > 1:
         out["selected"] = picked
-        out["forecast"] = merge_sources.forecast(st, picked)
+        forecast = merge_sources.forecast(st, picked)
+        merging = [x["proxy"] for x in forecast.get("sources", [])] + [x["proxy"] for x in forecast.get("refused") or []]
+        # Whatever it promises: it is the model's to say what cannot be merged.
+        out["forecast"] = {**forecast, "actions": [offer("merge", "merge_proxies", proxies=merging)]
+                           if len(merging) > 1 else []} if forecast else {}
     elif not together:
         # A merge session draws its sources, the whole and the one-at-a-time chain.
         state = value.get("merge") or (read_json(st.merge_file(value["proxy"])) if value.get("proxy") else None)
@@ -136,6 +142,24 @@ def _steps_of(st: Store, name: str) -> list[dict]:
     return [step for k in keys for step in session(st, k).get("steps", [])]
 
 
+def asks_for(known: list[str]) -> list[dict]:
+    """What the tab may ask the model, the reader adding the rest: a request from its form,
+    with or without a session; with *known* proxies, a profile of the code as it is now, and
+    with two, a merge of those ticked."""
+    return ([offer("request", "open_request")] + ([offer("profile", "profile_session")] if known else [])
+            + ([offer("merge", "merge_proxies")] if len(known) > 1 else []))
+
+# A request still at work, which can be dropped.
+_LIVE = ("open", "studying", "trying")
+
+
+def request_actions(row: dict) -> list[dict]:
+    """What a request offers: to try what a study proposed, to drop one at work."""
+    status, rid = row["status"], row.get("id") or ""
+    return ([offer("try", "try_request", request_id=rid)] if row.get("mode") == "study" and status == "proposed" else []) \
+        + ([offer("drop", "drop_request", request_id=rid)] if status in _LIVE or status == "proposed" else [])
+
+
 _REQUEST_FIELDS = ("id", "token", "ts", "mode", "kind", "targets", "idea", "variants",
                    "source", "constraints", "summary", "conclusion", "session")
 
@@ -161,7 +185,8 @@ def requests_view(st: Store) -> list[dict]:
         status = row.get("status", "open")
         if mine and not row.get("conclusion") and status in ("open", "studying", "proposed"):
             status = "trying"
-        out.append({**{k: row.get(k) for k in _REQUEST_FIELDS},
-                    "status": status, "proxy": start.get("proxy", ""), "metric": start.get("metric", ""),
-                    "start_value": start.get("value"), "steps": mine})
+        view = {**{k: row.get(k) for k in _REQUEST_FIELDS},
+                "status": status, "proxy": start.get("proxy", ""), "metric": start.get("metric", ""),
+                "start_value": start.get("value"), "steps": mine}
+        out.append({**view, "actions": request_actions(view)})
     return out

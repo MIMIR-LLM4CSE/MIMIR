@@ -520,7 +520,8 @@ def test_the_code_map_is_the_state_of_whoever_publishes_it():
 
 
 def test_the_session_s_steps_ride_with_the_map_when_a_server_answers_them():
-    """The map and the steps are asked together; a workspace without a session gets the map alone."""
+    """The map and the steps are asked together; a workspace without a session still gets
+    what the steps' state offers (a request), and one whose server cannot answer, the map alone."""
     code = _Server({"files": [], "edges": []})
     proxy = _Server({"schema": "mimir.optimisation.steps/1", "proxy": "solver", "steps": [{"n": 1, "axis": "tiling"}]})
     agent = _code_map_agent(code, proxy)
@@ -529,7 +530,13 @@ def test_the_session_s_steps_ride_with_the_map_when_a_server_answers_them():
     _drain(loop, future)
     assert future.result(timeout=5)["session"]["steps"] == [{"n": 1, "axis": "tiling"}]
 
-    proxy.state = {"schema": "mimir.optimisation.steps/1"}
+    offers = [{"id": "request", "prompt": "open_request"}]
+    proxy.state = {"schema": "mimir.optimisation.steps/1", "actions": offers}
+    future = worker.panel.code_map()
+    _drain(loop, future)
+    assert future.result(timeout=5)["session"]["actions"] == offers
+
+    agent.resources = {k: v for k, v in agent.resources.items() if "optimisation" not in k}
     future = worker.panel.code_map()
     _drain(loop, future)
     assert "session" not in future.result(timeout=5)
