@@ -117,6 +117,19 @@ def recorded_log(job_dir: str) -> str:
     return in_dir if os.path.exists(in_dir) else ""
 
 
+def record_job_id(job_dir: str, job_id: str, log_file: str = "") -> None:
+    """File *job_id* (and its log) in *job_dir*: the id is what makes the directory a
+    record of the job, the one every reader of a workspace's jobs looks for. Best-effort."""
+    try:
+        with open(os.path.join(job_dir, SLURM_JOB_ID), "w") as fh:
+            fh.write(job_id)
+        if log_file:
+            with open(os.path.join(job_dir, LOG_FILE), "w") as fh:
+                fh.write(log_file)
+    except OSError:
+        pass
+
+
 def record_job_host(job_dir: str, host: str) -> None:
     """Cache which scheduler a job is on, so the next poll asks only it; best-effort."""
     if not job_dir:
@@ -246,13 +259,7 @@ def submit_batch(host: str, work_dir: str, command: str, header: list[str], *,
     if refusal:
         return refusal
     log_file = os.path.join(work_dir, LOG_NAME.replace("%j", job_id))
-    try:
-        with open(os.path.join(job_dir, SLURM_JOB_ID), "w") as fh:
-            fh.write(job_id)
-        with open(os.path.join(job_dir, LOG_FILE), "w") as fh:
-            fh.write(log_file)
-    except OSError:
-        pass
+    record_job_id(job_dir, job_id, log_file)
     # Beside the id, so the watcher's first poll goes straight to the right scheduler
     # instead of sweeping. And into the session's inventory: a submission that
     # succeeded is proof this host reaches that scheduler, which is the same evidence

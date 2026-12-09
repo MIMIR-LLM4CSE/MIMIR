@@ -117,6 +117,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- A node probe (`cluster_probe_node`) was reported as a job nothing watches, while its
+  own watcher held it, and asking its state was refused as "already watched": the probe
+  never filed its job id. It does now, like every submission.
 - In plan and ask modes, every `spawn_agent` call was refused as a command that runs code:
   the tool was still marked dual-use, with no read-only form since the `role` argument went
   away. It now runs there. A caller in those modes has nothing writing or running to hand

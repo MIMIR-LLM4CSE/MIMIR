@@ -22,6 +22,7 @@ from mimir.servers.hpc import cluster_reads
 from mimir.shared import shell_activity
 from mimir.shared.cluster import site as cluster_site
 from mimir.shared.cluster.schedulers import UNKNOWN_JOB, JobState
+from mimir.shared.jobs import SLURM_JOB_ID
 
 from mimir.tests.support.scheduler import local_slurm, reads_through_stubs
 
@@ -687,6 +688,14 @@ class NodeProfileTests(unittest.TestCase):
         for name, text in {"node": node, "mode": mode, **files}.items():
             with open(os.path.join(job_dir, name), "w") as fh:
                 fh.write(text)
+
+    def test_a_probe_is_a_recorded_job(self) -> None:
+        # Its watcher runs; without the id on disk the queue's reader would call it a
+        # job nothing watches, and ask the model to adopt it a second time.
+        job_dir = self._submit()
+        self.assertIn((None, "900"), {(None, i) for _h, i in cluster_site.recorded_jobs()})
+        with open(os.path.join(job_dir, SLURM_JOB_ID)) as fh:
+            self.assertEqual(fh.read(), "900")
 
     def test_probe_requires_confirm_and_valid_target(self) -> None:
         self.assertIn("confirm", server_hpc.cluster_probe_node(partition="cpu").get("hint", ""))

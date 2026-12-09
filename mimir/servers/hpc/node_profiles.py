@@ -411,9 +411,10 @@ def submit_probe(host: str, partition: str, constraint: str, nodelist: str,
     job_id, refusal = jobs.sbatch_on(host, script, "Check partition, account and constraint.")
     if refusal:
         return refusal
-    # The host is recorded twice on purpose: in the marker the harvest reads, and in
-    # the descriptor's own host file, which is what every other cluster tool resolves a
-    # job's scheduler from.
+    # The id and host are recorded twice on purpose: in the marker the harvest reads,
+    # and in the descriptor's own files, which are what every other cluster tool reads —
+    # without the id file the job is one "nothing watches", while its watcher runs.
+    jobs.record_job_id(job_dir, job_id, log_file)
     jobs.record_job_host(job_dir, host)
     with open(os.path.join(job_dir, PROBE_MARKER), "w") as fh:
         json.dump({"job_id": job_id, "partition": partition, "constraint": constraint,
