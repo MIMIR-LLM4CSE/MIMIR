@@ -111,11 +111,9 @@ def _is_clean_no_match(command: str, returncode: int, stdout: str,
                        segments: list[list[str]] | None = None) -> bool:
     """True when the exit status is a search's "nothing found" (``_NO_MATCH_COMMANDS``).
 
-    The status is the last pipeline's, so it is the search's own when the search ends
-    the command and the pipeline runs whatever came before it (after ``;``, ``||`` or
-    a pipe): what earlier commands printed does not change it. After ``&&`` the 1 may
-    be the earlier command's, and the old rule holds: nothing printed at all. A command
-    run over ``ssh`` exits with the remote command's status, so it is read the same way.
+    The status is the last pipeline's: a search ending the command after ``;``, ``||``
+    or a pipe answers for it whatever printed before. After ``&&`` the 1 may be the
+    earlier command's, so nothing may have printed. ``ssh`` is read through.
     """
     if returncode < 1:
         return False
