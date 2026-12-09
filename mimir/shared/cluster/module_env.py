@@ -30,13 +30,18 @@ def module_env(base: dict | None = None) -> dict:
     return env
 
 
-def module_probe_script(module_cmd: str) -> str:
-    """A shell script that makes ``module`` available (silently) and then runs *module_cmd*."""
-    init = """
+# Makes ``module`` a command in a shell that did not get it (a batch job, ``bash -c``):
+# the site's own init, where Lmod and Environment Modules put it. Silent either way.
+MODULE_INIT = """
 if ! type module >/dev/null 2>&1; then
+  if [ -n "$MODULESHOME" ] && [ -f "$MODULESHOME/init/bash" ]; then . "$MODULESHOME/init/bash"; fi
   [ -f /etc/profile.d/modules.sh ] && source /etc/profile.d/modules.sh
   [ -f /usr/share/Modules/init/bash ] && source /usr/share/Modules/init/bash
   [ -f /etc/profile.d/lmod.sh ] && source /etc/profile.d/lmod.sh
 fi >/dev/null 2>&1
 """.strip()
-    return f"{init}\n{module_cmd}"
+
+
+def module_probe_script(module_cmd: str) -> str:
+    """A shell script that makes ``module`` available (silently) and then runs *module_cmd*."""
+    return f"{MODULE_INIT}\n{module_cmd}"

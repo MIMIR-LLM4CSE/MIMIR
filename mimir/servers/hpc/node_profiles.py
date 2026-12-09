@@ -80,23 +80,30 @@ _FALLBACK_SECTIONS = (
 )
 
 
-def probe_script(work_dir: str, header: list[str], *, make_dir: bool = False,
+def probe_script(work_dir: str, header: list[str], *,
                  paths: list[str] | None = None) -> str:
-    """The probe as a script writing into *work_dir* (created first when *make_dir*, for remote nodes).
+    """The probe as a script writing its files into *work_dir*, or into a directory of
+    the node's own when *work_dir* is empty (a scheduler reached over ssh), then printing
+    them all in its log as ``==<name>`` sections, ``mode`` last.
 
     *paths* are checked on the node too: whether each is there and writable (``paths``).
     """
     q = shlex.quote
     fallback = [f'  echo "=={name}"; {cmd}' for name, cmd in _FALLBACK_SECTIONS]
+    enter = ([f"cd {q(work_dir)} || exit 1"] if work_dir else
+             ['_w=$(mktemp -d "${TMPDIR:-/tmp}/mimir-probe.XXXXXX") || exit 1',
+              'cd "$_w" || exit 1'])
     return "\n".join(header + [
         "",
-        *([f"mkdir -p {q(work_dir)} || exit 1"] if make_dir else []),
-        f"cd {q(work_dir)} || exit 1",
+        *enter,
         # The node's name as its scheduler spells it: Slurm's, else LSF's first host.
         'name="${SLURMD_NODENAME:-${LSB_HOSTS%% *}}"',
         'echo "${name:-$(hostname -s)}" > node',
         *shared_roots.probe_path_lines(paths or []),
         *node_python_lines(),
+        # Which interpreter ran the profile, and what the ones before it lacked.
+        '{ echo "${_MIMIR_PY:-none}"; [ -z "$_MIMIR_PY_TRIED" ] || '
+        'printf \'%s\\n\' "${_MIMIR_PY_TRIED#?}"; } > python',
         f'if [ -n "$_MIMIR_PY" ] && "$_MIMIR_PY" {shlex.join(_PLATFORM_PROFILE)}'
         " > profile.json 2> profile.err; then",
         "  echo full > mode",
@@ -107,6 +114,8 @@ def probe_script(work_dir: str, header: list[str], *, make_dir: bool = False,
         "  } > fallback.txt 2>&1",
         "  echo partial > mode",
         "fi",
+        f"for _f in {' '.join(_PROBE_FILES)}; do echo \"==$_f\"; cat \"$_f\" 2>/dev/null; done",
+        *([] if work_dir else ['cd / && rm -rf "$_w"']),
         "",
     ])
 
@@ -133,28 +142,27 @@ def _split_sections(text: str, names) -> dict[str, str]:
 # What a probe leaves behind, read whether its directory is on this filesystem or on
 # the far side of an ssh. ``mode`` is written last by the script, so its presence is
 # what says the probe finished — no scheduler has to have caught up.
-_PROBE_FILES = ("mode", "node", "paths", "profile.json", "fallback.txt")
+_PROBE_FILES = ("node", "paths", "python", "profile.json", "fallback.txt", "mode")
 
 
-def _probe_results(work_dir: str, host: str) -> dict[str, str]:
-    """The probe's own files, by name. Absent files are simply missing keys."""
+def _probe_results(meta: dict, job_dir: str, host: str) -> dict[str, str]:
+    """The probe's own files, by name. Absent files are simply missing keys.
+
+    Local: its directory. Over ssh: the sections of its log, in one round trip; the log
+    goes once it holds ``mode``, the probe's last word.
+    """
     if not host:
         out = {}
         for name in _PROBE_FILES:
             try:
-                with open(os.path.join(work_dir, name)) as fh:
+                with open(os.path.join(meta.get("work_dir") or job_dir, name)) as fh:
                     out[name] = fh.read()
             except OSError:
                 continue
         return out
-    # One round trip for all of them: a file per call would be four ssh connections
-    # per probe, per panel refresh. Missing files contribute an empty section rather
-    # than an error, which is the same answer the local branch gives.
-    q = shlex.quote
-    script = "; ".join(
-        [f"cd {q(work_dir)} || exit 0"] +
-        [f'echo "=={name}"; cat {q(name)} 2>/dev/null' for name in _PROBE_FILES])
-    res = cli.run_bash(script, TIMEOUT_READ, host=host)
+    log = shlex.quote(meta.get("log", ""))
+    res = cli.run_bash(f"cat {log} 2>/dev/null && grep -q '^==mode' {log} && rm -f {log}; :",
+                       TIMEOUT_READ, host=host)
     if res.get("status") != "ok":
         return {}
     found = _split_sections(res.get("stdout", ""), _PROBE_FILES)
@@ -219,7 +227,7 @@ def harvest_probes(nodes_by_name: dict[str, dict],
         # filesystem for a local scheduler, on the far side for one reached over ssh.
         probe_host = meta.get("host", host)
         work_dir = meta.get("work_dir") or job_dir
-        files = _probe_results(work_dir, probe_host)
+        files = _probe_results(meta, job_dir, probe_host)
         if "mode" not in files:
             state, raw = jobs.normalized_job_state(str(meta.get("job_id", "")),
                                                    host=probe_host)[:2]
@@ -262,12 +270,17 @@ def harvest_probes(nodes_by_name: dict[str, dict],
                 "facts": scheduler_facts(nodes_by_name.get(node, {})),
                 "partial": partial, "profile": profile,
             }
+            python = files.get("python", "").strip().splitlines()
+            if python:
+                record["python"] = {"used": "" if python[0] == "none" else python[0],
+                                    "tried": [line.strip() for line in python[1:]]}
             if partial:
                 record["partial_reason"] = (
                     "MIMIR's profile did not run on this node (no Python 3.10 or later "
                     "there, or the node does not see MIMIR's installation), so "
                     "only what the shell can read was collected: CPU, -march, GPU, OS. "
-                    "Toolchains, modules and Python environments are missing."
+                    "Toolchains, modules and Python environments are missing; `python` "
+                    "says what each interpreter tried lacked."
                     + (" This scheduler is reached over ssh, where MIMIR's own "
                        "collectors are not installed unless the checkout is shared."
                        if probe_host else ""))
@@ -380,24 +393,21 @@ def submit_probe(host: str, partition: str, constraint: str, nodelist: str,
         suffix += 1
         job_dir = os.path.join(_hpc_jobs_dir(), f"{stamp}-probe{suffix}")
     os.makedirs(job_dir)
-    # Where the job writes, on the node that runs it. A scheduler on this machine
-    # writes into the submission's own directory; one reached over ssh has no access
-    # to this filesystem, so it writes beside its own state and the harvest reads it
-    # back over the same connection. The expansion is the script's, not ours — only
-    # the far side knows what $HOME is there.
-    if host:
-        work_dir = ('"${MIMIR_STATE_HOME:-$HOME/.mimir}"/node_probes/'
-                    + os.path.basename(job_dir))
-    else:
-        work_dir = job_dir
-    log_file = os.path.join(work_dir, "slurm.log")
+    # Where the job writes. A scheduler on this machine: the submission's own directory.
+    # One reached over ssh has no access to this filesystem, and nothing says the node
+    # shares a directory with the host it was submitted from: the job works in a
+    # directory of the node's own and hands its results back in its log, which the
+    # scheduler places itself, relative to where the job was submitted.
+    work_dir = "" if host else job_dir
+    log_file = (f"mimir-probe-{os.path.basename(job_dir)}.log" if host
+                else os.path.join(job_dir, "slurm.log"))
     header = _scheduler_for(host).header(
         job_name="mimir-probe", partition=partition, cpus_per_task=1,
         wall_time="00:05:00", log_file=log_file, account=account, nodes=1, ntasks=1,
         constraint=constraint, nodelist=nodelist,
     )
     # Paths on this filesystem mean nothing to a scheduler reached over ssh.
-    script = probe_script(work_dir, header, make_dir=bool(host),
+    script = probe_script(work_dir, header,
                           paths=[] if host else shared_roots.paths_to_probe())
     # Written locally whatever the scheduler, for a reader: the submission's directory
     # is where someone goes to see what was actually asked for.
@@ -419,7 +429,7 @@ def submit_probe(host: str, partition: str, constraint: str, nodelist: str,
     with open(os.path.join(job_dir, PROBE_MARKER), "w") as fh:
         json.dump({"job_id": job_id, "partition": partition, "constraint": constraint,
                    "nodelist": nodelist, "submitted_at": stamp,
-                   "host": host, "work_dir": work_dir}, fh)
+                   "host": host, "work_dir": work_dir, "log": log_file}, fh)
     return ok({
         "job_id": job_id,
         "job_dir": job_dir,

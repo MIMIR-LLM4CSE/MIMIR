@@ -124,6 +124,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- **A node probe sent over `ssh` brings its result back when the node does not share
+  the login node's home.** It wrote its files under `$HOME` as the node sees it and
+  read them back under `$HOME` as the login node sees it, and its log path held a
+  variable the scheduler does not expand. It now works in a directory of the node's own
+  and hands its results back in its log, which the scheduler places where the job was
+  submitted. The profile also says which Python ran it and what the others lacked.
 - **A proxy job finds a Python on the compute node from what it runs.** The job tried
   a fixed list of interpreters and checked only the version, so on a node where none of
   them was 3.10 or later it stopped at once ("no Python >= 3.10"), and one without numpy

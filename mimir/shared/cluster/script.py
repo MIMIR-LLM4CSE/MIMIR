@@ -13,6 +13,7 @@ import shlex
 import sys
 
 from ..launcher import PACKAGE_PARENT
+from .module_env import MODULE_INIT
 
 # A Slurm feature expression (`skylake&ib`, `[a100|h100]`, `gpu*2`) and a hostlist
 # (`n[01-04],gpu7`). Both land in a `#SBATCH` line, so anything outside these sets —
@@ -223,8 +224,9 @@ def node_python_lines(var: str = "_MIMIR_PY", explicit: str | list[str] = "", *,
         "python3.14 python3.13 python3.12 python3.11 python3.10 python3; do",
         '  _mimir_fits "$_c" "$_c" && break',
         "done",
-        'if [ -z "$_MIMIR_PY" ] && ! type module >/dev/null 2>&1 && [ -n "$MODULESHOME" ] '
-        '&& [ -r "$MODULESHOME/init/bash" ]; then . "$MODULESHOME/init/bash"; fi',
+        'if [ -z "$_MIMIR_PY" ]; then',
+        *MODULE_INIT.splitlines(),
+        "fi",
         'if [ -z "$_MIMIR_PY" ] && type module >/dev/null 2>&1; then',
         "  for _m in $(module -t avail 2>&1 | sed -e 's/([^)]*)//g' -e 's/[[:space:]]*$//' "
         f"| grep -iE '^({_PYTHON_MODULES})[0-9]*(/[^/]+)?$' "

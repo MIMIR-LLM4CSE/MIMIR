@@ -5,6 +5,7 @@
 import json
 import os
 import shlex
+import subprocess
 import tempfile
 import unittest
 import unittest.mock
@@ -811,13 +812,10 @@ class NodeProfileTests(unittest.TestCase):
         self.assertIsNone(hpc_node_profiles.read_node_profile("node01", ""))
         self.assertIsNone(hpc_node_profiles.read_node_profile("node01", "hpc1"))
 
-    def test_a_remote_probe_is_submitted_on_stdin_and_writes_on_the_far_side(self) -> None:
-        """A remote scheduler cannot read a path on this machine.
-
-        Neither the script nor the directory it writes into can be local: the first
-        goes over on stdin, the second is a path the script makes on the node, under
-        the state home the rest of the toolkit already uses there.
-        """
+    def test_a_remote_probe_is_submitted_on_stdin_and_answers_in_its_log(self) -> None:
+        """A remote scheduler cannot read a path here, and its node need not share a
+        directory with the host it was submitted from: the script goes on stdin, and the
+        job answers in its log, a name the scheduler places where it was submitted."""
         hpc_cli.run_bash.calls.clear()
         res = server_hpc.cluster_probe_node(partition="cpu", scheduler="hpc1",
                                           confirm=True)
@@ -827,13 +825,27 @@ class NodeProfileTests(unittest.TestCase):
         self.assertEqual(script, "sbatch")
         self.assertEqual(host, "hpc1")
         self.assertIn("#SBATCH", stdin or "")
-        self.assertIn("mkdir -p", stdin)
-        self.assertIn("MIMIR_STATE_HOME", stdin)
-        # And the marker says where to go looking for the result.
+        self.assertIn("mktemp -d", stdin)
+        self.assertNotIn("$HOME/.mimir", stdin.split("_mimir_probe=")[0])
         with open(os.path.join(res["job_dir"], "probe.json")) as fh:
             marker = json.load(fh)
         self.assertEqual(marker["host"], "hpc1")
-        self.assertIn("node_probes", marker["work_dir"])
+        self.assertFalse(os.path.isabs(marker["log"]))
+        self.assertIn(f"--output={marker['log']}", stdin)
+
+    def test_the_far_side_script_leaves_its_results_in_its_log_and_nothing_behind(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            stub_attr(self, hpc_node_profiles, "_PLATFORM_PROFILE",
+                      ["-c", "print('{\"os\": {}}')"])
+            script = hpc_node_profiles.probe_script("", ["#!/bin/bash"])
+            out = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                 env={"PATH": os.environ["PATH"], "HOME": tmp, "TMPDIR": tmp})
+            self.assertEqual(os.listdir(tmp), [])
+        files = hpc_node_profiles._split_sections(out.stdout, hpc_node_profiles._PROBE_FILES)
+        self.assertEqual(files["mode"].strip(), "full")
+        self.assertEqual(json.loads(files["profile.json"]), {"os": {}})
+        self.assertTrue(files["python"].strip())
+        self.assertTrue(files["node"].strip())
 
     def test_a_local_probe_still_writes_in_its_own_submission_directory(self) -> None:
         res = server_hpc.cluster_probe_node(partition="cpu", confirm=True)
