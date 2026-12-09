@@ -119,6 +119,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- A search ending a command and finding nothing was read as a failure when something
+  printed before it (`./build.sh | tail -3; ldd bin/x | grep cuda`) or when it ran over
+  `ssh host "…"`: the run stood as "did not complete" and the model re-ran a variant to
+  get exit 0. Its exit 1 is the search's "nothing found" there too; after `&&` it may be
+  the earlier command's, and only an empty output settles it.
 - A call refused before it ran (a watched run's state asked again, a repeated failure, a
   call cut at the output limit) opened a tool row that never received its result and
   stayed "running". It is said by its notice alone.

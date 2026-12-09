@@ -11,7 +11,7 @@ from ...shared import build_progress, run_channel, shell_activity
 from ...shared.jobs import shell_descriptor
 from ...shared.cluster.module_env import MODULE_ENV_PASSTHROUGH as _MODULE_ENV_PASSTHROUGH
 from ...shared.responses import err, ok
-from ...shared.cluster.site import scheduler_from_ssh
+from ...shared.cluster.site import scheduler_from_ssh, ssh_target
 from ...shared.shell.syntax import (
     ShellParseError as _ShellParseError,
     parse_segments as _parse_segments,
@@ -107,16 +107,61 @@ def _classify_runtime_error(stderr: str) -> str | None:
     return None
 
 
-def _is_clean_no_match(segments: list[list[str]] | None, returncode: int, stdout: str) -> bool:
-    """True when the last segment's non-zero exit means "nothing found" (``_NO_MATCH_COMMANDS``)."""
-    if returncode < 1 or stdout.strip():
+def _is_clean_no_match(command: str, returncode: int, stdout: str,
+                       segments: list[list[str]] | None = None) -> bool:
+    """True when the exit status is a search's "nothing found" (``_NO_MATCH_COMMANDS``).
+
+    The status is the last pipeline's, so it is the search's own when the search ends
+    the command and the pipeline runs whatever came before it (after ``;``, ``||`` or
+    a pipe): what earlier commands printed does not change it. After ``&&`` the 1 may
+    be the earlier command's, and the old rule holds: nothing printed at all. A command
+    run over ``ssh`` exits with the remote command's status, so it is read the same way.
+    """
+    if returncode < 1:
         return False
-    if not segments or not segments[-1]:
-        return False
-    head = segments[-1][0]
+    try:
+        parsed = _parse_segments(command)
+    except _ShellParseError:
+        parsed = None
+    if parsed is None:
+        head = segments[-1][0] if segments and segments[-1] else ""
+        return not stdout.strip() and _found_nothing(head, returncode)
+    return _tail_found_nothing(parsed, returncode, stdout, depth=0)
+
+
+def _found_nothing(head: str, returncode: int) -> bool:
+    """Whether *head* exiting *returncode* is its "nothing found"."""
     if head == "which":
-        return True
+        return True     # GNU which exits with the count of names it did not find
     return returncode == 1 and head in _NO_MATCH_COMMANDS
+
+
+def _tail_found_nothing(parsed, returncode: int, stdout: str, *, depth: int) -> bool:
+    top = [seg for seg in parsed if not seg.nested and seg.argv]
+    if not top:
+        return False
+    last = top[-1]
+    head = os.path.basename(last.argv[0])
+    start = len(top) - 1
+    while start > 0 and top[start - 1].sep == "|":
+        start -= 1
+    ran_alone = start == 0 or top[start - 1].sep != "&&"
+    if head == "ssh" and depth < 2:
+        host, remote = ssh_target(last.argv)
+        if not (host and remote):
+            return False
+        try:
+            inner = _parse_segments(" ".join(remote))
+        except _ShellParseError:
+            return False
+        # ssh's own status is the remote one: the pipeline it ends answers for both.
+        return ((ran_alone or not stdout.strip())
+                and _tail_found_nothing(inner, returncode, stdout, depth=depth + 1))
+    if not _found_nothing(head, returncode):
+        return False
+    if head == "which":
+        return not stdout.strip()
+    return ran_alone or not stdout.strip()
 
 
 def _ssh_scheduler(command: str) -> str:
@@ -150,15 +195,15 @@ def _finished_payload(command: str, cwd: str, returncode: int, stdout: str,
             "stderr": stderr,
             "cwd": cwd,
         })
-    elif _is_clean_no_match(segments, returncode, stdout):
+    elif _is_clean_no_match(command, returncode, stdout, segments):
         payload = ok({
             "returncode": returncode,
             "stdout": stdout,
             "stderr": stderr,
             "cwd": cwd,
             "matches": 0,
-            "note": "The command ran correctly and found nothing. This is a "
-                    "conclusive negative answer, not a failure — treat the "
+            "note": "The command ran correctly and its last search found nothing. "
+                    "This is a conclusive negative answer, not a failure — treat the "
                     "result as 'absent' and do not re-run the command.",
         })
     else:

@@ -1333,6 +1333,21 @@ class BashServerTests(unittest.TestCase):
             self.assertEqual(payload["returncode"], 1, cmd)
             self.assertEqual(payload["matches"], 0, cmd)
 
+    def test_a_search_ending_the_command_answers_for_it(self) -> None:
+        # The status is the last pipeline's: what ran before it may print, the 1 is
+        # still the search's. Over ssh it is the remote command's status.
+        payload = server_bash.bash_run(
+            f"echo built; ls {self.FIXTURE_DIR} | grep zzz-no-such-token-zzz")
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["matches"], 0)
+        from mimir.servers.workspace.bash_exec import _is_clean_no_match
+        remote = "ssh login1 \"./build.sh 2>&1 | tail -3; ldd bin/h | grep -Ei 'cuda|not found'\""
+        self.assertTrue(_is_clean_no_match(remote, 1, "BUILD_DONE\n"))
+        # After && the 1 may be the build's own: only an empty output settles it.
+        self.assertFalse(_is_clean_no_match("make && grep x f", 1, "make: error\n"))
+        self.assertFalse(_is_clean_no_match("ssh login1 'make && grep x f'", 1, "error\n"))
+        self.assertFalse(_is_clean_no_match(remote, 2, "BUILD_DONE\n"))
+
     def test_file_management_is_allowed_and_confined(self) -> None:
         # mv/cp/mkdir are available (approval-gated), but both ends of a move or
         # copy must stay inside the workspace — otherwise they would be an
