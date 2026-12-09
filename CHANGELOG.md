@@ -119,6 +119,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- In plan mode, the reminder to write the plan came the turn after the first file read
+  and said the exploration was "already done", just after another reminder had asked to
+  read more. It waits now, and says to write the plan once what was read names the files
+  and symbols the change touches.
 - A call naming an argument its tool does not take was run without it and answered `ok`:
   `proxy_manage(op='update', python_executable=…)` reported success and set nothing. It
   is refused now, with the arguments the tool takes. A refused or blocked call's notice

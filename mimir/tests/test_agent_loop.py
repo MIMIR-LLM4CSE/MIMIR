@@ -990,6 +990,29 @@ class RunPlanModeTests(unittest.TestCase):
         # The same tool list went out at every step.
         self.assertEqual(len({json.dumps(c["tools"]) for c in backend.calls}), 1)
 
+    def test_the_unlock_does_not_press_for_the_document(self) -> None:
+        # One read flips the phase. Asking for the plan at once read as "stop reading"
+        # one step after the exploration reminder said "keep reading": whether the
+        # reading is enough is the model's call, and the document is merely unlocked.
+        backend = ScriptedBackend([
+            {"content": "looking", "tool_calls": [_tool_call("read_file_lines")]},
+            {"content": "looking", "tool_calls": [_tool_call("read_file_lines", '{"p": 2}')]},
+            {"content": "looking", "tool_calls": [_tool_call("read_file_lines", '{"p": 3}')]},
+            {"content": "planning", "tool_calls": [_tool_call("todo_set_plan")]},
+            {"content": "Here is the plan."},
+        ])
+        agent = fake_agent(model="m", tools=[], tool_caps=dict(_CHECKLIST_CAPS))
+        query = "refactor the solver in the repo"
+        messages = [{"role": "system", "content": "S"}, {"role": "user", "content": query}]
+
+        result, _ = self._explore_phase_run(
+            backend=backend, query=query, agent=agent, messages=messages,
+            reads=("a.py", "b.py", "c.py"),
+        )
+
+        self.assertEqual(result, "Here is the plan.")
+        self.assertEqual(_reminder_calls(backend, nudge_messages.PLAN_TODO_NUDGE_EARLY), [])
+
     def test_a_plan_before_the_reading_is_refused_not_recorded(self) -> None:
         backend = ScriptedBackend([
             {"content": "planning", "tool_calls": [_tool_call("todo_set_plan")]},

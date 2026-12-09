@@ -223,7 +223,7 @@ PLAN_EXPLORE_BUDGET_SPENT = (
 PLAN_TODO_NUDGE_EARLY = (
     "You have not yet recorded a plan, which is mandatory to produce a valid plan output. "
     "Record it with the plan tool as a written plan document (structured markdown prose — an overview, the approach broken into its main axes with the reasoning and the concrete files/symbols each touches, key decisions/risks, and how you'll validate). "
-    "The exploration is already done and is not part of the plan: write the plan over what you found. "
+    "Write it once what you have read lets you name the files and symbols the change touches; exploring is not a step of the plan, so write the plan over what you found. "
     "The plan must focus on detailed key actions and validations needed to complete the task (implementations, tests, validations, etc.). "
     "Steps such as discovery, analysis, or information gathering that are not directly part of the implementation/validation plan should be omitted. "
 )
