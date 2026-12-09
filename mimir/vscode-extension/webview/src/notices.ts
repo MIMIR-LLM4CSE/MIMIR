@@ -81,8 +81,11 @@ const WORDING: Record<string, Wording> = {
   skill: (f) => quiet(`Skill ${s(f.how) || "loaded"}: ${s(f.skill)}`),
   // The run's progress is drawn by its own row and badges.
   background_run: () => null,
-  verdict_scope: (f) => warn(`Verdict scope '${s(f.scope)}' matched no outstanding run: applied to all of them`,
-    { note: `Outstanding: ${list(f.outstanding).join(", ") || "none"}.` }),
+  verdict_scope: (f) => f.why
+    ? warn(`Verdict scope '${s(f.scope)}' names a run that ${f.why === "not_completed" ? "did not complete" : "is already judged"}: no run credited`,
+      { note: `Named: ${s(f.named)}.` })
+    : warn(`Verdict scope '${s(f.scope)}' matched no outstanding run: applied to all of them`,
+      { note: `Outstanding: ${list(f.outstanding).join(", ") || "none"}.` }),
   plan: (f) => (PLAN[s(f.phase)] ?? ((g: Fields) => quiet(`Plan: ${s(g.phase)}`)))(f),
   // The pass's outcome (`context`) follows it.
   compacting: () => null,

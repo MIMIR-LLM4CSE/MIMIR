@@ -216,6 +216,59 @@ class RejectedVerdictTests(unittest.TestCase):
         self.assertEqual([r["command"] for r in settled], ["proxy_eval"])
 
 
+class UnreachableNamedRunTests(unittest.TestCase):
+    """A pass names a run it cannot settle: no other run takes the credit.
+
+    Replays a session on a cluster: the build that printed nothing (its script failed
+    under ``| tail``), a rebuild, then the rebuild whose ``ldd | grep`` ended non-zero.
+    The pass was about the last one; it landed on the first.
+    """
+
+    _FIRST = ('ssh login1 "cd /w && chmod +x proxy_bench/build_harness.sh && '
+              'bash proxy_bench/build_harness.sh 2>&1 | tail -30"')
+    _LAST = ('ssh login1 "bash /w/proxy_bench/build_harness.sh 2>&1 | tail -3; '
+             'ldd /w/proxy_bench/bin/harness | grep -Ei cuda"')
+
+    def _ctx(self):
+        ec = build_execution_context()
+        record_run(ec, self._FIRST, completed=True, call_id="c236")
+        record_run(ec, 'ssh login1 "source /etc/profile; module load cuda; which nvcc"',
+                   completed=True, call_id="c244")
+        record_run(ec, self._LAST, completed=False, call_id="c263")
+        return ec
+
+    def test_a_pass_naming_a_run_that_did_not_complete_credits_nothing(self) -> None:
+        ec = self._ctx()
+        events: list[dict] = []
+        with event_sink(events.append):
+            settled = apply_verdict("pass", "static cudart, no CUDA in ldd",
+                                    "build_harness.sh", ec)
+        self.assertEqual(settled, [])
+        self.assertTrue(all(r["verdict"] == "" for r in ec.execution.runs.values()))
+        scoped = [e for e in events if e.get("notice") == "verdict_scope"]
+        self.assertEqual([(e["why"], e["named"]) for e in scoped],
+                         [("not_completed", self._LAST)])
+
+    def test_nor_does_its_exact_command_fall_back_to_the_newest_run(self) -> None:
+        ec = self._ctx()
+        self.assertEqual(apply_verdict("pass", "fine", self._LAST, ec), [])
+        self.assertEqual(apply_verdict("rejected", "slower", self._LAST, ec), [])
+
+    def test_a_run_already_judged_is_not_re_credited_through_another(self) -> None:
+        ec = build_execution_context()
+        record_run(ec, "python bench.py --n 8", completed=True, call_id="c1")
+        record_run(ec, "pytest -q foo.py", completed=True, call_id="c2")
+        apply_verdict("pass", "matches", "bench", ec)
+        record_run(ec, "make docs", completed=True, call_id="c3")
+        self.assertEqual(apply_verdict("pass", "still matches", "bench", ec), [])
+        self.assertEqual(ec.execution.runs["make docs"]["verdict"], "")
+
+    def test_a_fail_keeps_its_wide_reach(self) -> None:
+        """Withholding credit is the safe direction: unchanged."""
+        ec = self._ctx()
+        self.assertEqual(len(apply_verdict("fail", "broken", "build_harness.sh", ec)), 1)
+
+
 class VerdictScopeResolutionTests(unittest.TestCase):
     """A scope more precise than the ledger key still matches its run."""
 

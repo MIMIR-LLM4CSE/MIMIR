@@ -67,6 +67,9 @@ def apply_verdict(
     if verdict == "blocked":
         return _apply_blocked(reason, scope, execution_context)
     runs = unsettled_runs(execution_context)
+    if verdict in _NARROW_VERDICTS and scope and _names_an_unreachable_run(
+            scope, runs, execution_context):
+        return []
     if not runs:
         return []
     addressed = _runs_addressed(runs, scope)
@@ -86,6 +89,28 @@ def apply_verdict(
         settled.append({**run, "command": run.get("command") or command})
     _close_exercise_advice(execution_context, verdict)
     return settled
+
+
+def _names_an_unreachable_run(
+    scope: str, runs: dict[str, Any], execution_context: ExecutionContext,
+) -> bool:
+    """Whether *scope*'s newest run is one a ``pass`` or ``rejected`` cannot settle.
+
+    That run did not complete, or is already judged: crediting an older run the scope
+    also matches, or the newest outstanding one, would credit a run the statement was
+    not about. Said by a ``verdict_scope`` notice naming the run and why.
+    """
+    named = _runs_addressed(dict(execution_context.execution.runs or {}), scope)
+    if not named:
+        return False
+    command = next(reversed(named))
+    if command in runs:
+        return False
+    run = named[command]
+    why = "not_completed" if not run.get("completed") else "settled"
+    emit(notice("verdict_scope", scope=scope, outstanding=sorted(runs)[:6], why=why,
+                named=run.get("command") or command))
+    return True
 
 
 def _apply_blocked(

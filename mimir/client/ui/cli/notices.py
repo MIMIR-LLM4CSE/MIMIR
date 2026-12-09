@@ -108,6 +108,9 @@ _WORDS: dict[str, Callable[[dict], Any]] = {
     "background_run": lambda n: (f"background job {n['job_key']}: {n.get('state')}" if n.get("job_key")
                                  else f"background run: {n.get('state')}"),
     "verdict_scope": lambda n: (
+        f"⚠ Verdict scope '{n.get('scope')}' names `{n.get('named')}`, which "
+        + ("did not complete" if n.get("why") == "not_completed" else "is already judged")
+        + " — no run credited." if n.get("why") else
         f"⚠ Verdict scope '{n.get('scope')}' matched no outstanding run — applied to all of them. "
         f"Outstanding: {', '.join(n.get('outstanding') or []) or 'none'}"),
     "plan": _fmt(_PLAN, "phase"),

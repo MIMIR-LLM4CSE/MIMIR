@@ -119,6 +119,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- A `pass` naming a run that did not complete, or one already judged, credited another
+  run: an older one its scope also matched, or the newest outstanding one. It credits
+  nothing now, and a notice names the run and why.
 - A search ending a command and finding nothing was read as a failure when something
   printed before it (`./build.sh | tail -3; ldd bin/x | grep cuda`) or when it ran over
   `ssh host "…"`: the run stood as "did not complete" and the model re-ran a variant to

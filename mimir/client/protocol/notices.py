@@ -26,7 +26,9 @@ NOTICES: dict[str, tuple[str, ...]] = {
     "mode_switched": ("mode",),
     "skill": ("skill", "how"),
     "background_run": ("state", "job_key"),
-    "verdict_scope": ("scope", "outstanding"),
+    # `why` is absent when the scope matched no run at all, else `not_completed` or
+    # `settled`: it named a run (`named`) a pass or rejection cannot reach.
+    "verdict_scope": ("scope", "outstanding", "why", "named"),
     "plan": ("phase", "title", "tool"),
     # The context window: `compacting` starts a summary, `context` says what a pass did.
     "compacting": (),

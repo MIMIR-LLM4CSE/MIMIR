@@ -835,6 +835,15 @@ The asymmetry survives the fallback, because the direction is what matters:
 A scoped `pass` that *does* match settles **every run it matched**, which may be more than
 one.
 
+Except when the scope's **newest** match, among every run of the query, is a run a `pass`
+or `rejected` cannot reach: one that did not complete, or one already judged. Then nothing
+is credited, neither an older run the scope also matches nor the newest outstanding one,
+and a `verdict_scope` notice names the run and why (`not_completed`, `settled`). A model
+judging the output of a run that exited non-zero (an `ldd | grep` meant to find nothing)
+was otherwise crediting the earlier build that matched the same fragment, a build whose
+script had failed behind `| tail`. No reminder follows: a run that did not complete owes
+nothing, and a judged one is settled, so the statement is not asked for again.
+
 Other rules on this axis:
 
 - **A verdict is recommended for every execution**, whether or not it names an edited file,
