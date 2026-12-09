@@ -2030,8 +2030,14 @@ class RepeatedFailingCallGuardTests(unittest.TestCase):
         executed_before = calls["n"]
 
         # 4th attempt: hard-blocked — the tool is NOT executed, a synthetic error is returned.
-        msgs = self._dispatch(agent, ec)
+        emitted: list[dict] = []
+        with capture_events(emitted.append):
+            msgs = self._dispatch(agent, ec)
         self.assertEqual(calls["n"], executed_before)            # no further execution
+        # Said by its notice, never as a row: a row opened for a call that never runs
+        # gets no result, and stays on screen as running.
+        self.assertEqual([e["type"] for e in emitted if e["type"].startswith("tool_")], [])
+        self.assertIn("call_refused", [e.get("notice") for e in emitted])
         self.assertEqual(len(msgs), 1)
         self.assertEqual(msgs[0]["role"], "tool")
         self.assertIn("blocked", msgs[0]["content"].lower())

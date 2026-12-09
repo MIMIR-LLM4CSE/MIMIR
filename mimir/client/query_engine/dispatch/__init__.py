@@ -54,8 +54,11 @@ class ToolDispatcher:
 
     async def run(self, tool_calls: list) -> None:
         admission = admit(tool_calls, self.agent, self.ec)
+        # A refused call is said by its ``call_refused`` notice. A row is for a call that
+        # runs: one opened here would never receive its result and stay "running".
         for call in admission.calls:
-            self.announce(call)
+            if call.refused is None:
+                self.announce(call)
         results = await self.execute(admission.calls)
         self.account_repeats(admission.calls, results)
         self.append_results(admission, results)

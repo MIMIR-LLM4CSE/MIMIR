@@ -117,6 +117,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- A call refused before it ran (a watched run's state asked again, a repeated failure, a
+  call cut at the output limit) opened a tool row that never received its result and
+  stayed "running". It is said by its notice alone.
 - A node probe (`cluster_probe_node`) was reported as a job nothing watches, while its
   own watcher held it, and asking its state was refused as "already watched": the probe
   never filed its job id. It does now, like every submission.
