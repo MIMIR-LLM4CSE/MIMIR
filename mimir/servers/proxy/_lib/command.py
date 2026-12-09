@@ -14,7 +14,7 @@ import shlex
 
 from . import procs
 from ....shared.cluster.schedulers import SLURM, Scheduler
-from ....shared.cluster.script import node_python_lines
+from . import node_python
 from .store import Store
 
 PARAM_EXT: dict[str, str] = {
@@ -187,8 +187,8 @@ def build_batch_script(
     rc_path   = os.path.join(run_dir, "returncode")
     wall_path = os.path.join(run_dir, "wall_time_ms")
     # The post-run step runs on the node too, so the Python is chosen there, not here
-    # (see job_script.node_python_lines).
-    lines += ["", *st.script_lines()] + node_python_lines(explicit=python_exe)
+    # (``node_python``).
+    lines += ["", *st.script_lines()] + node_python.lines(st.dir, entry, python_exe)
     load = f"import sys; sys.path.insert(0, {mimir_parent!r}); from mimir.servers.proxy._lib.measure import main"
     lines += [
         f'if [ -n "$_MIMIR_PY" ] && "$_MIMIR_PY" -c {shlex.quote(load)} >/dev/null 2>&1; then',
@@ -223,5 +223,5 @@ def build_batch_script(
     with open(postrun_path, "w") as _pfh:
         _pfh.write(postrun_script)
     lines += ["# --- MCP post-run parsing step ---"]
-    lines += [f'"$_MIMIR_PY" {shlex.quote(postrun_path)}']
+    lines += [*node_python.refusal(entry), f'"$_MIMIR_PY" {shlex.quote(postrun_path)}']
     return "\n".join(lines) + "\n"

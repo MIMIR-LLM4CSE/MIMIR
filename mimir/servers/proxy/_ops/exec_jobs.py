@@ -19,6 +19,7 @@ from .._lib.procs import (
     read_log,
     run_state,
     background_descriptor,
+    node_python_wall,
 )
 from ....shared.atomic import read_json
 from ....shared.atomic import write_json
@@ -50,6 +51,8 @@ def job_state(job_dir: str) -> dict:
     if st["state"] not in ("running", "pending"):
         result = _result(job_dir)
         st["state"] = "done" if result and result.get("status") == "ok" else "crashed"
+        if st["state"] == "crashed" and "node_python" not in st:
+            st.update(node_python_wall(job_dir))
     return st
 
 

@@ -14,6 +14,7 @@ from .._lib.procs import run_state
 from ....shared.atomic import read_json
 from .code_map import session as code_map_session
 from .._lib.store import Store
+from ....shared.cluster.script import check_module_names, check_setup_lines
 
 # Registration fields carried by the ``metadata`` dict parameter. Descriptive,
 # except the build triple: ``build_cmd`` is executed by the server before every
@@ -50,6 +51,12 @@ _METADATA_DEFAULTS: dict = {
     # Name of a conserved scalar the proxy emits in its metrics block; when set,
     # runs compared to a reference also report `conservation_residual`.
     "conserved_metric": "",
+    # What a job on a compute node runs MIMIR's side with (``_lib/node_python``): shell
+    # lines run before the interpreter is looked for (a module load), an interpreter on
+    # the node, and modules it must import beyond those the proxy's output needs.
+    "node_setup": [],
+    "python_executable": "",
+    "python_requires": [],
 }
 
 
@@ -70,6 +77,13 @@ def _check_metadata(metadata: dict | None) -> str | None:
     bad_env = build.check_env(metadata.get("build_env"))
     if bad_env:
         return bad_env
+    bad = (check_setup_lines(metadata.get("node_setup") or [])
+           or check_module_names(metadata.get("python_requires") or []))
+    if bad:
+        return bad
+    python = metadata.get("python_executable") or ""
+    if not isinstance(python, str) or any(c in python for c in "\n\r\0"):
+        return "python_executable is one path or command name, on one line."
     # The build's placement lands in #SBATCH or #BSUB lines: a newline would forge more.
     for field in ("build_partition", "build_constraint"):
         bad = validate_batch_token(str(metadata.get(field) or ""), field)

@@ -44,6 +44,8 @@ from ....shared.atomic import replace_symlink
 from ....shared.cluster import shared_roots
 from ....shared.processes import is_running, proc_starttime
 from .build_files import build_log_path, read_report
+from ....shared.cluster.script import node_python_report
+from . import node_python
 from .store import Store
 
 _MAX_LOG = 256 * 1024   # bytes
@@ -338,6 +340,8 @@ def run_state(run_dir: str) -> dict:
         tail = build_progress.last_lines(run_log_path(run_dir))
         if tail:
             out["log_tail"] = tail
+    if state == "crashed":
+        out.update(node_python_wall(run_dir))
     if (job_id is not None and state == "crashed"
             and not os.path.exists(run_log_path(run_dir))
             and not os.path.exists(build_log_path(run_dir))):
@@ -350,6 +354,17 @@ def run_state(run_dir: str) -> dict:
                        "they do (\"When the compute nodes do not see the workspace\").")
         shared_roots.forget_view(run_dir)
     return out
+
+
+def node_python_wall(run_dir: str) -> dict:
+    """``{"node_python", "hint"}`` when the run's job, or its build's, stopped because no
+    interpreter on the node fitted (``node_python.refusal``): what it needed, what each
+    candidate lacked, and what to declare. Empty otherwise."""
+    for log in (run_log_path(run_dir), build_log_path(run_dir)):
+        report = node_python_report(build_progress.read_tail(log, 64 * 1024))
+        if report:
+            return {"node_python": report, "hint": node_python.HINT}
+    return {}
 
 
 def background_descriptor(run_dir: str, *, kind: str, status_op: dict, summary_op: dict,

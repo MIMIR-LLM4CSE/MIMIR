@@ -34,6 +34,29 @@ for 14 days goes. The nodes need not see the installation, which a site's applic
 area often is not, and a queued job runs the code it was submitted with. A server
 of the user's own (`.mimir/servers/`) is still started by its path.
 
+**Which Python a job runs on the node.** The copy runs under an interpreter found on the
+node itself, from what the job needs (`shared/cluster/script.node_python_lines`): Python
+3.10 or later, importing the modules the proxy's job uses beyond the standard library
+(`proxy/_lib/node_python.requirements`: numpy when the output is a field, `npz` or
+`raw_float64`, which the run is compared and checked finite on; and the registration's
+`python_requires`). The job first runs the registration's `node_setup` lines, then tries,
+each candidate tested for the version and every import: the registration's
+`python_executable`, the session's; the answer cached for this kind of node and these
+needs (`<store>/.mimir-runtime/interpreters/<os>-<arch>-<hash>.env`, kept when old copies
+are pruned); MIMIR's launcher, its `.venv-<os>-<arch>`, the server's interpreter; the
+`python3.X` and `python3` on the job's `PATH`; then the site's environment modules named
+for a Python (`module -t avail`: python, anaconda, miniconda, miniforge, mambaforge, conda,
+intelpython; the newest first, twelve at most), each loaded in a subshell and loaded for
+real in the job once one fits. Nothing names a site's paths: what the node has is
+discovered there, and what it lacks is declared. The one that fits is said in the log
+and written to the cache, so the next job takes it at once. When none fits, the job prints
+`[mimir] no Python on this node fits the job (<needs>). Tried:` with each candidate and
+what it lacked ("3.9 (needs >= 3.10)", "lacks numpy", "does not load"), and exits 78
+(EX_CONFIG); a run's measured command still runs and is timed by the shell before that.
+`proxy_get(op='run_status')` and a `proxy_exec` job's status read the report back from the
+log (`procs.node_python_wall`): `node_python` with `needs` and `tried`, and a hint naming the
+three registration fields.
+
 ### What a server's environment holds
 
 A server is started with the client's environment minus every secret, judged by name
@@ -1952,7 +1975,7 @@ Tools (cluster, `CLUSTER_SUBMIT`):
 - `proxy_cluster(op, partition, …)` — ops: `run` (single job), `suite` (one job per case × sweep), `eval` (optimization run), `reference` and `benchmark_create` (`proxy_exec`'s, run on the node by `batch.submit_job`: the proxy built there and its output sealed with the node's machine, the route when the host running MIMIR cannot run the code, or not as the nodes do — no GPU, another architecture); carries a `risk_note` shown in the approval prompt. `run`, `eval`, `reference` and `benchmark_create` return a `background_job` descriptor unconditionally: `sbatch` and `bsub` answer while the job is still queued, so there is no variant of the call that carries a result, and a submission with no handle is a job nothing is watching — the agent ends its turn and is never resumed. `run` is watched through `proxy_get(op='run_status', run_id=…)`, `eval` through `proxy_eval_status()`; `background=` is accepted for symmetry with `proxy_eval` and ignored. `suite` submits many jobs under one answer, which the single-descriptor shape cannot express — aggregate it with `proxy_get(op='report', …)` once they finish. All three ops accept `constraint` and `nodelist`: a partition says which queue, a feature expression says which hardware inside it, and the header carried neither before. Both land in `#SBATCH` or `#BSUB` lines rather than in a shell, so `validate_target` (`shared/cluster/script.py`, shared with the HPC server) refuses anything outside Slurm's feature grammar, and `validate_slurm_token` does the same for the `build_*` fields, which are not part of a node target — a newline in any of these values would otherwise append directives of the caller's choosing.
   - All three ops also accept `comment` — free text stored with the job and read back by `sacct -j <id> -o Comment`, so a queue of near-identical submissions says what each one was for; one `comment` labels every job of a `suite`, and a split build/run `eval` puts the same text on both jobs. Being free text it gets the looser check: `validate_slurm_comment` refuses control characters and anything over 512 characters, and the value is `shlex.quote`d so spaces stay one directive value.
   - `ntasks` for an MPI proxy. `exclusive` defaults to on for `eval` and `suite` (timings) and off for `run`. The batch header comes from the host's backend (`shared/schedulers`: `#SBATCH` or `#BSUB`), shared with `cluster_submit`.
-  - Everything runs on the node — the build too, unless a `build_partition` splits it onto another (below). The runner and the post-run step pick a Python the node can run (`.venv-<os>-<arch>`, then the server's), unless `python_executable` is set.
+  - Everything runs on the node — the build too, unless a `build_partition` splits it onto another (below). The runner and the post-run step run under a Python found on the node for what they import ("Which Python a job runs on the node", above).
   - **Build/run decoupling** (`op='eval'`). A node dedicated to GPU simulation is not a node to compile on, and the node that compiles fastest is not the hardware anyone wants a number from — yet one `sbatch` carrying `_proxy_runner.py` gave both phases the same partition and the same node.
     - A `build_partition` in the registration — said once, since the ratchet submits the same run hundreds of times — splits the submission in two: a job running `--phase build`, and a job running `--phase run` chained behind it with `--dependency=afterok`. `_lib/placement.py` owns the resolution (the registration's metadata, else the run phase's own value; the placement fields are validated at registration, since they land in directive lines), and `constraint`/`nodelist`/`gpus` are never inherited, since inheriting them would pin the build to the hardware the split exists to keep it off.
     - Both halves share one run directory — `build.json`, `tree_at_launch.json` and the built executable are how they reach each other — which assumes the build node and the run node see the same filesystem.

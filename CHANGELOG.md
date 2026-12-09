@@ -124,6 +124,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- **A proxy job finds a Python on the compute node from what it runs.** The job tried
+  a fixed list of interpreters and checked only the version, so on a node where none of
+  them was 3.10 or later it stopped at once ("no Python >= 3.10"), and one without numpy
+  ran with field comparisons failing quietly. It now tests each candidate for what the
+  job imports (numpy for a field output, and what the proxy declares), tries the site's
+  environment modules that provide a Python, and remembers the one that fits for the
+  next job on that kind of node. When none fits, the log lists each candidate and what
+  it lacked, and the run's status says so with what to declare. The proxy declares
+  `node_setup` (lines run first, a `module load`), `python_executable` and
+  `python_requires` in `proxy_manage`'s `metadata`; `python_executable` was read but
+  could not be set.
 - In plan mode, the reminder to write the plan came the turn after the first file read
   and said the exploration was "already done", just after another reminder had asked to
   read more. It waits now, and says to write the plan once what was read names the files

@@ -14,6 +14,7 @@ from unittest import mock
 from mimir.servers.proxy import server_proxy
 from mimir.servers.proxy._lib import command, measure, proc_run, procs, profiling
 from mimir.servers.proxy._ops import _eval_ratchet, eval_runs
+from mimir.shared.cluster.script import NODE_PYTHON_MISSING
 from mimir.tests.support.proxy import _TmpStorageTest, _eval
 from mimir.shared.atomic import read_json
 from mimir.shared.launcher import PACKAGE_PARENT
@@ -148,14 +149,16 @@ class SlurmTests(unittest.TestCase):
 
     def test_without_a_mimir_python_the_shell_still_times_it(self) -> None:
         with tempfile.TemporaryDirectory() as run_dir:
+            # No interpreter on the node imports what the job needs.
             entry = {"name": "t", "executable_path": "/bin/true", "output_format": "npz",
-                     "run_cmd_template": "true"}
+                     "run_cmd_template": "true", "python_requires": ["no_such_module_here"]}
             script = command.build_batch_script(self.st, entry, run_dir, "", partition="p", gpus=0, cpus_per_task=1,
                                           mem="1G", wall_time="00:10:00", account="", job_name="j",
                                           compare_to_reference="", python_exe="/nonexistent/python",
                                           mimir_parent=PACKAGE_PARENT)
             body = "\n".join(line for line in script.splitlines()
-                             if not line.startswith("#SBATCH") and "postrun" not in line)
+                             if not line.startswith("#SBATCH") and "postrun" not in line
+                             and NODE_PYTHON_MISSING not in line)
             subprocess.run(["bash", "-c", body], check=True, capture_output=True)
             self.assertIsNotNone(procs.read_int_file(os.path.join(run_dir, "wall_time_ms")))
             self.assertFalse(os.path.exists(os.path.join(run_dir, "peak_rss_kb")))

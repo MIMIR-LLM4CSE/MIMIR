@@ -13,7 +13,7 @@ from . import with_next, err, ok
 from .._lib import build as build_mod
 from .._lib import placement
 from .._lib.command import batch_header_lines, build_batch_script
-from ....shared.cluster.script import node_python_lines
+from .._lib import node_python
 from .._lib.procs import (
     run_log_path,
     cancel_batch_job,
@@ -187,8 +187,7 @@ def submit_job(
                                     comment=comment, **(target or {}))
     argv = launch_argv(exec_jobs.JOB_WORKER, "--job-dir", job_dir, *st.argv(), parent=mimir_parent)
     script = _node_script(st, place, argv, job_name=job_name or f"proxy_{op}"[:60],
-                          log_file=run_log_path(job_dir), host=host,
-                          python_executable=entry.get("python_executable", ""))
+                          log_file=run_log_path(job_dir), host=host, entry=entry)
     job_id, error = submit_batch(job_dir, script,
                                  local_alternative=f"proxy_exec(op='{op}', confirm=True)", host=host)
     if error:
@@ -329,7 +328,7 @@ def _build_log_stdout_path(run_dir: str) -> str:
 
 
 def _runner_script(
-    st: Store, place: dict, *, job_name: str, log_file: str, run_dir: str,
+    st: Store, place: dict, *, job_name: str, log_file: str, run_dir: str, entry: dict,
     python_executable: str, phase: str, host: str, mimir_parent: str, after_ok: str = "",
 ) -> str:
     """One batch script that runs _proxy_runner.py over *run_dir* for one phase, on
@@ -339,15 +338,16 @@ def _runner_script(
     if phase != "all":
         argv += ["--phase", phase]
     return _node_script(st, place, argv, job_name=job_name, log_file=log_file, host=host,
-                        python_executable=python_executable, after_ok=after_ok)
+                        entry=entry, python_executable=python_executable, after_ok=after_ok)
 
 
 def _node_script(
     st: Store, place: dict, argv: list[str], *, job_name: str, log_file: str, host: str,
-    python_executable: str, after_ok: str = "",
+    entry: dict, python_executable: str = "", after_ok: str = "",
 ) -> str:
     """One batch script for *host*'s scheduler that runs MIMIR's *argv* on the node, in the
-    proxy's root, under the node's own Python; *after_ok* is the job it waits for."""
+    proxy's root, under a Python of the node that runs it for *entry* (``node_python``);
+    *python_executable* is the session's; *after_ok* is the job it waits for."""
     lines = batch_header_lines(
         scheduler=scheduler_for(host),
         job_name=job_name,
@@ -369,11 +369,8 @@ def _node_script(
     # be a venv the node's OS cannot run.
     return "\n".join(
         lines + ["", *st.script_lines()]
-        + node_python_lines(explicit=python_executable)
-        + ['[ -n "$_MIMIR_PY" ] || { echo "[proxy] no Python >= 3.10 runs on this node: '
-           'load one in the job environment (module load ...) or register the proxy with '
-           'python_executable" >&2; exit 127; }',
-           '"$_MIMIR_PY" ' + shlex.join(argv), ""]) + "\n"
+        + node_python.lines(st.dir, entry, python_executable) + node_python.refusal(entry)
+        + ['"$_MIMIR_PY" ' + shlex.join(argv), ""]) + "\n"
 
 
 def submit_eval(
@@ -444,7 +441,7 @@ def submit_eval(
         build_script = _runner_script(
             st, build_place, job_name=f"{job_name}_build"[:60], log_file=build_log,
             run_dir=run_dir, phase="build", host=host, mimir_parent=mimir_parent,
-            python_executable=cfg.get("python_executable", ""),
+            entry=entry, python_executable=cfg.get("python_executable", ""),
         )
         build_job_id, error = submit_batch(
             run_dir, build_script,
@@ -463,7 +460,7 @@ def submit_eval(
 
     script = _runner_script(
         st, run_place, job_name=job_name, log_file=log_file, run_dir=run_dir,
-        python_executable=cfg.get("python_executable", ""),
+        entry=entry, python_executable=cfg.get("python_executable", ""),
         phase="run" if build_place is not None else "all", host=host,
         mimir_parent=mimir_parent,
         after_ok=str(build_job_id) if build_job_id is not None else "",

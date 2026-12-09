@@ -639,18 +639,23 @@ the node with a short job (a few seconds, one approval). It keeps the result unt
 Slurm's description of that node changes.
 
 The job, and the proxy's batch runs, need a Python 3.10 or later that starts on the
-node. They try, in order: `~/.mimir/bin/python` (the launcher `install.sh` writes),
-then `.venv-<os>-<arch>` in the checkout, then the server's own interpreter, then the
-`python3.X` and `python3` on the job's `PATH` (a `module load` before MIMIR starts
-reaches the job, which inherits the environment). Without one, the probe still reads
-CPU, `-march`, GPU and OS through the shell, but not toolchains or Python environments.
+node; a proxy whose output is a field (`npz`, `raw_float64`) also needs numpy there.
+The job looks for one on the node: MIMIR's own (`~/.mimir/bin/python`, the checkout's
+`.venv-<os>-<arch>`, the server's interpreter), the `python3.X` and `python3` on the
+job's `PATH`, then the site's environment modules that provide a Python (`module -t
+avail`), each tested for what the job imports. The one that fits is remembered for the
+next job on that kind of node. When none fits, the job's log lists each candidate and
+what it lacked, and the run's status says so. Declare what the nodes need on the proxy:
+`proxy_manage(op='update', metadata={'node_setup': ['module load …'], 'python_executable':
+'…', 'python_requires': ['…']})`. Without one, the probe still reads CPU, `-march`, GPU
+and OS through the shell, but not toolchains or Python environments.
 
-The proxy's batch runs do not need the nodes to see MIMIR's installation. What runs on
-the node needs the standard library alone, so each submission runs a copy of MIMIR's
-node-side code (the `mimir` package without the extension and the tests, about ten
-megabytes), staged in the proxy store under `.mimir-runtime/`, which the job writes
-into anyway. A copy is made once per content of the package, and a queued job keeps the
-code it was submitted with when MIMIR is updated meanwhile.
+The proxy's batch runs do not need the nodes to see MIMIR's installation. Each
+submission runs a copy of MIMIR's node-side code (the `mimir` package without the
+extension and the tests, about ten megabytes), staged in the proxy store under
+`.mimir-runtime/`, which the job writes into anyway. A copy is made once per content of
+the package, and a queued job keeps the code it was submitted with when MIMIR is
+updated meanwhile.
 
 A `srun` that MIMIR runs from a login node counts as a job submission. It asks for
 approval, and waits until a local check has passed if MIMIR edited code this session.

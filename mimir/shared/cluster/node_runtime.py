@@ -2,8 +2,8 @@
 
 A proxy job runs MIMIR's runner, measuring launcher and post-run step on the node,
 where the installation may not be mounted; the proxy store is, since the job writes
-there. That code needs the standard library alone, so a copy of the package runs it
-(``docs/SERVERS_DETAILED.md``), one per content of the package.
+there. A copy of the package runs it, one per content of the package, under a Python
+found on the node (``script.node_python_lines``; ``docs/SERVERS_DETAILED.md``).
 """
 from __future__ import annotations
 
@@ -15,6 +15,9 @@ import time
 from ..launcher import PACKAGE_PARENT
 
 RUNTIME_DIRNAME = ".mimir-runtime"
+# Beside the copies: which interpreter fitted a job on each kind of node
+# (``cluster.script.node_python_lines``), kept across copies of the package.
+INTERPRETERS_DIRNAME = "interpreters"
 
 # Never run on a node: the editor extension, the tests, compiled caches.
 _SKIPPED = frozenset({"vscode-extension", "node_modules", "tests", "__pycache__"})
@@ -48,6 +51,8 @@ def _fingerprint() -> str:
 def _prune(base: str, keep: str) -> None:
     now = time.time()
     for name in os.listdir(base):
+        if name == INTERPRETERS_DIRNAME:
+            continue
         path = os.path.join(base, name)
         try:
             stale = name != keep and now - os.stat(path).st_mtime > _KEEP_S
@@ -82,3 +87,8 @@ def stage(store: str) -> tuple[str, str]:
         return "", f"Could not copy MIMIR's node-side code to {base}: {exc}"
     _prune(base, fingerprint)
     return parent, ""
+
+
+def interpreters_dir(store: str) -> str:
+    """Where the jobs under *store* remember the interpreter that fitted their node."""
+    return os.path.join(store, RUNTIME_DIRNAME, INTERPRETERS_DIRNAME)

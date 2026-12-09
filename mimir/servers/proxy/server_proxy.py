@@ -432,6 +432,13 @@ Parameters in detail:
         dedicated to simulation. It belongs here rather than on each call
         because the ratchet submits the same run hundreds of times;
         proxy_cluster can still override it per call.
+        A job on a compute node runs MIMIR's side under a Python found on the
+        node, one that imports what the job needs (numpy for an npz or
+        raw_float64 output). When the node offers none, the run's status lists
+        what each candidate lacked; declare it here: node_setup (shell lines
+        run first, one command each, such as the module load that provides
+        it), python_executable (an interpreter on the node) and
+        python_requires (further modules it must import).
     cases: For suite_define/suite_update: list of case dicts (see schema above).
     proxy_path: For 'scaffold': absolute path to the proxy source file.
     component_hint: For 'scaffold': function/subroutine/class name to target.
@@ -509,7 +516,9 @@ def proxy_manage(
             input_description, output_description, usage_examples, conserved_metric,
             and the build: build_cmd (argv the server RUNS before every evaluation
             run), build_cwd, build_env, build_timeout_s, build_partition,
-            build_constraint, build_cpus_per_task, build_mem, build_wall_time.
+            build_constraint, build_cpus_per_task, build_mem, build_wall_time; and
+            where a job on a compute node finds its Python: node_setup (shell lines run
+            first, a module load), python_executable (on the node), python_requires.
         cases: For suite_define/suite_update: [{case_id, proxy_name, ...}] (see the help).
         proxy_path: For 'scaffold': absolute path to the proxy source file.
         component_hint: For 'scaffold': function/subroutine/class name to target.
