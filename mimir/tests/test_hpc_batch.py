@@ -171,7 +171,7 @@ class SbatchSubmitTests(unittest.TestCase):
         # What else of the user's is running is asked through the shared seam, not
         # through this module's _run_bash — so it is stubbed separately or every case
         # here shells out to a real scheduler and waits out its timeout.
-        stub_attr(self, hpc_jobs, "queued_by_host", lambda *_a, **_k: {"": []})
+        stub_attr(self, hpc_jobs, "submitted_here_by_host", lambda *_a, **_k: {"": []})
         # One scheduler, this machine's own, so resolution has nothing to refuse and
         # the real cluster_site.resolve_host is what runs. Forced rather than mocked: the
         # probe is a fact about the developer's machine, which a test may not inherit.
@@ -575,7 +575,7 @@ class SbatchTargetingTests(unittest.TestCase):
         # A submission runs everything through _run_bash — the script goes to sbatch's
         # stdin — so that is the seam to stub: left alone, each case shells out to a
         # real scheduler. The piped script is what these cases are about.
-        stub_attr(self, hpc_jobs, "queued_by_host", lambda *_a, **_k: {"": []})
+        stub_attr(self, hpc_jobs, "submitted_here_by_host", lambda *_a, **_k: {"": []})
         local_slurm(self)
         self.piped: list[str] = []
 
@@ -1081,7 +1081,7 @@ class WhereAJobsOutputGoesTests(unittest.TestCase):
         # What else of the user's is running is asked through the shared seam, not
         # through this module's _run_bash — so it is stubbed separately or every case
         # here shells out to a real scheduler and waits out its timeout.
-        stub_attr(self, hpc_jobs, "queued_by_host", lambda *_a, **_k: {"": []})
+        stub_attr(self, hpc_jobs, "submitted_here_by_host", lambda *_a, **_k: {"": []})
         # One scheduler, this machine's own, so resolution has nothing to refuse and
         # the real cluster_site.resolve_host is what runs. Forced rather than mocked: the
         # probe is a fact about the developer's machine, which a test may not inherit.
@@ -1334,7 +1334,7 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
                                       "MIMIR_STATE_DIR": self._tmp.name}, clear=False)
         env.start()
         self.addCleanup(env.stop)
-        stub_attr(self, hpc_jobs, "queued_by_host", lambda *_a, **_k: {})
+        stub_attr(self, hpc_jobs, "submitted_here_by_host", lambda *_a, **_k: {})
         # The inventory describes each host's hardware, so no real scheduler is asked.
         self._hardware: dict[str, str | None] = {}
         stub_attr(self, hpc_cli, "capture",
@@ -1519,6 +1519,20 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
         self.assertEqual(cluster_site.hosts(), [""])
 
 
+class SubmittedHereTests(unittest.TestCase):
+    """Which of the user's queued jobs a command of this session submitted."""
+
+    def test_only_the_submissions_in_a_command_of_this_session(self) -> None:
+        stub_attr(self, cluster_site, "queued_submissions",
+                  lambda *_a, **_k: {"4101": 1000.0, "7700": 10.0})
+        stub_attr(self, shell_activity, "submitted_by_this_session", lambda t: t > 500)
+        self.assertEqual(cluster_site.submitted_here(host=""), ["4101"])
+
+    def test_a_scheduler_that_did_not_answer_is_unknown_not_empty(self) -> None:
+        stub_attr(self, cluster_site, "queued_submissions", lambda *_a, **_k: None)
+        self.assertIsNone(cluster_site.submitted_here(host=""))
+
+
 class TheQueueSaysWhatIsWatchedTests(unittest.TestCase):
     """The queue says per row whether a descriptor covers the job, and hands the unwatched set
     to the client.
@@ -1550,9 +1564,19 @@ class TheQueueSaysWhatIsWatchedTests(unittest.TestCase):
             with open(os.path.join(job_dir, "slurm_host"), "w") as fh:
                 fh.write(host)
 
-    def _queue(self, *rows: str, scheduler: str = "") -> dict:
+    def _queue(self, *rows: str, scheduler: str = "", mine: list[str] | None = None) -> dict:
+        """The queue answering *rows*; *mine* the ids this session submitted (all, unsaid)."""
         stub_attr(self, hpc_cli, "run_bash", _canned({"squeue": ("ok", "\n".join(rows))}))
+        ids = [row.split("|", 1)[0] for row in rows] if mine is None else mine
+        stub_attr(self, cluster_site, "submitted_here", lambda *_a, **_k: ids)
         return server_hpc.cluster_queue(scheduler=scheduler)
+
+    def test_a_job_this_session_did_not_submit_is_not_its_to_adopt(self) -> None:
+        # Another project's campaign, running for hours under the same user: listed,
+        # not watched, and no reminder asks this session to adopt it.
+        res = self._queue("7700|me|RUNNING|18:02:11|24:00:00|1|node7|sweep", mine=[])
+        self.assertEqual(res["jobs"][0]["watched"], False)
+        self.assertNotIn("unwatched", res)
 
     def test_a_job_with_no_descriptor_is_reported_unwatched(self) -> None:
         res = self._queue("15306620|me|RUNNING|0:23|1:00:00|1|node1|smoke,rom")
@@ -1626,7 +1650,7 @@ class SlurmWatchTests(unittest.TestCase):
         # What else of the user's is running is asked through the shared seam, not
         # through this module's _run_bash — so it is stubbed separately or every case
         # here shells out to a real scheduler and waits out its timeout.
-        stub_attr(self, hpc_jobs, "queued_by_host", lambda *_a, **_k: {"": []})
+        stub_attr(self, hpc_jobs, "submitted_here_by_host", lambda *_a, **_k: {"": []})
         # One scheduler, this machine's own, so resolution has nothing to refuse and
         # the real cluster_site.resolve_host is what runs. Forced rather than mocked: the
         # probe is a fact about the developer's machine, which a test may not inherit.

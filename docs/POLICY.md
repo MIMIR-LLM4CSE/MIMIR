@@ -40,7 +40,7 @@ babysit reasoning and are tuned by the dial.
 | `unexercised` | verification | everything checked, nothing ever run | ✅ | ✅ | ✅ |
 | `unfinished_plan` | verification | the checklist still has open steps | ✅ | ✅ | ✅ |
 | `env_cleanup` | guidance | the environment was mutated, the run is concluding | ✅ | ✅ | ❌ |
-| `unwatched_run` | guidance | a scheduler listed work of the user's that no descriptor covers, and the run is concluding | ✅ | ✅ | ❌ |
+| `unwatched_run` | guidance | a scheduler listed work this session submitted that no descriptor covers, and the run is concluding | ✅ | ✅ | ❌ |
 
 A nudge states a fact the model cannot see, or one it would only see too late. What to
 do about it — where a repeated failure comes from, whether a change needs its callers
@@ -1285,7 +1285,9 @@ site launcher, a submission script or a shell on another host writes no descript
 nothing polls it, no wake is owed when it ends, and the server stops on its idle TTL with
 the run still going. The queue is what knows those jobs exist and the disk is what knows
 nothing covers them, so the HPC server answers both (`cluster_queue` marks each row
-`watched`) and the observer records the set. Deliberately not a pattern over the command
+`watched`) and the observer records the set — among the jobs a command of this session
+submitted, since the user's queue also holds other projects' runs, which are not this
+session's to adopt. Deliberately not a pattern over the command
 text: that fires on a `grep sbatch` and misses every wrapper. Its message names the ids and
 both ways to hand one over — `cluster_watch(job_id)` for a scheduler job, `bash_watch(pid)`
 for a process on this host — and leaves the exit for work that is genuinely somebody

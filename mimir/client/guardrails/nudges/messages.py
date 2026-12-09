@@ -142,8 +142,8 @@ def unwatched_run_nudge_message(execution_context: ContextView) -> str:
     named = ", ".join(ids[:6]) + (f" (+{len(ids) - 6} more)" if len(ids) > 6 else "")
     plural = "s" if len(ids) != 1 else ""
     return (
-        f"Before you conclude: the scheduler lists {len(ids)} job{plural} of yours that "
-        f"nothing is watching — {named}.\n\n"
+        f"Before you conclude: the scheduler lists {len(ids)} job{plural} your commands "
+        f"submitted that nothing is watching — {named}.\n\n"
         "A job is tracked by the record its submission wrote, and these have none: they "
         "were not submitted through this server. So nothing polls them, nobody is woken "
         "when they end, and this process does not stay alive for them — it stops on its "

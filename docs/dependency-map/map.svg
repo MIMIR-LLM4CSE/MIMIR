@@ -26,7 +26,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 </style>
 <rect class="bg" width="1155" height="1026"/>
 <text class="head" x="14" y="26">MIMIR dependency map</text>
-<text class="meta" x="14" y="44">64 units · 311 load-time edges · 7 deferred-only · 0 rule breaks · 0 cycles across units</text>
+<text class="meta" x="14" y="44">64 units · 312 load-time edges · 7 deferred-only · 0 rule breaks · 0 cycles across units</text>
 <rect class="band" x="8" y="60" width="966" height="48" rx="4"/>
 <text class="label" x="14" y="82">rank 11</text>
 <text class="label" x="14" y="96">front-ends</text>
@@ -374,6 +374,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M184,930 C184,855 884.5,855 884.5,780" stroke-width="3"><title>shared.cluster → shared.launcher · 3 import(s)</title></path>
 <path class="edge" d="M184,930 C184,910 366,910 366,930" stroke-width="3.3"><title>shared.cluster → shared.paths · 4 import(s)</title></path>
 <path class="edge" d="M184,930 C184,910 533,910 533,930" stroke-width="2.6"><title>shared.cluster → shared.shell · 2 import(s)</title></path>
+<path class="edge" d="M184,930 C184,909 405,909 405,888" stroke-width="2"><title>shared.cluster → shared.shell_activity · 1 import(s)</title></path>
 <path class="edge" d="M470.5,754 C470.5,734 180.5,734 180.5,754" stroke-width="2"><title>shared.code_map → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M470.5,780 C470.5,855 366,855 366,930" stroke-width="2.6"><title>shared.code_map → shared.paths · 2 import(s)</title></path>
 <path class="edge" d="M641,780 C641,787 641,787 641,794" stroke-width="2"><title>shared.embed → shared.tls · 1 import(s)</title></path>

@@ -119,6 +119,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- The end-of-run reminder about jobs nothing watches named every job of the user's queue
+  without a record in this workspace, another project's campaign included, and asked the
+  model to adopt it. It names only the jobs a command of this session submitted.
 - A `pass` naming a run that did not complete, or one already judged, credited another
   run: an older one its scope also matched, or the newest outstanding one. It credits
   nothing now, and a notice names the run and why.

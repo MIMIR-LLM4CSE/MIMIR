@@ -358,7 +358,9 @@ def cluster_queue(user_only: bool = True, states: str = "", scheduler: str = "")
     # Per row above, by array here: eight task rows name one descriptor to write, and
     # listing them one by one would ask for eight calls that all land on "already
     # recorded".
-    missing = cluster_site.unwatched(ids, host=host)
+    # Only what this session submitted: the user's other runs are not its to adopt.
+    missing = cluster_site.unwatched(cluster_site.submitted_here(TIMEOUT_READ, host=host) or [],
+                                     host=host)
     if missing:
         payload["unwatched"] = missing
         payload["unwatched_hint"] = cluster_site.unwatched_hint({host: missing})

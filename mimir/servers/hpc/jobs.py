@@ -30,7 +30,7 @@ from ...shared.cluster.site import (
     name_of as _host_name,
     new_job_dir,
     record_host,
-    queued_by_host,
+    submitted_here_by_host,
     unwatched_by_host,
     unwatched_hint,
 )
@@ -46,12 +46,13 @@ from .cli import (
 )
 
 def add_unwatched(payload: dict) -> None:
-    """Attach the user's running jobs that no descriptor covers, on every reachable scheduler.
+    """Attach the jobs this session submitted that no descriptor covers, on every reachable
+    scheduler.
 
     Only on submission and adoption, where the model holds ids; never on the watcher's
     poll. Best-effort.
     """
-    by_host = unwatched_by_host(queued_by_host(TIMEOUT_READ))
+    by_host = unwatched_by_host(submitted_here_by_host(TIMEOUT_READ))
     if not by_host:
         return
     # Flat, and in inventory order: the client's nudge reads a list of ids, and the

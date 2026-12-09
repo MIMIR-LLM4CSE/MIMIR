@@ -23,6 +23,7 @@ from ..cluster.schedulers import UNKNOWN_JOB, JobState, Scheduler, array_base
 from ..shell.syntax import ShellParseError, parse_segments
 from ..shell.vocabulary import unwrap_argv
 from ..paths.state import session_family, session_state_dir, sessions_root, state_dir
+from .. import shell_activity
 
 # The commands that only exist where a scheduler does. A remote call whose head is one
 # of these, and that succeeded, proves the far side has a scheduler — no other host
@@ -149,9 +150,23 @@ def queued_submissions(timeout: float = 15.0, *, host: str = LOCAL) -> dict[str,
     return out
 
 
-def queued_by_host(timeout: float = 15.0) -> dict[str, list[str] | None]:
-    """:func:`queued_ids` for every reachable host, sequentially; None where one did not answer."""
-    return {host: queued_ids(timeout, host=host) for host in hosts()}
+def submitted_here(timeout: float = 15.0, *, host: str = LOCAL) -> list[str] | None:
+    """What *host* has queued for this user that this session submitted, or None.
+
+    The user's queue holds every session's runs and every project's, a terminal's
+    included; a run nothing watches is this session's business only when one of its
+    commands submitted it (``shell_activity``), the only kind a reminder can ask it to adopt.
+    """
+    submitted = queued_submissions(timeout, host=host)
+    if submitted is None:
+        return None
+    return [job_id for job_id, moment in submitted.items()
+            if shell_activity.submitted_by_this_session(moment)]
+
+
+def submitted_here_by_host(timeout: float = 15.0) -> dict[str, list[str] | None]:
+    """:func:`submitted_here` for every reachable host, sequentially; None where one did not answer."""
+    return {host: submitted_here(timeout, host=host) for host in hosts()}
 
 
 def ssh_target(argv: list[str]) -> tuple[str, list[str]]:
@@ -546,7 +561,7 @@ def unwatched(queued_ids, *, host: str) -> list[str]:
 def unwatched_by_host(queued: dict[str, list[str] | None]) -> dict[str, list[str]]:
     """Per scheduler, what it is running that no descriptor covers.
 
-    Takes :func:`queued_by_host`'s answer, so a cluster that did not reply contributes
+    Takes :func:`submitted_here_by_host`'s answer, so a cluster that did not reply contributes
     nothing rather than having its jobs reported as unwatched — None is "unknown", and
     the whole failure this exists for is silence being read as an empty queue.
     """
