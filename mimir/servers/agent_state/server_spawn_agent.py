@@ -25,7 +25,6 @@ from ...shared.capabilities import (
     BACKGROUNDABLE,
     DELEGATE,
     MAIN_ONLY,
-    PLAN_READONLY,
     REVERSIBLE,
     tool_caps,
 )
@@ -63,11 +62,13 @@ _TOOLS_DESCRIPTION = (
 # ── Tool ──────────────────────────────────────────────────────────────────────
 
 @mcp.tool(**tool_caps(kind="agent",
-    caps=[DELEGATE, PLAN_READONLY, BACKGROUNDABLE],
+    # Not dual-use (PLAN_READONLY): no argument makes a call read-only. In a read-only
+    # mode the caller has nothing writing or running to grant (toollist.grantable_tools),
+    # so every child it starts explores, and the call is allowed there as it is.
+    caps=[DELEGATE, BACKGROUNDABLE],
     # Reversible, hence not approval-gated: a card in front of every exploration is a
     # card in front of the behaviour this tool exists to make cheap. A writing child
-    # is gated by its own approval layer — and in a read-only mode there is nothing
-    # writing to grant it, because the caller's own tool surface has none.
+    # is gated by its own approval layer.
     reversibility=REVERSIBLE,
     # BACKGROUNDABLE: a child the caller detached returns a background_job handle
     # instead of an answer, and the client's watcher resumes the caller when it lands —

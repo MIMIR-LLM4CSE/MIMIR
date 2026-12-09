@@ -79,7 +79,7 @@ DIVERTIBLE_TOOLS = {
 # the shell, judged per command. Delegation is no longer one of them — what a child
 # may be given is drawn from the caller's own visible tools, so a caller in a
 # read-only mode has nothing writing to hand over.
-PLAN_READONLY_TOOLS = {"bash_run", "spawn_agent"}
+PLAN_READONLY_TOOLS = {"bash_run"}
 
 SEARCH_TOOLS = set()
 EDIT_TOOLS = {

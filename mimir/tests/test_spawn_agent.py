@@ -2380,6 +2380,27 @@ class DeclaredBudgetTests(unittest.TestCase):
         caller simply has nothing writing in the table it may grant."""
         self.assertIsNone(self._descriptor().readonly_when)
 
+    def test_plan_and_ask_let_a_delegation_through(self):
+        """Dual-use with no read-only form, every call was refused there as a command
+        that runs code."""
+        from mimir.client.query_engine.readonly_guard import filter_readonly_tool_calls
+        agent = mock.Mock(tool_caps={"spawn_agent": self._descriptor()})
+        call = {"id": "1", "function": {"name": "spawn_agent",
+                                        "arguments": {"task": "map the parser"}}}
+        for mode in ("plan", "ask"):
+            with self.subTest(mode=mode):
+                messages: list[dict] = []
+                kept = filter_readonly_tool_calls([call], agent=agent, messages=messages,
+                                                  mode_label=mode)
+                self.assertEqual(kept, [call])
+                self.assertEqual(messages, [])
+
+    def test_a_delegation_is_not_sent_again_after_its_server_died(self):
+        """Twice would be two children, each with its copy and its clock."""
+        from mimir.client.tool_execution.executor import _safe_to_resend
+        registry = {"spawn_agent": self._descriptor()}
+        self.assertFalse(_safe_to_resend("spawn_agent", {"task": "t"}, registry))
+
 
 
 

@@ -72,6 +72,10 @@ def grantable_tools(agent: PolicyAgent) -> dict[str, str]:
         # By its own capability too: a submitter that forgot PLAN_BLOCKED still spends
         # allocation hours, and an exploring child spends none.
         hidden = hidden | names_with_cap(CLUSTER_SUBMIT, agent.tool_caps)
+    if mode in READONLY_MODES:
+        # Nor the dual-use shell: a child granted one works, outside the caller's mode.
+        # An exploring child still has its own, gated per command by its read-only mode.
+        hidden = hidden | names_with_cap(PLAN_READONLY, agent.tool_caps)
     granted: dict[str, str] = {}
     for tool in tools:
         name = tool.get("function", {}).get("name", "")

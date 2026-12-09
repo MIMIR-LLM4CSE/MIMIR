@@ -484,6 +484,10 @@ def _safe_to_resend(tool_name: str, arguments: dict, caps: Any) -> bool:
     """Whether running *tool_name* twice changes nothing a single run would not."""
     if has_cap(tool_name, PLAN_BLOCKED, caps) or has_cap(tool_name, SENSITIVE, caps):
         return False
+    # A delegation starts a run of its own (a copy of the repository, a clock): twice is
+    # two of them.
+    if has_cap(tool_name, DELEGATE, caps):
+        return False
     if has_cap(tool_name, PLAN_READONLY, caps):
         return is_readonly_invocation(tool_name, arguments, caps)
     return not is_write(tool_name, caps)

@@ -117,6 +117,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- In plan and ask modes, every `spawn_agent` call was refused as a command that runs code:
+  the tool was still marked dual-use, with no read-only form since the `role` argument went
+  away. It now runs there. A caller in those modes has nothing writing or running to hand
+  over, the shell included, so its sub-agents only explore. A delegation is no longer sent
+  again when its server dies, because that would start a second sub-agent.
 - A tool parameter documented over several lines lost its description to the next line
   when that line read `word: ...`: `proxy_eval`'s `requirements` took the end of `spec`'s.
   The `Args:` reader now takes a line deeper than the entries for a continuation.
