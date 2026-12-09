@@ -702,13 +702,26 @@ The pluggable LLM backends behind one interface, plus token counting.
   next call answers the pending calls
   with the results MIMIR appended (`handle_pending_tool_call`), so a whole turn runs on one
   session, natively, as one Copilot request. A `Conversation` keeps a session for as long as
-  each call extends exactly the history it holds (message fingerprints, then the reply it
-  gave, then the results of its pending calls or one new user message); a call that does not
-  (compaction, a trimmed result, a retry, another system prompt or tool list) gets a fresh
-  session that imports the history through `session.history.importConversation` — tool calls
-  and results as native records — and is sent the last user message, or, when the history
-  ends with tool results, `CONTINUE_PROMPT` as the application rather than the user. Up to
-  `SESSION_CAP` sessions are kept, least recently used dropped and deleted. The SDK client
+  each call keeps the *shape* of the history it holds (`shape`: roles, call ids, the text of
+  user turns), then adds the results of its pending calls and any user turns after them, or
+  user turns alone. User turns after the results (a steer, a reminder) are sent mid-turn
+  (`mode="immediate"`), which the runtime puts after the results, before the next step. Text
+  MIMIR cuts in place — a failed call's digested arguments, an evicted result — and a
+  reminder it takes back after its call change no shape: the session, which still holds
+  them, is *drifted*, and is kept until its reported prompt passes `DRIFT_PRESSURE` of the
+  window. A call that changes the shape (a compaction, a retry, another system prompt or
+  tool list), or a drifted one past that pressure, gets a fresh session that imports
+  MIMIR's history through `session.history.importConversation` — tool calls and results as
+  native records — and is sent the last user message, or, when the history ends with tool
+  results, `CONTINUE_PROMPT` as the application rather than the user; `reopened` counts
+  them, and each is logged. A fresh session writes the whole prompt to the provider's cache
+  again and, mid-turn, is billed as a request of its own, so keeping the session is what
+  keeps a long turn fast and cheap. Up to `SESSION_CAP` sessions are kept, least recently
+  used dropped and deleted. A side call runs on `MIMIR_COPILOT_SIDE_MODEL` (`auto`: the
+  first included model, multiplier 0) when it is set; a session title (`summary`) does by
+  default, since each side call is a request billed at its model's multiplier. The worker
+  sends the panel's model picker `served_models` once its agent is up: a connect made before
+  finds none, and the connect form has no endpoint to read Copilot's from. The SDK client
   lives on an event loop of its own thread (`Runtime`), since the loop calls the model from
   worker threads. Not being signed in is a `CopilotError` with status 401, never retried.
   The context window is the model's `max_prompt_tokens` from `list_models()`, unless

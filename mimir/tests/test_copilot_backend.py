@@ -8,7 +8,7 @@ import types
 import unittest
 from unittest.mock import patch
 
-from mimir.client.llm.base import ChatTurn
+from mimir.client.llm.base import ChatTurn, side_call
 from mimir.client.llm.copilot_backend import (
     CONTINUE_PROMPT,
     CopilotBackend,
@@ -63,9 +63,10 @@ class FakeSession:
         for e in events:  # the runtime replays what it imports
             self.events.put((e["type"], NS()))
 
-    def send(self, prompt: str, *, as_application: bool = False) -> None:
-        self.sent.append((prompt, as_application))
-        self._play()
+    def send(self, prompt: str, *, as_application: bool = False, mid_turn: bool = False) -> None:
+        self.sent.append((prompt, "application" if as_application else "mid-turn" if mid_turn else "user"))
+        if not mid_turn:  # mid-turn, the runtime waits for the pending results
+            self._play()
 
     def answer(self, request_id: str, text: str, images: list) -> bool:
         self.answered.append((request_id, text))
@@ -78,12 +79,14 @@ class FakeSession:
 
 
 class Harness:
-    def __init__(self, *scripts: list) -> None:
+    def __init__(self, *scripts: list, models: list | None = None) -> None:
         self.sessions: list[FakeSession] = []
         self.scripts = list(scripts)
-        self.backend = CopilotBackend(open_session=self.open, list_models=lambda: [])
+        self.models: list[str] = []
+        self.backend = CopilotBackend(open_session=self.open, list_models=lambda: models or [])
 
     def open(self, model, system, tools, effort) -> FakeSession:
+        self.models.append(model)
         session = FakeSession(self.scripts.pop(0))
         self.sessions.append(session)
         return session
@@ -178,21 +181,60 @@ class SessionReuseTests(unittest.TestCase):
         self.assertEqual(h.chat(history)["content"], "Hi.")
         (session,) = h.sessions
         self.assertEqual(session.imported, [])
-        self.assertEqual(session.sent, [("add 1 and 2", False), ("hi", False)])
+        self.assertEqual(session.sent, [("add 1 and 2", "user"), ("hi", "user")])
         self.assertEqual(session.answered, [("r1", "3")])
 
-    def test_a_rewritten_history_gets_a_fresh_session_that_imports_it(self) -> None:
+    def test_text_mimir_cut_keeps_the_session(self) -> None:
+        """A trimmed result and a failed call's digested arguments change no shape."""
+        h = Harness([tool_step("c1", "r1"), tool_step("c2", "r2"), text_step("Done.")])
+        history = [SYSTEM, {"role": "user", "content": "add"}]
+        history += tool_turn(h.chat(history), result="3" * 50)
+        history += tool_turn(h.chat(history))
+        history[2] = {**history[2], "tool_calls": [{**history[2]["tool_calls"][0],
+                                                    "function": {"name": "add", "arguments": "{}"}}]}
+        history[3] = {**history[3], "content": "3… (trimmed)"}
+        self.assertEqual(h.chat(history)["content"], "Done.")
+        (session,) = h.sessions
+        self.assertEqual(session.answered, [("r1", "3" * 50), ("r2", "3")])
+
+    def test_drift_past_its_pressure_gets_a_fresh_session_with_mimirs_history(self) -> None:
         h = Harness([tool_step("c1"), tool_step("c2", "r2")], [text_step("Again.")])
         history = [SYSTEM, {"role": "user", "content": "add"}]
         history += tool_turn(h.chat(history), result="3" * 50)
         history += tool_turn(h.chat(history))
         history[3] = {**history[3], "content": "3… (trimmed)"}
-        self.assertEqual(h.chat(history)["content"], "Again.")
+        with patch("mimir.client.llm.copilot_backend.DRIFT_PRESSURE", 1e-9):
+            self.assertEqual(h.chat(history)["content"], "Again.")
         first, second = h.sessions
         self.assertTrue(first.closed)
         self.assertEqual([e["type"] for e in second.imported], ["user.message"] + [
             "assistant.message", "tool.execution_start", "tool.execution_complete"] * 2)
-        self.assertEqual(second.sent, [(CONTINUE_PROMPT, True)])
+        self.assertEqual(second.imported[3]["data"]["result"]["content"], "3… (trimmed)")
+        self.assertEqual(second.sent, [(CONTINUE_PROMPT, "application")])
+
+    def test_a_compacted_history_gets_a_fresh_session(self) -> None:
+        h = Harness([tool_step("c1"), text_step("Summed.")], [text_step("Next.")])
+        history = [SYSTEM, {"role": "user", "content": "add"}]
+        history += tool_turn(h.chat(history))
+        history += [{"role": "assistant", "content": h.chat(history)["content"]},
+                    {"role": "user", "content": "and now?"}]
+        compacted = [SYSTEM, {"role": "user", "content": "[summary] added 1 and 2"}, *history[-2:]]
+        self.assertEqual(h.chat(compacted)["content"], "Next.")
+        self.assertEqual(len(h.sessions), 2)
+        self.assertEqual(h.sessions[1].imported[0]["data"]["content"], "[summary] added 1 and 2")
+        self.assertEqual(h.sessions[1].sent, [("and now?", "user")])
+
+    def test_a_reminder_after_the_results_goes_mid_turn_and_may_be_taken_back(self) -> None:
+        h = Harness([tool_step("c1", "r1"), tool_step("c2", "r2"), text_step("Done.")])
+        history = [SYSTEM, {"role": "user", "content": "add"}]
+        history += tool_turn(h.chat(history))
+        reminder = {"role": "user", "content": "[reminder] verify it"}
+        reply = h.chat(history + [reminder])
+        history += tool_turn(reply)
+        self.assertEqual(h.chat(history)["content"], "Done.")
+        (session,) = h.sessions
+        self.assertEqual(session.sent, [("add", "user"), ("[reminder] verify it", "mid-turn")])
+        self.assertEqual([a[0] for a in session.answered], ["r1", "r2"])
 
     def test_a_session_that_no_longer_waits_is_replaced(self) -> None:
         h = Harness([tool_step("c1")], [text_step("Recovered.")])
@@ -210,6 +252,28 @@ class SessionReuseTests(unittest.TestCase):
         with self.assertRaises(asyncio.CancelledError):
             h.chat([SYSTEM, {"role": "user", "content": "go"}], cancel_flag=stop)
         self.assertTrue(h.sessions[0].closed)
+
+
+def model(mid: str, multiplier: float, state: str = "enabled", tools: bool = True) -> NS:
+    return NS(id=mid, billing=NS(multiplier=multiplier), policy=NS(state=NS(value=state)),
+              capabilities=NS(supports=NS(tool_calls=tools), limits=None))
+
+
+class ModelTests(unittest.TestCase):
+    MODELS = [model("opus", 15.0), model("blocked", 0.0, state="disabled"),
+              model("no-tools", 0.0, tools=False), model("mini", 0.0)]
+
+    def test_served_models_leave_out_what_policy_disables_or_takes_no_tools(self) -> None:
+        self.assertEqual(Harness(models=self.MODELS).backend.served_models(), ["opus", "mini"])
+
+    def test_a_title_runs_on_an_included_model_and_the_loop_on_its_own(self) -> None:
+        h = Harness([text_step("A title.")], [text_step("Hi.")], models=self.MODELS)
+        with patch.dict(os.environ, {"MIMIR_COPILOT_SIDE_MODEL": ""}):
+            with side_call("summary"):
+                h.backend.chat("opus", [{"role": "user", "content": "x"}], [], False, False, {})
+            with side_call("compaction"):
+                h.backend.chat("opus", [{"role": "user", "content": "y"}], [], False, False, {})
+        self.assertEqual(h.models, ["mini", "opus"])
 
 
 class SettingsTests(unittest.TestCase):

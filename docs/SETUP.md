@@ -374,6 +374,21 @@ MIMIR (see [CLIENT_DETAILED.md](CLIENT_DETAILED.md#llm)). Its sessions live
 under `~/.copilot` (or `COPILOT_HOME`, or `MIMIR_COPILOT_HOME`), named *MIMIR*; MIMIR
 deletes each one when done with it, but a server that is killed leaves its last ones there.
 
+What the runtime still does on its own: it prefixes each user message with a
+`<current_datetime>` line, picks the model's default reasoning effort unless
+`MIMIR_COPILOT_EFFORT` sets one, and records every event of a session, tool results
+included, under its directory until the session is deleted. Copilot bills each user
+message, at the model's multiplier (15 premium requests for Claude Opus 5.5); the steps that
+follow a tool result are not billed. A session title is a request of its own, run on an
+included model (`MIMIR_COPILOT_SIDE_MODEL`). Every request carries MIMIR's whole tool list,
+some 55k tokens with every server on: switch off the servers a project does not need.
+
+**Disk.** The SDK is 17 MB, but on first use it downloads its runtime, about 230 MB, to
+`~/.cache/copilot-sdk`. On a small home quota point it elsewhere before the first run —
+`export XDG_CACHE_HOME=/scratch/$USER/.cache`, or `COPILOT_CLI_EXTRACT_DIR` for the
+runtime alone (the VS Code extension passes either through `mimir.server.env`) — and keep
+the venv out of a shared or system location: `install.sh` makes it beside the checkout.
+
 ---
 
 ## 4. Environment Variables
@@ -401,6 +416,7 @@ most of the others from its settings ([6d](#6d-optional-settings)).
 | `COPILOT_GITHUB_TOKEN` | *(none)* | GitHub token for the `copilot` backend; `GH_TOKEN` and `GITHUB_TOKEN` are read after it, then the account of `copilot login` and of `gh auth login` |
 | `MIMIR_COPILOT_EFFORT` | *(model's default)* | Reasoning effort of the `copilot` backend's models that take one: `low`, `medium`, `high`, `xhigh` or `max`. With thinking off, `low` |
 | `MIMIR_COPILOT_MAX_INPUT_TOKENS` | *(the model's prompt limit)* | Context window of the `copilot` backend's model, when the limit Copilot reports is not the one wanted |
+| `MIMIR_COPILOT_SIDE_MODEL` | *(the loop's model; an included one for session titles)* | Model of the `copilot` backend's side calls (session titles, compaction): a model id, or `auto` for the first included one (multiplier 0) |
 | `MIMIR_COPILOT_HOME` | `COPILOT_HOME`, else `~/.copilot` | The Copilot runtime's directory: its sign-in and the sessions MIMIR opens |
 | `MIMIR_WS_TOKEN` | *(generated)* | The token a client must present to the WebSocket server. Set it for a server another machine reaches, with the same value in `mimir.wsToken`; at least 32 characters (`python -c 'import secrets; print(secrets.token_urlsafe(32))'`), or the server does not start; otherwise each server generates its own and writes it to `<STATE_DIR>/server.json` (mode `0600`) |
 | `MIMIR_PYTHON` | *(none)* | Interpreter the VS Code extension starts the WS server with, when `~/.mimir/python` is absent or wrong |

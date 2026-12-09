@@ -27,6 +27,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `MIMIR_COPILOT_EFFORT` (`mimir.copilot.effort`) and `MIMIR_COPILOT_MAX_INPUT_TOKENS`
   (`mimir.copilot.maxInputTokens`) tune it. `MIMIR_EXTRAS=…,copilot ./install.sh` fetches a
   portable Python 3.12 for it. Guidance nudges are off on it, as on the Claude API.
+  A long turn stays on one session: a failed call's digested arguments, an evicted result
+  or a reminder taken back no longer open a fresh one (which re-sent the whole history and,
+  mid-turn, was billed again) until the prompt passes 70 % of the window, and a steer or a
+  reminder after tool results goes to the live session. The model selector lists the
+  plan's models once the agent is up, so the model can be switched while connected, and
+  leaves out those your organization disables. Session titles run on an included model
+  (`MIMIR_COPILOT_SIDE_MODEL`). SETUP says how to keep the ~230 MB runtime download off a
+  small home quota.
 - **A reference is sealed on the compute node.** `proxy_cluster(op='reference')` and
   `op='benchmark_create'` run `proxy_exec`'s job on the node: the proxy is built there
   and its output sealed with the node's numbers. That is the route when the host

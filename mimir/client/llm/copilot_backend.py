@@ -3,7 +3,7 @@
 The SDK's runtime runs a loop of its own; here it is given MIMIR's system prompt, MIMIR's tools as
 declarations without a handler, and none of its own. A tool call pauses the runtime and comes back as the
 step's calls; the next step's results answer them. A conversation keeps its session while each call extends
-the history the session holds; otherwise a fresh one imports the history. See CLIENT_DETAILED.md.
+the history the session holds, its shape at least; otherwise a fresh one imports the history. See CLIENT_DETAILED.md.
 """
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ from collections.abc import Coroutine
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from ..config.limits import LLM_READ_TIMEOUT_SECS
-from .base import ChatTurn, LLMBackend, env_positive_int
+from ..config.limits import CTX_TOTAL_FULL, LLM_READ_TIMEOUT_SECS
+from .base import ChatTurn, LLMBackend, call_purpose, env_positive_int
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,13 @@ _MODELS_RETRY_SECS = 60.0
 
 # How long a step whose calls all wait still waits for its usage, which may follow the requests.
 _USAGE_GRACE_SECS = 1.0
+
+# The share of the window a session may fill while it holds text MIMIR has since cut (an evicted
+# result, a failed call's arguments, a withdrawn reminder); past it, a fresh one takes MIMIR's history.
+DRIFT_PRESSURE = 0.7
+
+# The side calls that run on an included model unless MIMIR_COPILOT_SIDE_MODEL says otherwise.
+_CHEAP_BY_DEFAULT = frozenset({"summary"})
 
 
 class CopilotError(RuntimeError):
@@ -125,6 +132,33 @@ def fingerprint(message: dict) -> str:
     return hashlib.sha1(key.encode("utf-8", "replace")).hexdigest()
 
 
+def shape(message: dict) -> tuple:
+    """What of *message* a session cannot do without: its role, its calls' ids, a user turn's text."""
+    role = message.get("role")
+    if role == "assistant":
+        return ("assistant", tuple(tc["id"] for tc in _calls(message)))
+    if role == "tool":
+        return ("tool", message.get("tool_call_id") or "")
+    return (role, fingerprint(message))
+
+
+def _joined(messages: list[dict]) -> str:
+    return "\n\n".join(_text(m.get("content")) for m in messages)
+
+
+def billing_multiplier(info: Any) -> float | None:
+    value = getattr(getattr(info, "billing", None), "multiplier", None)
+    return float(value) if isinstance(value, (int, float)) else None
+
+
+def usable_model(info: Any) -> bool:
+    """Whether the account may run *info* as an agent: not disabled by policy, and taking tools."""
+    state = getattr(getattr(info, "policy", None), "state", None)
+    supports = getattr(getattr(info, "capabilities", None), "supports", None)
+    return (str(getattr(state, "value", state) or "").lower() != "disabled"
+            and getattr(supports, "tool_calls", None) is not False)
+
+
 def import_events(history: list[dict]) -> list[dict]:
     """*history* as the records ``session.history.importConversation`` takes, in its wire form."""
     events: list[dict] = []
@@ -202,9 +236,11 @@ class LiveSession:
         request = SessionHistoryImportConversationRequest.from_dict({"events": events})
         self.runtime.run(self.session.rpc.history.import_conversation(request), _SETUP_TIMEOUT_SECS)
 
-    def send(self, prompt: str, *, as_application: bool = False) -> None:
+    def send(self, prompt: str, *, as_application: bool = False, mid_turn: bool = False) -> None:
+        """Send *prompt*; *mid_turn* puts it after the results of the pending calls, before the next step."""
         source = "system" if as_application else None
-        self.runtime.run(self.session.send(prompt, source=source), _SETUP_TIMEOUT_SECS)
+        mode = "immediate" if mid_turn else None
+        self.runtime.run(self.session.send(prompt, source=source, mode=mode), _SETUP_TIMEOUT_SECS)
 
     def answer(self, request_id: str, text: str, images: list[dict]) -> bool:
         """Hand the runtime a pending call's result; False when it no longer waits for one."""
@@ -337,31 +373,44 @@ def list_live_models() -> list[Any]:
 
 @dataclass
 class Conversation:
-    """A live session and what it holds: the history it has seen and the reply it gave last."""
+    """A live session and what it holds: the shapes of the history it was given, its reply last."""
 
     session: Any
     key: tuple
-    seen: list[str] = field(default_factory=list)
-    reply_ids: tuple[str, ...] = ()
+    held: list[tuple] = field(default_factory=list)
+    held_fp: list[str | None] = field(default_factory=list)
     pending: dict[str, str] = field(default_factory=dict)
     busy: bool = False
+    # The session holds text MIMIR has since cut, and how large its last prompt was.
+    drifted: bool = False
+    prompt_tokens: int = 0
 
-    def extension(self, history: list[dict]) -> list[dict] | None:
-        """What *history* adds after this session's last reply, or None when it is not an extension."""
-        n = len(self.seen)
-        if len(history) <= n or [fingerprint(m) for m in history[:n]] != self.seen:
+    def extension(self, history: list[dict], drift_limit: int) -> tuple[list[dict], bool] | None:
+        """``(what history adds, drifted)``, or None when the session cannot take it.
+
+        The history must keep the shape the session holds: a message whose text MIMIR cut is
+        drift, as is a user turn it took back; drift is borne until the prompt passes *drift_limit*.
+        """
+        i, drifted = 0, self.drifted
+        for held, held_fp in zip(self.held, self.held_fp):
+            if i < len(history) and shape(history[i]) == held:
+                drifted = drifted or (held_fp is not None and fingerprint(history[i]) != held_fp)
+                i += 1
+            elif held[0] == "user":
+                drifted = True
+            else:
+                return None
+        if drifted and self.prompt_tokens > drift_limit:
             return None
-        reply = history[n]
-        if reply.get("role") != "assistant" or tuple(tc["id"] for tc in _calls(reply)) != self.reply_ids:
-            return None
-        delta = history[n + 1:]
+        delta = history[i:]
+        results, said = delta[:len(self.pending)], delta[len(self.pending):]
         if self.pending:
-            ok = (all(m.get("role") == "tool" for m in delta)
-                  and {m.get("tool_call_id") for m in delta} == set(self.pending)
-                  and len(delta) == len(self.pending))
+            ok = ({m.get("tool_call_id") for m in results if m.get("role") == "tool"} == set(self.pending)
+                  and len(results) == len(self.pending))
         else:
-            ok = len(delta) == 1 and delta[0].get("role") == "user"
-        return delta if ok else None
+            ok = bool(said)
+        ok = ok and all(m.get("role") == "user" for m in said)
+        return (delta, drifted) if ok else None
 
 
 class CopilotBackend(LLMBackend):
@@ -374,6 +423,7 @@ class CopilotBackend(LLMBackend):
         self._pool_lock = threading.Lock()
         self._models: dict[str, Any] | None = None
         self._models_failed_at = 0.0
+        self.reopened = 0
 
     # ── models ──────────────────────────────────────────────────────────────────
 
@@ -391,8 +441,7 @@ class CopilotBackend(LLMBackend):
 
     def served_models(self) -> list[str]:
         try:
-            return [mid for mid, m in self._model_info().items()
-                    if getattr(getattr(m, "policy", None), "state", None) != "disabled"]
+            return [mid for mid, m in self._model_info().items() if usable_model(m)]
         except Exception:
             logger.debug("served_models: the Copilot model list could not be read", exc_info=True)
             return []
@@ -424,26 +473,51 @@ class CopilotBackend(LLMBackend):
             return None
         return effort
 
+    def _side_model(self, model: str) -> str:
+        """The model a side call runs on: ``MIMIR_COPILOT_SIDE_MODEL`` (``auto``: an included one), else the loop's.
+
+        A title (``summary``) defaults to ``auto``: each side call is a request of its own, billed
+        at its model's multiplier.
+        """
+        purpose = call_purpose()
+        wanted = os.environ.get("MIMIR_COPILOT_SIDE_MODEL", "").strip()
+        if purpose == "loop" or (not wanted and purpose not in _CHEAP_BY_DEFAULT):
+            return model
+        if wanted and wanted != "auto":
+            return wanted
+        try:
+            models = self._model_info()
+        except Exception:
+            return model
+        if (billing_multiplier(models.get(model)) or 0.0) <= 0.0:
+            return model
+        return next((mid for mid, m in models.items()
+                     if usable_model(m) and billing_multiplier(m) == 0.0), model)
+
     # ── sessions ────────────────────────────────────────────────────────────────
 
-    def _claim(self, key: tuple, history: list[dict]) -> tuple[Conversation | None, list[dict]]:
-        """The live conversation *history* extends, marked busy, and what it adds; else ``(None, [])``."""
+    def _claim(self, key: tuple, history: list[dict], drift_limit: int
+               ) -> tuple[Conversation | None, list[dict], bool]:
+        """The live conversation *history* extends, marked busy, what it adds and whether it drifted."""
         with self._pool_lock:
             for conv in self._conversations:
                 if conv.busy or conv.key != key:
                     continue
-                delta = conv.extension(history)
-                if delta is not None:
+                found = conv.extension(history, drift_limit)
+                if found is not None:
                     conv.busy = True
                     self._conversations.remove(conv)
                     self._conversations.append(conv)
-                    return conv, delta
-            # The same conversation, gone another way (compacted, trimmed, retried): its session is spent.
+                    return conv, found[0], found[1]
+            # The same conversation, gone another way (compacted, retried, past its drift): its session is spent.
             head = fingerprint(history[0]) if history else None
             for conv in [c for c in self._conversations
-                         if not c.busy and c.key == key and c.seen[:1] == [head]]:
+                         if not c.busy and c.key == key and c.held_fp[:1] == [head]]:
+                logger.info("copilot: the history no longer extends its session (prompt %d tokens, "
+                            "drifted %s); a fresh session imports it", conv.prompt_tokens, conv.drifted)
+                self.reopened += 1
                 self._drop(conv)
-        return None, []
+        return None, [], False
 
     def _drop(self, conv: Conversation) -> None:
         if conv in self._conversations:
@@ -477,16 +551,23 @@ class CopilotBackend(LLMBackend):
         return conv
 
     def _resume(self, conv: Conversation, delta: list[dict]) -> bool:
-        """Hand the live session what *delta* adds; False when it would not take it."""
-        if conv.pending:
-            for msg in delta:
-                images = [i for i in (msg.get("images") or [])
-                          if isinstance(i, dict) and i.get("data") and i.get("media_type")]
-                if not conv.session.answer(conv.pending[msg["tool_call_id"]],
-                                           _text(msg.get("content")), images):
-                    return False
+        """Hand the live session what *delta* adds; False when it would not take it.
+
+        A user turn after the results (a steer, a reminder) is sent first, mid-turn: the runtime
+        puts it after them, before the next step.
+        """
+        results, said = delta[:len(conv.pending)], delta[len(conv.pending):]
+        if not conv.pending:
+            conv.session.send(_joined(said))
             return True
-        conv.session.send(_text(delta[0].get("content")))
+        if said:
+            conv.session.send(_joined(said), mid_turn=True)
+        for msg in results:
+            images = [i for i in (msg.get("images") or [])
+                      if isinstance(i, dict) and i.get("data") and i.get("media_type")]
+            if not conv.session.answer(conv.pending[msg["tool_call_id"]],
+                                       _text(msg.get("content")), images):
+                return False
         return True
 
     # ── chat ────────────────────────────────────────────────────────────────────
@@ -494,17 +575,20 @@ class CopilotBackend(LLMBackend):
     def _complete(self, model: str, messages: list[dict], tools: list[dict],
                   thinking: bool, streaming: bool, options: dict, turn: ChatTurn) -> None:
         system, history = split_system(messages)
+        model = self._side_model(model)
         effort = self._effort(model, thinking)
         declared = tool_declarations(tools)
         key = (model, effort, hashlib.sha1(system.encode("utf-8", "replace")).hexdigest(),
                json.dumps(declared, sort_keys=True))
-        conv, delta = self._claim(key, history)
+        drift_limit = int(DRIFT_PRESSURE * (self.context_window(model) or CTX_TOTAL_FULL))
+        conv, delta, drifted = self._claim(key, history, drift_limit)
         try:
             if conv is not None and not self._resume(conv, delta):
                 logger.info("copilot: the session no longer waits for these results; reopening it")
+                self.reopened += 1
                 with self._pool_lock:
                     self._drop(conv)
-                conv = None
+                conv, drifted = None, False
             if conv is None:
                 conv = self._open(key, model, system, tools, effort, history)
             pending = read_step(conv.session.events, turn, {t["name"] for t in declared}, streaming)
@@ -513,9 +597,11 @@ class CopilotBackend(LLMBackend):
                 with self._pool_lock:
                     self._drop(conv)
             raise
-        conv.seen = [fingerprint(m) for m in history]
-        conv.reply_ids = tuple(tc["id"] for tc in turn.tool_calls)
+        conv.held = [shape(m) for m in history] + [("assistant", tuple(tc["id"] for tc in turn.tool_calls))]
+        conv.held_fp = [fingerprint(m) for m in history] + [None]
         conv.pending = pending
+        conv.drifted = drifted
+        conv.prompt_tokens = turn.prompt_tokens or conv.prompt_tokens
         conv.busy = False
 
 

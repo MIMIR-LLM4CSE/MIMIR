@@ -232,7 +232,18 @@ class AgentWorker:
             # real query.  Runs after _ready so it never blocks the WS handshake.
             if self._agent is not None:
                 asyncio.get_event_loop().create_task(prewarm_model(self.model))
+                asyncio.get_event_loop().create_task(self._publish_served_models())
 
+
+    async def _publish_served_models(self) -> None:
+        """Tell the panel's model picker what the endpoint serves, now that it can be asked.
+
+        A connect before the agent exists finds nothing to send; a hosted backend has no list
+        the connect form could read either.
+        """
+        models = await asyncio.get_running_loop().run_in_executor(None, self.served_models)
+        if models:
+            self.out_q.put({"type": "served_models", "models": models})
 
     def _server_left_out(self, name: str, exc: BaseException) -> None:
         """A server that did not start: the agent starts without its tools, and says so."""
