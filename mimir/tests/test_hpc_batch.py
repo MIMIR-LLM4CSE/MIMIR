@@ -1109,9 +1109,9 @@ class WhereAJobsOutputGoesTests(unittest.TestCase):
         res = self._submit(work_dir=self._work)
         script = self._script()
         self.assertIn(f"#SBATCH --chdir={self._work}", script)
-        self.assertIn(f"#SBATCH --output={os.path.join(self._work, 'slurm-%j.log')}",
+        self.assertIn(f"#SBATCH --output={os.path.join(self._work, 'job-%j.log')}",
                       script)
-        self.assertEqual(res["log"], os.path.join(self._work, "slurm-4242.log"))
+        self.assertEqual(res["log"], os.path.join(self._work, "job-4242.log"))
         self.assertEqual(res["work_dir"], self._work)
 
     def test_the_log_is_not_in_the_state_dir(self) -> None:

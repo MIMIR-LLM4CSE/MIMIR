@@ -23,6 +23,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The job is read like a local one: its status, its cancel and the resume when it ends.
 
 ### Changed
+- **A batch job's log is `job-<id>.log`.** It was `slurm-<id>.log` whatever the
+  scheduler, LSF included.
 - **MIMIR installs for vLLM only; every other backend is an extra.** vLLM is the default
   backend and the base install carries what it needs. The `ollama` package leaves the
   base install for an `ollama` extra, and `install.sh` no longer adds the `anthropic`

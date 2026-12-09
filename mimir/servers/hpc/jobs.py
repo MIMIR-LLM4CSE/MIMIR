@@ -91,9 +91,10 @@ def find_job_dir(job_id: str) -> tuple[str, str]:
     return "", ""
 
 
-# What a job's own output is called, beside the work it did. ``%j`` is Slurm's, and the
-# id is not knowable until the submission answers.
-LOG_NAME = "slurm-%j.log"
+# What a job's own output is called, beside the work it did, whatever the scheduler:
+# ``%j`` is Slurm's spelling of the id (an LSF header writes ``%J``), and the id is not
+# knowable until the submission answers.
+LOG_NAME = "job-%j.log"
 
 
 # Where that resolved path is written down, so a later status answer can name the file
