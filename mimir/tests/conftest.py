@@ -17,3 +17,5 @@ os.environ["MIMIR_STATE_DIR"] = _STATE
 os.environ.pop("MIMIR_STATE_HOME", None)
 os.environ.pop("MIMIR_GLOBAL_STATE_DIR", None)
 atexit.register(shutil.rmtree, _STATE, ignore_errors=True)
+# A call to a test's made-up host would start a real ssh master in the background.
+os.environ["MIMIR_SSH_MULTIPLEX"] = "0"

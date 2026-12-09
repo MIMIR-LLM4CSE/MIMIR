@@ -21,6 +21,7 @@ from mimir.servers.hpc import cli as hpc_cli
 from mimir.servers.hpc import cluster_reads
 from mimir.shared import shell_activity
 from mimir.shared.cluster import site as cluster_site
+from mimir.shared.cluster import ssh_mux
 from mimir.shared.cluster.schedulers import UNKNOWN_JOB, JobState
 from mimir.shared.jobs import SLURM_JOB_ID
 
@@ -1279,6 +1280,85 @@ class HowACommandReachesItsSchedulerTests(unittest.TestCase):
         argv = cluster_site.exec_argv(["scancel", "1; rm -rf /"], host="host-a")
         self.assertEqual(argv[0], "ssh")
         self.assertEqual(argv[-1], shlex.quote("scancel '1; rm -rf /'"))
+
+
+class SharedSshConnectionTests(unittest.TestCase):
+    """MIMIR's calls to a host share one ssh connection: a master started apart from any
+    call, joined once its socket answers."""
+
+    def setUp(self) -> None:
+        self.runtime = tempfile.mkdtemp()
+        os.chmod(self.runtime, 0o700)
+        env = patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.runtime,
+                                      "MIMIR_SSH_MULTIPLEX": "1"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.runtime, True))
+        started = patch.dict(ssh_mux._started, clear=True)
+        started.start()
+        self.addCleanup(started.stop)
+        popen = patch.object(ssh_mux.subprocess, "Popen")
+        self.popen = popen.start()
+        self.addCleanup(popen.stop)
+
+    def _listen(self, host: str):
+        import socket
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(ssh_mux.socket_path(host))
+        server.listen(1)
+        self.addCleanup(server.close)
+
+    def test_a_call_joins_the_master_that_answers(self) -> None:
+        self._listen("host-a")
+        argv = cluster_site.argv_for("squeue", host="host-a")
+        path = ssh_mux.socket_path("host-a")
+        self.assertIn("ControlMaster=no", argv)
+        self.assertIn(f"ControlPath={path}", argv)
+        self.assertLess(argv.index(f"ControlPath={path}"), argv.index("--"))
+        self.popen.assert_not_called()
+
+    def test_without_a_master_the_call_goes_alone_and_one_is_started(self) -> None:
+        argv = cluster_site.argv_for("squeue", host="host-a")
+        self.assertFalse([a for a in argv if a.startswith("Control")])
+        master, = [c.args[0] for c in self.popen.call_args_list]
+        self.assertEqual(master[master.index("--") + 1], "host-a")
+        for option in ("ControlMaster=yes", f"ControlPersist={ssh_mux.PERSIST}",
+                       "BatchMode=yes", "-N", "-f"):
+            self.assertIn(option, master)
+        # Detached, no pipe of a call: a master holding a reader's stderr makes it wait.
+        kwargs = self.popen.call_args.kwargs
+        self.assertTrue(kwargs["start_new_session"])
+        for stream in ("stdin", "stdout", "stderr"):
+            self.assertEqual(kwargs[stream], ssh_mux.subprocess.DEVNULL)
+        cluster_site.argv_for("squeue", host="host-a")
+        self.assertEqual(self.popen.call_count, 1)
+
+    def test_a_socket_left_by_a_dead_master_is_replaced(self) -> None:
+        path = ssh_mux.socket_path("host-a")
+        Path(path).write_text("")
+        argv = cluster_site.argv_for("squeue", host="host-a")
+        self.assertNotIn(f"ControlPath={path}", argv)
+        self.assertFalse(os.path.lexists(path))
+        self.assertEqual(self.popen.call_count, 1)
+
+    def test_a_directory_others_can_enter_is_not_used(self) -> None:
+        folder = os.path.join(self.runtime, "mimir-ssh")
+        os.mkdir(folder, 0o755)
+        os.chmod(folder, 0o755)
+        argv = cluster_site.argv_for("squeue", host="host-a")
+        self.assertFalse([a for a in argv if a.startswith("Control")])
+        self.popen.assert_not_called()
+
+    def test_switched_off_nothing_is_shared(self) -> None:
+        self._listen("host-a")
+        with patch.dict(os.environ, {"MIMIR_SSH_MULTIPLEX": "0"}):
+            argv = cluster_site.argv_for("squeue", host="host-a")
+        self.assertFalse([a for a in argv if a.startswith("Control")])
+        self.popen.assert_not_called()
+
+    def test_the_local_scheduler_has_no_ssh(self) -> None:
+        self.assertEqual(cluster_site.argv_for("squeue"), ["bash", "-lc", "squeue"])
+        self.popen.assert_not_called()
 
 
 class JobArraysTests(unittest.TestCase):

@@ -23,6 +23,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The job is read like a local one: its status, its cancel and the resume when it ends.
 
 ### Changed
+- **MIMIR's calls to a remote scheduler share one ssh connection per host.** A tool
+  reading a cluster behind `ssh` makes several round trips, each paying the whole
+  handshake (seconds, to a login node behind a gateway). A connection is now
+  kept open per host, ten minutes past its last use, and the calls go through it.
+  Commands the model runs over `ssh` are unchanged. `MIMIR_SSH_MULTIPLEX=0` turns it off.
 - **A batch job's log is `job-<id>.log`.** It was `slurm-<id>.log` whatever the
   scheduler, LSF included.
 - **MIMIR installs for vLLM only; every other backend is an extra.** vLLM is the default

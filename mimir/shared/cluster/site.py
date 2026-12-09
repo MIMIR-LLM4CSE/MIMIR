@@ -18,6 +18,7 @@ import subprocess
 import time
 
 from ..cluster import schedulers as schedulers
+from ..cluster import ssh_mux
 from ..jobs import SLURM_JOB_ID
 from ..cluster.schedulers import UNKNOWN_JOB, JobState, Scheduler, array_base
 from ..shell.syntax import ShellParseError, parse_segments
@@ -68,7 +69,8 @@ _LOCAL_PROBE_TIMEOUT = 10
 # ``BatchMode=yes`` is not optional: a poller that can be asked for a password hangs for
 # its timeout on every tick instead of answering. No ssh *options* beyond that pair — an
 # identity file, a port, a jump host are ``~/.ssh/config``'s business, which is a
-# configuration mechanism the user already has and we have no business duplicating.
+# configuration mechanism the user already has and we have no business duplicating —
+# but the control socket that shares one connection per host (``ssh_mux``).
 _SSH_BASE = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
 
 # What a host may be: a name, an address or ``user@host``, never an ssh option. A
@@ -101,7 +103,8 @@ def argv_for(script: str, *, host: str = LOCAL, piped: bool = False) -> list[str
     if not valid_host(host):
         raise InvalidHost(_invalid(host))
     base = _SSH_BASE if piped else [*_SSH_BASE[:1], "-n", *_SSH_BASE[1:]]
-    return base + ["--", host, "bash", "-lc", shlex.quote(script)]
+    return (base + ssh_mux.options(host, _SSH_BASE)
+            + ["--", host, "bash", "-lc", shlex.quote(script)])
 
 
 def exec_argv(argv: list[str], *, host: str = LOCAL,
