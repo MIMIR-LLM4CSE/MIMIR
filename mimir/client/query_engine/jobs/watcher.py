@@ -293,14 +293,18 @@ class RunWatcher:
             if self._checkin_task is asyncio.current_task():
                 self._checkin_task = None
 
-    def _emit_checkin(self, session_id: str | None) -> bool:
-        """Send a bulletin if it says something the last one did not. False: no live run."""
+    def checkin_jobs(self) -> list[dict]:
+        """What a bulletin says of each run still in flight: its kind, server and last status."""
         with self._lock:
-            jobs = [
+            return [
                 {"job_key": key, "kind": w.descriptor.get("kind"),
                  "server": w.descriptor.get("server"), **w.status}
                 for key, w in self.watches.items() if not w.task.done()
             ]
+
+    def _emit_checkin(self, session_id: str | None) -> bool:
+        """Send a bulletin if it says something the last one did not. False: no live run."""
+        jobs = self.checkin_jobs()
         if not jobs:
             return False
         fingerprint = _checkin_fingerprint(jobs)

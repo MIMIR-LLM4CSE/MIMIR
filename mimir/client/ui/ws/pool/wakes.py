@@ -200,16 +200,19 @@ class WakeRouter:
             return started_steer
         held = conversation.held_checkin
         if held is not None:
-            # Dropped rather than delivered when the runs it described have since
-            # finished: their completion wakes say everything it would, and better.
+            # Said as the runs stand now, not as they stood when it was held: the turn
+            # that held it may have launched a run since, and those it named may have
+            # moved on. Dropped when none is left: their completion wakes say
+            # everything it would, and better.
             try:
-                still_running = bool(worker.watched_job_keys())
+                jobs = worker.checkin_jobs()
             except Exception:
-                still_running = False
-            if not still_running:
+                logger.debug("after_turn: the live check-in could not be read", exc_info=True)
+                jobs = []
+            if not jobs:
                 conversation.held_checkin = None
             elif not self._occupied(conversation.id):
-                self._deliver_checkin(conversation, worker, held)
+                self._deliver_checkin(conversation, worker, {**held, "jobs": jobs})
         return started_steer
 
     def _occupied(self, session_id: str) -> bool:

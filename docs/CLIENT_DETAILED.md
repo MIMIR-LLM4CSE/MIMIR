@@ -1429,9 +1429,11 @@ carries "nothing to report", and steering that in makes the agent answer about t
 instead of the question it was asked — while the silence it exists to break is not there at
 all with the user watching it work. So an owner that is busy, or parked on a card a person
 has to answer, gets nothing then: the bulletin waits in `Conversation.held_checkin`, one slot
-per conversation so the next one replaces it, and goes out after the answer lands. It is dropped
-rather than delivered if the runs have since finished — their wakes say more — or if a wake
-of that conversation is itself pending.
+per conversation so the next one replaces it, and goes out after the answer lands, its runs
+read again from the watcher (`checkin_jobs`) rather than as they stood when it was held: the
+turn that held it may have launched a run since, which the held text left out. It is dropped
+rather than delivered if no run is left — their wakes say more — or if a wake of that
+conversation is itself pending.
 
 **And a check-in leaves no bubble.** A wake's notice is transcript — a run ended, and the
 reader wants that where it happened. A bulletin is plumbing: the client is sent the

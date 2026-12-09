@@ -1301,6 +1301,10 @@ class _FakeWorker:
     def watched_job_keys(self) -> list[str]:
         return list(self.watching)
 
+    def checkin_jobs(self) -> list[dict]:
+        return [{"job_key": k, "kind": "shell-command", "state": "running"}
+                for k in self.watching]
+
     def drain(self) -> list[dict]:
         """The real worker's single choke point, stamping each event with its session.
 
@@ -2003,10 +2007,22 @@ class CheckinDeliveryTests(unittest.TestCase):
         self.session.pool.wakes.consume(self._event("jOld"))
         self.session.pool.wakes.consume(self._event("jNew"))
         self._busy(None)
+        self.worker.watching = ["jNew"]
         self._landed()
         self.assertEqual(len(self.worker.submitted), 1)
         self.assertIn("jNew", self.worker.submitted[0][0])
         self.assertNotIn("jOld", self.worker.submitted[0][0])
+
+    def test_a_held_bulletin_says_the_runs_as_they_stand_when_it_lands(self) -> None:
+        # Held while the turn launched another run: delivered as it was, it named only
+        # the first and left out the run the model had just started.
+        self._busy(self.here.id)
+        self.session.pool.wakes.consume(self._event("j1"))
+        self.worker.watching = ["j1", "4102"]
+        self._busy(None)
+        self._landed()
+        self.assertEqual(len(self.worker.submitted), 1)
+        self.assertIn("4102", self.worker.submitted[0][0])
 
     def test_a_held_bulletin_is_dropped_once_the_job_has_finished(self) -> None:
         """Its completion wake says everything this would have, and more."""

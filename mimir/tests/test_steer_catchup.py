@@ -137,6 +137,9 @@ class _FakeWorker:
     def watched_job_keys(self) -> list[str]:
         return []
 
+    def checkin_jobs(self) -> list[dict]:
+        return []
+
     def setting(self, name, default=None):
         return getattr(self._agent, name, default)
 

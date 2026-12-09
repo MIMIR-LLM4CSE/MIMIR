@@ -119,6 +119,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- A check-in held back while the agent worked was delivered as it stood when held: it
+  left out the runs started meanwhile. It is read again from the live runs when it goes out.
 - The end-of-run reminder about jobs nothing watches named every job of the user's queue
   without a record in this workspace, another project's campaign included, and asked the
   model to adopt it. It names only the jobs a command of this session submitted.

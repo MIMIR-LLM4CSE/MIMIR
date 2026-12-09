@@ -657,6 +657,10 @@ class AgentWorker:
         """Keys of the runs this conversation still has in flight (``JobWatcher``)."""
         return self.jobs.watched_job_keys()
 
+    def checkin_jobs(self) -> list[dict]:
+        """The runs still in flight as a check-in states them now (``JobWatcher``)."""
+        return self.jobs.checkin_jobs()
+
     def watched_runs(self) -> list[dict]:
         """What is running outside the current turn, for the panel (``JobWatcher``)."""
         return self.jobs.watched_runs()

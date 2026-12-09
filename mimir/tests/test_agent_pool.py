@@ -49,6 +49,9 @@ class _StubWorker:
     def watched_job_keys(self) -> list:
         return list(self.watches)
 
+    def checkin_jobs(self) -> list:
+        return [{"job_key": k} for k in self.watches]
+
     def has_work_pending(self) -> bool:
         return self.busy or self.queued
 
