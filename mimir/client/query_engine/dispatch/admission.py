@@ -25,7 +25,7 @@ from ...protocol.notices import notice
 from ...protocol.tool_call import DOING_ARG, UNPARSED_ARGUMENTS, as_dict, normalize_arguments
 from ...protocol.tool_result import json_error_payload
 from ...tool_execution.normalizer import make_hashable
-from ...tools.display import clip_doing
+from ...tools.display import clip_doing, tool_arg_preview
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +94,19 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
             emit(notice("call_refused", tool=call.name, why="args_cut"))
             admission.calls.append(call)
             continue
+        unknown, known = _unknown_arguments(agent, call)
+        if unknown:
+            # A server drops what its schema does not name and answers ok: the model
+            # then believes a setting was applied that never reached the tool.
+            call.refused = json_error_payload(
+                f"{call.name} has no parameter {', '.join(unknown)}: the call was not run.",
+                hint=(f"Its parameters: {', '.join(known)}. Issue the call again with "
+                      "those only." if known else "It takes no parameters."),
+            )
+            emit(notice("call_refused", tool=call.name, why="unknown_args",
+                        args=unknown, detail=_detail(call)))
+            admission.calls.append(call)
+            continue
         key = call.key
         # Not run, yet answered under its own id — left without one, the history repair
         # paired it by position with the next unanswered result, and the model read
@@ -114,7 +127,8 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
             # Hard backstop: an identical non-write call that already failed this often
             # gets feedback instead of spinning to the step ceiling.
             call.refused = _repeat_blocked_payload(call.name, lc.call_fails[key])
-            emit(notice("call_refused", tool=call.name, why="repeated_failure"))
+            emit(notice("call_refused", tool=call.name, why="repeated_failure",
+                        detail=_detail(call)))
         # A run a watcher is already holding answers both of these on its own: asking
         # whether it is done, and spending the turn waiting for it. Refused rather than
         # nudged — the fact is a lookup, not a judgement. Outside the write/non-write
@@ -124,12 +138,36 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
             watched_key = _asks_whether_a_watched_run_is_done(agent, call.name, call.args)
             if watched_key:
                 call.refused = _watched_poll_blocked_payload(watched_key)
-                emit(notice("call_refused", tool=call.name, why="already_watched"))
+                emit(notice("call_refused", tool=call.name, why="already_watched",
+                            detail=_detail(call)))
             elif _waits_by_blocking_the_turn(agent, call.name, call.args):
                 call.refused = _blocking_wait_payload()
-                emit(notice("call_refused", tool=call.name, why="in_turn_wait"))
+                emit(notice("call_refused", tool=call.name, why="in_turn_wait",
+                            detail=_detail(call)))
         admission.calls.append(call)
     return admission
+
+
+def _detail(call: Call) -> str | None:
+    """What a refused call was about, for whoever reads the notice; None when nothing stands out."""
+    return tool_arg_preview(call.name, call.args) or None
+
+
+def _unknown_arguments(agent: DispatchAgent, call: Call) -> tuple[list[str], list[str]]:
+    """``(unknown, known)``: the arguments of *call* its tool's schema does not name, and
+    the names it does. Nothing unknown for a tool without a schema of named parameters,
+    or one that admits more (``additionalProperties``)."""
+    for tool in agent.tools or ():
+        fn = tool.get("function") if isinstance(tool, dict) else None
+        if not isinstance(fn, dict) or fn.get("name") != call.name:
+            continue
+        params = fn.get("parameters")
+        props = params.get("properties") if isinstance(params, dict) else None
+        if not isinstance(props, dict) or params.get("additionalProperties"):
+            return [], []
+        known = [name for name in props if name != DOING_ARG]
+        return sorted(k for k in call.args if k not in props), known
+    return [], []
 
 
 # ── Guards for a run something else is already watching ───────────────────────

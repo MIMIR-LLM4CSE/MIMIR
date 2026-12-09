@@ -86,7 +86,8 @@ def filter_readonly_tool_calls(
                 messages.append(refusal_reply(tc, f"In {mode_label} mode '{tc_name}' is available only with {spec['arg']}={' or '.join(allowed)} — nothing may write, execute or mutate. Re-issue the call that way."))
             else:
                 cmd = shell_command_of(tc_name, args, agent.tool_caps)
-                emit(notice("blocked", tool=tc_name, mode=mode_label, why="exec"))
+                emit(notice("blocked", tool=tc_name, mode=mode_label, why="exec",
+                            detail=cmd or None))
                 messages.append(refusal_reply(tc, f"Only read-only discovery commands are allowed in {mode_label} mode. '{cmd}' runs code or mutates state — use it for inspection only (e.g. search, list, read files)."))
         else:
             safe.append(tc)

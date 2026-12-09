@@ -19,8 +19,9 @@ NOTICES: dict[str, tuple[str, ...]] = {
     "empty_turn_retry": ("attempt", "of"),
     "cut_in_tool_call": ("calls",),
     # Calls not run, and why: `blocked` by the mode, `call_refused` by the loop.
-    "blocked": ("tool", "mode", "why", "arg", "value"),
-    "call_refused": ("tool", "why"),
+    # `detail`: what the call was about (its command, its salient argument).
+    "blocked": ("tool", "mode", "why", "arg", "value", "detail"),
+    "call_refused": ("tool", "why", "args", "detail"),
     # The turn.
     "interrupted": ("summary", "rows"),
     "mode_switched": ("mode",),

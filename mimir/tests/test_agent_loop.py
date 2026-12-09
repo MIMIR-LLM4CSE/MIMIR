@@ -1977,6 +1977,63 @@ class ForceFitToWindowTests(unittest.TestCase):
         self.assertEqual(msgs, snapshot)  # unchanged
 
 
+class UnknownArgumentGuardTests(unittest.TestCase):
+    """A call naming a parameter its tool does not have is refused, not run.
+
+    A server drops what its schema does not name and answers ok: in a session, a
+    proxy's ``python_executable`` "updated" this way was never stored.
+    """
+
+    def _run(self, args: str, schema: dict | None):
+        ran: list[dict] = []
+
+        async def run_tool(name, a, execution_context=None, run_auto_validation=True, call_id=""):
+            ran.append(a)
+            return '{"status": "ok"}'
+
+        approvals = types.SimpleNamespace(batch=types.SimpleNamespace(
+            record_snapshot=lambda p: None, snapshots={}))
+        agent = fake_agent(
+            tool_caps={"proxy_manage": ToolCaps(name="proxy_manage")},
+            get_tool_file_targets=lambda n, a: [], approvals=approvals, run_tool=run_tool,
+            rewrite_tool_for_context=lambda n, a: (n, a), turn=TurnState())
+        agent.tools = [{"type": "function", "function": {
+            "name": "proxy_manage", "parameters": schema}}] if schema is not None else []
+        msgs: list[dict] = []
+        emitted: list[dict] = []
+        with capture_events(emitted.append):
+            asyncio.run(dispatch_module.dispatch_tool_calls(
+                [_tool_call("proxy_manage", args)], agent, msgs, build_execution_context(),
+                bound=list))
+        return ran, msgs, emitted
+
+    _SCHEMA = {"type": "object", "properties": {"op": {}, "name": {}, "doing": {}}}
+
+    def test_an_unknown_argument_is_refused_with_the_known_ones(self) -> None:
+        ran, msgs, emitted = self._run(
+            '{"op": "update", "name": "p", "python_executable": "/x/python"}', self._SCHEMA)
+        self.assertEqual(ran, [])
+        payload = json.loads(msgs[0]["content"])
+        self.assertEqual(payload["status"], "error")
+        self.assertIn("python_executable", payload["error"])
+        self.assertIn("op, name", payload["hint"])
+        refused = [e for e in emitted if e.get("notice") == "call_refused"]
+        self.assertEqual(refused[0]["why"], "unknown_args")
+        self.assertEqual(refused[0]["args"], ["python_executable"])
+
+    def test_known_arguments_and_the_description_run(self) -> None:
+        ran, _, _ = self._run('{"op": "update", "name": "p", "doing": "x"}', self._SCHEMA)
+        self.assertEqual(ran, [{"op": "update", "name": "p"}])
+
+    def test_a_schema_that_admits_more_is_not_judged(self) -> None:
+        ran, _, _ = self._run('{"anything": 1}', {**self._SCHEMA, "additionalProperties": True})
+        self.assertEqual(len(ran), 1)
+
+    def test_a_tool_without_a_known_schema_is_not_judged(self) -> None:
+        ran, _, _ = self._run('{"anything": 1}', None)
+        self.assertEqual(len(ran), 1)
+
+
 class RepeatedFailingCallGuardTests(unittest.TestCase):
     """The dispatch-level guard for repeated identical FAILING non-write calls.
 

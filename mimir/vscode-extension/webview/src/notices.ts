@@ -36,6 +36,7 @@ const REFUSED: Record<string, (f: Fields) => string> = {
   repeated_failure: (f) => `${s(f.tool)} not run again: it keeps failing the same way`,
   already_watched: () => "Already watching that run: the agent resumes when it ends",
   in_turn_wait: () => "Not waiting in the turn: a watcher already holds that run",
+  unknown_args: (f) => `${s(f.tool)} not run: it has no parameter ${list(f.args).join(", ")}`,
 };
 
 const PLAN: Record<string, (f: Fields) => NoticeCard> = {
@@ -73,8 +74,8 @@ const WORDING: Record<string, Wording> = {
   empty_turn_retry: (f) => quiet(`Empty reply from the model: asking again (${n(f.attempt)} of ${n(f.of)})`),
   cut_in_tool_call: (f) => warn(`The reply hit the output limit inside a tool call: ${plural(n(f.calls), "call")} not run`,
     { note: "The model is asked to split it." }),
-  blocked: (f) => warn((MODE_BLOCK[s(f.why)] ?? MODE_BLOCK.tool)(f)),
-  call_refused: (f) => warn((REFUSED[s(f.why)] ?? REFUSED.args_cut)(f)),
+  blocked: (f) => warn((MODE_BLOCK[s(f.why)] ?? MODE_BLOCK.tool)(f), f.detail ? { note: s(f.detail) } : {}),
+  call_refused: (f) => warn((REFUSED[s(f.why)] ?? REFUSED.args_cut)(f), f.detail ? { note: s(f.detail) } : {}),
   interrupted: (f) => warn(`The turn ended early and left something behind: ${s(f.summary)}`,
     { items: list(f.rows).map((label) => ({ label })) }),
   mode_switched: (f) => quiet(`Switched to ${s(f.mode)} mode`),

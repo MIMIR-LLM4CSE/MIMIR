@@ -983,7 +983,11 @@ format in [POLICY.md](POLICY.md#verification-ledger).
   arguments first (the client adds that parameter to every tool's schema; no server declares
   or receives it), *before* the dedup key, so two identical calls with reworded descriptions
   stay one call instead of walking past the repeat guards. Then dedups `(name, args)` within
-  a step, and across steps for writes. Reads run concurrently through `asyncio.gather`; **writes are serialized**, so two
+  a step, and across steps for writes. A call naming an argument its tool's schema does
+  not declare is refused before it runs (`call_refused`, `why: unknown_args`), with the
+  names the tool takes: a server's MCP layer drops unknown fields and answers `ok`, so the
+  model would believe a setting it never made. A schema that sets `additionalProperties`,
+  or a tool without named parameters, is not judged. Reads run concurrently through `asyncio.gather`; **writes are serialized**, so two
   edits to one file, or a read racing a write, cannot interleave. Each call is wrapped in
   `asyncio.wait_for` with the wall `capabilities.timeout_for` resolves — the tool's own
   `timeout_secs` if it declared one, else `TOOL_CALL_TIMEOUT_SECS`, clamped by

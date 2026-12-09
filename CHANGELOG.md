@@ -119,6 +119,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- A call naming an argument its tool does not take was run without it and answered `ok`:
+  `proxy_manage(op='update', python_executable=…)` reported success and set nothing. It
+  is refused now, with the arguments the tool takes. A refused or blocked call's notice
+  also says what the call was (the command, the path), in the terminal and in VS Code.
 - A check-in held back while the agent worked was delivered as it stood when held: it
   left out the runs started meanwhile. It is read again from the live runs when it goes out.
 - The end-of-run reminder about jobs nothing watches named every job of the user's queue
