@@ -1,7 +1,7 @@
 // A merge of benches on the map: each bench's gain alone on the left, the files two of
 // them share and their conflicts as arcs between them, and the whole on the right. While
 // it runs: which bench is merged, the conflict it stopped on or the question it waits on.
-// Measured: each bench's kernels in the merge against alone, and the whole. Without a
+// Measured: each bench's gain in the merge against alone, and the whole. Without a
 // merge (benches ticked) it is the forecast, with a Merge button that asks the agent for it.
 
 import { esc, pct } from "./format";
@@ -10,11 +10,12 @@ import { askAttr, askOf, type Ask } from "./asks";
 /** A relative is a value against its baseline, lower is better whatever the goal: 0.8 is
  *  a fifth better. */
 export interface MergeSource { bench: string; relative: number; files: string[] }
-/** *together*: they ran at the same time in one tree, so each one's patch may hold the other's work. */
-export interface MergePair { a: string; b: string; shared: string[]; conflicts: string[]; together?: boolean }
+/** The files two sources both change, and those of them the merge conflicted on. */
+export interface MergePair { a: string; b: string; shared: string[]; conflicts: string[] }
 /** A fork's kept edit put into the merge: the files it conflicted on, and how they were resolved. */
-export interface Merged { bench: string; commit?: string; conflicts: string[]; resolution: string }
-/** One case of a source's suite: its gain alone, in the merge, and their ratio. */
+export interface Merged { bench: string; conflicts: string[]; resolution: string }
+/** A source's gain alone and in the merge over its cases, and their ratio; flagged when
+ *  the merge lost it. */
 export interface Kernel {
   bench: string; case: string; alone: number | null; in_merge: number | null;
   interaction: number | null; flagged: boolean;
@@ -25,11 +26,11 @@ export interface MergeState {
   conflict?: { bench: string; files: string[] } | null;
   question?: { bench: string; question: string } | null;
   kernels?: Kernel[] | null;
-  whole?: { value?: number | null; base_value?: number | null; relative?: number | null } | null;
+  whole?: { relative: number | null } | null;
 }
 export interface Forecast {
   sources: MergeSource[]; pairs: MergePair[];
-  refused?: { bench: string; why: string }[]; refusal?: string;
+  refused?: { bench: string; why: string }[];
   /** The merge of the benches ticked, when the server offers it. */
   actions?: Ask[];
 }
@@ -79,22 +80,17 @@ function summary(shown: MergeState | Forecast, m: MergeState | null, f: Forecast
   if (f) {
     parts.push(shown.sources.length + " benches");
     parts.push(open ? "<b>" + open + "</b> conflict" + (open > 1 ? "s" : "") + " to resolve" : "no conflict");
-    if (f.refusal) parts.push(esc(f.refusal));
   } else if (m) {
     const n = (m.merged ?? []).length, all = m.sources.length;
     if (m.question) parts.push("waiting for your answer: " + esc(m.question.question));
     else if (m.conflict) parts.push("stopped on a conflict: " + esc(m.conflict.bench) + " on " + esc(m.conflict.files.join(", ")));
-    else if (m.phase === "baseline") parts.push("measuring the copy untouched");
-    else if (m.phase === "merging") parts.push("merging " + n + "/" + all);
-    else if (m.phase === "measure") parts.push("measuring the whole");
+    else if (m.phase === "apply") parts.push("merging " + n + "/" + all);
+    else if (m.phase === "measure") parts.push("measuring the merge so far");
     if (m.whole?.relative !== undefined && m.whole?.relative !== null) parts.push("the whole <b>" + gainOf(m.whole.relative) + "</b> better");
     const flagged = [...new Set((m.kernels ?? []).filter((k) => k.flagged).map((k) => k.bench))];
     if (flagged.length) parts.push("lost gain: " + esc(flagged.join(", ")));
     if ((m.dropped ?? []).length) parts.push("taken back out: " + esc((m.dropped ?? []).join(", ")));
   }
-  const together = shown.pairs.filter((p) => p.together);
-  if (together.length) parts.push('<span class="warn" title="Each one\'s patch and gain alone may hold the other\'s work">ran together: '
-    + together.map((p) => esc(p.a) + " + " + esc(p.b)).join(", ") + "</span>");
     if (f?.refused?.length) parts.push("left out: " + f.refused.map((r) => esc(r.bench) + " (" + esc(r.why) + ")").join(", "));
   return parts.join(" · ");
 }
@@ -125,8 +121,7 @@ export function mergeGraph(shown: MergeState | Forecast, width = 760): string {
     const done = p.conflicts.length ? resolution(p, m) : undefined;
     const kind = !p.conflicts.length ? "shared" : done ? "resolved" : "conflict";
     drawn.add(kind);
-    const tip = (p.together ? "ran at the same time in one tree: each one's patch may hold the other's work. " : "")
-      + p.a + " and " + p.b + (kind === "shared" ? " both change " + p.shared.join(", ")
+    const tip = p.a + " and " + p.b + (kind === "shared" ? " both change " + p.shared.join(", ")
       : kind === "resolved" ? " conflicted on " + p.conflicts.join(", ") + ", resolved: " + done!.resolution
       : " conflict on " + p.conflicts.join(", ") + ": to resolve when merged");
     return '<path class="arc ' + kind + '" d="M' + boxX + "," + f1(ya) + " C" + f1(boxX - depth) + "," + f1(ya) + " "

@@ -170,6 +170,10 @@ class MergeTests(_Lab):
         self.assertEqual(done["phase"], "done")
         self.assertEqual(lab.merge(self.store, "report", "kern")["sources"][1]["status"], "lost_in_merge")
         self.assertIn(c, done["warnings"][0])
+        drawn = mapview.answer(self.store, "kern", root=self.real)["merge"]
+        self.assertEqual(drawn["pairs"][0]["conflicts"], ["src/kernel.txt"])
+        self.assertEqual({k["bench"]: k["flagged"] for k in drawn["kernels"]}, {a: False, c: True})
+        self.assertEqual((drawn["dropped"], [m["bench"] for m in drawn["merged"]]), ([], [a, c]))
 
     def test_a_fork_that_kept_nothing_is_refused_in_the_plan(self) -> None:
         copy = os.path.join(self.tmp, "copy-idle")
@@ -200,6 +204,8 @@ class MapTests(_Lab):
                                                                                          ["src/kernel.txt"]))
         self.assertEqual((two["incumbent_run_id"], two["verdict"]), ("1", "reject"))
         self.assertAlmostEqual(two["delta"], 0.4 / 1.5)
+        self.assertAlmostEqual(two["regressed"], 0.4 / 1.5)
+        self.assertNotIn("near_miss", two)
         request = found["requests"][0]
         self.assertEqual((request["id"], request["status"], request["start_value"]), ("R1", "trying", 2.0))
         self.assertEqual([s["run_id"] for s in request["steps"]], ["1"])

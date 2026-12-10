@@ -622,7 +622,8 @@ reloads) and sends it with every `list_panel` as the state's read (`readsFor`: t
 pick is `reads.bench.pick`); the client keeps the last reads for the reports it serves on
 its own. The state echoes the bench it follows as `selected` (the pick, else the only
 bench, else the only one with an open campaign) and draws its trials, the baseline first,
-a trial running on a scheduler said as such.
+a trial running on a scheduler said as such, and the disk the bench takes, marked once past
+the size its answers warn at.
 
 **A section may offer a view.** A section with `open: "code_map"` (the Architecture
 section) may also send a small `map` of it — components and the links between them —
@@ -741,8 +742,8 @@ a trial is not one of these: ⟳ maps it.
 
 With more than one bench, a picker in the header chooses whose steps are drawn
 (`picker.ts`, the list's HTML and the `Picker` that holds the pick, the ticks and the
-answer's benches): a list grouped as running and merges, each line with its trials and its
-gain so far, from the answer's `benches_meta`; a merge's line, and the button while it is picked, say what it merges
+answer's benches): a list grouped as running, merges and closed (a bench whose campaign
+ended, with how), each line with its trials and its gain so far, from the answer's `benches_meta`; a merge's line, and the button while it is picked, say what it merges
 ("of solver.a + solver.b"). A click on a name draws that bench alone, "Every bench,
 together" draws them all, and two ticks or more draw the ticked ones together. The box on
 "Every bench" ticks or unticks them all, the one on a group's title that group's
@@ -772,7 +773,8 @@ share as arcs (a conflict dashed red until it is resolved, then green with its r
 in its tooltip), and the whole: the bench's gain once every kept edit is measured. While
 it runs, the summary says where it stands (merging n of m, the conflict it stopped on, the
 question it waits on); measured, which forks lost gain in the merge and which were taken
-back out. For benches ticked and not merged it draws the server's `forecast` the same way,
+back out. A fork measured in the merge carries its gain there beside its gain alone
+(`kernels`, over every case), its box coloured by how they compare. For benches ticked and not merged it draws the server's `forecast` the same way,
 unmeasured, with the files they share and its own **Merge** for every bench ticked; a
 bench that kept nothing beyond its baseline is named as refused. Its title names the
 benches ("Merge of solver.a + solver.b"). A merge has no step until a trial measures it:

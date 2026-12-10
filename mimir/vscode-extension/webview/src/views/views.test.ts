@@ -140,6 +140,13 @@ describe("the Bench section", () => {
     expect(section.lines).toContainEqual({ label: "baseline", value: "2 time_s" });
   });
 
+  it("says the disk a bench takes, marked past the size the server warns at", () => {
+    const [small] = stateSections([state([bench("kern", { bytes: 340 * 1024 ** 2, warn_bytes: 5 * 1024 ** 3 })])]);
+    expect(small.lines).toContainEqual({ label: "disk", value: "340 MB" });
+    const [big] = stateSections([state([bench("kern", { bytes: 6 * 1024 ** 3, warn_bytes: 5 * 1024 ** 3 })])]);
+    expect(big.lines).toContainEqual({ label: "disk", value: "6.0 GB", state: "warn" });
+  });
+
   it("offers the benches to follow, and sends the pick back", () => {
     const [none] = stateSections([state([bench("a"), bench("b")])]);
     expect(none.detail).toBe("Pick the bench to follow.");

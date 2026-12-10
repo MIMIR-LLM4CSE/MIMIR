@@ -27,7 +27,7 @@ export const SESSION_COMMANDS: ToggleItem[] = [
   { name: "enforcement", description: "strict | light | off — guidance nudges", enabled: true },
   { name: "batch", description: "on | off — batch review of file changes", enabled: true },
   { name: "memory", description: "list | clear | delete <name> — persistent memory", enabled: true },
-  { name: "bench", description: "list | status <name> | usage | end <name> | import [path] — benches: where each stands, the disk, close a campaign, a proxy_bench/ as benches", enabled: true },
+  { name: "bench", description: "list | status <name> | usage | end <name> | clean <name> | delete <name> | doctor <name> | import [path] — benches: where each stands, the disk, close a campaign, clean or delete a bench, check one, a proxy_bench/ as benches", enabled: true },
   { name: "modules", description: "refresh | <term> — environment-module catalogue: status, rebuild, search", enabled: true },
   { name: "cancel", description: "stop the run in flight", enabled: true },
   { name: "diag", description: "what the event chain has done — pump, journal, watermark", enabled: true },

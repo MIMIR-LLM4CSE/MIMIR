@@ -211,16 +211,6 @@ def check_row(case: str, returncode: int, log: str) -> dict:
 _NORMS = ("l2_abs", "l2_rel", "linf_abs", "linf_rel")
 
 
-def _field(path: str):
-    if path.endswith(".npy"):
-        try:
-            import numpy as np
-            return np.load(path, allow_pickle=False)
-        except Exception:
-            return None
-    return load_field(path, "npz")
-
-
 def compare_outputs(trial_dir: str, reference_dir: str, case: str) -> dict:
     """The server's own comparison of *case*'s fields (``.npz``, ``.npy``) with the
     reference's: each norm's worst over the files, ``finite``, and the files missing or
@@ -233,7 +223,7 @@ def compare_outputs(trial_dir: str, reference_dir: str, case: str) -> dict:
     worst: dict[str, float] = {}
     missing, finite = [], True
     for name in names:
-        ref, got = _field(os.path.join(ref_root, name)), _field(os.path.join(run_root, name))
+        ref, got = load_field(os.path.join(ref_root, name)), load_field(os.path.join(run_root, name))
         if ref is None or got is None:
             missing.append(name)
             continue

@@ -35,11 +35,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bench up again in a sub-agent's copy for one axis, and `lab_merge` brings the forks'
   kept edits back one at a time, each merged into the files and measured as a trial; a
   conflict waits for its resolution, and a fork whose gain is lost in the merge is named.
+  The code map draws it: the files two forks both change, the conflicts and how they
+  were resolved, each fork's gain in the merge beside its gain alone; and a rejected
+  trial as a near miss or a regression against the best it was measured on.
 - **The bench in the chat and the drawer.** `/bench list`, `/bench status <name>`,
-  `/bench usage` and `/bench end <name>` read and close benches without asking the
-  model. The drawer has a Bench section: the bench followed (a pick when there are
-  several), its target, a trial running, and the curve of its trials against the
-  baseline. `@bench:<name>` and `@trial:<name>/<n>` attach a bench or one of its trials
+  `/bench usage`, `/bench end <name>`, `/bench clean <name>` (the closed campaigns but
+  the last), `/bench delete <name>` and `/bench doctor <name>` read, check, close and
+  clear benches without asking the model. The drawer has a Bench section: the bench followed (a pick when there are
+  several), its target, a trial running, the curve of its trials against the
+  baseline, and the disk it takes. `@bench:<name>` and `@trial:<name>/<n>` attach a bench or one of its trials
   to a message.
 - **Skills for the bench.** `bench` (set one up and keep only what beats the best),
   `lab-merge` (merge the forks' gains, each measured) and `lab-map` (a request studied or
@@ -54,7 +58,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   A trial whose goal is a time is not comparable once the machine's power state changed
   since the baseline. Answers warn about a clock that moved under the draws, an accepted
   gain that costs a quarter more memory (every MPI rank counted, the harness's regions
-  first), and a build that costs more than the measure. A job that left no log is said
+  first), a build that costs more than the measure, and reference outputs over 2 GB.
+  A trial's fields are compared a block at a time, a `.npy` mapped rather than read, so
+  a field of several GB never sits whole in memory. A job that left no log is said
   to have run where the nodes most likely do not see the trial.
 ### Changed
 - **One way to submit a batch job.** `cluster_submit`, the node probes and the bench

@@ -111,3 +111,5 @@ When ideas stop paying, summarise: the best against the baseline, what was tried
 what each gave (`bench_status(what='trials')`). `bench_decide(action='end')` closes the
 campaign with the gain, leaves the best on the files and lifts the seal. The disk a bench
 takes is `bench_status(what='usage')`; it lives under MIMIR's state, never in the project.
+`action='clean'` drops its closed campaigns but the last; deleting a bench is the user's
+call (`/bench delete`).

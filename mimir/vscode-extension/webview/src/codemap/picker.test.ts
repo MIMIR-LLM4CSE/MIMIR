@@ -36,7 +36,7 @@ describe("the tree a pick is in", () => {
   it("is asked with the pick, and asked again once when an answer draws another", () => {
     const picker = new Picker("solver", host, "/far");
     expect(picker.query()).toEqual({ root: "/far", bench: "solver" });
-    // The drawer opened the map on the workspace's latest session.
+    // The drawer opened the map on the workspace's latest bench.
     expect(picker.answer({ here: true, root: "/ws", bench: "pa", latest: "pa", benches: ["pa"] })).toBe("again");
     expect(picker.query()).toEqual({ root: "/far", bench: "solver" });
     const far = { here: false, root: "/far", bench: "solver", latest: "kernel", benches: ["solver", "kernel"] };

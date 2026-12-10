@@ -6,6 +6,8 @@ what the *model* asked for.
 """
 from __future__ import annotations
 
+import json
+
 from .base import Command, CommandHost, CommandResult, Item
 
 
@@ -90,12 +92,15 @@ def _bench_line(b: dict) -> str:
 
 class BenchCommand(Command):
     """Where each bench stands, read without a round trip through the model, and a
-    campaign closed by the person who opened it."""
+    campaign closed, or a bench cleaned or deleted, by the person who opened it."""
     name = "bench"
     help = (("list", "every bench of this workspace, its best against its baseline"),
             ("status <name>", "one bench: goal, target, campaign, best, last trial"),
             ("usage", "the disk the benches take, and where"),
             ("end <name>", "close a bench's campaign, its best left on the files"),
+            ("clean <name>", "drop a bench's closed campaigns but the last, and the snapshots nothing names"),
+            ("delete <name>", "remove a bench and all it kept, once no campaign is open; the files stay"),
+            ("doctor <name>", "check a bench's paths, store, nodes, GPUs, budget and commands"),
             ("import [path]", "what each proxy of a proxy_bench/ becomes as a bench"))
 
     async def run(self, host: CommandHost, args: list[str]) -> CommandResult:
@@ -156,6 +161,34 @@ class BenchCommand(Command):
                                   Item("baseline", _value(payload.get("baseline"))),
                                   Item("gain", f"{_value(payload.get('gain_pct'))} %")],
                                  tone="warn", label="/bench end")
+        if sub == "doctor" and len(args) >= 2:
+            payload = await host.call_tool("bench_status", {"name": args[1], "what": "doctor"})
+            if (failed := _failure(payload, "doctor")):
+                return failed
+            checks = payload.get("checks") or []
+            bad = [c for c in checks if not c.get("ok")]
+            return CommandResult(f"Bench '{args[1]}': " + (f"{len(bad)} check(s) failing" if bad else "every check passes"),
+                                 [Item(str(c.get("check", "?")), ("ok: " if c.get("ok") else "failing: ")
+                                       + (c["detail"] if isinstance(c.get("detail"), str) else json.dumps(c.get("detail"))))
+                                  for c in checks],
+                                 tone="warn" if bad else "ok", label="/bench doctor")
+        if sub == "clean" and len(args) >= 2:
+            payload = await host.call_tool("bench_decide", {"name": args[1], "action": "clean"})
+            if (failed := _failure(payload, "clean")):
+                return failed
+            removed = payload.get("removed") or []
+            return CommandResult(f"Cleaned bench '{args[1]}'",
+                                 [Item("campaigns removed", ", ".join(removed) or "none"),
+                                  Item("campaigns kept", ", ".join(payload.get("kept") or []) or "none"),
+                                  Item("freed", f"{(payload.get('freed_bytes') or 0) / 1024**2:.1f} MB of snapshots")],
+                                 tone="warn", label="/bench clean")
+        if sub == "delete" and len(args) >= 2:
+            payload = await host.call_tool("bench_decide", {"name": args[1], "action": "delete"})
+            if (failed := _failure(payload, "delete")):
+                return failed
+            return CommandResult(f"Deleted bench '{args[1]}'",
+                                 [Item("freed", f"{(payload.get('freed_bytes') or 0) / 1024**2:.1f} MB")],
+                                 note="The workspace's files are untouched.", tone="warn", label="/bench delete")
         return self.usage()
 
 

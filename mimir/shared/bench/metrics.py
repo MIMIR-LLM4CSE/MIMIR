@@ -86,38 +86,33 @@ def strip_reserved_metrics(metrics: dict) -> list[str]:
 
 # ── field I/O ─────────────────────────────────────────────────────────────────
 
-def _load_field_npz(path: str):
-    try:
-        import numpy as np
-        data = np.load(path)
-        keys = list(data.keys())
-        return data[keys[0]] if keys else None
-    except Exception:
-        return None
+# Elements a norm reads at a time: a field of several GB is read through a map, a block at
+# a time, never whole in memory.
+_BLOCK = 1 << 22
 
 
-def _load_field_raw(path: str, shape: tuple | None = None):
-    try:
-        import numpy as np
-        arr = np.fromfile(path, dtype=np.float64)
-        if shape:
-            try:
-                arr = arr.reshape(shape)
-            except ValueError:
-                pass
-        return arr
-    except Exception:
-        return None
-
-
-def load_field(path: str, output_format: str = "npz", shape: tuple | None = None):
+def load_field(path: str):
+    """The field *path* holds: a ``.npy`` mapped, not read; a ``.npz``'s first array (a zip
+    cannot be mapped). None when it cannot be read."""
     if not os.path.isfile(path):
         return None
-    if output_format == "npz":
-        return _load_field_npz(path)
-    if output_format == "raw_float64":
-        return _load_field_raw(path, shape)
-    return None
+    try:
+        import numpy as np
+        if path.endswith(".npy"):
+            return np.load(path, mmap_mode="r", allow_pickle=False)
+        with np.load(path, allow_pickle=False) as data:
+            keys = list(data.keys())
+            return data[keys[0]] if keys else None
+    except Exception:
+        return None
+
+
+def _blocks(*arrays):
+    """The flattened *arrays* side by side, a block at a time, cut to the shortest."""
+    n = min(a.size for a in arrays)
+    flat = [a.reshape(-1) for a in arrays]
+    for start in range(0, n, _BLOCK):
+        yield [f[start:min(start + _BLOCK, n)] for f in flat]
 
 
 def field_norms(a, b) -> dict:
@@ -134,17 +129,16 @@ def field_norms(a, b) -> dict:
             f"Shape mismatch: a={a.shape}, b={b.shape}. "
             "Norms computed on flattened arrays (min size)."
         )
-        n = min(a.size, b.size)
-        a = a.flat[:n]
-        b = b.flat[:n]
-    else:
-        a = a.ravel()
-        b = b.ravel()
-    diff     = a - b
-    l2_abs   = float(np.linalg.norm(diff))
-    linf_abs = float(np.max(np.abs(diff)))
-    norm_a   = float(np.linalg.norm(a))
-    norm_b   = float(np.linalg.norm(b))
+    sq_diff = sq_a = sq_b = 0.0
+    linf_abs = 0.0
+    for x, y in _blocks(a, b):
+        x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+        diff = np.abs(x - y)
+        sq_diff += float(np.dot(diff, diff))
+        sq_a, sq_b = sq_a + float(np.dot(x, x)), sq_b + float(np.dot(y, y))
+        if diff.size:
+            linf_abs = max(linf_abs, float(diff.max()))
+    l2_abs, norm_a, norm_b = sq_diff ** 0.5, sq_a ** 0.5, sq_b ** 0.5
     result["l2_abs"]    = l2_abs
     result["l2_rel"]    = l2_abs / norm_a if norm_a > 0 else None
     result["linf_abs"]  = linf_abs
@@ -165,7 +159,7 @@ def finite_check(field) -> bool:
     arr = np.asarray(field)
     if arr.size == 0:
         return False
-    return bool(np.all(np.isfinite(arr)))
+    return all(bool(np.all(np.isfinite(block))) for (block,) in _blocks(arr))
 
 
 # ── requirements engine ───────────────────────────────────────────────────────

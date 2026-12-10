@@ -612,14 +612,14 @@ class OpeningAConversationCostsNothingTests(_PoolCase):
             return fut
         worker.panel = types.SimpleNamespace(prompt=_prompt)
         sess = bare_session(pool, active="s1")
-        sess.panel._prompts = {"optimisation.steps": [
+        sess.panel._prompts = {"bench.map": [
             {"prompt": "drop_request", "args": {"request_id": "R3"}},
             {"prompt": "open_request", "args": {}}]}
         await sess.panel.on_panel_prompt({"name": "drop_request", "args": {"request_id": "R4"}})
-        await sess.panel.on_panel_prompt({"name": "profile_session", "args": {}})
+        await sess.panel.on_panel_prompt({"name": "profile_bench", "args": {}})
         self.assertEqual(asked, [])
         await sess.panel.on_panel_prompt({"name": "open_request", "args": {"idea": "fft"}})
-        self.assertEqual(asked, [("optimisation.steps", "open_request", {"idea": "fft"})])
+        self.assertEqual(asked, [("bench.map", "open_request", {"idea": "fft"})])
         self.assertEqual(sess.ws.sent[-1], {"type": "prompt_text", "text": "worded open_request"})
 
     async def test_a_map_ask_does_not_hold_the_read_loop(self) -> None:

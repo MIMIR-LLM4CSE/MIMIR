@@ -28,7 +28,7 @@ const done: MergeState = {
   whole: { relative: 0.88 },
 };
 const stopped: MergeState = {
-  phase: "merging", sources, pairs, merged: [{ bench: "pa", conflicts: [], resolution: "" }],
+  phase: "apply", sources, pairs, merged: [{ bench: "pa", conflicts: [], resolution: "" }],
   dropped: [], conflict: { bench: "pc", files: ["a.py"] }, question: null, kernels: null, whole: null,
 };
 
@@ -89,17 +89,9 @@ describe("the merge graph", () => {
 
   it("offers Merge even when the server would refuse, and draws no legend for nothing", () => {
     const html = mergeGraph({ sources: [sources[2]], pairs: [], refused: [{ bench: "pz", why: "no run accepted beyond its baseline" }],
-      refusal: "A merge needs two benches at least that kept an accepted run.",
       actions: [{ id: "merge", prompt: "merge_benches", args: { benches: ["pb", "pz"] } }] });
     expect(html).toContain(">Merge 2</button>");
     expect(html).not.toContain("mlegend");
-  });
-
-  it("warns of benches that ran together in one tree", () => {
-    const html = mergeGraph({ sources, pairs: [{ ...pairs[0], together: true }, pairs[1], pairs[2]] });
-    expect(html).toContain("ran together: pa + pc");
-    expect(html).toContain("ran at the same time in one tree");
-    expect(mergeGraph({ sources, pairs })).not.toContain("ran together");
   });
 
   it("names the benches it merges", () => {

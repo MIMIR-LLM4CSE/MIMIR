@@ -279,7 +279,7 @@ export function strip(session: Session, k: number, scope: Scope, width = 760): s
   const since = session.combined ? perBench(session) + " since their baselines"
     : esc(session.metric) + " <b>" + signed(total) + "</b> since baseline";
   return '<div class="session-head"><div class="title">' + (session.combined ? "Every bench" : "Bench")
-    + '</div><span class="sum">' + session.steps.length + " steps tried · <b>" + keptCount + "</b> kept · " + since + "</span>"
+    + '</div><span class="sum">' + session.steps.length + " trials · <b>" + keptCount + "</b> kept · " + since + "</span>"
     + '<div class="seg push" role="group" aria-label="Which changes to show">'
     + '<button data-scope="step" aria-pressed="' + (scope === "step") + '">This step</button>'
     + '<button data-scope="all" aria-pressed="' + (scope === "all") + '">Since baseline</button></div></div>'

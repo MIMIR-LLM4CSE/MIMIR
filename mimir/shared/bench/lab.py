@@ -397,7 +397,7 @@ def _next(store: BenchStore, b: Bench, state: dict) -> dict:
                                             labels=(b.name, current["bench"]))
         campaign.restore_files(b, {**ours, **merged})
         if conflicts:
-            current["status"] = "conflict"
+            current.update(status="conflict", conflicts=conflicts)
             state.update(phase="conflict", conflicts=conflicts)
             write_json(_merge_path(b), state, indent=2)
             return _conflict(b, state)

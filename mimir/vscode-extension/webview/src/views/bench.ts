@@ -1,11 +1,14 @@
 // Where the benches stand (`mimir.bench/1`), as the drawer's Bench section: which bench
-// is followed, its target and campaign, the trial running, and the curve of its trials.
+// is followed, its target and campaign, the trial running, the curve of its trials and the
+// disk it takes, marked once past the size the server warns at.
 // The reader's pick goes back as `pick`.
 
 import type { PanelChart, PanelChoice, PanelLine, PanelSection } from "../types";
 import { arr, bool, num, obj, str, type Data } from "./read";
 
 const fmt = (v: number | null) => (v === null ? "?" : String(Number(v.toPrecision(4))));
+/** Bytes as the drawer says them: "340 MB", "5.2 GB". */
+const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
 
 /** How a trial is drawn on the curve: kept moves the best; not kept was measured and lost;
  *  failed measured nothing; elsewhere ran on another machine than the baseline's. */
@@ -66,6 +69,10 @@ export function benchSection(data: Data): PanelSection | null {
     const best = obj(bench.best);
     lines.push({ label: "baseline", value: `${fmt(num(bench.baseline))} ${str(obj(bench.goal).metric)}` });
     if (bench.best) lines.push({ label: "best so far", value: `${fmt(num(best.value))} (trial ${str(best.trial)})` });
+  }
+  const bytes = num(bench.bytes), warn = num(bench.warn_bytes);
+  if (bytes !== null) {
+    lines.push({ label: "disk", value: size(bytes), ...(warn !== null && bytes > warn ? { state: "warn" } : {}) });
   }
   return { ...section, lines, ...withChoice, ...(chart ? { chart } : {}) };
 }

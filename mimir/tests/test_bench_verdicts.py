@@ -134,6 +134,25 @@ class FieldNormsTests(unittest.TestCase):
         self.assertIsNone(r["linf_rel"])
 
 
+    def test_a_field_is_read_a_block_at_a_time_to_the_same_norms(self) -> None:
+        from unittest import mock
+        a = _np.arange(10.0)
+        b = a + _np.array([0.0] * 9 + [3.0])
+        whole = metrics.field_norms(a, b)
+        with mock.patch.object(metrics, "_BLOCK", 3):
+            self.assertEqual(metrics.field_norms(a, b), whole)
+            self.assertFalse(metrics.finite_check(_np.array([1.0, 2.0, 3.0, _np.nan])))
+
+    def test_a_npy_field_is_mapped_not_read(self) -> None:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        _np.save(os.path.join(tmp, "u.npy"), _np.ones(4))
+        _np.savez(os.path.join(tmp, "v.npz"), v=_np.zeros(2))
+        self.assertIsInstance(metrics.load_field(os.path.join(tmp, "u.npy")), _np.memmap)
+        self.assertEqual(list(metrics.load_field(os.path.join(tmp, "v.npz"))), [0.0, 0.0])
+        self.assertIsNone(metrics.load_field(os.path.join(tmp, "absent.npy")))
+
+
 @unittest.skipUnless(_HAVE_NUMPY, "numpy required")
 class FiniteCheckTests(unittest.TestCase):
     def test_finite_field(self) -> None:

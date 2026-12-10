@@ -192,6 +192,39 @@ class TrialTests(_Bench):
             campaign.try_trial(self.store, "kern", "after the end")
 
 
+    def test_clean_drops_the_closed_campaigns_but_the_last_and_their_snapshots(self) -> None:
+        first = campaign.Bench.open(self.store, "kern").active()
+        self.kernel(cost="3.0")
+        campaign.try_trial(self.store, "kern", "slower")
+        campaign.decide(self.store, "kern", "revert")
+        campaign.decide(self.store, "kern", "rebaseline")
+        last = campaign.Bench.open(self.store, "kern").active()
+        campaign.decide(self.store, "kern", "rebaseline")
+        now = campaign.Bench.open(self.store, "kern").active()
+        res = campaign.decide(self.store, "kern", "clean")
+        self.assertEqual((res["removed"], res["kept"]), ([first], sorted({last, now})))
+        self.assertGreaterEqual(res["blobs_removed"], 1)
+        self.assertFalse(os.path.isdir(self.store.campaign("kern", first)))
+        self.assertTrue(campaign.try_trial(self.store, "kern", "still measured")["verdict"])
+
+    def test_delete_waits_for_the_end_and_leaves_the_workspace(self) -> None:
+        before = self.listing()
+        with self.assertRaises(BenchError) as caught:
+            campaign.decide(self.store, "kern", "delete")
+        self.assertIn("end", caught.exception.hint or "")
+        campaign.decide(self.store, "kern", "end")
+        res = campaign.decide(self.store, "kern", "delete")
+        self.assertGreater(res["freed_bytes"], 0)
+        self.assertEqual((self.store.names(), self.store.index()), ([], {}))
+        self.assertEqual(self.listing(), before)
+
+
+    def test_a_large_reference_is_said(self) -> None:
+        with mock.patch.object(campaign, "REFERENCE_WARN_BYTES", 0):
+            res = campaign.decide(self.store, "kern", "rebaseline")
+        self.assertTrue(any("reference's outputs take" in w for w in res.get("warnings", [])), res.get("warnings"))
+
+
 class ClockTests(_Bench):
     """A timing describes the clock as much as the code: a governor switched since the
     baseline is not compared, and a clock moving under draws that disagree is said."""
@@ -268,6 +301,8 @@ class ServerTests(_Bench):
             self.assertTrue(server_bench.bench_state({"pick": "kern"})["pinned"])
             row = read["benches"][0]
             self.assertEqual(row["bench"], "kern")
+            self.assertGreater(row["bytes"], 0)
+            self.assertEqual(row["warn_bytes"], campaign.WARN_BYTES)
             self.assertEqual([(p["trial"], p["kept"], p["best"]) for p in row["points"]],
                              [(0, True, 2.0), (1, True, 1.0), (2, False, 1.0)])
             attached = json.loads(server_bench._bench_resource("kern"))

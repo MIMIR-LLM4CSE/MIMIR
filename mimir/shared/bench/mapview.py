@@ -34,10 +34,21 @@ def delta(value, incumbent) -> float | None:
 
 def campaign_of(b: Bench) -> str:
     """The campaign the map draws: the open one, else the last closed."""
-    return b.active() or str((read_json(os.path.join(b.dir(), "last.json"), {}) or {}).get("campaign") or "")
+    return b.active() or b.last()
 
 
 # ── one bench ────────────────────────────────────────────────────────────────
+
+def _missed(kind: str | None, moved: float | None, direction: str) -> dict:
+    """A rejected trial's gain the margin did not let through (``near_miss``), or its loss
+    past the margin (``regressed``), as a fraction of the best's value."""
+    if moved is None:
+        return {}
+    gain = -moved if direction != "max" else moved
+    if kind == "within_margin" and gain > 0:
+        return {"near_miss": gain}
+    return {"regressed": -gain} if kind == "regressed" and gain < 0 else {}
+
 
 def session(store: BenchStore, name: str) -> dict:
     """The steps of bench *name*'s campaign, or {} when it has none."""
@@ -77,16 +88,17 @@ def _build(store: BenchStore, b: Bench, cid: str) -> dict:
         now_files, then_files = _files(b, n, cid), _files(b, inc_n, cid)
         now, then = _edges(store, b, n, now_files, memo), _edges(store, b, inc_n, then_files, memo)
         judged = (row.get("judged") or {}).get("action")
-        value = (row.get("values") or {}).get(metric)
-        inc_value = (inc.get("values") or {}).get(metric)
+        values, inc_values = row.get("values") or {}, inc.get("values") or {}
+        value, inc_value = values.get(metric), inc_values.get(metric)
+        moved = delta(value, inc_value)
         steps.append({
             "n": n, "bench": b.name, "ts": row.get("at", ""), "run_id": str(n), "axis": row.get("note", ""),
             "verdict": "accept" if judged == "keep" else row.get("verdict", ""),
             **({"retired": (row.get("judged") or {}).get("reason", "")} if judged == "judge" else {}),
-            "value": value, "incumbent_run_id": str(inc_n), "incumbent_value": inc_value,
-            "delta": delta(value, inc_value),
-            "peak_rss_mb": (row.get("values") or {}).get("peak_rss_mb"),
-            "incumbent_peak_rss_mb": (inc.get("values") or {}).get("peak_rss_mb"),
+            **_missed(row.get("kind"), moved, b.cfg.goal.direction),
+            "value": value, "incumbent_run_id": str(inc_n), "incumbent_value": inc_value, "delta": moved,
+            **{f"{pre}{k}": v.get(k) for k in ("peak_rss_mb", "peak_rss_total_mb")
+               for pre, v in (("", values), ("incumbent_", inc_values))},
             "changed": snapshots.changed(then_files, now_files) if now_files else [],
             "added": [{k: now[e].get(k) for k in _EDGE_FIELDS} for e in sorted(set(now) - set(then))],
             "removed": [{k: then[e].get(k) for k in _EDGE_FIELDS} for e in sorted(set(then) - set(now))],
@@ -264,9 +276,27 @@ def forecast(store: BenchStore, names: list[str]) -> dict:
             refused.append({"bench": n, "why": "it kept nothing beyond its baseline"})
         else:
             sources.append(src)
-    pairs = [{"a": a["bench"], "b": o["bench"], "shared": sorted(set(a["files"]) & set(o["files"])), "conflicts": []}
-             for i, a in enumerate(sources) for o in sources[i + 1:] if set(a["files"]) & set(o["files"])]
-    return {"sources": sources, "pairs": pairs, "refused": refused}
+    return {"sources": sources, "pairs": _pairs(sources, {}), "refused": refused}
+
+
+def _pairs(sources: list[dict], conflicts: dict[str, list[str]]) -> list[dict]:
+    """The files two sources both change, and those of them a merge conflicted on."""
+    return [{"a": a["bench"], "b": o["bench"], "shared": both,
+             "conflicts": [f for f in both if f in conflicts.get(a["bench"], []) + conflicts.get(o["bench"], [])]}
+            for i, a in enumerate(sources) for o in sources[i + 1:]
+            if (both := sorted(set(a["files"]) & set(o["files"])))]
+
+
+def _in_merge(steps: dict[int, dict], src: dict, alone: float | None) -> dict | None:
+    """A measured source's gain in the merge (its trial against the best it was put on, of
+    the parent's *steps* by number) beside its gain alone, over every case; flagged when
+    the merge lost it."""
+    step = steps.get(src.get("merged_trial", -1))
+    if step is None or not step.get("value") or not step.get("incumbent_value"):
+        return None
+    rel = step["value"] / step["incumbent_value"]
+    return {"bench": src["bench"], "case": "every case", "alone": alone, "in_merge": rel,
+            "interaction": rel / alone if alone else None, "flagged": src.get("status") == "lost_in_merge"}
 
 
 def merge_view(store: BenchStore, name: str) -> dict | None:
@@ -277,17 +307,19 @@ def merge_view(store: BenchStore, name: str) -> dict | None:
     srcs = state.get("sources", [])
     at = srcs[state["at"]] if 0 <= state.get("at", -1) < len(srcs) else {}
     rel, _ = _gain(store, name)
-    return {"phase": state.get("phase", ""),
-            "sources": [{"bench": s["bench"], "relative": None if s.get("gain_pct") is None else 1 - s["gain_pct"] / 100,
-                         "files": s.get("changed", [])} for s in srcs],
-            "pairs": [],
-            "merged": [{"bench": s["bench"], "conflicts": [], "resolution": s.get("resolution", "")}
-                       for s in srcs if s.get("status") in ("applied", "measured")],
-            "dropped": [s["bench"] for s in srcs if s.get("status") in ("dropped", "lost_in_merge")],
+    sources = [{"bench": s["bench"], "relative": None if s.get("gain_pct") is None else 1 - s["gain_pct"] / 100,
+                "files": s.get("changed", [])} for s in srcs]
+    conflicts = {s["bench"]: s.get("conflicts", []) for s in srcs}
+    steps = {st["n"]: st for st in session(store, name).get("steps", [])}
+    kernels = [k for s, src in zip(srcs, sources, strict=True) if (k := _in_merge(steps, s, src["relative"]))]
+    return {"phase": state.get("phase", ""), "sources": sources, "pairs": _pairs(sources, conflicts),
+            "merged": [{"bench": s["bench"], "conflicts": conflicts[s["bench"]], "resolution": s.get("resolution", "")}
+                       for s in srcs if s.get("status") in ("applied", "measured", "lost_in_merge")],
+            "dropped": [s["bench"] for s in srcs if s.get("status") == "dropped"],
             "conflict": {"bench": at["bench"], "files": state.get("conflicts", [])} if state.get("phase") == "conflict" else None,
             "question": {"bench": at.get("bench", ""), "question": state["question"]}
             if state.get("phase") == "paused" and state.get("question") else None,
-            "kernels": None,
+            "kernels": kernels,
             "whole": {"relative": rel} if state.get("phase") == "done" else None}
 
 
@@ -326,7 +358,7 @@ def requests_view(store: BenchStore, names: list[str]) -> list[dict]:
                 tag = lab.request_of(st.get("axis", ""))
                 if tag and tag[0] == row.get("id"):
                     mine.append({"run_id": st["run_id"], "variant": tag[1], "axis": st["axis"], "verdict": st["verdict"],
-                                 "value": st["value"], **({"retired": st["retired"]} if "retired" in st else {}),
+                                 "value": st["value"], **{k: st[k] for k in ("retired", "near_miss", "regressed") if k in st},
                                  "delta": delta(st["value"], start)})
             status = row.get("status", "open")
             if mine and not row.get("conclusion") and status in ("open", "studying", "proposed"):

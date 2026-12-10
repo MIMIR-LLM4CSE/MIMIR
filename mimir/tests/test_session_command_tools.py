@@ -117,6 +117,27 @@ class BenchCommandTests(unittest.TestCase):
         self.assertIn("37.5 %", cli("/bench end kern", agent))
         self.assertEqual(session.calls, [("bench_decide", {"name": "kern", "action": "end"})])
 
+    def test_clean_and_delete_go_through_bench_decide(self) -> None:
+        from mimir.tests.support.commands import cli
+        session = _FakeSession('{"status": "ok", "removed": ["c1"], "kept": ["c2"], "freed_bytes": 2097152}')
+        agent = fake_agent(tool_owner={"bench_decide": "bench"}, sessions={"bench": session}, turn=TurnState())
+        out = cli("/bench clean kern", agent)
+        self.assertIn("c1", out)
+        self.assertIn("2.0 MB", out)
+        cli("/bench delete kern", agent)
+        self.assertEqual(session.calls, [("bench_decide", {"name": "kern", "action": "clean"}),
+                                         ("bench_decide", {"name": "kern", "action": "delete"})])
+
+    def test_doctor_names_each_check_and_the_failing_ones(self) -> None:
+        from mimir.tests.support.commands import cli
+        session = _FakeSession('{"status": "ok", "ok": false, "checks": [{"check": "paths", "ok": true, "detail": '
+                               '"3 files under code.paths"}, {"check": "login", "ok": false, "detail": "a login node"}]}')
+        agent = fake_agent(tool_owner={"bench_status": "bench"}, sessions={"bench": session}, turn=TurnState())
+        out = cli("/bench doctor kern", agent)
+        self.assertIn("1 check(s) failing", out)
+        self.assertIn("failing: a login node", out)
+        self.assertEqual(session.calls, [("bench_status", {"name": "kern", "what": "doctor"})])
+
     def test_import_lists_what_each_proxy_becomes(self) -> None:
         from mimir.tests.support.commands import cli
         session = _FakeSession('{"status": "ok", "store": "/w/proxy_bench", "bytes": 1048576, "proxies": '
@@ -129,7 +150,8 @@ class BenchCommandTests(unittest.TestCase):
     def test_the_usage_line_names_every_subcommand(self) -> None:
         from mimir.tests.support.commands import cli
         usage = cli("/bench", object())
-        for sub in ("/bench list", "/bench status <name>", "/bench usage", "/bench end <name>", "/bench import [path]"):
+        for sub in ("/bench list", "/bench status <name>", "/bench usage", "/bench end <name>", "/bench clean <name>",
+                    "/bench delete <name>", "/bench doctor <name>", "/bench import [path]"):
             self.assertIn(sub, usage)
 
 

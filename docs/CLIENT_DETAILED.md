@@ -73,7 +73,7 @@ an error — and each front-end renders it (`ui/cli/chat_commands.render_text`;
 | `/subagents explore\|build` | both | how far a sub-agent may go |
 | `/backend ollama\|vllm\|ray` | both | switch the LLM backend (process-wide) |
 | `/memory list\|clear\|delete <name>` | both | the memory store |
-| `/bench list\|status <name>\|usage\|end <name>\|import [path]` | both | each bench against its baseline, one bench, the disk the benches take, close a campaign, what each proxy of a `proxy_bench/` becomes as a bench (`bench_setup(from_proxy=...)` sets it up) |
+| `/bench list\|status <name>\|usage\|end <name>\|clean <name>\|delete <name>\|doctor <name>\|import [path]` | both | each bench against its baseline, one bench, the disk the benches take, close a campaign, drop a bench's closed campaigns but the last, remove a bench once no campaign is open, its doctor's checks, what each proxy of a `proxy_bench/` becomes as a bench (`bench_setup(from_proxy=...)` sets it up) |
 | `/modules [refresh\|<term>]` | both | module-catalogue status, rebuild, or search. Status never builds |
 | `/trust <tool>`, `/untrust <tool>` | CLI | session-wide trust for one tool |
 | `/servers`, `/skills`, `/nudges` | CLI | list or toggle, persisted in `preferences.json` (the webview has a panel) |

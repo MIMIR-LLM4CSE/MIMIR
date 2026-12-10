@@ -19,7 +19,7 @@ from ...shared import state
 from ...shared.atomic import read_json
 from ...shared.bench import campaign, replies
 from ...shared.bench.errors import BenchError
-from ...shared.bench.store import BenchStore
+from ...shared.bench.store import BenchStore, tree_bytes
 from ...shared.capabilities import BACKGROUNDABLE, CODE_EXEC, PLAN_BLOCKED, RECOVERABLE, tool_caps
 
 mcp = FastMCP("BenchServer", debug=False, log_level="ERROR")
@@ -102,7 +102,8 @@ async def bench_decide(
 ) -> dict:
     """revert puts code.paths back to the best; keep makes a trial the best (a tradeoff
     judged worth it); judge drops an accepted trial; apply merges a trial's edit onto the
-    files; rebaseline measures a new baseline; end closes the campaign."""
+    files; rebaseline measures a new baseline; end closes the campaign; clean drops the
+    closed campaigns but the last; delete removes the bench, its records and its blobs."""
     return await _answer(campaign.decide, _store(), name, action, trial, reason)
 
 
@@ -125,7 +126,8 @@ async def bench_status(
                "The workspace's benches: each one's goal, target, campaign, baseline, best, last trial and "
                "its trials' curve; the one followed (selected), pick=<bench> to choose it.")
 def bench_state(args: dict) -> dict:
-    """Every bench of this workspace as data (``mimir.bench/1``)."""
+    """Every bench of this workspace as data (``mimir.bench/1``): each with its curve and the
+    disk it takes."""
     try:
         reply = campaign.status(_store())
     except BenchError as exc:
@@ -134,7 +136,8 @@ def bench_state(args: dict) -> dict:
     benches = []
     for row in reply.get("benches", []):
         try:
-            benches.append({**row, "points": campaign.curve(campaign.Bench.open(store, row["bench"]))[-_CURVE_MAX:]})
+            benches.append({**row, "points": campaign.curve(campaign.Bench.open(store, row["bench"]))[-_CURVE_MAX:],
+                            "bytes": tree_bytes(store.bench(row["bench"])), "warn_bytes": campaign.WARN_BYTES})
         except BenchError:
             benches.append(row)
     names = [b["bench"] for b in benches]

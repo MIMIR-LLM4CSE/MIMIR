@@ -1,6 +1,6 @@
 """What each bench holds on disk, under ``paths.state.bench_dir()`` (never the workspace):
-one directory per bench, an index of them, a lock each, the space each part takes, and the
-collection of blobs that no manifest names any more."""
+one directory per bench, an index of them, a lock each, the space each part takes, the
+collection of blobs that no manifest names any more, and a bench removed."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -133,6 +134,17 @@ class BenchStore:
             }
         out["bytes"] = sum(b["bytes"] for b in out["benches"].values())
         return out
+
+    def remove(self, name: str) -> int:
+        """Delete the bench *name* and its line in the index: the bytes it took."""
+        root = self.bench(name)
+        freed = tree_bytes(root)
+        with self.lock():
+            shutil.rmtree(root)
+            data = self.index()
+            if data.pop(name, None) is not None:
+                write_json(os.path.join(self.dir, "index.json"), data, indent=2)
+        return freed
 
     def referenced(self, name: str) -> set[str]:
         """The blobs some manifest of the bench *name* names."""

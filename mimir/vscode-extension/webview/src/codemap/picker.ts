@@ -20,7 +20,7 @@ export interface BenchMeta {
  *  one where benches live, with their names. */
 export interface Tree { root: string; here: boolean; benches: string[] }
 
-/** Whose steps the map shows: "" the latest session's, a bench's name, ALL for every
+/** Whose steps the map shows: "" the latest bench's, a bench's name, ALL for every
  *  bench, or the ticked ones joined by commas. */
 export const ALL = "*";
 
@@ -44,7 +44,7 @@ export function pickLabel(pick: string, latest: string, meta: BenchMeta[] = []):
   if (pick === ALL) return "Every bench";
   const t = ticked(pick);
   if (t.length) return t.length > 3 ? t.length + " benches" : t.join(" + ");
-  const name = pick || latest || "latest session";
+  const name = pick || latest || "latest bench";
   const of = mergeOf(meta.find((m) => m.name === name));
   return of ? name + " · merge of " + of : name;
 }
@@ -188,7 +188,7 @@ export class Picker {
   }
 
   /** Takes an answer: "again" when it holds another tree or other steps than the ones
-   *  picked (the drawer opens the workspace's latest session) and they are to be asked
+   *  picked (the drawer opens the workspace's latest bench) and they are to be asked
    *  again, once; "moved" when the pick follows what it holds. */
   answer(s: Partial<Answer> | undefined): "again" | "moved" | "same" {
     this.benches = s?.benches ?? [];
@@ -225,7 +225,7 @@ export class Picker {
     });
   }
 
-  /** Move the map to another tree ("" the workspace), on its latest session. */
+  /** Move the map to another tree ("" the workspace), on its latest bench. */
   leave(root: string): void {
     this.root = root;
     this.pick = "";
@@ -304,7 +304,7 @@ export class Picker {
     const t = [...this.ticks];
     if (t.length > 1) this.choose(t.join(","), false);
     else if (t.length === 1) this.choose(t[0] === this.latest ? "" : t[0], false);
-    // Every tick taken off at once: back to the latest session.
+    // Every tick taken off at once: back to the latest bench.
     else if (ticked(this.pick).length) this.choose("", false);
     // At once, without waiting for the answer: the button and the Merge count follow the ticks.
     this.render();

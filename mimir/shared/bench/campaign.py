@@ -30,7 +30,7 @@ from .metric_catalog import NOISY_METRICS
 from .metrics import evaluate_requirements
 from .profiling import PROFILE_FILE
 from .ratchet import NOISE_CEILING, RANK_MIN_DRAWS, better_by_rank, effective_repeat, objectives_verdict
-from .store import BenchStore
+from .store import BenchStore, tree_bytes
 from .workspace import Workspace
 
 STEPS = ("config", "doctor", "build", "run", "check", "reference", "baseline", "campaign")
@@ -39,6 +39,8 @@ SEAL_OWNER = "bench"
 MIN_IMPROVEMENT = 0.02
 # Above this a bench's directory is worth a word in every answer.
 WARN_BYTES = int(float(os.environ.get("MIMIR_BENCH_WARN_GB", "5")) * 1024**3)
+# Above this the reference's outputs are worth a word: every trial reads as much again here.
+REFERENCE_WARN_BYTES = 2 * 1024**3
 # How long one draw of a case, or a check, may run here.
 DRAW_TIMEOUT_S = float(os.environ.get("MIMIR_BENCH_DRAW_TIMEOUT_S", "1800"))
 
@@ -72,6 +74,10 @@ class Bench:
 
     def active(self) -> str:
         return str((read_json(os.path.join(self.dir(), "active.json"), {}) or {}).get("campaign") or "")
+
+    def last(self) -> str:
+        """The campaign closed last, "" before any."""
+        return str((read_json(os.path.join(self.dir(), "last.json"), {}) or {}).get("campaign") or "")
 
     def campaign_dir(self, cid: str = "") -> str:
         return self.store.campaign(self.name, cid or self.active())
@@ -138,7 +144,8 @@ def _gpus_here() -> int | None:
 
 def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
     """``{"ok", "checks": [{"check", "ok", "detail"}]}``, in order: the paths, the store,
-    the nodes' view of both, the GPUs, the budget, the machine, the commands found here."""
+    the nodes' view of both (else a login node refused), the GPUs, the budget, the machine,
+    the commands found here."""
     checks: list[dict] = []
 
     def add(name: str, ok: bool, detail: object) -> None:
@@ -466,6 +473,10 @@ def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
     measured_s = sum(sum(d.get("wall_s", 0.0) for d in c.get("draws") or []) for c in record.get("cases") or [])
     if cost := measure.build_warning(float(record.get("build", {}).get("duration_s") or 0), measured_s):
         warnings.append(cost)
+    if (held := tree_bytes(os.path.join(ref, "outputs"))) > REFERENCE_WARN_BYTES:
+        warnings.append(f"the reference's outputs take {held / 1024**3:.1f} GB: every trial writes as much and its "
+                        "fields are compared with them on this machine. Smaller cases, or fewer fields written, "
+                        "make each trial cheaper")
     steps.append({"step": "baseline", "ok": True, "value": record["values"][primary], "noise_pct": round(noise * 100, 2),
                   "margin_pct": round(margin * 100, 2), "draws": record["draws"].get(primary)})
     b.save_campaign({**b.campaign(), "status": "active", "machine": machine, "noise": noise, "margin": margin,
@@ -710,7 +721,7 @@ def settle(store: BenchStore, name: str, number: int | None = None) -> dict:
     b = Bench.open(store, name)
     rec = b.campaign()
     if not rec:
-        last = str((read_json(os.path.join(b.dir(), "last.json"), {}) or {}).get("campaign") or "")
+        last = b.last()
         held = read_json(os.path.join(b.trial_dir(number, last), "trial.json"), {}) if last and number is not None else {}
         if held:
             return held.get("answer") or replies.success({"bench": name, "trial": number, "state": "done",
@@ -782,7 +793,8 @@ def _settle(b: Bench, rec: dict, record: dict, verdict: str, kind: str, incumben
         out["stderr_tail"] = record["stderr_tail"]
     if (used := b.store.usage(b.name)["bytes"]) > WARN_BYTES:
         warnings.append(f"the bench takes {used / 1024**3:.1f} GB under {b.store.dir}: MIMIR_BENCH_DIR or "
-                        "MIMIR_STATE_HOME moves it, bench_status(what='usage') details it")
+                        "MIMIR_STATE_HOME moves it, bench_status(what='usage') details it, "
+                        "bench_decide(action='clean') drops the closed campaigns")
     nxt = {"accept": replies.proposal("bench_try", name=b.name, note="<the next change>"),
            "reject": replies.proposal("bench_decide", name=b.name, action="revert"),
            "tradeoff": replies.proposal("bench_decide", name=b.name, action="keep", trial=record["trial"],
@@ -805,7 +817,7 @@ def _prune(b: Bench) -> None:
 
 # ── decisions ────────────────────────────────────────────────────────────────
 
-DECISIONS = ("keep", "revert", "judge", "apply", "rebaseline", "stop", "end")
+DECISIONS = ("keep", "revert", "judge", "apply", "rebaseline", "stop", "end", "clean", "delete")
 
 
 def restore_files(b: Bench, files: dict) -> list[str]:
@@ -825,10 +837,45 @@ def _stop(b: Bench, number: int) -> list[str]:
     return [j["id"] for j in submitted]
 
 
+def _clean(b: Bench) -> dict:
+    """Drop the closed campaigns but the open one and the last (their trials, reference and
+    profiles), then the blobs no manifest left names."""
+    keep = {b.active(), b.last()} - {""}
+    cdir = os.path.join(b.dir(), "campaigns")
+    removed: list[str] = []
+    with b.store.lock(b.name):
+        for cid in sorted(os.listdir(cdir)) if os.path.isdir(cdir) else []:
+            if cid in keep:
+                continue
+            for d in (b.campaign_dir(cid), b.store.reference(b.name, cid), os.path.join(b.store.lab(b.name), "profiles", cid)):
+                shutil.rmtree(d, ignore_errors=True)
+            removed.append(cid)
+    collected = b.store.gc(b.name)
+    return replies.success({"bench": b.name, "removed": removed, "kept": sorted(keep),
+                            "blobs_removed": collected["removed"], "freed_bytes": collected["freed_bytes"]},
+                           why=f"{len(removed)} closed campaign(s) and {collected['removed']} unused blob(s) removed")
+
+
+def _delete(store: BenchStore, name: str) -> dict:
+    """Remove the bench *name* whole, refused while a campaign is open."""
+    held = read_json(os.path.join(store.bench(name), "active.json"), {}) or {}
+    if held.get("campaign"):
+        raise BenchError(f"{name} has a campaign open",
+                         hint=f"bench_decide(name={name!r}, action='end') closes it first.")
+    if not os.path.isdir(store.bench(name)):
+        raise BenchError(f"no bench named {name!r}", hint="bench_status() lists them.")
+    return replies.success({"bench": name, "freed_bytes": store.remove(name)},
+                           why="the bench and everything it kept are gone; the workspace's files are untouched")
+
+
 def decide(store: BenchStore, name: str, action: str, trial: int | None = None, reason: str = "") -> dict:
     if action not in DECISIONS:
         raise BenchError(f"action is one of {', '.join(DECISIONS)}")
+    if action == "delete":
+        return _delete(store, name)
     b = Bench.open(store, name)
+    if action == "clean":
+        return _clean(b)
     rec = b.campaign()
     if action in ("stop", "end") and rec.get("status") == "measuring":
         stopped = _stop(b, 0)
@@ -1027,7 +1074,8 @@ bench_try(name, note)
 bench_decide(name, action, trial?, reason?)
   revert (code.paths back to the best), keep (a trial becomes the best: a judgement, with
   its reason), judge (an accepted trial is not kept, with its reason), apply (a trial's edit
-  merged onto the files), rebaseline, stop, end.
+  merged onto the files), rebaseline, stop, end; clean (the closed campaigns but the last,
+  and the blobs nothing names), delete (the bench whole, once no campaign is open).
 bench_status(name?, what='overview', trial?)
   overview | trial (the one running, settled once its job ends) | trials | diff | log |
   metrics | config | usage | doctor | help.

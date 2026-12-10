@@ -46,7 +46,7 @@ def template_match(uri: str, registry: dict[str, dict[str, Any]]) -> str | None:
 
 def _instance(candidate: str, registry: dict[str, dict[str, Any]]) -> str | None:
     """*candidate* as an instance of a registered template, written in full or short
-    (``run:bench/r7`` for ``run://bench/r7``); its entry is added to *registry*."""
+    (``trial:kern/3`` for ``trial://kern/3``); its entry is added to *registry*."""
     for uri in (candidate, re.sub(r"^([a-z][a-z0-9+.-]*):(?!//)", r"\1://", candidate)):
         template = template_match(uri, registry)
         if template is not None:
