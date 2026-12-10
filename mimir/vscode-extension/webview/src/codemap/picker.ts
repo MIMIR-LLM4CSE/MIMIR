@@ -1,6 +1,5 @@
-// The bench picker in the map's header: one line per bench with a session (where it ran,
-// how many runs, its gain so far, what a merge merges), grouped as running, merges and
-// frozen; a click on a line shows one, ticks show several together (all of them, or a
+// The bench picker in the map's header: one line per bench with a campaign (how many
+// trials, its gain so far, what a merge merges), grouped as running, merges and closed; a click on a line shows one, ticks show several together (all of them, or a
 // group's, at once), and the ticked ones can be merged. Below them, the user's other trees
 // holding benches: a click moves the map to one, its code and its benches.
 
@@ -9,11 +8,11 @@ import type { Session } from "./session";
 
 /** One bench as the server describes it for the picker. */
 export interface BenchMeta {
-  name: string; branch: string; metric: string; goal: string; steps: number;
+  name: string; metric: string; goal: string; steps: number;
   /** 1 − best/baseline whatever the goal: 0.2 is a fifth better. */
   gain: number | null;
-  /** Why it was frozen (cleaned, rebaselined), empty while it runs. */
-  frozen: string;
+  /** How its campaign ended (ended, stopped), empty while one is open. */
+  closed: string;
   merge: boolean; sources: string[];
 }
 
@@ -67,7 +66,7 @@ function row(m: BenchMeta, pick: string, ticks: Set<string>, latest: string): st
   const value = m.name === latest ? "" : m.name;
   const cur = pick === value;
   const badges = (m.merge ? '<span class="badge merge" title="Merges ' + esc(m.sources.join(", ")) + '">merge</span>' : "")
-    + (m.frozen ? '<span class="badge">' + esc(m.frozen) + "</span>" : "");
+    + (m.closed ? '<span class="badge">' + esc(m.closed) + "</span>" : "");
   const g = m.gain;
   return '<div class="pick-row' + (cur ? " is-cur" : "") + '">'
     + '<input type="checkbox" data-tick="' + esc(m.name) + '"' + (ticks.has(m.name) ? " checked" : "")
@@ -76,7 +75,6 @@ function row(m: BenchMeta, pick: string, ticks: Set<string>, latest: string): st
     + esc(m.name) + "'s steps alone" + '">' + esc(m.name) + "</button>"
     + badges
     + (mergeOf(m) ? '<span class="pick-src" title="Merges ' + esc(m.sources.join(", ")) + '">of ' + esc(mergeOf(m)) + "</span>" : "")
-    + (m.branch ? '<span class="pick-branch" title="Branch">' + esc(m.branch) + "</span>" : "")
     + '<span class="pick-steps">' + m.steps + (m.steps === 1 ? " trial" : " trials") + "</span>"
     + '<span class="pick-gain' + (g === null ? "" : g > 0 ? " good" : g < 0 ? " bad" : "") + '" title="Best against its baseline, '
     + esc(m.metric) + '">' + esc(gainText(g) || "–") + "</span></div>";
@@ -88,16 +86,16 @@ function treeRow(t: Tree): string {
   return '<div class="pick-row">'
     + '<button class="pick-name" data-root="' + esc(t.here ? "" : t.root) + '" title="Map ' + esc(t.root)
     + (n ? " and its benches" : "") + '">' + esc(t.here ? "this workspace" : treeName(t.root)) + "</button>"
-    + '<span class="pick-branch" title="' + esc(t.root) + '">' + esc(t.root) + "</span>"
+    + '<span class="pick-path" title="' + esc(t.root) + '">' + esc(t.root) + "</span>"
     + '<span class="pick-steps">' + (n ? n + (n === 1 ? " bench" : " benches") : "no bench") + "</span></div>";
 }
 
 /** The picker's groups, in the order it lists them. */
 function groups(meta: BenchMeta[]): [string, BenchMeta[]][] {
   return [
-    ["Running", meta.filter((m) => !m.frozen && !m.merge)],
-    ["Merges", meta.filter((m) => !m.frozen && m.merge)],
-    ["Frozen", meta.filter((m) => m.frozen)],
+    ["Running", meta.filter((m) => !m.closed && !m.merge)],
+    ["Merges", meta.filter((m) => !m.closed && m.merge)],
+    ["Closed", meta.filter((m) => m.closed)],
   ];
 }
 

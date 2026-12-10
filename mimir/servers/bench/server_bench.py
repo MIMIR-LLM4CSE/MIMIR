@@ -55,7 +55,7 @@ async def _answer(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
 Name = Annotated[str, Field(description="The bench's name: letters, digits, '.', '_' or '-'.")]
 
 
-@mcp.tool(**tool_caps(skill="bench", kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
+@mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
                       non_batch=True, label="Bench setup: {name}", timeout_secs=_TRIAL_TIMEOUT_S))
 @state.announces(mcp, STATE)
 async def bench_setup(
@@ -76,7 +76,7 @@ async def bench_setup(
                          from_step=from_step, from_proxy=from_proxy)
 
 
-@mcp.tool(**tool_caps(skill="bench", kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
+@mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
                       non_batch=True, label="Bench try: {note}", run_outcome=_RUN_OUTCOME,
                       timeout_secs=_TRIAL_TIMEOUT_S))
 @state.announces(mcp, STATE)
@@ -91,7 +91,7 @@ async def bench_try(
     return await _answer(campaign.try_trial, _store(), name, note)
 
 
-@mcp.tool(**tool_caps(skill="bench", kind="bench", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, non_batch=True,
+@mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="bench", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, non_batch=True,
                       label="Bench decide: {action}"))
 @state.announces(mcp, STATE)
 async def bench_decide(

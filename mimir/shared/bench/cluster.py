@@ -9,7 +9,7 @@ import os
 import shlex
 import shutil
 
-from ..cluster import site, submit
+from ..cluster import shared_roots, site, submit
 from ..cluster.commands import TIMEOUT_READ, TIMEOUT_SUBMIT, run_argv
 from .config import BenchConfig
 from .errors import BenchError
@@ -187,6 +187,14 @@ def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], d
         return {**record, "outcome": "gpu_preflight", "cause": said.split("] ", 1)[-1],
                 "stderr_tail": said}
     if not os.path.isfile(os.path.join(results, "job.run")):
+        if not any(os.path.exists(job["log"]) for job in jobs):
+            # The scheduler opens the log before the first line runs: a job with none never
+            # reached its directory, and the verdict that the nodes see it is suspect.
+            shared_roots.forget_view(trial_dir)
+            return {**record, "outcome": "lost",
+                    "cause": f"the job ended without writing its log: the compute nodes most likely do not see "
+                             f"{trial_dir} (cluster_probe_node checks it; the run-on-cluster skill says how to "
+                             "move the store or the work where they do)"}
         return {**record, "outcome": "lost", "cause": "the job ended before trial.sh wrote its results",
                 "stderr_tail": logs[-2000:]}
     record["machine"] = machine(trial_dir)

@@ -209,6 +209,11 @@ class MapTests(_Lab):
         fork = mapview.answer(self.store, root=found["trees"][0]["root"])
         self.assertEqual(fork["benches_meta"][0]["fork_of"], "kern")
 
+    def test_the_picker_says_how_a_closed_campaign_ended(self) -> None:
+        self.assertEqual(mapview.answer(self.store, root=self.real)["benches_meta"][0]["closed"], "")
+        campaign.decide(self.store, "kern", "end")
+        self.assertEqual(mapview.answer(self.store, root=self.real)["benches_meta"][0]["closed"], "ended")
+
     def test_a_merge_and_what_merging_promises(self) -> None:
         a = self.fork("cost a", a="0.2")
         b = self.fork("cost b", b="0.3")

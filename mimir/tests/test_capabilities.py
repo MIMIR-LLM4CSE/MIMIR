@@ -114,6 +114,14 @@ class ServerDeclarationTest(unittest.TestCase):
         self.assertNotIn("kind", srv.build_descriptor(kind="   "))
         self.assertNotIn("kind", srv.build_descriptor())
 
+    def test_the_bench_s_and_lab_s_gated_tools_say_which_bench_a_card_is_about(self):
+        from mimir.tests.support.golden_caps import build_declared_registry
+        registry = build_declared_registry()
+        gated = [n for n, c in registry.items() if c.kind in ("bench", "lab") and caps.PLAN_BLOCKED in c.capabilities]
+        self.assertEqual(len(gated), 6)
+        for name in gated:
+            self.assertEqual(registry[name].arg_roles.get("subject"), ("name",), name)
+
 
 class WorkFamilyTest(unittest.TestCase):
     """``kind_for`` resolves declared > derived-from-capabilities > default."""

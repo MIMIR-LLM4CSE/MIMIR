@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 
 # The store of the proxy server benches replace, in a project that still holds one:
-# ``/bench import`` reads it, the code map leaves its outputs out.
+# ``/bench import`` reads it, the code map leaves it out.
 PROXY_STORE_DIRNAME = "proxy_bench"
 
 

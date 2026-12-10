@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 
-from mimir.shared.atomic import replace_symlink, write_json, write_text
+from mimir.shared.atomic import write_json, write_text
 
 
 class WriteJsonTests(unittest.TestCase):
@@ -46,19 +46,6 @@ class WriteTextTests(unittest.TestCase):
             with open(path, encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), "new")
             self.assertEqual(os.listdir(d), ["f.txt"])
-
-
-class ReplaceSymlinkTests(unittest.TestCase):
-    def test_repoints_an_existing_link(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            a, b = os.path.join(d, "a"), os.path.join(d, "b")
-            os.mkdir(a)
-            os.mkdir(b)
-            link = os.path.join(d, "active")
-            replace_symlink(link, a)
-            replace_symlink(link, b)
-            self.assertEqual(os.readlink(link), b)
-            self.assertEqual(sorted(os.listdir(d)), ["a", "active", "b"])
 
 
 if __name__ == "__main__":

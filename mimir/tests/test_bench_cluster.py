@@ -210,6 +210,19 @@ class ClusterCampaignTests(unittest.TestCase):
         self.assertIn("GPU request", settled["hint"])
         self.assertEqual(campaign.status(self.store, "kern", "trial", trial=0), settled)
 
+    def test_a_job_that_left_no_log_says_the_nodes_may_not_see_the_store(self) -> None:
+        self.sched.send = lambda host, script, hint: ("777", None)
+        with mock.patch.object(submit, "send", self.sched.send), \
+                mock.patch("mimir.shared.cluster.shared_roots.forget_view") as forget:
+            campaign.setup(self.store, self.real, "kern", fields=self.fields())
+            settled = campaign.status(self.store, "kern", "trial", trial=0)
+        self.assertEqual((settled["status"], settled["stopped_at"]), ("error", "run"), settled)
+        self.assertIn("do not see", settled["error"])
+        self.assertIn("run-on-cluster", settled["error"])
+        forget.assert_called_once()
+        self.assertTrue(forget.call_args.args[0].startswith(self.store.dir), forget.call_args)
+        self.assertTrue(forget.call_args.args[0].endswith(os.path.join("trials", "0")), forget.call_args)
+
     def test_a_scheduler_target_needs_a_budget(self) -> None:
         fields = {k: v for k, v in self.fields().items() if k != "budget"}
         res = campaign.setup(self.store, self.real, "kern", fields=fields)

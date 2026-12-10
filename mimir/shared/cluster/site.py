@@ -495,25 +495,17 @@ def owned_jobs() -> dict[str, set[str]]:
     return owned
 
 
-def owned_job_hosts(job_id: str, owned: dict[str, set[str]] | None = None) -> set[str]:
+def owned_job_hosts(job_id: str) -> set[str]:
     """The schedulers on which this session submitted *job_id*. See :func:`owned_jobs`.
 
-    *owned* is a map already walked for, so a caller asking about several ids walks
-    once. A task of an array is its own submission or part of one: ``1234_5`` is owned
-    by a descriptor recording either it or ``1234``.
+    A task of an array is its own submission or part of one: ``1234_5`` is owned by a
+    descriptor recording either it or ``1234``.
     """
     job_id = str(job_id or "").strip()
     if not job_id:
         return set()
-    if owned is None:
-        owned = owned_jobs()
+    owned = owned_jobs()
     return (owned.get(job_id, set()) | owned.get(array_base(job_id), set()))
-
-
-def owns_job(job_id: str, host: str,
-             owned: dict[str, set[str]] | None = None) -> bool:
-    """Whether *job_id* on *host* is this session's (or a sub-agent's) to cancel."""
-    return host in owned_job_hosts(job_id, owned)
 
 
 def job_host(job_dir: str) -> str | None:

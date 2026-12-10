@@ -14,7 +14,7 @@ vLLM, or Ray Serve (OpenAI-compatible API).
 
 **MIMIR is used from VS Code**: a panel streams the agent's work, raises its approval
 cards and its questions, shows its runs on the cluster, maps the workspace's code and
-where an optimisation session spends its time, and keeps its conversations. The
+where a bench's trials spend their time, and keeps its conversations. The
 terminal client is the development harness — to try a model, debug a server or replay a
 turn — see [The terminal, for development](#the-terminal-for-development).
 

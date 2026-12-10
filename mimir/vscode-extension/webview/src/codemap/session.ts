@@ -49,7 +49,7 @@ export interface Step {
   n: number; run_id: string; axis: string; verdict: string;
   /** A rejected run's gain under the margin, or its loss past the regression line (0.37 for 37 %). */
   near_miss?: number; regressed?: number;
-  /** Why a kept run was retired: it no longer meets the constraints. */
+  /** Why a trial the ratchet kept was set aside by a judgement. */
   retired?: string;
   /** The bench it ran on, and (every bench at once) that bench's metric. */
   bench?: string; metric?: string;

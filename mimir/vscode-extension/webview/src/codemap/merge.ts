@@ -9,7 +9,7 @@ import { askAttr, askOf, type Ask } from "./asks";
 
 /** A relative is a value against its baseline, lower is better whatever the goal: 0.8 is
  *  a fifth better. */
-export interface MergeSource { bench: string; branch?: string; suite?: string; relative: number; files: string[] }
+export interface MergeSource { bench: string; relative: number; files: string[] }
 /** *together*: they ran at the same time in one tree, so each one's patch may hold the other's work. */
 export interface MergePair { a: string; b: string; shared: string[]; conflicts: string[]; together?: boolean }
 /** A fork's kept edit put into the merge: the files it conflicted on, and how they were resolved. */
@@ -144,8 +144,7 @@ export function mergeGraph(shown: MergeState | Forecast, width = 760): string {
       .map((x) => x.case + ": alone " + gainOf(x.alone) + ", merged " + gainOf(x.in_merge)).join("; ");
     const link = '<path class="' + linkCls + '" d="M' + (boxX + boxW) + "," + f1(yy) + " C" + f1((boxX + boxW + mx) / 2) + "," + f1(yy)
       + " " + f1((boxX + boxW + mx) / 2) + "," + f1(my) + " " + mx + "," + f1(my) + '"/>';
-    return link + '<g class="src ' + (out ? "is-out" : "") + '"><title>' + esc(s.bench + (s.branch ? " · " + s.branch : "")
-      + (s.suite ? " · suite " + s.suite : "") + " · " + s.files.join(", ") + (kernels ? " · " + kernels : "")) + "</title>"
+    return link + '<g class="src ' + (out ? "is-out" : "") + '"><title>' + esc(s.bench + " · " + s.files.join(", ") + (kernels ? " · " + kernels : "")) + "</title>"
       + '<rect class="box" x="' + boxX + '" y="' + f1(yy - ROW / 2 + 3) + '" width="' + boxW + '" height="' + (ROW - 6) + '" rx="4"/>'
       + '<text class="sname" x="' + (boxX + 10) + '" y="' + f1(yy - (status ? 3 : -4)) + '">' + esc(s.bench) + "</text>"
       + '<text class="sgain" x="' + (boxX + boxW - 10) + '" y="' + f1(yy - (status ? 3 : -4)) + '" text-anchor="end">alone <tspan class="v">'

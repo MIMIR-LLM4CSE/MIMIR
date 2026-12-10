@@ -47,6 +47,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`lab_fork`), and the lead merges the forks with `lab_merge`. A new optimisation starts
   on a bench; `run-on-cluster` and `parallelize-kernel` say how. The scientific eval has a
   task kept by a bench, whose answer must give the gain the bench measured.
+- **A bench guards what it measures.** One timed measure runs at a time on a machine,
+  whichever project or session asks: a trial or a profile waits its turn, and says how
+  long and behind what (`MIMIR_MEASURE_LOCK_DIR` places the queue). The doctor refuses
+  to time a local target on a cluster's login node unless `[target] on_login = true`.
+  A trial whose goal is a time is not comparable once the machine's power state changed
+  since the baseline. Answers warn about a clock that moved under the draws, an accepted
+  gain that costs a quarter more memory (every MPI rank counted, the harness's regions
+  first), and a build that costs more than the measure. A job that left no log is said
+  to have run where the nodes most likely do not see the trial.
 ### Changed
 - **One way to submit a batch job.** `cluster_submit`, the node probes and the bench
   submit through the same code, which checks the paths against what the nodes were
@@ -120,7 +129,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bench, and `bench_setup(from_proxy=...)` sets it up, copies its sessions' records into
   the bench's `lab/history` and measures its baseline; once the directory is deleted, the
   line MIMIR added to the repository's `.git/info/exclude` goes at the next setup. A
-  bench keeps nothing in the project. The region helpers a harness marks its measured
+  bench keeps nothing in the project, and the code map no longer reads a `proxy_bench/`
+  left in it. The region helpers a harness marks its measured
   region with are reached from a bench's commands as `{harness.dir}` rather than copied
   into the project, the spec's secondary objectives are `[goal] also`, and Amdahl's
   ceiling of an edit is a warning on the trial rather than a refusal before it. Compute

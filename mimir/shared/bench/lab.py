@@ -11,7 +11,7 @@ import re
 from datetime import datetime, timezone
 
 from ..atomic import read_json, write_json
-from . import campaign, config as config_mod, profiling, replies, runner, snapshots
+from . import campaign, config as config_mod, measure_queue, profiling, replies, runner, snapshots
 from .campaign import Bench
 from .errors import BenchError
 from .store import BenchStore
@@ -73,8 +73,9 @@ def profile(store: BenchStore, name: str, level: str | list[str] = "file", focus
     for lv in levels:
         kept = read_json(os.path.join(out, profiling.PROFILE_FILE))
         if not (lv in profiling.SAMPLED and profiling.has(kept, lv)):
-            kept = profiling.profile(argv, out, b.ws.root, _walk(b.ws), timeout=campaign.DRAW_TIMEOUT_S,
-                                     case=case.name, level=lv, focus=focus, code=code, tool=tool)
+            with measure_queue.measuring(f"bench {name}, profile ({lv})"):
+                kept = profiling.profile(argv, out, b.ws.root, _walk(b.ws), timeout=campaign.DRAW_TIMEOUT_S,
+                                         case=case.name, level=lv, focus=focus, code=code, tool=tool)
         views[lv] = profiling.top(kept, level=lv, focus=focus)
     return replies.success({"bench": name, "of": label, "dir": out,
                             **({"view": views[levels[0]]} if len(levels) == 1 else {"views": views})},

@@ -40,7 +40,7 @@ async def _answer(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
 Name = Annotated[str, Field(description="The bench's name.")]
 
 
-@mcp.tool(**tool_caps(skill="bench", kind="lab", caps=[PLAN_BLOCKED, CODE_EXEC], reversibility=RECOVERABLE,
+@mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="lab", caps=[PLAN_BLOCKED, CODE_EXEC], reversibility=RECOVERABLE,
                       label="Lab profile: {level}", timeout_secs=3600))
 @state.announces(mcp, STATE)
 async def lab_profile(
@@ -89,7 +89,7 @@ async def lab_map(
                          conclusion=conclusion)
 
 
-@mcp.tool(**tool_caps(kind="lab", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, label="Lab fork: {axis}"))
+@mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, kind="lab", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, label="Lab fork: {axis}"))
 @state.announces(mcp, STATE)
 async def lab_fork(
     name: Name,
@@ -101,7 +101,7 @@ async def lab_fork(
     return await _answer(lab.fork, _store(), name, axis, copy_root or workspace_root())
 
 
-@mcp.tool(**tool_caps(skill="lab-merge", kind="lab", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, label="Lab merge: {op}",
+@mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="lab-merge", kind="lab", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, label="Lab merge: {op}",
                       readonly_when={"arg": "op", "values": ["plan", "report"]}))
 @state.announces(mcp, STATE, when={"op": ["start", "next", "resolved", "pause", "drop"]})
 async def lab_merge(

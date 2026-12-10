@@ -67,8 +67,8 @@ _SECTION_NON_NEGOTIABLES = (
     "- NEVER repeat a tool call that policy already rejected. Read the hint and adapt.\n"
     "- NEVER launch work that spends a compute allocation over code a local check rejected; where a "
     "cheap local check of what it runs exists, run it first. Relaunching does not clear a rejection.\n"
-    "- In an optimization session, only a measurement taken through the sanctioned evaluation path "
-    "counts. Running the target by hand is not a result.\n"
+    "- While a bench campaign is open, only a measurement the bench took counts. Running the "
+    "target by hand is not a result.\n"
 )
 
 _SECTION_LATITUDE = (

@@ -192,6 +192,49 @@ class TrialTests(_Bench):
             campaign.try_trial(self.store, "kern", "after the end")
 
 
+class ClockTests(_Bench):
+    """A timing describes the clock as much as the code: a governor switched since the
+    baseline is not compared, and a clock moving under draws that disagree is said."""
+
+    def machine(self, governor: str) -> dict:
+        from mimir.shared.cluster.cpu_facts import local_machine
+        return {**local_machine(), "power": {"governors": [governor]}}
+
+    def test_the_clock_set_otherwise_is_incomparable(self) -> None:
+        with mock.patch.object(campaign, "local_machine", return_value=self.machine("performance")):
+            self.assertEqual(self.setup_bench()["status"], "ok")
+        with mock.patch.object(campaign, "local_machine", return_value=self.machine("powersave")):
+            res = campaign.try_trial(self.store, "kern", "same code, another governor")
+        self.assertEqual((res["verdict"], res["kind"]), ("incomparable", "machine"), res)
+        self.assertIn("clock", res["why"])
+        with mock.patch.object(campaign, "local_machine", return_value=self.machine("performance")):
+            res = campaign.try_trial(self.store, "kern", "same code, same governor")
+        self.assertEqual(res["kind"], "within_margin", res)
+
+    def test_a_clock_moving_under_draws_that_disagree_is_said(self) -> None:
+        from mimir.shared.bench import measure
+        draws = [{"time_s": 1.0}, {"time_s": 1.1}, {"time_s": 1.2}]
+        moving = {"case": "c", "draws": draws, "clocks_khz": [3.0e6, 2.4e6, 2.0e6]}
+        steady = {"case": "c", "draws": draws, "clocks_khz": [3.0e6, 3.0e6, 3.0e6]}
+        self.assertIn("the clock moved by", measure.clock_warning([moving], "time_s"))
+        self.assertIsNone(measure.clock_warning([steady], "time_s"))
+        self.assertIsNone(measure.clock_warning([{**moving, "draws": [{"time_s": 1.0}] * 3}], "time_s"))
+
+
+class LoginNodeTests(_Bench):
+    """A local target on a cluster's login node times a shared machine: refused, unless asked."""
+
+    def test_the_doctor_refuses_a_login_node_unless_asked(self) -> None:
+        with mock.patch.object(campaign, "execution_context", return_value={"context": "login"}):
+            res = self.setup_bench()
+            self.assertEqual((res["status"], res["stopped_at"]), ("error", "doctor"), res)
+            self.assertIn("login", res["error"])
+            fields = _fields()
+            fields["target"] = {"on_login": True}
+            res = campaign.setup(self.store, self.link, "kern", fields=fields, from_step="config")
+        self.assertEqual(res["status"], "ok", res)
+
+
 class OutsideTests(_Bench):
     def test_an_edit_outside_code_paths_makes_the_trial_incomparable(self) -> None:
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", self.real]

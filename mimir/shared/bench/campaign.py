@@ -18,11 +18,12 @@ from datetime import datetime, timezone
 from .. import exec_seals, jobs
 from ..atomic import read_json, write_json
 from ..cluster import shared_roots, site
-from ..cluster.cpu_facts import local_machine
+from ..cluster.cpu_facts import execution_context, local_machine
 from ..paths.protected import GIT_INERT
 from ..paths.state import workspace_id
 from ..paths.work_root import PROXY_STORE_DIRNAME, workspace_root
-from . import build_trace, ceiling, cluster, config as config_mod, measure, migrate, replies, runner, snapshots
+from . import (build_trace, ceiling, cluster, config as config_mod, measure, measure_queue, migrate, replies, runner,
+               snapshots)
 from .config import BenchConfig
 from .errors import BenchError
 from .metric_catalog import NOISY_METRICS
@@ -157,6 +158,11 @@ def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
         add("store", False, f"{store.dir} is not writable: {exc}")
     if cfg.target.local:
         add("nodes", True, "local target: the store and the workspace are this machine's")
+        on_login = execution_context().get("context") == "login"
+        add("login", not on_login or cfg.target.on_login,
+            "this is a cluster's login node: a trial timed here times a machine other users share. Give [target] "
+            "a scheduler to measure on the nodes, or on_login = true to time this machine anyway"
+            if on_login and not cfg.target.on_login else "not a login node" if not on_login else "timed here, as asked")
         if cfg.target.gpus:
             found = _gpus_here()
             add("gpus", found is not None and found >= cfg.target.gpus,
@@ -266,12 +272,14 @@ def run_trial(b: Bench, number: int) -> dict:
         return {**record, "outcome": "build_failed", "cause": built.get("error") or built["status"]}
     draws = effective_repeat(b.cfg.run.repeat, b.cfg.goal.metric)
     cases = []
-    for case in runner.cases_of(b.cfg):
-        ran = runner.run_case(b.ws, b.cfg, case, tdir, draws, DRAW_TIMEOUT_S)
-        cases.append(ran)
-        if ran["status"] != "ok":
-            return {**record, "cases": cases, "outcome": ran["status"],
-                    "cause": f"{case.name}: {ran.get('cause')}", "stderr_tail": ran.get("stderr_tail", "")}
+    with measure_queue.measuring(f"bench {b.name}, trial {number}") as queued:
+        record["measure"] = queued
+        for case in runner.cases_of(b.cfg):
+            ran = runner.run_case(b.ws, b.cfg, case, tdir, draws, DRAW_TIMEOUT_S)
+            cases.append(ran)
+            if ran["status"] != "ok":
+                return {**record, "cases": cases, "outcome": ran["status"],
+                        "cause": f"{case.name}: {ran.get('cause')}", "stderr_tail": ran.get("stderr_tail", "")}
     values, series = measure.reduce(cases)
     return {**record, "cases": cases, "values": values, "draws": series, "outcome": "measured"}
 
@@ -453,6 +461,11 @@ def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
     code = [b.ws.path(f) for f in b.ws.expand(list(b.cfg.code_paths))]
     if rebuild := build_trace.rebuild_note(b.ws.root, code, float(record.get("build", {}).get("duration_s") or 0)):
         warnings.append(rebuild)
+    if clock := measure.clock_warning(record.get("cases") or [], primary):
+        warnings.append(clock)
+    measured_s = sum(sum(d.get("wall_s", 0.0) for d in c.get("draws") or []) for c in record.get("cases") or [])
+    if cost := measure.build_warning(float(record.get("build", {}).get("duration_s") or 0), measured_s):
+        warnings.append(cost)
     steps.append({"step": "baseline", "ok": True, "value": record["values"][primary], "noise_pct": round(noise * 100, 2),
                   "margin_pct": round(margin * 100, 2), "draws": record["draws"].get(primary)})
     b.save_campaign({**b.campaign(), "status": "active", "machine": machine, "noise": noise, "margin": margin,
@@ -637,6 +650,11 @@ def try_trial(store: BenchStore, name: str, note: str) -> dict:
             return _settle(b, rec, not_run, "incomparable", "machine", incumbent, note, warnings,
                            f"this machine ({machine.get('host')}) is not the baseline's "
                            f"({(rec.get('machine') or {}).get('host')}): run where the baseline ran, or rebaseline here")
+        pinned = (rec.get("machine") or {}).get("power")
+        if b.cfg.goal.metric in NOISY_METRICS and pinned and machine.get("power") and machine["power"] != pinned:
+            return _settle(b, rec, not_run, "incomparable", "machine", incumbent, note, warnings,
+                           f"the clock is set otherwise than for the baseline (now {machine['power']}, then {pinned}): "
+                           "a governor or turbo switched moves the time as much as an edit; set it back, or rebaseline")
     if moved := _outside_moved(rec.get("outside"), outside_state(b.ws, list(b.cfg.code_paths))):
         return _settle(b, rec, not_run, "incomparable", "outside", incumbent, note, warnings,
                        f"files outside code.paths changed since the baseline ({', '.join(moved[:10])}): "
@@ -663,6 +681,8 @@ def _judge(b: Bench, rec: dict, record: dict, incumbent: int, note: str, warning
         record = check_trial(b, record, b.reference_dir(), rec.get("baseline") or {})
     if record["outcome"] != "measured":
         return _settle(b, rec, record, "reject", record["outcome"], incumbent, note, warnings, record.get("cause", ""))
+    if clock := measure.clock_warning(record.get("cases") or [], primary):
+        warnings.append(clock)
     margins = {o["metric"]: rec.get("margin", MIN_IMPROVEMENT) for o in _objectives(b.cfg)}
     new, old = record["draws"].get(primary, []), best.get("draws", {}).get(primary, [])
     ranks = ((better_by_rank(new, old, direction), better_by_rank(old, new, direction))
@@ -674,6 +694,8 @@ def _judge(b: Bench, rec: dict, record: dict, incumbent: int, note: str, warning
            "tradeoff": f"better on {', '.join(better)}, worse on {', '.join(worse)}",
            "regressed": f"worse than the best beyond the margin on {', '.join(worse)}",
            "within_margin": f"within the {margins[primary]:.1%} margin of the best"}[kind]
+    if verdict == "accept" and (grew := measure.memory_warning(record["values"], best.get("values") or {}, primary)):
+        warnings.append(grew)
     return _settle(b, rec, record, verdict or "reject", kind, incumbent, note, warnings, why)
 
 
@@ -1022,7 +1044,8 @@ bench.toml:
            metrics = { l2_rel = { lte = 1e-5 }, time_s = { of_baseline = 1.0 } }
   [target] scheduler = "local" (default: here) | "slurm" | "lsf" (this host's) | <host>,
            partition, gpus, cpus_per_task, mem, constraint, exclusive, wall_time,
-           build_on = "login" | "node" | "partition:<name>"
+           build_on = "login" | "node" | "partition:<name>",
+           on_login = true to time a local target on a cluster's login node anyway
   [budget] max_trials, max_node_hours
   [goal]   minimize = "time_s" | maximize = "<metric>",
            also = [{ metric, goal = "min" | "max", tolerance = 0.1 }]   tradeoffs past it

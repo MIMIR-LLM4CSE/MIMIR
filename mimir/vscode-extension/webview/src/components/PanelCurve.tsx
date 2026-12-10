@@ -36,13 +36,12 @@ const KIND_LABEL: Record<string, string> = {
   "not kept": "not kept",
   failed: "failed",
   elsewhere: "other machine",
-  retired: "retired: no longer meets the constraints",
 };
 
 /**
- * The optimisation as a curve: every run's value in the order it settled, the best so far
- * as a step line from the baseline, and the room won between them shaded. A run that
- * measured nothing sits on the floor as a cross. Hovering a run reads it out below.
+ * A bench's campaign as a curve: every trial's value in the order it settled, the best so
+ * far as a step line from the baseline, and the room won between them shaded. A trial that
+ * measured nothing sits on the floor as a cross. Hovering a trial reads it out below.
  */
 export const PanelCurve: React.FC<Props> = ({ chart }) => {
   const root = useRef<HTMLDivElement>(null);

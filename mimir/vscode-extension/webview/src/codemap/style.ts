@@ -367,7 +367,7 @@ button:active:not([disabled]) { transform: scale(.97); }
 .pick-all { display: flex; flex-direction: column; flex: 1; font-family: var(--font); }
 .pick-all .hint, .pick-foot .hint { font-size: 11px; color: var(--fg-dim); }
 .pick-src { font: 11px var(--mono); color: var(--e-cycle); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pick-branch { font: 11px var(--mono); color: var(--fg-dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-path { font: 11px var(--mono); color: var(--fg-dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-steps { margin-left: auto; font-size: 11px; color: var(--fg-dim); white-space: nowrap; }
 .pick-gain { min-width: 76px; text-align: right; font-size: 11.5px; color: var(--fg-dim); white-space: nowrap; }
 .pick-gain.good { color: var(--ok); } .pick-gain.bad { color: var(--warn); }

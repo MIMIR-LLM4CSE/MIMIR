@@ -31,12 +31,10 @@ _C = (".c",)
 _CPP = (".cc", ".cpp", ".cxx", ".c++", ".cu", ".h", ".hh", ".hpp", ".hxx", ".h++", ".cuh", ".inl", ".tpp")
 _FORTRAN = (".f", ".for", ".ftn", ".f77", ".f90", ".f95", ".f03", ".f08", ".fpp", ".inc", ".fi", ".h90", ".fh")
 _CYTHON = (".pyx", ".pxd", ".pxi")
+# A proxy store a project still holds is MIMIR's data, not the project's code.
 _SKIPPED_DIRS = frozenset({"node_modules", "__pycache__", "venv", "site-packages", "dist",
-                           "build", "_build", "builds", "install"})
+                           "build", "_build", "builds", "install", PROXY_STORE_DIRNAME})
 _BUILD_DIR_RE = re.compile(r"^(build|cmake-build)[-_.]", re.I)
-# What a proxy store holds of its runs, left out; the harnesses beside them are code.
-_BENCH_DIR = PROXY_STORE_DIRNAME
-_BENCH_OUTPUT = frozenset({"runs", "opt_runs", "references", "suites", "history", "opt.git"})
 MAX_FILES = 20000
 # What the ``code_map`` tool is called with to answer the whole map rather than its summary.
 FULL_ARGS = {"detail": "full"}
@@ -103,8 +101,7 @@ def walk(root: str) -> list[str]:
         if "CMakeCache.txt" in names and d != root:
             dirs[:] = []
             continue
-        generated = _BENCH_OUTPUT if os.path.basename(d) == _BENCH_DIR else frozenset()
-        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in _SKIPPED_DIRS | generated
+        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in _SKIPPED_DIRS
                          and not _BUILD_DIR_RE.match(x) and not x.endswith(".egg-info"))
         rel_d = os.path.relpath(d, root).replace(os.sep, "/")
         for n in sorted(names):

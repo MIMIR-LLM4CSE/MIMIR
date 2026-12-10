@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Picker, pickerHtml, rootOf, treeName, type BenchMeta, type Tree } from "./picker";
 
 const meta: BenchMeta[] = [
-  { name: "pa", branch: "", metric: "time_s", goal: "min", steps: 2, gain: 0.1, frozen: "", merge: false, sources: [] },
+  { name: "pa", metric: "time_s", goal: "min", steps: 2, gain: 0.1, closed: "", merge: false, sources: [] },
 ];
 const trees: Tree[] = [
   { root: "/ws", here: true, benches: [] },

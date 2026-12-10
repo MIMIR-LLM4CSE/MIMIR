@@ -218,16 +218,18 @@ def _gain(store: BenchStore, name: str) -> tuple[float | None, float | None]:
 
 
 def _line(store: BenchStore, name: str) -> dict:
-    """One line of the picker: the bench's metric, its trials, its gain so far, its fork
-    and its merge."""
+    """One line of the picker: the bench's metric, its trials, its gain so far, whether
+    its campaign is closed (``closed``: how it ended), its fork and its merge."""
     s = session(store, name)
     try:
         state = read_json(os.path.join(store.lab(name), "merge.json"), {}) or {}
+        b = Bench.open(store, name)
+        closed = "" if b.active() else str((b.campaign(campaign_of(b)) or {}).get("status") or "")
     except BenchError:
-        state = {}
+        state, closed = {}, ""
     fork = lab.forked_from(store, name)
-    return {"name": name, "branch": "", "metric": s.get("metric", ""), "goal": s.get("goal", "min"),
-            "steps": len(s.get("steps", [])), "gain": _gain(store, name)[1], "frozen": "",
+    return {"name": name, "metric": s.get("metric", ""), "goal": s.get("goal", "min"),
+            "steps": len(s.get("steps", [])), "gain": _gain(store, name)[1], "closed": closed,
             **({"fork_of": fork["parent"], "axis": fork.get("axis", "")} if fork.get("parent") else {}),
             "merge": bool(state), "sources": [x["bench"] for x in state.get("sources", [])]}
 

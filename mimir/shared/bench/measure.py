@@ -1,6 +1,7 @@
 """What a run measured: its time read from its output when the bench says where (``run.time``),
 else the region its harness marked, else its wall time; then a trial's draws reduced to one
-value per metric, the median over draws of each draw's total over the cases."""
+value per metric, the median over draws of each draw's total over the cases; and what the
+machine's clock did under them."""
 
 from __future__ import annotations
 
@@ -11,6 +12,16 @@ from .config import TIME_UNITS, TimeSource
 
 # Metrics a trial adds over its cases (a time is the cases' sum); any other is their mean.
 ADDITIVE = frozenset({"time_s", "wall_s"})
+# A clock that moved this much between the draws of a case, while the draws themselves
+# spread this much, is said: the noise comes partly from the machine.
+FREQ_DRIFT_LIMIT = 0.03
+# How much more memory an accepted trial may take than the best it replaces before the
+# answer says so: allocators and page rounding move a peak by a few percent on their own.
+MEMORY_GROWTH_WARNED = 0.25
+# The peaks that warning compares, the code's own first.
+MEMORY_KEYS = ("region_peak_rss_total_mb", "region_peak_rss_mb", "peak_rss_total_mb", "peak_rss_mb")
+# A build longer than this, and than twice what the trial measured, is what each edit costs.
+BUILD_WARNED_S = 120.0
 
 
 def time_of(text: str, source: TimeSource) -> float | None:
@@ -57,3 +68,41 @@ def spread(draws: list[float]) -> float:
         return 0.0
     mid = statistics.median(draws)
     return (max(draws) - min(draws)) / abs(mid) if mid else 0.0
+
+
+def clock_warning(cases: list[dict], metric: str) -> str | None:
+    """What to say when the clock moved under a case's draws, which disagree; else None.
+    Said, not acted on: a governor at rest moves the clock all the time, and the rank test
+    already keeps a gain the noise made from being taken for one."""
+    for case in cases:
+        drift = spread(case.get("clocks_khz") or [])
+        values = [d[metric] for d in case.get("draws") or [] if isinstance(d.get(metric), (int, float))]
+        if drift > FREQ_DRIFT_LIMIT and (moved := spread(values)) > FREQ_DRIFT_LIMIT:
+            return (f"case {case.get('case', '?')}: the clock moved by {drift:.0%} while its draws spread over "
+                    f"{moved:.0%}. The machine's clock is part of this noise: a fixed governor (performance) "
+                    "and turbo off would narrow it.")
+    return None
+
+
+def memory_warning(values: dict, best: dict, primary: str) -> str | None:
+    """Why an accepted gain may have a cost the goal does not see: a peak memory well above
+    the best's it replaces; over the harness's regions when both have them, every process's
+    summed (an MPI run's ranks) before the largest process's."""
+    if primary in MEMORY_KEYS:
+        return None
+    key = next((k for k in MEMORY_KEYS if best.get(k) and values.get(k)), "peak_rss_mb")
+    peak, before = values.get(key), best.get(key)
+    if (not isinstance(peak, (int, float)) or not isinstance(before, (int, float)) or before <= 0
+            or peak <= before * (1 + MEMORY_GROWTH_WARNED)):
+        return None
+    return (f"accepted, but its {key} grew {peak / before - 1:+.0%} ({before:.0f} -> {peak:.0f} MB): if memory "
+            f"matters here, bound {key} in [check] metrics; lab_profile(level='memory') shows what allocates it")
+
+
+def build_warning(build_s: float, measured_s: float) -> str | None:
+    """What to say when building costs more than measuring, by far; else None."""
+    if build_s <= BUILD_WARNED_S or build_s <= 2 * measured_s:
+        return None
+    return (f"the build took {build_s:.0f} s against {measured_s:.0f} s measured: every trial pays it. Make it "
+            "cheap before the first trial: build the measured target alone, with the options it uses, turn off "
+            "what the cases do not run, use ccache; then rebaseline")

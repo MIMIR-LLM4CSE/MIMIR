@@ -78,6 +78,7 @@ class Target:
     exclusive: bool = False
     wall_time: str = ""
     build_on: str = "login"
+    on_login: bool = False
 
     @property
     def local(self) -> bool:
@@ -282,6 +283,7 @@ def _target(r: _Reader, data: dict) -> Target:
         exclusive=r.get(raw, "target", "exclusive", bool, False),
         wall_time=r.get(raw, "target", "wall_time", str, ""),
         build_on=r.get(raw, "target", "build_on", str, "login"),
+        on_login=r.get(raw, "target", "on_login", bool, False),
     )
     if t.partition and not _PARTITION_RE.fullmatch(t.partition):
         r.problem("target.partition", f"{t.partition!r} is not a partition or queue name")

@@ -125,20 +125,20 @@ describe("the merge graph", () => {
 });
 
 const meta: BenchMeta[] = [
-  { name: "pa", branch: "mimir/sub-1", metric: "time_s", goal: "min", steps: 4, gain: 0.2, frozen: "", merge: false, sources: [] },
-  { name: "pb", branch: "mimir/sub-2", metric: "time_s", goal: "min", steps: 2, gain: 0.1, frozen: "", merge: false, sources: [] },
-  { name: "pz", branch: "", metric: "time_s", goal: "min", steps: 3, gain: null, frozen: "", merge: false, sources: [] },
-  { name: "merge-1", branch: "mimir/sub-3", metric: "time_s", goal: "min", steps: 3, gain: 0.25, frozen: "", merge: true, sources: ["pa", "pb"] },
-  { name: "pa@20261104-101500", branch: "", metric: "time_s", goal: "min", steps: 6, gain: 0.3, frozen: "cleaned", merge: false, sources: [] },
+  { name: "pa", metric: "time_s", goal: "min", steps: 4, gain: 0.2, closed: "", merge: false, sources: [] },
+  { name: "pb", metric: "time_s", goal: "min", steps: 2, gain: 0.1, closed: "", merge: false, sources: [] },
+  { name: "pz", metric: "time_s", goal: "min", steps: 3, gain: null, closed: "", merge: false, sources: [] },
+  { name: "merge-1", metric: "time_s", goal: "min", steps: 3, gain: 0.25, closed: "", merge: true, sources: ["pa", "pb"] },
+  { name: "pa-old", metric: "time_s", goal: "min", steps: 6, gain: 0.3, closed: "ended", merge: false, sources: [] },
 ];
 
 describe("the bench picker", () => {
   it("groups the benches and says each one's gain", () => {
     const html = pickerHtml(meta, "", "pa", true, new Set());
     expect(html.indexOf("Running")).toBeLessThan(html.indexOf("Merges"));
-    expect(html.indexOf("Merges")).toBeLessThan(html.indexOf("Frozen"));
+    expect(html.indexOf("Merges")).toBeLessThan(html.indexOf("Closed"));
     expect(html).toContain("20% better");
-    expect(html).toContain('<span class="badge">cleaned</span>');
+    expect(html).toContain('<span class="badge">ended</span>');
     // The latest bench is the empty pick, and is the one shown.
     expect(html).toMatch(/pick-row is-cur"><input type="checkbox" data-tick="pa"/);
     expect(html).toMatch(/data-merge disabled/);

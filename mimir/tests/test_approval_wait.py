@@ -297,10 +297,6 @@ class ExpiryClosesTheCardTests(unittest.TestCase):
                                               "other_text": None}]}])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CardSubjectTests(unittest.TestCase):
     def test_the_card_carries_what_the_tool_says_the_call_is_about(self) -> None:
         import types
@@ -312,7 +308,7 @@ class CardSubjectTests(unittest.TestCase):
         w = _make_worker()
         agent = types.SimpleNamespace(
             tool_owner={"bench_decide": "bench"},
-            tool_caps={"bench_decide": ToolCaps(name="bench_decide", arg_roles={"subject": ("run_id",)})},
+            tool_caps={"bench_decide": ToolCaps(name="bench_decide", arg_roles={"subject": ("name",)})},
             approvals=types.SimpleNamespace(describe_risk=lambda tool: "",
                                             _approval_scope_label=lambda tool, server, args: ""))
         cards: list[dict] = []
@@ -322,5 +318,9 @@ class CardSubjectTests(unittest.TestCase):
             raise _Held
         w.human.await_response = _stop
         with self.assertRaises(_Held):
-            w.human.approve_tool(agent, "bench_decide", {"run_id": "r3", "decision": "reject"})
-        self.assertEqual(cards[0]["subject"], ["run_id"])
+            w.human.approve_tool(agent, "bench_decide", {"name": "wave", "action": "revert"})
+        self.assertEqual(cards[0]["subject"], ["name"])
+
+
+if __name__ == "__main__":
+    unittest.main()

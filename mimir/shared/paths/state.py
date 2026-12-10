@@ -78,16 +78,6 @@ def active_session_id(base: str | None = None) -> str:
         return ""
 
 
-def session_owns(owner: str) -> bool:
-    """Whether work started by session *owner* is this session's to stop.
-
-    Its own, and its sub-agents' at any depth (``<current>/subagents/...``); never a
-    parent's or a sibling's.
-    """
-    cur = active_session_id()
-    return owner == cur or (bool(cur) and owner.startswith(f"{cur}/subagents/"))
-
-
 def session_family(session_dir: str) -> list[str]:
     """*session_dir* and the directories of its sub-agents, at any depth."""
     family = [session_dir]

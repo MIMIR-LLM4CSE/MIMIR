@@ -4456,8 +4456,8 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 }
 
 /* ── Scientific-computing panel ────────────────────────────────────────────
-   The drawer that gathers what is specific to this work: the optimisation in
-   progress, the clusters this workspace reaches, the machine, and the runs still
+   The drawer that gathers what is specific to this work: the bench followed and
+   its campaign, the clusters this workspace reaches, the machine, and the runs still
    going outside the current turn. */
 .science-panel .sessions-list { padding: 6px 8px 12px; }
 
@@ -4526,7 +4526,7 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 
 .science-line-label { color: var(--fg-dim); flex: 0 1 auto; max-width: 55%; }
 
-/* Which of the section's subjects it shows (the Optimisation section's proxy). The arrow
+/* Which of the section's subjects it shows (the Bench section's bench). The arrow
    is drawn here, with room kept for it: the native one sat over the end of the name. A
    narrow drawer puts the box under its label. */
 .science-choice {
@@ -4657,8 +4657,8 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 }
 .science-open:hover { background: var(--accent-hover); }
 
-/* A section's curve (the optimisation's runs): the best and what it won on top, then the
-   runs in the order they settled, the best so far stepping down (or up) from the baseline. */
+/* A section's curve (a bench's trials): the best and what it won on top, then the
+   trials in the order they settled, the best so far stepping down (or up) from the baseline. */
 .science-curve {
   --curve-best: var(--section-accent);
   --curve-good: var(--vscode-charts-green, #3fb950);

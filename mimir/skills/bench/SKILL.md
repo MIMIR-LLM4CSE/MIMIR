@@ -69,8 +69,9 @@ Read the baseline before any edit: its value, its noise, the margin a trial must
      `timeout`, `no_time`: `stderr_tail` and `bench_status(what='log')` say why.
    - **tradeoff**: better on one objective, worse on another. Keep it only with a reason,
      `bench_decide(action='keep', trial=n, reason=...)`; ask the user when it is close.
-   - **incomparable**: not judged. `machine` (another kind of node, or another host):
-     pin the target or rebaseline; `outside` (a file outside `code.paths` changed): put
+   - **incomparable**: not judged. `machine` (another kind of node, another host, or
+     this machine's clock set otherwise than at the baseline): pin the target, put the
+     clock back, or rebaseline; `outside` (a file outside `code.paths` changed): put
      it back, or `rebaseline` when the change is meant.
 5. `bench_decide(action='apply', trial=n)` brings an earlier trial's edit onto the files
    beside what they hold, to measure two gains together.
@@ -88,7 +89,12 @@ shell on the node. The answer says `state: running`; end your turn, the verdict 
 the job ends (`bench_status(what='trial')` reads it). A job holding fewer GPUs than asked
 stops at once with that reason. A trial on another kind of node than the baseline's is
 `incomparable`: pin `constraint`. `run-on-cluster` has the rest: partitions, node kinds,
-a store the nodes must see.
+a store the nodes must see. A local target on a cluster's login node is refused by the
+doctor: other users' work shares its cores. Give it a scheduler; `on_login = true` times
+the login node anyway, when the user asks for it.
+
+One timed measure at a time runs on a machine: a trial or a profile waits for another
+project's or session's, and its record says how long and behind what.
 
 ## Several axes at once
 
