@@ -1,0 +1,250 @@
+"""A bench on a scheduler: trial.sh on a node with nothing but a shell, the GPU preflight,
+and a campaign through submitted jobs, settled when they end."""
+
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from mimir.shared import exec_seals
+from mimir.shared.bench import campaign, cluster
+from mimir.shared.bench.errors import BenchError
+from mimir.shared.bench.store import BenchStore
+from mimir.shared.cluster import submit
+from mimir.shared.cluster.schedulers import JobState
+from mimir.shared.paths.state import workspace_id
+from mimir.tests.support.scheduler import local_slurm
+
+# What trial.sh may call on a node; nothing else is on the PATH it runs with.
+NODE_TOOLS = ("bash", "sh", "date", "grep", "sed", "hostname", "uname", "mkdir", "rm", "tail", "basename",
+              "timeout", "cat", "echo")
+
+
+def _write(path: str, text: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def _node_bin(tmp: str) -> str:
+    """A directory holding only the node tools, as links."""
+    bin_dir = os.path.join(tmp, "node-bin")
+    os.makedirs(bin_dir)
+    for tool in NODE_TOOLS:
+        found = shutil.which(tool)
+        if found:
+            os.symlink(found, os.path.join(bin_dir, tool))
+    return bin_dir
+
+
+class TrialScriptTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.dir = os.path.join(self.tmp, "trial")
+        os.makedirs(self.dir)
+
+    def run_plan(self, lines: list[str], env: dict | None = None) -> subprocess.CompletedProcess:
+        plan = os.path.join(self.dir, "run.plan")
+        _write(plan, "\n".join(lines) + "\n")
+        path = _node_bin(self.tmp)
+        return subprocess.run(["bash", cluster.NODE_SCRIPT, self.dir, plan], capture_output=True, text=True,
+                              env={"PATH": path, "HOME": self.tmp, **(env or {})}, timeout=60)
+
+    def results(self, name: str) -> dict:
+        with open(os.path.join(self.dir, "results", name)) as fh:
+            return dict(line.split("=", 1) for line in fh.read().split())
+
+    def test_it_runs_with_no_python_and_records_each_step(self) -> None:
+        self.assertNotIn("python", open(cluster.NODE_SCRIPT).read())
+        step = shlex.join(["sh", "-c", "echo Elapsed: 1.25 s; echo \"$GREETING\""])
+        res = self.run_plan([
+            "env\tGREETING\t'hello there'",
+            f"build\t-\t0\t{self.tmp}\t60\t{shlex.join(['sh', '-c', 'echo built'])}",
+            f"run\tsmall\t0\t{self.tmp}\t60\t{step}",
+            f"run\tsmall\t1\t{self.tmp}\t60\t{step}",
+            f"check\tsmall\t0\t{self.tmp}\t60\t{shlex.join(['sh', '-c', 'echo l2_rel=0.0'])}",
+        ])
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.results("build.-.0")["rc"], "0")
+        self.assertEqual(self.results("run.small.1")["rc"], "0")
+        with open(os.path.join(self.dir, "logs", "small.0.log")) as fh:
+            self.assertEqual(fh.read(), "Elapsed: 1.25 s\nhello there\n")
+        with open(os.path.join(self.dir, "machine.txt")) as fh:
+            self.assertIn("arch=", fh.read())
+        self.assertEqual(self.results("job.run").get("stopped"), "")
+
+    def test_a_failed_run_stops_the_plan(self) -> None:
+        self.run_plan([
+            f"run\tsmall\t0\t{self.tmp}\t60\t{shlex.join(['sh', '-c', 'exit 3'])}",
+            f"run\tsmall\t1\t{self.tmp}\t60\t{shlex.join(['sh', '-c', 'true'])}",
+        ])
+        self.assertEqual(self.results("run.small.0")["rc"], "3")
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "results", "run.small.1")))
+        self.assertEqual(self.results("job.run")["stopped"], "run.small.0")
+
+    def test_a_step_reading_stdin_does_not_eat_the_plan(self) -> None:
+        self.run_plan([
+            f"run\tsmall\t0\t{self.tmp}\t60\t{shlex.join(['sh', '-c', 'cat > /dev/null'])}",
+            f"run\tsmall\t1\t{self.tmp}\t60\t{shlex.join(['sh', '-c', 'true'])}",
+        ])
+        self.assertEqual(self.results("run.small.1")["rc"], "0")
+
+
+class PreflightTests(unittest.TestCase):
+    def run_lines(self, visible: str) -> subprocess.CompletedProcess:
+        script = "\n".join([*submit.gpu_preflight_lines(1), "echo ran"])
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                              env={"PATH": os.environ["PATH"], "CUDA_VISIBLE_DEVICES": visible}, timeout=30)
+
+    def test_a_job_without_its_gpu_stops_before_any_work(self) -> None:
+        res = self.run_lines("")
+        self.assertEqual(res.returncode, 79)
+        self.assertIn("[mimir] gpu preflight: 1 GPU(s) asked, 0 allocated", res.stderr)
+        self.assertNotIn("ran", res.stdout)
+
+    def test_a_job_holding_its_gpu_goes_on(self) -> None:
+        res = self.run_lines("0")
+        self.assertEqual((res.returncode, res.stdout.strip()), (0, "ran"))
+
+    def test_no_gpu_asked_adds_nothing(self) -> None:
+        self.assertEqual(submit.gpu_preflight_lines(0), [])
+
+
+SOLVER = """\
+import os, sys
+cfg = dict(line.split("=") for line in open("src/kernel.txt").read().split())
+os.makedirs(sys.argv[1], exist_ok=True)
+print("Elapsed:", cfg["cost"], "s")
+"""
+
+
+class _FakeScheduler:
+    """sbatch run at once: the job script under bash, its output where #SBATCH --output says."""
+
+    def __init__(self, env: dict) -> None:
+        self.env = env
+        self.next_id = 500
+        self.scripts: list[str] = []
+
+    def send(self, host: str, script: str, hint: str) -> tuple[str, dict | None]:
+        self.next_id += 1
+        job_id = str(self.next_id)
+        self.scripts.append(script)
+        log = re.search(r"^#SBATCH --output=(\S+)", script, re.M).group(1).replace("%j", job_id)
+        with open(log, "w") as fh:
+            subprocess.run(["bash", "-c", script], stdout=fh, stderr=subprocess.STDOUT,
+                           env={**os.environ, **self.env}, timeout=120)
+        return job_id, None
+
+
+class ClusterCampaignTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.real = os.path.join(tmp, "real")
+        _write(os.path.join(self.real, "solve.py"), SOLVER)
+        self.kernel("2.0")
+        env = mock.patch.dict(os.environ, {"MIMIR_BENCH_DIR": os.path.join(tmp, "benches"),
+                                           "MIMIR_HPC_JOBS_DIR": os.path.join(tmp, "jobs")})
+        env.start()
+        self.addCleanup(env.stop)
+        local_slurm(self)
+        self.sched = _FakeScheduler({"CUDA_VISIBLE_DEVICES": "0"})
+        for target, fake in ((submit, self.sched.send),):
+            patcher = mock.patch.object(target, "send", fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        state = mock.patch("mimir.shared.cluster.site.job_state_on", return_value=JobState("done"))
+        state.start()
+        self.addCleanup(state.stop)
+        self.store = BenchStore.at()
+        self.addCleanup(exec_seals.unseal, f"bench-{workspace_id(os.path.realpath(self.real))}-kern")
+
+    def kernel(self, cost: str) -> None:
+        _write(os.path.join(self.real, "src", "kernel.txt"), f"cost={cost}\nscale=1\n")
+
+    def fields(self, **target) -> dict:
+        return {"name": "kern", "code": {"paths": ["src/"]},
+                "run": {"cmd": f"{sys.executable} solve.py {{trial.outputs}}", "repeat": 3,
+                        "time": {"regex": r"Elapsed:\s+([0-9.]+)", "unit": "s"}},
+                "target": {"scheduler": "slurm", "partition": "gpu", "gpus": 1, "wall_time": "00:10:00", **target},
+                "budget": {"max_trials": 5},
+                "goal": {"minimize": "time_s"}}
+
+    def test_the_baseline_and_a_trial_are_jobs_settled_when_they_end(self) -> None:
+        started = campaign.setup(self.store, self.real, "kern", fields=self.fields())
+        self.assertEqual((started["status"], started["state"]), ("ok", "running"), started)
+        self.assertEqual(started["background_job"]["status_op"],
+                         {"tool": "bench_status", "args": {"name": "kern", "what": "trial", "trial": 0}})
+        self.assertIn("#SBATCH --partition=gpu", self.sched.scripts[0])
+        self.assertIn("gpu preflight", self.sched.scripts[0])
+        with self.assertRaises(BenchError):
+            campaign.try_trial(self.store, "kern", "too early")
+        settled = campaign.status(self.store, "kern", "trial")
+        self.assertEqual((settled["status"], settled["state"]), ("ok", "done"), settled)
+        self.assertEqual(settled["baseline"]["value"], 2.0)
+        self.assertEqual(settled["machine"]["gpus_allocated"], 1)
+        self.assertEqual(campaign.status(self.store, "kern", "trial", trial=0)["state"], "done")
+        self.kernel("1.0")
+        pending = campaign.try_trial(self.store, "kern", "faster")
+        self.assertEqual(pending["state"], "running")
+        judged = campaign.status(self.store, "kern", "trial")
+        self.assertEqual((judged["verdict"], judged["kind"], judged["state"]), ("accept", "improved", "done"))
+        rows = campaign.status(self.store, "kern", "trials")["trials"]
+        self.assertGreater(rows[1]["node_hours"], 0)
+
+    def test_a_job_without_its_gpu_stops_the_setup_with_the_reason(self) -> None:
+        self.sched.env = {"CUDA_VISIBLE_DEVICES": ""}
+        campaign.setup(self.store, self.real, "kern", fields=self.fields())
+        settled = campaign.status(self.store, "kern", "trial", trial=0)
+        self.assertEqual((settled["status"], settled["state"], settled["stopped_at"]), ("error", "crashed", "run"))
+        self.assertIn("1 GPU(s) asked, 0 allocated", settled["error"])
+        self.assertIn("GPU request", settled["hint"])
+        self.assertEqual(campaign.status(self.store, "kern", "trial", trial=0), settled)
+
+    def test_a_scheduler_target_needs_a_budget(self) -> None:
+        fields = {k: v for k, v in self.fields().items() if k != "budget"}
+        res = campaign.setup(self.store, self.real, "kern", fields=fields)
+        self.assertEqual((res["status"], res["stopped_at"]), ("error", "doctor"))
+        self.assertIn("budget", res["error"])
+
+    def test_the_node_hours_budget_stops_the_trials(self) -> None:
+        campaign.setup(self.store, self.real, "kern", fields={**self.fields(), "budget": {"max_node_hours": 1e-9}})
+        campaign.status(self.store, "kern", "trial")
+        with self.assertRaises(BenchError) as caught:
+            campaign.try_trial(self.store, "kern", "the baseline's hours count")
+        self.assertIn("node-hours", str(caught.exception))
+
+    def test_a_build_on_its_partition_is_a_job_the_run_waits_for(self) -> None:
+        _write(os.path.join(self.real, "Makefile"), "all:\n\t@echo built\n")
+        fields = {**self.fields(build_on="partition:cpu"), "build": {"cmd": "make"}}
+        campaign.setup(self.store, self.real, "kern", fields=fields)
+        build, run = self.sched.scripts
+        self.assertIn("#SBATCH --partition=cpu", build)
+        self.assertNotIn("gpu preflight", build)
+        self.assertIn("#SBATCH --dependency=afterok:501", run)
+        self.assertEqual(campaign.status(self.store, "kern", "trial")["state"], "done")
+
+    def test_stop_cancels_the_running_trial(self) -> None:
+        campaign.setup(self.store, self.real, "kern", fields=self.fields())
+        campaign.status(self.store, "kern", "trial")
+        with mock.patch("mimir.shared.cluster.site.job_state_on", return_value=JobState("running")):
+            campaign.try_trial(self.store, "kern", "slow")
+            self.assertEqual(campaign.status(self.store, "kern", "trial")["state"], "running")
+            with mock.patch.object(cluster, "cancel", return_value=[]) as cancelled:
+                res = campaign.decide(self.store, "kern", "stop")
+        self.assertEqual(cancelled.call_count, 1)
+        self.assertEqual((res["verdict"], res["kind"]), ("reject", "stopped"))
+        self.assertIsNone(campaign.Bench.open(self.store, "kern").campaign().get("pending"))
+
+
+if __name__ == "__main__":
+    unittest.main()

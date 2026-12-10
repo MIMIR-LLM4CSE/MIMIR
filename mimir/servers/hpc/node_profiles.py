@@ -10,6 +10,7 @@ import shutil
 import socket
 import sys
 import time
+from ...shared.cluster import commands
 from ...shared.atomic import read_json, write_json
 from ...shared.jobs import batch_descriptor
 from ...shared.responses import err, ok
@@ -32,11 +33,8 @@ from .node_records import (
 )
 from ...shared.cluster.script import node_python_lines
 from ...shared.cluster import cpu_facts as cpu_facts
-from ...shared.cluster import shared_roots
-from . import cli
-from .cli import (
-    TIMEOUT_READ,
-)
+from ...shared.cluster import shared_roots, submit
+from ...shared.cluster.commands import TIMEOUT_READ
 from . import jobs
 
 _PLATFORM_PROFILE = launch_argv("mimir.servers.hpc.server_platform", "--profile-json")
@@ -161,8 +159,8 @@ def _probe_results(meta: dict, job_dir: str, host: str) -> dict[str, str]:
                 continue
         return out
     log = shlex.quote(meta.get("log", ""))
-    res = cli.run_bash(f"cat {log} 2>/dev/null && grep -q '^==mode' {log} && rm -f {log}; :",
-                       TIMEOUT_READ, host=host)
+    res = commands.run_bash(f"cat {log} 2>/dev/null && grep -q '^==mode' {log} && rm -f {log}; :",
+                            TIMEOUT_READ, host=host)
     if res.get("status") != "ok":
         return {}
     found = _split_sections(res.get("stdout", ""), _PROBE_FILES)
@@ -297,7 +295,7 @@ def harvest_probes(nodes_by_name: dict[str, dict],
 
 def local_profile_record(node: dict) -> dict | None:
     """This host's own profile, when this host is an allocated compute node."""
-    res = cli.run_argv([sys.executable, *_PLATFORM_PROFILE], 90)
+    res = commands.run_argv([sys.executable, *_PLATFORM_PROFILE], 90)
     try:
         profile = json.loads(res.get("stdout") or "")
     except ValueError:
@@ -309,7 +307,7 @@ def local_profile_record(node: dict) -> dict | None:
 
 def host_identity() -> dict:
     """What the host MIMIR runs on is, in the terms a node profile is compared on."""
-    lscpu = cli.run_argv(["env", "LC_ALL=C", "lscpu"], TIMEOUT_READ)
+    lscpu = commands.run_argv(["env", "LC_ALL=C", "lscpu"], TIMEOUT_READ)
     import platform as _platform
     arch = _platform.machine()
     cpu = cpu_facts.cpu_facts(arch, lscpu.get("stdout", "") if lscpu.get("status") == "ok" else "")
@@ -418,14 +416,14 @@ def submit_probe(host: str, partition: str, constraint: str, nodelist: str,
     except OSError as exc:
         return err(f"Could not write the probe script: {exc}")
 
-    job_id, refusal = jobs.sbatch_on(host, script, "Check partition, account and constraint.")
+    job_id, refusal = submit.send(host, script, "Check partition, account and constraint.")
     if refusal:
         return refusal
     # The id and host are recorded twice on purpose: in the marker the harvest reads,
     # and in the descriptor's own files, which are what every other cluster tool reads —
     # without the id file the job is one "nothing watches", while its watcher runs.
-    jobs.record_job_id(job_dir, job_id, log_file)
-    jobs.record_job_host(job_dir, host)
+    submit.record_job_id(job_dir, job_id, log_file)
+    submit.record_job_host(job_dir, host)
     with open(os.path.join(job_dir, PROBE_MARKER), "w") as fh:
         json.dump({"job_id": job_id, "partition": partition, "constraint": constraint,
                    "nodelist": nodelist, "submitted_at": stamp,

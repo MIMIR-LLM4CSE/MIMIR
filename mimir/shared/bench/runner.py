@@ -75,7 +75,7 @@ def _execute(argv: list[str], ws: Workspace, log: str, timeout: float, measured:
                          hint="Name a program that exists (built, or on the PATH), relative to the workspace.") from exc
 
 
-def _read(path: str) -> str:
+def read_text(path: str) -> str:
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             return fh.read()
@@ -97,24 +97,35 @@ def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws:
         try:
             proc = _execute(argv, ws, log, timeout, measured=True)
         except subprocess.TimeoutExpired:
-            return {**out, "status": "timeout", "log": log, "stderr_tail": tail(_read(log)),
+            return {**out, "status": "timeout", "log": log, "stderr_tail": tail(read_text(log)),
                     "cause": f"draw {k} ran past {timeout:.0f}s"}
         wall = time.monotonic() - started
-        text = _read(log)
+        text = read_text(log)
         if proc.returncode != 0:
             return {**out, "status": "crashed", "returncode": proc.returncode, "log": log,
                     "stderr_tail": tail(text), "cause": f"draw {k} exited {proc.returncode}"}
-        seconds, source = run_time(text, wall, getattr(proc, "region", None), cfg.run.time)
-        if seconds is None:
+        row = draw_row(cfg, text, wall, getattr(proc, "region", None), getattr(proc, "peak_rss_kb", None))
+        if row is None:
             return {**out, "status": "no_time", "log": log, "stderr_tail": tail(text),
                     "cause": f"run.time.regex found no time in draw {k}'s output"}
-        printed = parse_metrics_block(text)
-        strip_reserved_metrics(printed)
-        numeric = {m: v for m, v in printed.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
-        peak = getattr(proc, "peak_rss_kb", None)
-        rows.append({**numeric, "time_s": seconds, "time_from": source, "wall_s": round(wall, 6),
-                     **({"peak_rss_mb": round(peak / 1024, 1)} if peak else {})})
+        rows.append(row)
     return {**out, "status": "ok", "log": log}
+
+
+def printed_metrics(text: str) -> dict[str, float]:
+    """The numeric metrics *text* prints, those the server computes itself dropped."""
+    printed = parse_metrics_block(text)
+    strip_reserved_metrics(printed)
+    return {m: v for m, v in printed.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+
+
+def draw_row(cfg: BenchConfig, text: str, wall: float, region: dict | None, peak_kb: float | None) -> dict | None:
+    """One draw from its output, wall time, region and peak memory; None without a time."""
+    seconds, source = run_time(text, wall, region, cfg.run.time)
+    if seconds is None:
+        return None
+    return {**printed_metrics(text), "time_s": seconds, "time_from": source, "wall_s": round(wall, 6),
+            **({"peak_rss_mb": round(peak_kb / 1024, 1)} if peak_kb else {})}
 
 
 def check_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, reference_dir: str,
@@ -128,13 +139,15 @@ def check_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, refe
         proc = _execute(argv, ws, log, timeout, measured=False)
     except subprocess.TimeoutExpired:
         return {"case": case.name, "status": "timeout", "log": log, "metrics": {}}
-    text = _read(log)
-    printed = parse_metrics_block(text)
-    strip_reserved_metrics(printed)
-    metrics = {m: v for m, v in printed.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
-    return {"case": case.name, "status": "passed" if proc.returncode == 0 else "failed",
-            "returncode": proc.returncode, "log": log, "metrics": metrics,
-            **({"stderr_tail": tail(text)} if proc.returncode else {})}
+    return check_row(case.name, proc.returncode, log)
+
+
+def check_row(case: str, returncode: int, log: str) -> dict:
+    """A check's record from its exit code and its log."""
+    text = read_text(log)
+    return {"case": case, "status": "passed" if returncode == 0 else "failed",
+            "returncode": returncode, "log": log, "metrics": printed_metrics(text),
+            **({"stderr_tail": tail(text)} if returncode else {})}
 
 
 _NORMS = ("l2_abs", "l2_rel", "linf_abs", "linf_rel")

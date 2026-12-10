@@ -18,9 +18,9 @@ import time
 from datetime import datetime, timezone
 
 from ....shared import build_progress
-from ....shared.responses import err
 from ....shared import jobs
 from ....shared.jobs import WATCHER_FILE as _WATCHER_FILE
+from ....shared.cluster import submit as cluster_submit
 from ....shared.cluster.schedulers import UNKNOWN_JOB as _UNKNOWN_JOB, JobState as _JobState
 from ....shared.cluster.site import (
     locate_job as _locate_on_schedulers,
@@ -464,40 +464,23 @@ def submit_batch(
     *script_name*/*id_file* keep two jobs of a split run apart; *local_alternative* is the
     call suggested when the submitter is missing.
     """
-    sched = _scheduler_for(host)
-    submit = sched.submit_command
     batch_path = os.path.join(run_dir, script_name)
     with open(batch_path, "w") as fh:
         fh.write(script)
     os.chmod(batch_path, 0o755)
-
-    try:
-        # The script goes on the submitter's stdin, not as a path (sbatch and bsub both
-        # read it there): it is kept on disk for a reader asking what was submitted,
-        # but nothing of ours then has to exist on the host running the scheduler.
-        res = _scheduler_run([submit], 30, stdin=script, host=host)
-    except FileNotFoundError:
-        hint = f"{sched.label} is not available."
-        if local_alternative:
-            hint += f" Use {local_alternative} instead."
-        return None, err(f"{submit} not found.", hint=hint)
-    except subprocess.TimeoutExpired:
-        return None, err(f"{submit} timed out.",
-                         hint=f"Check {sched.label} availability on this host.")
-
-    if res.returncode != 0:
-        return None, err(f"{submit} failed: {res.stderr.strip()}",
-                         hint="Check partition (queue), account, and resource limits.")
-    found = sched.submitted_id(res.stdout)
-    if not found:
-        return None, err(f"Could not parse job ID from {submit} output: {res.stdout.strip()}")
+    hint = "Check partition (queue), account, and resource limits."
+    if local_alternative:
+        hint += f" Without a scheduler here, use {local_alternative} instead."
+    found, refusal = cluster_submit.send(host, script, hint)
+    if refusal:
+        return None, refusal
     job_id = int(found)
     with open(os.path.join(run_dir, id_file), "w") as fh:
         fh.write(str(job_id))
     _write_slurm_host(run_dir, host)
     if host:
         # A submission that succeeded is proof this host reaches that scheduler.
-        _record_slurm_host(host, sched.kind)
+        _record_slurm_host(host, _scheduler_for(host).kind)
     # Only the run job carries the pointer: a split build/run submission files both, so
     # neither is reported as unaccounted for, but the run is the one whose end is the
     # run's end and therefore the one a watcher is re-armed on.

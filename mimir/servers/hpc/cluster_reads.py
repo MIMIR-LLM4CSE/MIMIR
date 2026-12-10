@@ -31,10 +31,10 @@ from .slurm_nodes import (
     parse_sinfo_nodes,
     parse_squeue_load,
 )
+from ...shared.cluster import commands
 from ...shared.cluster.schedulers import LSF, SLURM, lsf_quiet
 from ...shared.cluster.site import LOCAL, kind_of, name_of, scheduler_is_local
 from ...shared.clock import utc_stamp
-from . import cli
 
 # Long enough for ``scontrol show node`` on a cluster of a few thousand nodes, short
 # enough that a host which has stopped answering does not hold up a listing built from
@@ -92,10 +92,10 @@ class _SlurmReads:
 
     @staticmethod
     def nodes(host: str, timeout: int) -> tuple[list[dict] | None, str]:
-        stdout = cli.capture(shlex.join(SCONTROL_NODES_ARGV), timeout, host=host)
+        stdout = commands.capture(shlex.join(SCONTROL_NODES_ARGV), timeout, host=host)
         if stdout is not None:
             return parse_scontrol_nodes(stdout), "scontrol"
-        stdout = cli.capture(f"sinfo -N -h -o '{SINFO_NODES_FORMAT}'", timeout, host=host)
+        stdout = commands.capture(f"sinfo -N -h -o '{SINFO_NODES_FORMAT}'", timeout, host=host)
         if stdout is None:
             return None, ""
         return parse_sinfo_nodes(stdout), "sinfo"
@@ -103,8 +103,8 @@ class _SlurmReads:
     @staticmethod
     def partitions(host: str, timeout: int, states: bool) -> list[dict] | None:
         fields = [(f, c) for f, c in _PARTITION_FIELDS if states or c != "state"]
-        stdout = cli.capture("sinfo -h -o '" + "|".join(f for f, _ in fields) + "'",
-                             timeout, host=host)
+        stdout = commands.capture("sinfo -h -o '" + "|".join(f for f, _ in fields) + "'",
+                                  timeout, host=host)
         if stdout is None:
             return None
         rows = parse_pipe_table(stdout, [c for _, c in fields])
@@ -114,13 +114,13 @@ class _SlurmReads:
 
     @staticmethod
     def queue_load(host: str, timeout: int) -> dict[str, dict] | None:
-        stdout = cli.capture(f"squeue -h -t PENDING,RUNNING -o '{SQUEUE_LOAD_FORMAT}'",
-                             timeout, host=host)
+        stdout = commands.capture(f"squeue -h -t PENDING,RUNNING -o '{SQUEUE_LOAD_FORMAT}'",
+                                  timeout, host=host)
         return parse_squeue_load(stdout) if stdout is not None else None
 
     @staticmethod
     def access(host: str, timeout: int) -> dict:
-        parts = lsf_hosts.sections(cli.capture(_SLURM_ACCESS, timeout, host=host) or "", 4)
+        parts = lsf_hosts.sections(commands.capture(_SLURM_ACCESS, timeout, host=host) or "", 4)
         if parts is None:
             return {"restrictions": {}, "accounts": None, "user": "", "private_jobs": None}
         # No association at all is a site without accounting rather than a user with no
@@ -133,8 +133,8 @@ class _SlurmReads:
     def jobs(host: str, user_only: bool, states: str, timeout: int) -> tuple[list[dict] | None, dict]:
         user_flag = " -u $USER" if user_only else ""
         state_flag = f" -t {shlex.quote(states)}" if states else ""
-        result = cli.run_bash(f"squeue -h{user_flag}{state_flag} -o '%i|%u|%T|%M|%l|%D|%R|%j'",
-                              timeout, host=host)
+        result = commands.run_bash(f"squeue -h{user_flag}{state_flag} -o '%i|%u|%T|%M|%l|%D|%R|%j'",
+                                   timeout, host=host)
         if result["status"] != "ok":
             return None, result
         return parse_pipe_table(result.get("stdout", ""), JOB_COLUMNS), result
@@ -153,7 +153,7 @@ _LSF_ACCESS = (f"bqueues -l 2>/dev/null; echo {_SECTION}; bugroup -w 2>/dev/null
 
 def _lsf_cluster(host: str, timeout: int) -> tuple[list[dict], dict[str, dict]] | None:
     """*host*'s batch hosts as node records and its queues; None when lshosts or bhosts did not answer."""
-    parts = lsf_hosts.sections(cli.capture(_LSF_CLUSTER, timeout, host=host) or "", 5)
+    parts = lsf_hosts.sections(commands.capture(_LSF_CLUSTER, timeout, host=host) or "", 5)
     if parts is None:
         return None
     hosts, load = lsf_hosts.parse_lshosts(parts[0]), lsf_hosts.parse_bhosts(parts[1])
@@ -185,14 +185,14 @@ class _LsfReads:
 
     @staticmethod
     def queue_load(host: str, timeout: int) -> dict[str, dict] | None:
-        stdout = cli.capture(lsf_quiet(
+        stdout = commands.capture(lsf_quiet(
             f"bjobs -u all -noheader -o \"{lsf_hosts.LOAD_FIELDS} delimiter='|'\""),
             timeout, host=host)
         return lsf_hosts.parse_bjobs_load(stdout) if stdout is not None else None
 
     @staticmethod
     def access(host: str, timeout: int) -> dict:
-        parts = lsf_hosts.sections(cli.capture(_LSF_ACCESS, timeout, host=host) or "", 3)
+        parts = lsf_hosts.sections(commands.capture(_LSF_ACCESS, timeout, host=host) or "", 3)
         if parts is None:
             return {"restrictions": {}, "accounts": None, "user": "", "private_jobs": None}
         user = parts[2].strip()
@@ -208,7 +208,7 @@ class _LsfReads:
         wanted = lsf_hosts.state_filter(states)
         finished = bool(wanted and wanted & {"DONE", "EXIT"})
         who = "$USER" if user_only else "all"
-        result = cli.run_bash(lsf_quiet(
+        result = commands.run_bash(lsf_quiet(
             f"bjobs{' -a' if finished else ''} -noheader -u {who} "
             f"-o \"{lsf_hosts.JOB_FIELDS} delimiter='|'\""), timeout, host=host)
         if result["status"] != "ok":

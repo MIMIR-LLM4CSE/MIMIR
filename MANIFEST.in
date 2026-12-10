@@ -2,6 +2,7 @@ include README.md CHANGELOG.md docs/POLICY.md docs/CLIENT_DETAILED.md docs/SERVE
 include mimir/requirements.txt
 recursive-include mimir/servers *.py *.json
 include mimir/servers/proxy/region/*.h mimir/servers/proxy/region/*.f90
+include mimir/shared/bench/node/*.sh
 recursive-include mimir/skills *.md
 recursive-include mimir/client/config *.json
 recursive-include mimir/examples *.py *.md

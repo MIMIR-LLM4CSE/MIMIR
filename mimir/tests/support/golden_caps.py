@@ -66,6 +66,8 @@ CLUSTER_SUBMIT_TOOLS = {
 # re-arming a watcher reads a descriptor's shape, not a reader's capabilities.
 BACKGROUNDABLE_TOOLS = {
     "bash_run", "proxy_eval", "proxy_exec", "proxy_cluster", "cluster_submit", "cluster_probe_node",
+    # A bench trial on a scheduler: the trial's own watcher, settled by bench_status.
+    "bench_setup", "bench_try",
     # A sub-agent the caller detaches: same handle, same watcher, same resume.
     "spawn_agent",
 }

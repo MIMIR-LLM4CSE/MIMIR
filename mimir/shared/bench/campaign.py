@@ -15,12 +15,13 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from .. import exec_seals
+from .. import exec_seals, jobs
 from ..atomic import read_json, write_json
+from ..cluster import shared_roots, site
 from ..cluster.cpu_facts import local_machine
 from ..paths.protected import GIT_INERT
 from ..paths.state import workspace_id
-from . import config as config_mod, measure, replies, runner, snapshots
+from . import cluster, config as config_mod, measure, replies, runner, snapshots
 from .config import BenchConfig
 from .errors import BenchError
 from .metrics import evaluate_requirements
@@ -128,7 +129,7 @@ def _gpus_here() -> int | None:
 
 def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
     """``{"ok", "checks": [{"check", "ok", "detail"}]}``, in order: the paths, the store,
-    the nodes' view (a cluster's, from phase 3), the GPUs, the machine, the commands."""
+    the nodes' view of both, the GPUs, the budget, the machine, the commands found here."""
     checks: list[dict] = []
 
     def add(name: str, ok: bool, detail: object) -> None:
@@ -146,17 +147,34 @@ def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
         add("store", True, {"dir": store.dir, "free_bytes": free})
     except OSError as exc:
         add("store", False, f"{store.dir} is not writable: {exc}")
-    add("nodes", True, "local target: the store and the workspace are this machine's"
-        if cfg.target.local else "a scheduler target is read from phase 3 on")
-    if cfg.target.gpus:
-        found = _gpus_here()
-        add("gpus", found is not None and found >= cfg.target.gpus,
-            {"asked": cfg.target.gpus, "seen": found,
-             **({"cause": "no GPU is visible here (nvidia-smi -L, CUDA_VISIBLE_DEVICES)"} if not found else {})})
+    if cfg.target.local:
+        add("nodes", True, "local target: the store and the workspace are this machine's")
+        if cfg.target.gpus:
+            found = _gpus_here()
+            add("gpus", found is not None and found >= cfg.target.gpus,
+                {"asked": cfg.target.gpus, "seen": found,
+                 **({"cause": "no GPU is visible here (nvidia-smi -L, CUDA_VISIBLE_DEVICES)"} if not found else {})})
+    else:
+        try:
+            host = cluster.host_of(cfg)
+            refused, hint, notice = shared_roots.submission_check(
+                site.name_of(host), [cfg.target.partition], [ws.root, store.bench(cfg.name)])
+            add("nodes", not refused, {"cause": refused, "hint": hint} if refused else
+                notice or f"no probe found {cfg.target.partition}'s nodes lacking the workspace or the store")
+        except BenchError as exc:
+            add("nodes", False, exc.cause)
+        if cfg.target.gpus:
+            add("gpus", True, f"{cfg.target.gpus} GPU(s) checked at the start of every job, before any work")
+        add("budget", cfg.budget.max_trials is not None or cfg.budget.max_node_hours is not None,
+            {"max_trials": cfg.budget.max_trials, "max_node_hours": cfg.budget.max_node_hours}
+            if cfg.budget.max_trials is not None or cfg.budget.max_node_hours is not None
+            else "a scheduler target spends cluster hours: give [budget] max_trials or max_node_hours")
     machine = local_machine()
     add("machine", True, {k: machine.get(k) for k in ("host", "arch", "cpu_model", "machine_signature")})
     missing = []
-    for label, cmd in (("build.cmd", cfg.build.cmd if cfg.build else ""), ("run.cmd", "" if cfg.build else cfg.run.cmd)):
+    built_there = cfg.build is not None or not cfg.target.local
+    for label, cmd in (("build.cmd", cfg.build.cmd if cfg.build and cfg.target.build_on == "login" else ""),
+                       ("run.cmd", "" if built_there else cfg.run.cmd)):
         if not cmd:
             continue
         try:
@@ -251,13 +269,15 @@ def run_trial(b: Bench, number: int) -> dict:
 
 
 def check_trial(b: Bench, record: dict, reference_dir: str, baseline: dict) -> dict:
-    """*record* checked: every case's check command, its fields against the reference's,
-    and check.metrics' bounds; ``outcome`` check_failed when one fails."""
+    """*record* checked: every case's check command (run here, or on the node already), its
+    fields against the reference's, and check.metrics' bounds; ``outcome`` check_failed
+    when one fails."""
     tdir = b.trial_dir(record["trial"])
     values = dict(record["values"])
     checks, failed = [], []
+    ran_there = {c["case"]: c for c in record.get("node_checks") or []}
     for case in runner.cases_of(b.cfg):
-        checked = runner.check_case(b.ws, b.cfg, case, tdir, reference_dir, DRAW_TIMEOUT_S)
+        checked = ran_there.get(case.name) or runner.check_case(b.ws, b.cfg, case, tdir, reference_dir, DRAW_TIMEOUT_S)
         compared = runner.compare_outputs(tdir, reference_dir, case.name)
         checked["metrics"] = {**checked["metrics"], **{k: v for k, v in compared.items() if k != "fields_missing"}}
         if compared.get("fields_missing"):
@@ -324,7 +344,7 @@ def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None
         store.remember(name, ws.root)
         steps.append({"step": "config", "ok": True, "path": path, "files": len(ws.expand(list(cfg.code_paths)))})
     b = Bench.open(store, name, ws.root)
-    if b.active() and b.campaign().get("status") == "active":
+    if b.active() and b.campaign().get("status") in ("active", "measuring"):
         raise BenchError(f"{name} has a campaign open ({b.active()})",
                          hint="bench_decide(action='end') closes it, or action='rebaseline' measures a new baseline.")
     if STEPS.index(from_step) <= STEPS.index("doctor"):
@@ -340,27 +360,46 @@ def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None
 
 
 def _baseline(b: Bench, steps: list[dict]) -> dict:
-    """Trial 0 of a new campaign: build, run, keep its outputs as the reference, check them,
-    and the campaign opens with it as the best."""
+    """Trial 0 of a new campaign, started: measured at once here, or submitted and
+    finished when its job has ended (``settle``)."""
     cid = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     os.makedirs(b.store.campaign(b.name, cid), exist_ok=True)
     write_json(os.path.join(b.dir(), "active.json"), {"campaign": cid})
     files = snapshots.take(b.ws, b.store.blobs(b.name), b.tracked())
     snapshots.save(os.path.join(b.trial_dir(0), "manifest.json"), files, trial=0)
-    machine = local_machine()
-    write_json(os.path.join(b.trial_dir(0), "machine.json"), machine, indent=2)
+    b.save_campaign({"id": cid, "status": "measuring", "started": _now(), "workspace": b.ws.root,
+                     "outside": outside_state(b.ws, list(b.cfg.code_paths))})
+    try:
+        record = _start(b, 0, b.trial_dir(0))
+    except BenchError:
+        _close(b, cid, "failed")
+        raise
+    if record["outcome"] == "pending":
+        _write_record(b, 0, {**record, "steps": steps})
+        return _pending(b, record, why="the baseline's job is submitted; its answer comes when it ends")
+    return _finish_baseline(b, record, steps)
+
+
+def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
+    """The baseline measured: checked against its own outputs, which become the reference,
+    its draws' spread the noise, and the campaign open with it as the best."""
+    cid = b.active()
 
     def stop(step: str, hint: str, cause: str, **fields: object) -> dict:
+        _write_record(b, 0, {**record, "verdict": "failed", "stopped_at": step})
         _close(b, cid, "failed")
         return replies.failure(BenchError(f"the setup stopped at the {step}: {cause}", hint=hint),
                                next=replies.proposal("bench_setup", name=b.name, from_step="build"),
                                fields={"bench": b.name, "stopped_at": step,
                                        "steps": [*steps, {"step": step, "ok": False, "cause": cause, **fields}]})
 
-    record = run_trial(b, 0)
     if record["outcome"] == "build_failed":
-        return stop("build", "Fix the build, then set up again from the build.", record["cause"], **record["build"])
-    steps.append({"step": "build", "ok": True, **record["build"]})
+        return stop("build", "Fix the build, then set up again from the build.", record["cause"],
+                    **record.get("build", {}), stderr_tail=record.get("stderr_tail", ""))
+    steps.append({"step": "build", "ok": True, **record.get("build", {})})
+    if record["outcome"] == "gpu_preflight":
+        return stop("run", "The job held fewer GPUs than [target] gpus asks: check the partition and its "
+                           "GPU request (gres, or the queue's own) before the code.", record["cause"])
     if record["outcome"] != "measured":
         return stop("run", "Fix the run, then set up again from the build.", record.get("cause") or record["outcome"],
                     outcome=record["outcome"], stderr_tail=record.get("stderr_tail", ""))
@@ -369,17 +408,18 @@ def _baseline(b: Bench, steps: list[dict]) -> dict:
         return stop("run", f"[goal] names a metric the run measures, or the run prints {primary}=<value>.",
                     f"the baseline measured no {primary}: it has {', '.join(sorted(record['values']))}")
     steps.append({"step": "run", "ok": True, "values": record["values"]})
-    ref = b.reference_dir()
-    outputs = os.path.join(b.trial_dir(0), "outputs")
-    if os.path.isdir(outputs):
-        shutil.copytree(outputs, os.path.join(ref, "outputs"), dirs_exist_ok=True)
-    snapshots.save(os.path.join(ref, "manifest.json"), files, campaign=cid)
-    write_json(os.path.join(ref, "machine.json"), machine, indent=2)
-    record = check_trial(b, record, ref, {})
+    record = check_trial(b, record, b.trial_dir(0), {})
     if record["outcome"] != "measured":
         return stop("check", "The baseline fails its own check against its own outputs: the check is wrong.",
                     record["cause"], checks=record["checks"])
     steps.append({"step": "check", "ok": True, "cases": len(record["checks"])})
+    ref = b.reference_dir()
+    outputs = os.path.join(b.trial_dir(0), "outputs")
+    if os.path.isdir(outputs):
+        shutil.copytree(outputs, os.path.join(ref, "outputs"), dirs_exist_ok=True)
+    machine = record.get("machine") or local_machine()
+    snapshots.save(os.path.join(ref, "manifest.json"), b.files(0), campaign=cid)
+    write_json(os.path.join(ref, "machine.json"), machine, indent=2)
     steps.append({"step": "reference", "ok": True, "dir": ref})
     noise = measure.spread(record["draws"].get(primary, []))
     margin = max(MIN_IMPROVEMENT, noise)
@@ -387,19 +427,72 @@ def _baseline(b: Bench, steps: list[dict]) -> dict:
                 if noise > NOISE_CEILING else [])
     steps.append({"step": "baseline", "ok": True, "value": record["values"][primary], "noise_pct": round(noise * 100, 2),
                   "margin_pct": round(margin * 100, 2), "draws": record["draws"].get(primary)})
-    b.save_campaign({"id": cid, "status": "active", "started": _now(), "workspace": b.ws.root,
-                     "machine": machine, "noise": noise, "margin": margin, "baseline": record["values"],
-                     "outside": outside_state(b.ws, list(b.cfg.code_paths))})
+    b.save_campaign({**b.campaign(), "status": "active", "machine": machine, "noise": noise, "margin": margin,
+                     "baseline": record["values"]})
     _write_record(b, 0, {**record, "verdict": "baseline", "kind": "baseline"})
     write_json(os.path.join(b.campaign_dir(), "best.json"),
                {"trial": 0, "values": record["values"], "draws": record["draws"]}, indent=2)
     b.write_ledger([_row(record, "baseline", "baseline", None, "the baseline")])
     _seal(b)
     steps.append({"step": "campaign", "ok": True, "campaign": cid})
-    return replies.success({"bench": b.name, "campaign": cid, "steps": steps,
-                            "baseline": {"value": record["values"][primary], "unit": _unit(primary)}},
+    return replies.success({"bench": b.name, "campaign": cid, "trial": 0, "steps": steps,
+                            "baseline": {"value": record["values"][primary], "unit": _unit(primary)},
+                            "machine": _machine_said(machine, True)},
                            next=replies.proposal("bench_try", name=b.name, note="<what this trial changes>"),
                            warnings=warnings, why="the baseline is measured; edit code.paths, then try")
+
+
+# ── where a trial runs ───────────────────────────────────────────────────────
+
+def _watcher(b: Bench, number: int) -> dict:
+    """The handle the client polls for a trial on a scheduler: ``bench_status(what='trial')``
+    until it settles, ``bench_decide(action='stop')`` to cancel it."""
+    status = jobs.op("bench_status", name=b.name, what="trial", trial=number)
+    return jobs.descriptor(server="bench", kind="bench-trial", job_key=f"bench-{b.name}-{b.active()}-{number}",
+                           status_op=status, summary_op=status,
+                           cancel_op=jobs.op("bench_decide", name=b.name, action="stop"))
+
+
+def _start(b: Bench, number: int, reference_dir: str) -> dict:
+    """Trial *number* measured here (its record), or submitted (``outcome`` pending, its jobs)."""
+    if b.cfg.target.local:
+        return run_trial(b, number)
+    tdir = b.trial_dir(number)
+    record: dict = {"trial": number, "started": _now()}
+    if b.cfg.build is not None and b.cfg.target.build_on == "login":
+        built = runner.build(b.ws, b.cfg, tdir)
+        record["build"] = {k: built.get(k) for k in ("status", "duration_s", "returncode", "error", "log") if k in built}
+        if built["status"] not in ("ok", "skipped"):
+            return {**record, "outcome": "build_failed", "cause": built.get("error") or built["status"]}
+    draws = effective_repeat({"repeat": b.cfg.run.repeat, "primary_metric": b.cfg.goal.metric})
+    submitted = cluster.start(b.ws, b.cfg, tdir, reference_dir, draws, DRAW_TIMEOUT_S, _watcher(b, number))
+    return {**record, "outcome": "pending", "jobs": submitted, "draws_asked": draws}
+
+
+def _collected(b: Bench, pending: dict) -> dict:
+    """A submitted trial's record once its jobs ended, shaped as one measured here."""
+    got = cluster.collect(b.ws, b.cfg, b.trial_dir(pending["trial"]), pending["jobs"], pending["draws_asked"])
+    record = {**pending, **got, **({"build": pending["build"]} if pending.get("build") else {})}
+    if got["outcome"] == "ran":
+        values, series = measure.reduce(got["cases"])
+        record.update(values=values, draws=series, outcome="measured")
+    return record
+
+
+def _pending(b: Bench, record: dict, *, why: str) -> dict:
+    job = record["jobs"][-1]
+    return replies.success({"bench": b.name, "trial": record["trial"], "state": "running",
+                            "jobs": [{k: j[k] for k in ("id", "plan", "log")} for j in record["jobs"]],
+                            jobs.LAUNCHED: _watcher(b, record["trial"]),
+                            **({"node_view": job["node_view"]} if job.get("node_view") else {})},
+                           warnings=["leave code.paths as it is until the trial settles: the job builds or "
+                                     "runs the files as they are when it starts"],
+                           why=why)
+
+
+def _machine_said(machine: dict, same: bool) -> dict:
+    return {"host": machine.get("host"), **({"gpus_allocated": machine["gpus_allocated"]}
+                                             if "gpus_allocated" in machine else {}), "same_as_baseline": same}
 
 
 def _unit(metric: str) -> str:
@@ -409,7 +502,8 @@ def _unit(metric: str) -> str:
 def _row(record: dict, verdict: str, kind: str, incumbent: int | None, why: str, note: str = "") -> dict:
     return {"trial": record["trial"], "at": _now(), "note": note, "verdict": verdict, "kind": kind,
             "incumbent": incumbent, "values": record.get("values", {}), "why": why,
-            "feasible": record.get("outcome") == "measured"}
+            "feasible": record.get("outcome") == "measured",
+            **({"node_hours": record["node_hours"]} if "node_hours" in record else {})}
 
 
 def _write_record(b: Bench, number: int, record: dict) -> None:
@@ -419,6 +513,7 @@ def _write_record(b: Bench, number: int, record: dict) -> None:
 def _close(b: Bench, cid: str, status: str) -> None:
     rec = b.campaign(cid) or {"id": cid}
     b.save_campaign({**rec, "status": status, "ended": _now()})
+    write_json(os.path.join(b.dir(), "last.json"), {"campaign": cid})
     with contextlib.suppress(OSError):
         os.remove(os.path.join(b.dir(), "active.json"))
     exec_seals.unseal(_seal_key(b))
@@ -453,6 +548,9 @@ def _seal(b: Bench) -> None:
 
 def _open_campaign(b: Bench) -> dict:
     rec = b.campaign()
+    if rec.get("status") == "measuring":
+        raise BenchError(f"{b.name}'s baseline is still running",
+                         hint=f"bench_status(name={b.name!r}, what='trial') settles it once its job ends.")
     if rec.get("status") != "active":
         raise BenchError(f"{b.name} has no campaign open",
                          hint=f"bench_setup(name={b.name!r}, from_step='build') measures a baseline and opens one.")
@@ -467,14 +565,23 @@ def _objectives(cfg: BenchConfig) -> list[dict]:
 
 
 def try_trial(store: BenchStore, name: str, note: str) -> dict:
-    """Snapshot code.paths, build, run, check and judge against the best."""
+    """Snapshot code.paths, build, run, check and judge against the best; on a scheduler,
+    submit and judge when ``settle`` finds the job ended."""
     b = Bench.open(store, name)
     rec = _open_campaign(b)
+    if rec.get("pending") is not None:
+        raise BenchError(f"trial {rec['pending']} is still running",
+                         hint=f"bench_status(name={name!r}, what='trial') settles it once its job ends; "
+                              "bench_decide(action='stop') cancels it.")
     with store.lock(name):
         rows = b.ledger()
         used = sum(1 for r in rows if r["trial"] > 0)
         if b.cfg.budget.max_trials is not None and used >= b.cfg.budget.max_trials:
             raise BenchError(f"the budget of {b.cfg.budget.max_trials} trials is spent",
+                             hint="bench_decide(action='end') closes the campaign; a larger [budget] needs a new setup.")
+        hours = sum(r.get("node_hours") or 0.0 for r in rows)
+        if b.cfg.budget.max_node_hours is not None and hours >= b.cfg.budget.max_node_hours:
+            raise BenchError(f"the budget of {b.cfg.budget.max_node_hours} node-hours is spent ({hours:.3g} used)",
                              hint="bench_decide(action='end') closes the campaign; a larger [budget] needs a new setup.")
         number = max(r["trial"] for r in rows) + 1
         best = b.best()
@@ -483,20 +590,37 @@ def try_trial(store: BenchStore, name: str, note: str) -> dict:
     warnings = []
     if files == b.files(best["trial"]):
         warnings.append("code.paths holds exactly the best's files: this trial measures the noise")
-    machine = local_machine()
-    write_json(os.path.join(b.trial_dir(number), "machine.json"), machine, indent=2)
-    primary, direction = b.cfg.goal.metric, b.cfg.goal.direction
     incumbent = best["trial"]
     not_run = {"trial": number, "outcome": "not_run", "values": {}}
-    if machine.get("machine_signature") != (rec.get("machine") or {}).get("machine_signature"):
-        return _settle(b, rec, not_run, "incomparable", "machine", incumbent, note, warnings,
-                       f"this machine ({machine.get('host')}) is not the baseline's "
-                       f"({(rec.get('machine') or {}).get('host')}): run where the baseline ran, or rebaseline here")
+    if b.cfg.target.local:
+        machine = local_machine()
+        write_json(os.path.join(b.trial_dir(number), "machine.json"), machine, indent=2)
+        if machine.get("machine_signature") != (rec.get("machine") or {}).get("machine_signature"):
+            return _settle(b, rec, not_run, "incomparable", "machine", incumbent, note, warnings,
+                           f"this machine ({machine.get('host')}) is not the baseline's "
+                           f"({(rec.get('machine') or {}).get('host')}): run where the baseline ran, or rebaseline here")
     if moved := _outside_moved(rec.get("outside"), outside_state(b.ws, list(b.cfg.code_paths))):
         return _settle(b, rec, not_run, "incomparable", "outside", incumbent, note, warnings,
                        f"files outside code.paths changed since the baseline ({', '.join(moved[:10])}): "
                        "put them back, or rebaseline to measure against them")
-    record = run_trial(b, number)
+    record = _start(b, number, b.reference_dir())
+    if record["outcome"] == "pending":
+        b.save_campaign({**b.campaign(), "pending": number})
+        _write_record(b, number, {**record, "note": note, "incumbent": incumbent, "warnings": warnings})
+        return _pending(b, record, why="the trial's job is submitted; its verdict comes when it ends")
+    return _judge(b, rec, record, incumbent, note, warnings)
+
+
+def _judge(b: Bench, rec: dict, record: dict, incumbent: int, note: str, warnings: list[str]) -> dict:
+    """A measured trial checked and judged against the best."""
+    best = b.best()
+    primary, direction = b.cfg.goal.metric, b.cfg.goal.direction
+    there = record.get("machine")
+    if there and there.get("machine_signature") != (rec.get("machine") or {}).get("machine_signature"):
+        return _settle(b, rec, record, "incomparable", "machine", incumbent, note, warnings,
+                       f"the node ({there.get('host')}, {there.get('cpu_model')}, {there.get('gpus_allocated')} GPU) "
+                       f"is not the baseline's kind ({(rec.get('machine') or {}).get('cpu_model')}, "
+                       f"{(rec.get('machine') or {}).get('gpus_allocated')} GPU): pin [target] constraint, or rebaseline")
     if record["outcome"] == "measured":
         record = check_trial(b, record, b.reference_dir(), rec.get("baseline") or {})
     if record["outcome"] != "measured":
@@ -513,6 +637,64 @@ def try_trial(store: BenchStore, name: str, note: str) -> dict:
            "regressed": f"worse than the best beyond the margin on {', '.join(worse)}",
            "within_margin": f"within the {margins[primary]:.1%} margin of the best"}[kind]
     return _settle(b, rec, record, verdict or "reject", kind, incumbent, note, warnings, why)
+
+
+# What a submitted trial's job ending without a measurement is called.
+_DID_NOT_RUN = ("build_failed", "crashed", "timeout", "no_time", "gpu_preflight", "lost")
+
+
+def settle(store: BenchStore, name: str, number: int | None = None) -> dict:
+    """Trial *number* (default: the one running) as it stands: ``state`` running while its
+    job is queued or running; once it ended, read back and judged, once (a later call
+    answers the same)."""
+    b = Bench.open(store, name)
+    rec = b.campaign()
+    if not rec:
+        last = str((read_json(os.path.join(b.dir(), "last.json"), {}) or {}).get("campaign") or "")
+        held = read_json(os.path.join(b.trial_dir(number, last), "trial.json"), {}) if last and number is not None else {}
+        if held:
+            return held.get("answer") or replies.success({"bench": name, "trial": number, "state": "done",
+                                                          "outcome": held.get("outcome")})
+        raise BenchError(f"{name} has no campaign open, so no trial to settle")
+    if number is None:
+        number = 0 if rec.get("status") == "measuring" else rec.get("pending")
+    if number is None:
+        raise BenchError(f"{name} has no trial running", hint="bench_status(what='trials') lists the settled ones.")
+    path = os.path.join(b.trial_dir(number), "trial.json")
+    with store.lock(name):
+        held = read_json(path, {}) or {}
+        if not held:
+            raise BenchError(f"no trial {number} in campaign {b.active()}")
+        if held.get("outcome") == "pending" and cluster.state(held["jobs"]) != "running":
+            write_json(path, {**held, "outcome": "collecting"}, indent=2)
+            go = True
+        else:
+            go = False
+    if not go:
+        if held.get("answer"):
+            return held["answer"]
+        if held.get("outcome") in ("pending", "collecting"):
+            return replies.success({"bench": name, "trial": number, "state": "running",
+                                    "jobs": [{k: j[k] for k in ("id", "plan", "log")} for j in held["jobs"]]})
+        return replies.success({"bench": name, "trial": number, "state": "done", "verdict": held.get("verdict"),
+                                "kind": held.get("kind"), "values": held.get("values")}, why=held.get("why", ""))
+    record = _collected(b, held)
+    if record.get("machine"):
+        write_json(os.path.join(b.trial_dir(number), "machine.json"), record["machine"], indent=2)
+    if number == 0:
+        answer = _finish_baseline(b, record, list(held.get("steps") or []))
+    else:
+        rec = {k: v for k, v in b.campaign().items() if k != "pending"}
+        b.save_campaign(rec)
+        warnings = list(held.get("warnings") or [])
+        if b.cfg.target.build_on != "login" and snapshots.differing(b.ws, b.files(number)):
+            warnings.append("code.paths changed while the job ran: it built what was on disk when it started, "
+                            "which may not be the trial's snapshot")
+        answer = _judge(b, rec, record, held.get("incumbent", 0), held.get("note", ""), warnings)
+    answer = {**answer, "state": "crashed" if record["outcome"] in _DID_NOT_RUN else "done"}
+    settled = read_json(path, {}) or {}
+    write_json(path, {**settled, "answer": answer}, indent=2)
+    return answer
 
 
 def _settle(b: Bench, rec: dict, record: dict, verdict: str, kind: str, incumbent: int, note: str,
@@ -534,13 +716,13 @@ def _settle(b: Bench, rec: dict, record: dict, verdict: str, kind: str, incumben
            "delta_pct": round((value - base) / base * 100, 2) if isinstance(value, (int, float)) and base else None,
            "noise_pct": round(rec.get("noise", 0.0) * 100, 2),
            "best": {"trial": (b.best() or best)["trial"], "value": (b.best() or best).get("values", {}).get(primary)},
-           "machine": {"host": (read_json(os.path.join(b.trial_dir(record["trial"]), "machine.json"), {}) or {}).get("host"),
-                       "same_as_baseline": kind != "machine"}}
+           "machine": _machine_said(read_json(os.path.join(b.trial_dir(record["trial"]), "machine.json"), {}) or {},
+                                    kind != "machine")}
     if record.get("stderr_tail"):
         out["stderr_tail"] = record["stderr_tail"]
     if (used := b.store.usage(b.name)["bytes"]) > WARN_BYTES:
-        warnings.append(f"the bench takes {used / 1024**3:.1f} GB: move MIMIR_BENCH_DIR or MIMIR_STATE_HOME, "
-                        "then /bench clean --gc")
+        warnings.append(f"the bench takes {used / 1024**3:.1f} GB under {b.store.dir}: MIMIR_BENCH_DIR or "
+                        "MIMIR_STATE_HOME moves it, bench_status(what='usage') details it")
     nxt = {"accept": replies.proposal("bench_try", name=b.name, note="<the next change>"),
            "reject": replies.proposal("bench_decide", name=b.name, action="revert"),
            "tradeoff": replies.proposal("bench_decide", name=b.name, action="keep", trial=record["trial"],
@@ -572,20 +754,49 @@ def _restore(b: Bench, files: dict) -> list[str]:
     return snapshots.restore(b.ws, b.store.blobs(b.name), target)
 
 
+def _stop(b: Bench, number: int) -> list[str]:
+    """Cancel trial *number*'s jobs: the ids cancelled. A failure to cancel raises."""
+    held = read_json(os.path.join(b.trial_dir(number), "trial.json"), {}) or {}
+    submitted = held.get("jobs") or []
+    errors = cluster.cancel(submitted)
+    if errors:
+        raise BenchError(f"could not cancel trial {number}: {'; '.join(errors)}")
+    _write_record(b, number, {**held, "outcome": "stopped"})
+    return [j["id"] for j in submitted]
+
+
 def decide(store: BenchStore, name: str, action: str, trial: int | None = None, reason: str = "") -> dict:
     if action not in DECISIONS:
         raise BenchError(f"action is one of {', '.join(DECISIONS)}")
     b = Bench.open(store, name)
+    rec = b.campaign()
+    if action in ("stop", "end") and rec.get("status") == "measuring":
+        stopped = _stop(b, 0)
+        _close(b, rec["id"], "stopped")
+        return replies.success({"bench": name, "stopped": 0, "jobs": stopped},
+                               why="the baseline's jobs are cancelled and the campaign closed")
+    rec = _open_campaign(b)
+    if action == "stop":
+        if rec.get("pending") is None:
+            return replies.success({"bench": name, "running": None}, why="no trial is running")
+        number = rec["pending"]
+        held = read_json(os.path.join(b.trial_dir(number), "trial.json"), {}) or {}
+        stopped = _stop(b, number)
+        b.save_campaign({k: v for k, v in rec.items() if k != "pending"})
+        return _settle(b, rec, {"trial": number, "outcome": "stopped", "values": {}}, "reject", "stopped",
+                       held.get("incumbent", 0), held.get("note", ""), [f"cancelled: {', '.join(stopped) or 'nothing'}"],
+                       "the trial was stopped before it ended")
+    if rec.get("pending") is not None and action != "end":
+        raise BenchError(f"trial {rec['pending']} is still running",
+                         hint="bench_status(what='trial') settles it once its job ends; action='stop' cancels it.")
     if action == "rebaseline":
-        rec = _open_campaign(b)
         _close(b, rec["id"], "rebaselined")
         return _baseline(b, [])
-    rec = _open_campaign(b)
     rows = b.ledger()
     best = b.best()
-    if action == "stop":
-        return replies.success({"bench": name, "running": None}, why="a trial run here finishes before its answer: nothing runs")
     if action == "end":
+        if rec.get("pending") is not None:
+            _stop(b, rec["pending"])
         _close(b, rec["id"], "ended")
         base, top = (rec.get("baseline") or {}).get(b.cfg.goal.metric), best.get("values", {}).get(b.cfg.goal.metric)
         return replies.success({"bench": name, "campaign": rec["id"], "trials": len(rows) - 1,
@@ -639,7 +850,7 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
 
 # ── reading it back ──────────────────────────────────────────────────────────
 
-VIEWS = ("overview", "trials", "diff", "log", "metrics", "config", "usage", "doctor", "help")
+VIEWS = ("overview", "trial", "trials", "diff", "log", "metrics", "config", "usage", "doctor", "help")
 
 
 def _summary(b: Bench) -> dict:
@@ -681,6 +892,8 @@ def status(store: BenchStore, name: str = "", what: str = "overview", trial: int
         return replies.success({**store.usage(name), "free_bytes": shutil.disk_usage(store.dir).free})
     if what == "doctor":
         return replies.success(doctor(store, b.ws, b.cfg))
+    if what == "trial":
+        return settle(store, name, trial)
     if not b.active():
         raise BenchError(f"{name} has no campaign open, so no trial to read")
     if what == "trials":
@@ -721,7 +934,8 @@ bench_decide(name, action, trial?, reason?)
   its reason), judge (an accepted trial is not kept, with its reason), apply (a trial's edit
   merged onto the files), rebaseline, stop, end.
 bench_status(name?, what='overview', trial?)
-  overview | trials | diff | log | metrics | config | usage | doctor | help.
+  overview | trial (the one running, settled once its job ends) | trials | diff | log |
+  metrics | config | usage | doctor | help.
 
 bench.toml:
   name = "<bench>"            keep_outputs = "best" | "all" | "none"
@@ -732,10 +946,15 @@ bench.toml:
   [[cases]] name, <key> = <value> ...
   [check]  cmd (with {trial.outputs}, {reference.outputs}),
            metrics = { l2_rel = { lte = 1e-5 }, time_s = { of_baseline = 1.0 } }
-  [target] scheduler = "local" (default), partition, gpus, wall_time, ...
+  [target] scheduler = "local" (default: here) | "slurm" | "lsf" (this host's) | <host>,
+           partition, gpus, cpus_per_task, mem, constraint, exclusive, wall_time,
+           build_on = "login" | "node" | "partition:<name>"
   [budget] max_trials, max_node_hours
   [goal]   minimize = "time_s" | maximize = "<metric>"
-The time is the regex's, else the region the harness marks, else the wall time. Fields
+On a scheduler a trial is a job: its answer says state=running and the verdict comes
+when it ends (bench_status(what='trial')). The job runs node/trial.sh, a shell script,
+and stops at once when it holds fewer GPUs than asked; a [budget] is required there.
+The time is the regex's, else the region the harness marks (here only), else the wall time. Fields
 (.npz, .npy) under {trial.outputs} are compared with the reference's by the server itself:
 l2_abs, l2_rel, linf_abs, linf_rel, finite.
 """

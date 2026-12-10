@@ -13,6 +13,7 @@ import socket
 
 
 from mcp.server.fastmcp import FastMCP
+from ...shared.cluster import commands
 from ...shared.capabilities import (
     tool_caps,
     PLAN_BLOCKED,
@@ -23,7 +24,7 @@ from ...shared.capabilities import (
 from ...shared import state
 from ...shared.responses import err, ok
 from ...shared.cluster import site as cluster_site
-from ...shared.cluster import shared_roots
+from ...shared.cluster import shared_roots, submit
 from . import cluster_reads
 from .node_records import aggregate_node_types, out_of_service, usable_nodes
 from ...shared.cluster.script import validate_target
@@ -31,18 +32,18 @@ from ...shared.cluster import cpu_facts as cpu_facts
 from . import cli
 from .cli import (
     TIMEOUT_ALLOC,
-    TIMEOUT_READ,
     chosen_host,
     no_scheduler_hint,
     validate_comment,
 )
+from ...shared.cluster.commands import TIMEOUT_READ
 from ...shared.cluster.script import validate_mem, validate_time
 from . import jobs
 from .jobs import (
     JOB_ID_RE,
-    LOG_NAME,
     interactive_argv,
 )
+from ...shared.cluster.submit import LOG_NAME
 from . import node_profiles, panel
 from .node_profiles import (
     FULL_PROFILE_TYPES,
@@ -103,9 +104,9 @@ def cluster_schedulers(add: str = "", forget: str = "") -> dict:
         if not cluster_site.valid_host(host):
             return err(f"{host!r} is not a host name: a scheduler is a name, an address "
                        "or user@host, and cannot start with \"-\". Nothing was recorded.")
-        probe = cli.run_bash("command -v sbatch >/dev/null && echo slurm && exit; "
-                             "command -v bsub >/dev/null && echo lsf && exit; exit 1",
-                             TIMEOUT_READ, host=host)
+        probe = commands.run_bash("command -v sbatch >/dev/null && echo slurm && exit; "
+                                  "command -v bsub >/dev/null && echo lsf && exit; exit 1",
+                                  TIMEOUT_READ, host=host)
         kind = (probe.get("stdout") or "").strip().splitlines()[-1:] or [""]
         if probe.get("status") != "ok" or kind[0] not in ("slurm", "lsf"):
             return err(f"No Slurm or LSF on {host}: {probe.get('stderr') or probe.get('error') or 'neither sbatch nor bsub answered'}",
@@ -443,7 +444,7 @@ def cluster_allocate(
                         "completion.",
                    command=preview)
 
-    result = cli.run_argv(argv, max(5, min(timeout_seconds, 120)), host=host)
+    result = commands.run_argv(argv, max(5, min(timeout_seconds, 120)), host=host)
     if result["status"] == "ok":
         return ok({
             "command": preview,
@@ -666,15 +667,6 @@ def cluster_submit(
                    "output there.",
                    hint="Pass work_dir as a directory you can write and the compute "
                         "nodes share — the run's own tree, or a scratch filesystem.")
-    # Whether the node sees it is another matter: an automount this host has and the
-    # nodes lack is a job that dies before its first line. Local paths only.
-    notice = ""
-    if not host:
-        refused, hint, notice = shared_roots.submission_check(
-            cluster_site.name_of(host), [partition], [work_dir])
-        if refused:
-            return err(refused, hint=hint)
-
     try:
         header = cluster_site.scheduler_for(host).header(
             job_name=job_name, partition=partition, cpus_per_task=cpus_per_task,
@@ -685,10 +677,15 @@ def cluster_submit(
         )
     except ValueError as e:
         return err(str(e))
-    submitted = jobs.submit_batch(host, work_dir, command, header,
-                                  partition=partition, comment=comment)
-    if notice and submitted.get("status") == "ok":
-        submitted["node_view"] = notice
+    # Whether the node sees it is another matter: an automount this host has and the
+    # nodes lack is a job that dies before its first line, which submit checks.
+    submitted = submit.submit(host, work_dir, command, header, partition=partition, comment=comment,
+                              hint="Check partition, account/qos, and requested resources. "
+                                   + no_scheduler_hint(host), reached=[work_dir])
+    if submitted.get("status") == "ok":
+        # The other moment the model holds job ids: what else of the user's is running
+        # unaccounted for can be acted on in the same turn.
+        jobs.add_unwatched(submitted)
     return submitted
 
 

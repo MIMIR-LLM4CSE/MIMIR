@@ -1,0 +1,236 @@
+"""A trial on a scheduler: the plan ``node/trial.sh`` follows on the node, the job (or two,
+the build on its own partition), its state, and its results read back on this host from
+the store the nodes share. Nothing but a shell runs on the node; the norms, the verdict
+and everything numeric are this host's."""
+
+from __future__ import annotations
+
+import os
+import shlex
+import shutil
+
+from ..cluster import site, submit
+from ..cluster.commands import TIMEOUT_READ, TIMEOUT_SUBMIT, run_argv
+from .config import BenchConfig
+from .errors import BenchError
+from .runner import case_values, cases_of, check_row, draw_row, read_text, render
+from .workspace import Workspace
+
+NODE_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "node", "trial.sh")
+PREFLIGHT_EXIT = 79
+PREFLIGHT_MARK = "[mimir] gpu preflight"
+_LOCAL_SCHEDULERS = ("slurm", "lsf")
+
+
+def host_of(cfg: BenchConfig) -> str:
+    """The scheduler a bench submits to: this host's own for ``slurm`` or ``lsf``, else the
+    host ``target.scheduler`` names, reached over ssh."""
+    wanted = cfg.target.scheduler
+    if wanted in _LOCAL_SCHEDULERS:
+        return site.LOCAL
+    if not site.valid_host(wanted):
+        raise BenchError(f"target.scheduler {wanted!r} is neither slurm, lsf nor a host name")
+    return wanted
+
+
+def _line(*fields: object) -> str:
+    return "\t".join(str(f) for f in fields)
+
+
+def plan(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, draws: int, timeout: float,
+         *, build: bool, run: bool) -> list[str]:
+    """The lines of a plan: the build's environment and command when *build*, every case's
+    draws and checks when *run*."""
+    lines: list[str] = []
+    if build and cfg.build is not None:
+        lines += [_line("env", k, shlex.quote(v)) for k, v in cfg.build.env.items()]
+        lines.append(_line("build", "-", 0, ws.path(cfg.build.cwd), int(cfg.build.timeout_s),
+                           shlex.join(shlex.split(cfg.build.cmd))))
+    if not run:
+        return lines
+    for case in cases_of(cfg):
+        values = case_values(ws, case, trial_dir, reference_dir)
+        os.makedirs(values["trial.outputs"], exist_ok=True)
+        argv = shlex.join(render(cfg.run.cmd, values))
+        lines += [_line("run", case.name, k, ws.root, int(timeout), argv) for k in range(max(1, draws))]
+    if cfg.check is not None and cfg.check.cmd:
+        for case in cases_of(cfg):
+            argv = shlex.join(render(cfg.check.cmd, case_values(ws, case, trial_dir, reference_dir)))
+            lines.append(_line("check", case.name, 0, ws.root, int(timeout), argv))
+    return lines
+
+
+def _header(cfg: BenchConfig, host: str, trial_dir: str, work_dir: str, *, partition: str, gpus: int,
+            after: str = "") -> list[str]:
+    t = cfg.target
+    try:
+        return site.scheduler_for(host).header(
+            job_name=f"bench-{cfg.name}", partition=partition, cpus_per_task=t.cpus_per_task or 1,
+            wall_time=t.wall_time, log_file=os.path.join(trial_dir, submit.LOG_NAME), work_dir=work_dir,
+            mem=t.mem, gpus=gpus, constraint=t.constraint, exclusive=t.exclusive, after_ok=after)
+    except ValueError as exc:
+        raise BenchError(f"the [target] makes no job header: {exc}") from exc
+
+
+def _send(cfg: BenchConfig, ws: Workspace, trial_dir: str, name: str, lines: list[str], *, partition: str,
+          gpus: int, watcher: dict | None, after: str = "") -> dict:
+    """Submit one job running *lines*: ``{"id", "host", "job_dir", "log", "plan"}``."""
+    host = host_of(cfg)
+    plan_path = os.path.join(trial_dir, f"{name}.plan")
+    with open(plan_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    script = os.path.join(trial_dir, "trial.sh")
+    shutil.copyfile(NODE_SCRIPT, script)
+    command = "\n".join([*submit.gpu_preflight_lines(gpus, exit_code=PREFLIGHT_EXIT),
+                         f"bash {shlex.quote(script)} {shlex.quote(trial_dir)} {shlex.quote(plan_path)}"])
+    header = _header(cfg, host, trial_dir, ws.root, partition=partition, gpus=gpus, after=after)
+    answer = submit.submit(host, trial_dir, command, header, partition=partition,
+                           comment=f"bench {cfg.name}", reached=[ws.root, trial_dir], watcher=watcher)
+    if answer.get("status") != "ok":
+        raise BenchError(f"the {name} job was not submitted: {answer.get('error')}", hint=answer.get("hint", ""))
+    return {"id": answer["job_id"], "host": host, "job_dir": answer["job_dir"], "log": answer["log"],
+            "plan": name, **({"node_view": answer["node_view"]} if answer.get("node_view") else {})}
+
+
+def start(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, draws: int, timeout: float,
+          watcher: dict) -> list[dict]:
+    """Submit trial *trial_dir*'s jobs: one, or a build on its partition and the run after
+    it. A build on the login node is the caller's, before this."""
+    os.makedirs(trial_dir, exist_ok=True)
+    on = cfg.target.build_on
+    if on.startswith("partition:"):
+        built = _send(cfg, ws, trial_dir, "build", plan(ws, cfg, trial_dir, reference_dir, draws, timeout,
+                                                        build=True, run=False),
+                      partition=on.split(":", 1)[1], gpus=0, watcher=None)
+        ran = _send(cfg, ws, trial_dir, "run", plan(ws, cfg, trial_dir, reference_dir, draws, timeout,
+                                                    build=False, run=True),
+                    partition=cfg.target.partition, gpus=cfg.target.gpus, watcher=watcher, after=built["id"])
+        return [built, ran]
+    lines = plan(ws, cfg, trial_dir, reference_dir, draws, timeout, build=on == "node", run=True)
+    return [_send(cfg, ws, trial_dir, "run", lines, partition=cfg.target.partition, gpus=cfg.target.gpus,
+                  watcher=watcher)]
+
+
+def state(jobs: list[dict]) -> str:
+    """``running`` while a job is queued or running, else ``done``, ``crashed`` (one failed)
+    or ``unknown`` (the scheduler forgot one)."""
+    words = []
+    for job in jobs:
+        found = site.job_state_on(job["id"], job["host"], TIMEOUT_READ)
+        words.append(found.state if found is not None else "running")
+    if any(w not in ("done", "crashed", "unknown") for w in words):
+        return "running"
+    return "crashed" if "crashed" in words else "unknown" if "unknown" in words else "done"
+
+
+def cancel(jobs: list[dict]) -> list[str]:
+    """Cancel every job of a trial: the errors, empty when all went."""
+    errors = []
+    for job in jobs:
+        sched = site.scheduler_for(job["host"])
+        res = run_argv([sched.cancel_command, job["id"]], TIMEOUT_SUBMIT, host=job["host"])
+        if res.get("status") != "ok":
+            errors.append(f"job {job['id']}: {res.get('stderr') or res.get('error')}")
+    return errors
+
+
+def _fields(path: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in read_text(path).splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            out.setdefault(key.strip(), value.strip())
+    return out
+
+
+def _number(value: str | None) -> float | None:
+    try:
+        return float(value) if value not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def machine(trial_dir: str) -> dict:
+    """The node's facts as ``machine.txt`` holds them, with their signature."""
+    from ..cluster.cpu_facts import machine_signature
+    gpus = []
+    facts: dict[str, str] = {}
+    for line in read_text(os.path.join(trial_dir, "machine.txt")).splitlines():
+        key, _, value = line.partition("=")
+        if key == "gpu":
+            gpus.append(value.strip())
+        elif key:
+            facts[key] = value.strip()
+    visible = facts.get("cuda_visible_devices", "")
+    allocated = len([d for d in visible.split(",") if d.strip() and d.strip() != "-1"]) if visible else len(gpus)
+    return {"host": facts.get("host", ""), "arch": facts.get("arch", ""), "cpu_model": facts.get("cpu_model", ""),
+            "gpus": gpus, "gpus_allocated": allocated,
+            "machine_signature": machine_signature(facts.get("arch", ""), {"model": facts.get("cpu_model", "")},
+                                                   gpus[:allocated] if allocated else gpus)}
+
+
+def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], draws: int) -> dict:
+    """What the jobs left: ``build``, ``cases`` and ``checks`` shaped as a run here shapes
+    them, ``machine``, ``node_hours``; ``outcome`` gpu_preflight or lost when a job ended
+    before its plan did."""
+    results = os.path.join(trial_dir, "results")
+    hours = 0.0
+    for job in jobs:
+        timing = _fields(os.path.join(results, f"job.{job['plan']}"))
+        start_s, end_s = _number(timing.get("started")), _number(timing.get("ended"))
+        if start_s is not None and end_s is not None:
+            hours += max(0.0, end_s - start_s) / 3600
+    record: dict = {"node_hours": round(hours, 6), "jobs": jobs}
+    logs = "".join(read_text(job["log"]) for job in jobs)
+    if PREFLIGHT_MARK in logs:
+        said = next(line for line in logs.splitlines() if PREFLIGHT_MARK in line)
+        return {**record, "outcome": "gpu_preflight", "cause": said.split("] ", 1)[-1],
+                "stderr_tail": said}
+    if not os.path.isfile(os.path.join(results, "job.run")):
+        return {**record, "outcome": "lost", "cause": "the job ended before trial.sh wrote its results",
+                "stderr_tail": logs[-2000:]}
+    record["machine"] = machine(trial_dir)
+    built = _fields(os.path.join(results, "build.-.0"))
+    if built:
+        rc = int(built.get("rc", "1"))
+        record["build"] = {"status": "ok" if rc == 0 else "timeout" if rc == 124 else "failed", "returncode": rc,
+                           "log": os.path.join(trial_dir, "logs", "build.log")}
+        if rc:
+            return {**record, "outcome": "build_failed", "cause": f"the build exited {rc}",
+                    "stderr_tail": read_text(record["build"]["log"])[-2000:]}
+    else:
+        record["build"] = {"status": "skipped" if cfg.build is None or cfg.target.build_on == "login" else "lost"}
+    cases = []
+    for case in cases_of(cfg):
+        rows: list[dict] = []
+        ran: dict = {"case": case.name, "draws": rows, "status": "ok"}
+        cases.append(ran)
+        for k in range(max(1, draws)):
+            res = _fields(os.path.join(results, f"run.{case.name}.{k}"))
+            log = os.path.join(trial_dir, "logs", f"{case.name}.{k}.log")
+            text = read_text(log)
+            if not res:
+                ran.update(status="crashed", cause=f"draw {k} never ran", log=log)
+                break
+            rc = int(res.get("rc", "1"))
+            if rc:
+                ran.update(status="timeout" if rc == 124 else "crashed", returncode=rc, log=log,
+                           cause=f"draw {k} exited {rc}", stderr_tail=text[-2000:])
+                break
+            wall = (_number(res.get("ended")) or 0.0) - (_number(res.get("started")) or 0.0)
+            row = draw_row(cfg, text, wall, None, _number(res.get("rss_kb")))
+            if row is None:
+                ran.update(status="no_time", log=log, cause=f"run.time.regex found no time in draw {k}'s output",
+                           stderr_tail=text[-2000:])
+                break
+            rows.append(row)
+        if ran["status"] != "ok":
+            return {**record, "cases": cases, "outcome": ran["status"],
+                    "cause": f"{case.name}: {ran['cause']}", "stderr_tail": ran.get("stderr_tail", "")}
+    checks = []
+    if cfg.check is not None and cfg.check.cmd:
+        for case in cases_of(cfg):
+            res = _fields(os.path.join(results, f"check.{case.name}.0"))
+            checks.append(check_row(case.name, int(res.get("rc", "1")) if res else 1,
+                                    os.path.join(trial_dir, "logs", f"{case.name}.check.log")))
+    return {**record, "cases": cases, "node_checks": checks, "outcome": "ran"}

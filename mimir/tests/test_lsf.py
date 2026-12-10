@@ -13,7 +13,7 @@ from mimir.shared.cluster import schedulers as schedulers
 from mimir.shared.cluster import site as cluster_site
 from mimir.shared.cluster.schedulers import LSF, SLURM, bsub_header, lsf_minutes
 from mimir.tests.support.proxy import _TmpStorageTest, _script, procs, server_proxy
-from mimir.tests.support.scheduler import local_scheduler
+from mimir.tests.support.scheduler import local_scheduler, submit_through_path
 
 
 def _lines(answers: dict[str, list[str]]):
@@ -167,6 +167,7 @@ class ProxyOnLsfTests(_TmpStorageTest):
         self.addCleanup(os.environ.__setitem__, "PATH", saved)
         os.environ["PATH"] = bin_dir
         local_scheduler(self, "lsf")
+        submit_through_path(self)
 
     def _submitted(self) -> list[str]:
         return [open(os.path.join(self.scripts, n)).read()

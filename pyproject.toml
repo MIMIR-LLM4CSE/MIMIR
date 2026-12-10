@@ -91,6 +91,7 @@ mimir = [
     "servers/**/*.json",
     "servers/proxy/region/*.h",
     "servers/proxy/region/*.f90",
+    "shared/bench/node/*.sh",
     "skills/**/*.md",
     "client/config/*.json",
     "examples/*.md",

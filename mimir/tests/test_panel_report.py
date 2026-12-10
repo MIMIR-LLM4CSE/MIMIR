@@ -31,6 +31,7 @@ def _load(name: str, path: Path):
 def _report(hpc, refresh: bool = False) -> dict:
     return hpc.cluster_state({"refresh": "1"} if refresh else {})
 
+from mimir.shared.cluster import commands as cluster_commands
 from mimir.shared.cluster import site as cluster_site
 from mimir.servers.hpc import panel
 
@@ -375,7 +376,7 @@ def test_a_host_without_a_scheduler_reports_no_cluster_at_all():
     # its own question — a workspace can have registered a cluster over ssh while the
     # machine the panel runs on has no Slurm at all — so it is emptied explicitly
     # rather than left to whatever this test host happens to have installed.
-    with mock.patch.object(hpc.cli, "run_bash",
+    with mock.patch.object(cluster_commands, "run_bash",
                            return_value={"status": "error", "error": "no sinfo here"}), \
          mock.patch.object(panel, "scheduler_hosts", return_value=[]):
         out = _report(hpc)
@@ -396,7 +397,7 @@ def test_the_user_s_own_jobs_are_counted_by_state():
         return {"status": "ok", "stdout": "gpu|up|1-00|4|idle|32|64000\n"
                                           "gpu|up|1-00|6|alloc|32|64000\n"}
 
-    with mock.patch.object(hpc.cli, "run_bash", _bash), \
+    with mock.patch.object(cluster_commands, "run_bash", _bash), \
             mock.patch.object(cluster_site, "_LOCAL_KIND", "slurm"), \
             mock.patch.object(hpc.cluster_site, "recorded_jobs", return_value={}), \
             mock.patch.object(panel, "_schedulers", return_value=[]):

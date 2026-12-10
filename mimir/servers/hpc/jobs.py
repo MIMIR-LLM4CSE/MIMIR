@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+from ...shared.cluster import commands
 from ...shared.responses import err, ok
 from ...shared import shell_activity
 from ...shared.paths.state import sessions_root
@@ -22,26 +23,21 @@ from ...shared.cluster.schedulers import UNKNOWN_JOB, JobState
 from ...shared.cluster.site import (
     job_state,
     scheduler_for,
-    HOST_FILE as _HOST_FILE,
     LOCAL as _LOCAL_HOST,
     hosts as scheduler_hosts,
     job_host as _job_host,
     jobs_dir as _hpc_jobs_dir,
-    name_of as _host_name,
-    new_job_dir,
-    record_host,
     submitted_here_by_host,
     unwatched_by_host,
     unwatched_hint,
 )
 from . import cli
 from .cli import (
-    TIMEOUT_READ,
-    TIMEOUT_SUBMIT,
-    no_scheduler_hint,
     lines_of,
     validate_comment,
 )
+from ...shared.cluster.commands import TIMEOUT_READ, TIMEOUT_SUBMIT
+from ...shared.cluster.submit import record_job_host, recorded_log
 from ...shared.cluster.script import validate_mem, validate_time
 
 def add_unwatched(payload: dict) -> None:
@@ -91,57 +87,6 @@ def find_job_dir(job_id: str) -> tuple[str, str]:
     return "", ""
 
 
-# What a job's own output is called, beside the work it did, whatever the scheduler:
-# ``%j`` is Slurm's spelling of the id (an LSF header writes ``%J``), and the id is not
-# knowable until the submission answers.
-LOG_NAME = "job-%j.log"
-
-
-# Where that resolved path is written down, so a later status answer can name the file
-# instead of re-deriving a rule that may have changed since the job was submitted.
-LOG_FILE = "log"
-
-
-def recorded_log(job_dir: str) -> str:
-    """Where this submission told its job to write, as the submission wrote it down.
-
-    A submission with no recorded path wrote ``slurm.log`` in its own directory.
-    """
-    try:
-        with open(os.path.join(job_dir, LOG_FILE)) as fh:
-            recorded = fh.read().strip()
-    except OSError:
-        recorded = ""
-    if recorded:
-        return recorded
-    in_dir = os.path.join(job_dir, "slurm.log")
-    return in_dir if os.path.exists(in_dir) else ""
-
-
-def record_job_id(job_dir: str, job_id: str, log_file: str = "") -> None:
-    """File *job_id* (and its log) in *job_dir*: the id is what makes the directory a
-    record of the job, the one every reader of a workspace's jobs looks for. Best-effort."""
-    try:
-        with open(os.path.join(job_dir, SLURM_JOB_ID), "w") as fh:
-            fh.write(job_id)
-        if log_file:
-            with open(os.path.join(job_dir, LOG_FILE), "w") as fh:
-                fh.write(log_file)
-    except OSError:
-        pass
-
-
-def record_job_host(job_dir: str, host: str) -> None:
-    """Cache which scheduler a job is on, so the next poll asks only it; best-effort."""
-    if not job_dir:
-        return
-    try:
-        with open(os.path.join(job_dir, _HOST_FILE), "w") as fh:
-            fh.write(host)
-    except OSError:
-        pass
-
-
 def locate_job(job_id: str, requested: str = "",
                 job_dir: str = "") -> tuple[str, JobState]:
     """``(host, state)`` of *job_id*: its recorded host first, then every scheduler.
@@ -170,8 +115,8 @@ def locate_job(job_id: str, requested: str = "",
 def normalized_job_state(job_id: str, *, host: str = _LOCAL_HOST) -> JobState:
     """A job's state on *host*: running, pending, done, crashed or unknown, with where it
     is (``shared.cluster_site.job_state``)."""
-    return job_state(job_id, lambda script: lines_of(cli.run_bash(script, TIMEOUT_READ,
-                                                                  host=host)), host)
+    return job_state(job_id, lambda script: lines_of(commands.run_bash(script, TIMEOUT_READ,
+                                                                       host=host)), host)
 
 
 # A job, or one task of a job array. Anything wider — a user, a partition, a name — is
@@ -218,76 +163,6 @@ def interactive_argv(host: str, partition: str, account: str, qos: str, nodes: i
     return argv, None
 
 
-def sbatch_on(host: str, script: str, hint: str) -> tuple[str, dict | None]:
-    """Submit *script* to the scheduler on *host*: its job id, or the error answer.
-
-    On stdin, not by path: ``sbatch`` and ``bsub`` read their script from standard input
-    when given no file, so nothing of ours has to exist on the host running it — the one
-    thing a scheduler behind ``ssh`` cannot promise.
-    """
-    sched = scheduler_for(host)
-    submit = sched.submit_command
-    res = cli.run_bash(submit, TIMEOUT_SUBMIT, stdin=script, host=host)
-    if res.get("status") != "ok":
-        return "", err(res.get("stderr") or res.get("error", f"{submit} failed"), hint=hint)
-    job_id = sched.submitted_id(res.get("stdout", ""))
-    if not job_id:
-        return "", err(f"Could not parse a job id from {submit} output.",
-                       hint=f"{submit} said: {res.get('stdout', '').strip()[:200]}")
-    return job_id, None
-
-
-def submit_batch(host: str, work_dir: str, command: str, header: list[str], *,
-                 partition: str, comment: str) -> dict:
-    """Submit *command* under *header* on *host*, and file what came back.
-
-    A directory of its own records the script, the id, the log and the scheduler; the
-    answer carries the ``background_job`` the client polls.
-    """
-    job_dir = new_job_dir()
-    script_path = os.path.join(job_dir, "batch_script.sh")
-    script = "\n".join(header + ["", command, ""]) + "\n"
-    # Kept for a reader — a model or a person asking what was actually submitted —
-    # and not for the scheduler, which is handed the text itself below.
-    try:
-        with open(script_path, "w") as fh:
-            fh.write(script)
-    except OSError as exc:
-        return err(f"Could not write batch script: {exc}")
-
-    job_id, refusal = sbatch_on(host, script, "Check partition, account/qos, and requested "
-                                              "resources. " + no_scheduler_hint(host))
-    if refusal:
-        return refusal
-    log_file = os.path.join(work_dir, LOG_NAME.replace("%j", job_id))
-    record_job_id(job_dir, job_id, log_file)
-    # Beside the id, so the watcher's first poll goes straight to the right scheduler
-    # instead of sweeping. And into the session's inventory: a submission that
-    # succeeded is proof this host reaches that scheduler, which is the same evidence
-    # a queue read gives, from the call that mattered more.
-    record_job_host(job_dir, host)
-    if host:
-        record_host(host)
-
-    payload = {
-        "job_id":       job_id,
-        "job_dir":      job_dir,
-        "batch_script": script_path,
-        "work_dir":     work_dir,
-        "log":          log_file,
-        "partition":    partition,
-        "scheduler":    _host_name(host),
-        "comment":      comment or None,
-        "note":         f"{scheduler_for(host).label} job {job_id} submitted to '{partition}' on "
-                        f"{_host_name(host)}.",
-        "background_job": batch_descriptor(job_id),
-    }
-    # The submission is the other moment the model holds job ids: what else of the
-    # user's is running unaccounted for can be acted on here, in the same turn.
-    add_unwatched(payload)
-    return ok(payload)
-
-
 def launched_from_this_session(job_id: str, requested: str = "") -> str | None:
     """The scheduler of *job_id* when it was submitted while a command of this session ran
     and no other session's did, else None: whose a job submitted by a launcher or a script
@@ -300,12 +175,12 @@ def launched_from_this_session(job_id: str, requested: str = "") -> str | None:
     host, found = locate_job(job_id, requested)
     if found.state == "unknown":
         return None
-    queued = cli.run_argv(shlex.split(scheduler_for(host).submit_time_command(job_id)),
-                          TIMEOUT_READ, host=host)
+    queued = commands.run_argv(shlex.split(scheduler_for(host).submit_time_command(job_id)),
+                               TIMEOUT_READ, host=host)
     stamp = (queued.get("stdout") or "").strip().splitlines()
     if queued.get("status") != "ok" or not stamp:
         return None
-    epoch = cli.run_argv(["date", "-d", stamp[0].strip(), "+%s"], TIMEOUT_READ, host=host)
+    epoch = commands.run_argv(["date", "-d", stamp[0].strip(), "+%s"], TIMEOUT_READ, host=host)
     try:
         moment = float((epoch.get("stdout") or "").strip())
     except ValueError:
@@ -508,7 +383,7 @@ def cancel(job_id: str, scheduler: str = "") -> dict:
                    hint="List what is running with cluster_queue(scheduler=...).")
 
     sched = scheduler_for(host)
-    q = cli.run_argv(shlex.split(sched.owner_command(job_id)), TIMEOUT_READ, host=host)
+    q = commands.run_argv(shlex.split(sched.owner_command(job_id)), TIMEOUT_READ, host=host)
     line = (q.get("stdout") or "").strip().splitlines()
     if q.get("status") != "ok" or not line:
         return err(f"Job {job_id} is not in {cluster_site.name_of(host)}'s queue, so there is "
@@ -520,7 +395,7 @@ def cancel(job_id: str, scheduler: str = "") -> dict:
         return err(f"Job {job_id} belongs to '{owner.strip()}', not to you ('{user}').",
                    hint="Only your own jobs can be cancelled from here.")
 
-    res = cli.run_argv([sched.cancel_command, job_id], TIMEOUT_SUBMIT, host=host)
+    res = commands.run_argv([sched.cancel_command, job_id], TIMEOUT_SUBMIT, host=host)
     if res.get("status") != "ok":
         return err(res.get("stderr") or res.get("error", f"{sched.cancel_command} failed"))
     return ok({

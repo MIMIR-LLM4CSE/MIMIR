@@ -40,7 +40,7 @@ class DetachedJob:
 
     session_id: str
     job_key: str
-    kind: str                     # "shell" | "batch" | "proxy"
+    kind: str                     # "shell" | "batch" | "proxy" | "bench"
     live: bool                    # still going, as far as this machine can tell
     exit_code: int | None         # what it recorded, when it recorded one
     command: str = ""
@@ -232,8 +232,8 @@ def _job_dir(session_id: str, job_key: str, kind: str = "shell") -> str:
     """The directory a run's markers belong in (a batch job key is resolved to its submission dir)."""
     if kind == "batch":
         return _batch_job_dir(session_id, job_key)
-    if kind == "proxy":
-        # A proxy run is filed among the batch descriptors when it submitted a job, and
+    if kind in _SELF_WATCHED:
+        # A proxy run or a bench trial is filed among the batch descriptors when it submitted a job, and
         # nowhere but its own tree when it ran locally. Resolved rather than assumed, so
         # a marker written by the live watcher and one written by a late scan of the
         # same run land in the same directory — otherwise the run is announced twice.
@@ -241,6 +241,15 @@ def _job_dir(session_id: str, job_key: str, kind: str = "shell") -> str:
         if found:
             return found
     return os.path.join(_sessions_root(), session_id, "jobs", job_key)
+
+
+# The servers that watch their own runs, each run filed under its watcher's key.
+_SELF_WATCHED = ("proxy", "bench")
+
+
+def _kind_of(server: str | None) -> str:
+    """The kind of run a server's wake announces."""
+    return "batch" if server == "hpc" else server if server in _SELF_WATCHED else "shell"
 
 
 def _batch_hpc_root(session_id: str) -> str:
@@ -355,7 +364,7 @@ def mark_job_reported(session_id: str | None, job_key: str | None,
         return
     mark_reported(DetachedJob(
         session_id=session_id, job_key=job_key,
-        kind={"hpc": "batch", "proxy": "proxy"}.get(server or "", "shell"),
+        kind=_kind_of(server),
         live=False, exit_code=None))
 
 
@@ -386,7 +395,7 @@ def wake_reported(ev: dict) -> bool:
     try:
         return was_reported(DetachedJob(
             session_id=session_id, job_key=str(job_key),
-            kind={"hpc": "batch", "proxy": "proxy"}.get(ev.get("server") or "", "shell"),
+            kind=_kind_of(ev.get("server")),
             live=False, exit_code=None))
     except Exception:
         logger.debug("wake_reported: a best-effort step failed and was skipped", exc_info=True)

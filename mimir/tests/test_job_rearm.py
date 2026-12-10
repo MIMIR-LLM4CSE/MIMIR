@@ -688,6 +688,16 @@ class ARunWatchedByItsOwnServerTests(_ScanCase):
         job, = scan_session("s1", include_reported=True)
         self.assertTrue(jobs_on_disk.was_reported(job))
 
+    def test_a_bench_trial_is_settled_where_its_job_is_filed(self):
+        """A trial on a scheduler is keyed by its own watcher, like a proxy run."""
+        watcher = {"server": "bench", "job_key": "bench-kern-c1-3", "kind": "bench-trial",
+                   "status_op": {"tool": "bench_status", "args": {"name": "kern", "what": "trial", "trial": 3}}}
+        job_dir = self._slurm_job("s1", "20260101T000000Z-eeee", "9005", state="done", watcher=watcher)
+        jobs_on_disk.mark_job_reported("s1", "bench-kern-c1-3", "bench")
+        self.assertTrue(os.path.exists(os.path.join(job_dir, "reported")))
+        job, = scan_session("s1", include_reported=True)
+        self.assertEqual(job.status_op()["tool"], "bench_status")
+
     def test_a_local_proxy_run_keeps_its_own_tree(self):
         """One that submitted nothing has no descriptor, and its marker stays put."""
         self._job("s1", "run-local")

@@ -15,14 +15,16 @@ from mimir.servers.proxy._lib.store import Store
 from mimir.servers.proxy import server_proxy
 from mimir.shared.cluster import site as cluster_site  # noqa: F401
 
-from mimir.tests.support.scheduler import local_slurm
+from mimir.tests.support.scheduler import local_slurm, submit_through_path
 from mimir.shared.bench import build, ratchet  # noqa: F401
 from mimir.servers.proxy._lib import procs, ratchet_store, store, tree_snapshot  # noqa: F401
 from mimir.servers.proxy._ops import _eval_ratchet, _eval_validate, batch, eval_common, eval_observe, eval_profile, eval_runs, eval_session, references, registry, runs, scaffold, suites  # noqa: F401
 
 
 def pin_local_scheduler(case: unittest.TestCase) -> None:
+    """A Slurm of this machine, its ``sbatch`` the one a test put on the PATH."""
     local_slurm(case)
+    submit_through_path(case)
 
 
 def _eval(*args, **kwargs):

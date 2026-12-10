@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from mimir.servers.hpc import cli, cluster_reads, lsf_hosts, node_profiles, server_hpc
+from mimir.shared.cluster import commands as cluster_commands
+from mimir.servers.hpc import cluster_reads, lsf_hosts, node_profiles, server_hpc
 from mimir.servers.hpc.jobs import JOB_ID_RE
 from mimir.shared.cluster import site as cluster_site
 from mimir.shared.cluster.schedulers import LSF, lsf_gpu
@@ -158,7 +159,7 @@ def _on_lsf(case: unittest.TestCase) -> None:
     case.addCleanup(env.stop)
     local_scheduler(case, "")
     cluster_site.record_host("lsf-a", LSF.kind)
-    stub_attr(case, cli, "capture", _capture)
+    stub_attr(case, cluster_commands, "capture", _capture)
     cluster_reads.forget_cluster_digest()
     case.addCleanup(cluster_reads.forget_cluster_digest)
 
@@ -203,7 +204,7 @@ class LsfToolTests(unittest.TestCase):
             asked.append(script)
             return {"status": "ok", "stdout": JOBS, "stderr": "", "returncode": 0}
 
-        stub_attr(self, cli, "run_bash", run_bash)
+        stub_attr(self, cluster_commands, "run_bash", run_bash)
         res = server_hpc.cluster_queue(states="PD")
         self.assertIn("-u $USER", asked[0])
         self.assertEqual([r["job_id"] for r in res["jobs"]], ["1202[3]"])
@@ -224,7 +225,7 @@ class LsfToolTests(unittest.TestCase):
 
     def test_a_probe_is_a_bsub_job(self) -> None:
         sent = []
-        stub_attr(self, node_profiles.jobs, "sbatch_on",
+        stub_attr(self, node_profiles.submit, "send",
                   lambda host, script, hint: sent.append((host, script)) or ("77", None))
         with mock.patch.dict(os.environ, {"MIMIR_HPC_JOBS_DIR": os.environ["MIMIR_STATE_DIR"]}):
             res = server_hpc.cluster_probe_node(partition="normal", scheduler="lsf-a", confirm=True)

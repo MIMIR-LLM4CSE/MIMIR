@@ -25,7 +25,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `bench_decide` reverts, keeps, applies a trial's edit or ends; `bench_status` reads it
   all back. Everything a bench keeps lives under MIMIR's state (`MIMIR_STATE_HOME`, or
   `MIMIR_BENCH_DIR` to put it elsewhere), never in the project. It runs on this machine
-  for now; `proxy` stays as it was.
+  or on a scheduler's nodes: there the baseline and every trial are jobs, the verdict
+  comes when the job ends, a job that holds fewer GPUs than asked stops at once with that
+  reason, nothing but a shell runs on the node, and a `[budget]` (trials, node-hours) is
+  required. `proxy` stays as it was.
 - **A reference is sealed on the compute node.** `proxy_cluster(op='reference')` and
   `op='benchmark_create'` run `proxy_exec`'s job on the node: the proxy is built there
   and its output sealed with the node's numbers. That is the route when the host
@@ -33,6 +36,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The job is read like a local one: its status, its cancel and the resume when it ends.
 
 ### Changed
+- **One way to submit a batch job.** `cluster_submit`, the node probes, the proxy and the
+  bench submit through the same code, which checks the paths against what the nodes were
+  seen to reach and files the job where the client finds it.
 - **The proxy's measurement core is a library, `shared/bench/`.** The ratchet's decisions,
   the spec and metric catalogue, the metrics, the build, the process runner and the
   measured region move there unchanged, and the proxy server imports them; the library

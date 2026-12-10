@@ -17,16 +17,17 @@ from ...shared import state
 from ...shared.bench import campaign, replies
 from ...shared.bench.errors import BenchError
 from ...shared.bench.store import BenchStore
-from ...shared.capabilities import CODE_EXEC, PLAN_BLOCKED, RECOVERABLE, tool_caps
+from ...shared.capabilities import BACKGROUNDABLE, CODE_EXEC, PLAN_BLOCKED, RECOVERABLE, tool_caps
 
 mcp = FastMCP("BenchServer", debug=False, log_level="ERROR")
 
 STATE = "bench"
 # A trial's answer: crashed when it did not run, failed when its check did not pass,
-# measured once it ran the files code.paths covers.
+# measured once it ran the files code.paths covers. A trial on a scheduler answers
+# state=running first, and this once it settles.
 _RUN_OUTCOME = {
     "id": "trial",
-    "crashed_when": {"kind": ["build_failed", "crashed", "timeout", "no_time"]},
+    "crashed_when": {"kind": ["build_failed", "crashed", "timeout", "no_time", "gpu_preflight", "lost"]},
     "failed_when": {"feasible": [False]},
     "measured_when": {"feasible": [True]},
 }
@@ -49,8 +50,8 @@ async def _answer(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
 Name = Annotated[str, Field(description="The bench's name: letters, digits, '.', '_' or '-'.")]
 
 
-@mcp.tool(**tool_caps(kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC], reversibility=RECOVERABLE, non_batch=True,
-                      label="Bench setup: {name}", timeout_secs=_TRIAL_TIMEOUT_S))
+@mcp.tool(**tool_caps(kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
+                      non_batch=True, label="Bench setup: {name}", timeout_secs=_TRIAL_TIMEOUT_S))
 @state.announces(mcp, STATE)
 async def bench_setup(
     name: Name,
@@ -67,8 +68,9 @@ async def bench_setup(
                          from_step=from_step)
 
 
-@mcp.tool(**tool_caps(kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC], reversibility=RECOVERABLE, non_batch=True,
-                      label="Bench try: {note}", run_outcome=_RUN_OUTCOME, timeout_secs=_TRIAL_TIMEOUT_S))
+@mcp.tool(**tool_caps(kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
+                      non_batch=True, label="Bench try: {note}", run_outcome=_RUN_OUTCOME,
+                      timeout_secs=_TRIAL_TIMEOUT_S))
 @state.announces(mcp, STATE)
 async def bench_try(
     name: Name,
@@ -76,7 +78,8 @@ async def bench_try(
 ) -> dict:
     """Measure the files code.paths covers as they are now: snapshot, build, run, check
     against the reference and judge against the best. The verdict (accept, reject,
-    tradeoff, incomparable) comes with its kind, the change and the reason."""
+    tradeoff, incomparable) comes with its kind, the change and the reason; on a
+    scheduler, once the job ends (state=running until then)."""
     return await _answer(campaign.try_trial, _store(), name, note)
 
 
@@ -95,14 +98,16 @@ async def bench_decide(
     return await _answer(campaign.decide, _store(), name, action, trial, reason)
 
 
-@mcp.tool(**tool_caps(kind="bench", label="Bench status: {what}"))
+@mcp.tool(**tool_caps(kind="bench", label="Bench status: {what}", run_outcome=_RUN_OUTCOME))
 async def bench_status(
     name: Annotated[str, Field(description="The bench; empty: every bench of this workspace.")] = "",
     what: Annotated[str, Field(description=f"One of {', '.join(campaign.VIEWS)}.")] = "overview",
-    trial: Annotated[int | None, Field(description="The trial diff, log and metrics read; default the best.")] = None,
+    trial: Annotated[int | None, Field(description="The trial trial, diff, log and metrics read; default the one "
+                                                   "running (trial), else the best.")] = None,
 ) -> dict:
-    """Read a bench back: its overview, the trials, a trial's diff, logs or metrics, its
-    configuration, the disk it takes, the doctor, or the manual (what='help')."""
+    """Read a bench back: its overview, the trial running (settled once its job ends), the
+    trials, a trial's diff, logs or metrics, its configuration, the disk it takes, the
+    doctor, or the manual (what='help')."""
     return await _answer(campaign.status, _store(), name, what, trial)
 
 
