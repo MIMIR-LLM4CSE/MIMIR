@@ -15,8 +15,10 @@ from unittest import mock
 _PROXY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "servers", "proxy")
 
 from mimir.servers.proxy._lib.store import Store
-from mimir.servers.proxy._lib import ratchet, store, tree_snapshot
+from mimir.shared.bench import ratchet
+from mimir.servers.proxy._lib import store, tree_snapshot
 from mimir.shared.atomic import write_json
+from mimir.servers.proxy._lib import ratchet_store
 
 
 class _Workspace(unittest.TestCase):
@@ -297,7 +299,6 @@ class RebaselineTests(_Workspace):
         return run_dir
 
     def test_a_run_that_measured_this_very_tree_becomes_the_baseline(self) -> None:
-        from mimir.servers.proxy._lib import ratchet
         eval_session, store = self._session()
         self._judged_run_of_this_tree()
         out = eval_session.rebaseline(self.st, "p")
@@ -305,7 +306,7 @@ class RebaselineTests(_Workspace):
         cfg = self.st.load_opt_config("p")
         self.assertEqual((cfg["baseline_run_id"], cfg["machine"]["machine_signature"]), ("r1", "sig"))
         self.assertIn("measurement", cfg)
-        self.assertEqual(ratchet.load_best(self.st, "p")["replicates"], [0.053, 0.0538, 0.054])
+        self.assertEqual(ratchet_store.load_best(self.st, "p")["replicates"], [0.053, 0.0538, 0.054])
         self.assertIn("edit", out["next_step"])
 
     def test_a_run_of_this_tree_measured_by_another_harness_is_not_adopted(self) -> None:
@@ -407,7 +408,7 @@ class NoiseFloorTests(unittest.TestCase):
 
     def test_the_session_that_produced_this_would_now_reject_its_own_step(self) -> None:
         """The regression this whole lane exists for, with its real numbers."""
-        from mimir.servers.proxy._lib.ratchet import is_improvement
+        from mimir.shared.bench.ratchet import is_improvement
         baseline, fused = 0.179888, 0.17491          # what the two runs measured
         floor = abs(0.179888 - 0.174488) / 0.179888  # 3.1%, from the two baseline runs
         margin, _ = ratchet.effective_min_improvement(
@@ -419,7 +420,7 @@ class NoiseFloorTests(unittest.TestCase):
 
     def test_a_real_gain_still_clears_the_measured_floor(self) -> None:
         """The floor rejects noise, not results: float32 was a 22% win."""
-        from mimir.servers.proxy._lib.ratchet import is_improvement
+        from mimir.shared.bench.ratchet import is_improvement
         margin, _ = ratchet.effective_min_improvement(
             self._cfg(noise_floor=0.031))
         self.assertTrue(is_improvement(0.136145, 0.17491, "min", margin))

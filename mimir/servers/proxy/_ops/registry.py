@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from . import check_name, with_next, err, ok
 from .._lib.procs import validate_batch_args, validate_batch_token
-from .._lib import build
+from ....shared.bench import build
 from .._lib.command import PARAM_EXT
 from .._lib.procs import run_state
 from ....shared.atomic import read_json
@@ -18,7 +18,7 @@ from ....shared.cluster.script import check_module_names, check_setup_lines
 
 # Registration fields carried by the ``metadata`` dict parameter. Descriptive,
 # except the build triple: ``build_cmd`` is executed by the server before every
-# evaluation run (see _lib/build.py), and ``build_cwd``/``build_timeout_s``
+# evaluation run (see shared/bench/build.py), and ``build_cwd``/``build_timeout_s``
 # parameterise it.
 # On-disk registry entries keep these flat, so existing registries stay valid.
 _METADATA_DEFAULTS: dict = {
@@ -31,7 +31,7 @@ _METADATA_DEFAULTS: dict = {
     "version": "",
     "build_cmd": "",
     # Where build_cmd runs (default: the workspace root) and how long it may take
-    # (default: 30 min). See _lib/build.py for why the server runs the build itself.
+    # (default: 30 min). See shared/bench/build.py for why the server runs the build itself.
     "build_cwd": "",
     "build_timeout_s": 0.0,
     # Where the build is submitted on a cluster: a build_partition splits

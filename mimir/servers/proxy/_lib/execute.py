@@ -14,11 +14,12 @@ import time
 from datetime import datetime, timezone
 
 from ....shared.responses import err
-from . import build as build_mod, proc_run
-from .build_files import build_log_path
+from ....shared.bench import build as build_mod, proc_run
+from ....shared.bench.build_files import build_log_path
 from ....shared.cluster.cpu_facts import local_machine
 
-from . import command, metrics as metrics_mod, procs, report
+from . import command, procs, report
+from ....shared.bench import metrics as metrics_mod
 from ....shared.atomic import read_json, write_json
 from .store import Store
 

@@ -12,7 +12,7 @@ import shlex
 import subprocess
 from dataclasses import dataclass, field
 
-from ..device_memory import vendor_of
+from .....shared.bench.device_memory import vendor_of
 
 _PYTHON_RE = re.compile(r"^(python|pypy)[\d.]*$")
 LAUNCHERS = {"mpirun", "mpiexec", "mpiexec.hydra", "orterun", "srun", "aprun", "jsrun", "prun", "ibrun"}

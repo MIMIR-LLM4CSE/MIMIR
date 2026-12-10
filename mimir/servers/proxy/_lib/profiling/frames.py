@@ -11,8 +11,9 @@ import posixpath
 import re
 from typing import Callable, NamedTuple
 
+from .....shared.bench.ceiling import FORTRAN_EXT
 
-FORTRAN_EXT = (".f", ".for", ".f77", ".f90", ".f95", ".f03", ".f08", ".fpp", ".cuf")
+
 _GFORTRAN_RE = re.compile(r"^__(?P<mod>\w+?)_MOD_(?P<proc>\w+)$")
 _INTEL_RE = re.compile(r"^(?P<mod>[a-z0-9]\w*?)_mp_(?P<proc>\w+?)_$")
 

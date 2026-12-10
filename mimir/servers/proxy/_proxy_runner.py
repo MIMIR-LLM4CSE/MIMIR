@@ -18,9 +18,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import NoReturn
 
-from ._lib import build as build_mod
-from ._lib.build_files import read_report
-from ._lib import command, execute, measure_queue, metrics, proc_run, profiling, ratchet, spec, tree_snapshot
+from ...shared.bench import build as build_mod, metrics, proc_run, ratchet, spec
+from ...shared.bench.build_files import read_report
+from ._lib import command, execute, measure_queue, profiling, tree_snapshot
 from ...shared.atomic import read_json
 from ...shared.cluster.cpu_facts import frequency_sample
 from ._lib.store import Store

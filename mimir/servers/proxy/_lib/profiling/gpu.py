@@ -20,8 +20,8 @@ from collections import Counter, defaultdict
 from typing import Callable, TextIO
 
 from .....shared import code_map
-from .. import proc_run
-from ..device_memory import number, sample_device
+from .....shared.bench import proc_run
+from .....shared.bench.device_memory import number, sample_device
 from .target import Target
 from .frames import FORTRAN_EXT, fortran_name, is_fortran
 

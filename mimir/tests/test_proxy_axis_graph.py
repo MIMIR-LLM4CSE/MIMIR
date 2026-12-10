@@ -244,8 +244,8 @@ class SessionViewTests(unittest.TestCase):
         proxy_panel._STEPS.update({"key": None, "value": {}})
         ledger = ledger_file or tempfile.mkstemp()[1]
         with mock.patch.object(Store, "opt_ledger_file", return_value=ledger), \
-             mock.patch("mimir.servers.proxy._lib.ratchet.load_best", return_value=best), \
-             mock.patch("mimir.servers.proxy._lib.ratchet.read_ledger", return_value=rows):
+             mock.patch("mimir.servers.proxy._lib.ratchet_store.load_best", return_value=best), \
+             mock.patch("mimir.servers.proxy._lib.ratchet_store.read_ledger", return_value=rows):
             return proxy_panel._session_view(self.st, "solver", self.CFG)
 
     def test_every_run_carries_its_verdict_and_the_best_after_it(self):
@@ -281,10 +281,10 @@ class SessionViewTests(unittest.TestCase):
         ledger = tempfile.mkstemp()[1]
         first = self._view(self.ROWS[:2], {"primary_value": 8.0}, ledger)
         with mock.patch.object(Store, "opt_ledger_file", return_value=ledger), \
-             mock.patch("mimir.servers.proxy._lib.ratchet.read_ledger", return_value=self.ROWS):
+             mock.patch("mimir.servers.proxy._lib.ratchet_store.read_ledger", return_value=self.ROWS):
             self.assertEqual(proxy_panel._session_view(self.st, "solver", self.CFG), first)
             os.utime(ledger, (0, 0))    # a run settled
-            with mock.patch("mimir.servers.proxy._lib.ratchet.load_best",
+            with mock.patch("mimir.servers.proxy._lib.ratchet_store.load_best",
                             return_value={"primary_value": 8.0}):
                 second = proxy_panel._session_view(self.st, "solver", self.CFG)
         self.assertEqual(len(second["runs"]), 2)
@@ -296,7 +296,7 @@ class SessionViewTests(unittest.TestCase):
         proxy_panel._STEPS.update({"key": None, "value": {}})
         with mock.patch.object(Store, "opt_ledger_file",
                         return_value=tempfile.mkstemp()[1]), \
-             mock.patch("mimir.servers.proxy._lib.ratchet.read_ledger",
+             mock.patch("mimir.servers.proxy._lib.ratchet_store.read_ledger",
                                side_effect=RuntimeError("store is gone")):
             self.assertEqual(proxy_panel._session_view(self.st, "solver", self.CFG), {})
 

@@ -10,7 +10,8 @@ from __future__ import annotations
 import os
 from datetime import datetime
 
-from .._lib.ratchet import load_best, read_ledger, relative
+from .._lib.ratchet_store import load_best, read_ledger
+from ....shared.bench.ratchet import relative
 from .._lib.store import run_dir_names
 from ....shared.atomic import read_json
 from . import err, ok

@@ -92,7 +92,8 @@ def _runs(rows: list[dict], base) -> list[dict]:
 def _session_view(st: Store, proxy_name: str, cfg: dict) -> dict:
     """The runs after the baseline, the baseline's value and where the best run spends its
     time; cached on the ledger's mtime, since only a settled run changes them."""
-    from .._lib.ratchet import baseline_value, load_best, read_ledger
+    from ....shared.bench.ratchet import baseline_value
+    from .._lib.ratchet_store import load_best, read_ledger
     try:
         key = (st.dir, proxy_name, os.path.getmtime(st.opt_ledger_file(proxy_name)))
     except OSError:
@@ -117,7 +118,7 @@ def machine_of(cfg: dict) -> dict | None:
     """Where this session's numbers were taken, and whether this host is that machine
     (``same``, ``different``, ``unknown``); None for a metric the machine does not move,
     or before a baseline has pinned one."""
-    from .._lib.ratchet import NOISY_METRICS
+    from ....shared.bench.ratchet import NOISY_METRICS
 
     pinned = cfg.get("machine") or {}
     signature = pinned.get("machine_signature") or ""
@@ -144,7 +145,7 @@ def report(here: Store, pick: str = "") -> dict:
     """Where the optimisations stand (``mimir.optimisation/1``): every session the reader
     may follow, those of the user's other trees included, and the one *pick* names, else
     *here*'s only one."""
-    from .._lib.ratchet import load_best
+    from .._lib.ratchet_store import load_best
 
     options = _choices(here)
     own = [n for st, n in options if st == here]

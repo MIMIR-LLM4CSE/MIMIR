@@ -43,8 +43,8 @@ from ....shared.paths.state import active_session_id, session_owns
 from ....shared.atomic import replace_symlink
 from ....shared.cluster import shared_roots
 from ....shared.processes import is_running, proc_starttime
-from .build_files import build_log_path, read_report
-from ....shared.cluster.script import node_python_report
+from ....shared.bench.build_files import build_log_path, read_report
+from ....shared.cluster.script import node_python_report, validate_time
 from . import node_python
 from .store import Store
 
@@ -614,7 +614,7 @@ def validate_batch_args(
         return "gpus must be >= 0 and cpus_per_task >= 1."
     if not re.fullmatch(r"\d+[KMGTP]?", mem.upper()):
         return "Invalid mem format. Use values like '32G', '64000M'."
-    if not re.fullmatch(r"\d+(-\d{1,2}(:\d{2}(:\d{2})?)?|(:\d{2}){0,2})", wall_time):
+    if not validate_time(wall_time):
         return "Invalid wall_time format. Use HH:MM:SS or D-HH:MM:SS."
     return None
 

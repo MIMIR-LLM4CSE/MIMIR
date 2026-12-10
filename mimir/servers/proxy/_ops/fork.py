@@ -11,7 +11,7 @@ import os
 import re
 
 from ....shared.paths.moved import moved
-from .._lib import spec as spec_lib
+from ....shared.bench import spec as spec_lib
 from . import err, eval_session, ok
 from .._lib.store import Store
 

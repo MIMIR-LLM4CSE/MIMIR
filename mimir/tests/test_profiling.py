@@ -18,10 +18,10 @@ from mimir.servers.proxy._lib import procs, profiling
 from mimir.servers.proxy._lib.profiling import Frame, asm, cpu, frames, gpu, memory
 from mimir.servers.proxy._lib.profiling import describe as T
 from mimir.servers.proxy import server_proxy
-from mimir.servers.proxy._lib import proc_run
+from mimir.shared.bench import proc_run
 from mimir.servers.proxy._ops import eval_runs
 from mimir.tests.support.proxy import _TmpStorageTest, _eval
-from mimir.servers.proxy._lib.ratchet import load_best
+from mimir.servers.proxy._lib.ratchet_store import load_best
 from mimir.shared.atomic import read_json
 
 _PYSPY = """\

@@ -1,0 +1,38 @@
+"""The answer every bench tool gives, on ``shared.responses``' shape: fields, a ``next``
+call proposed as data (``{"tool", "args"}``, never prose to be parsed), ``warnings`` and
+``why``; a failure carries ``BenchError``'s fields."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..responses import err, ok
+from .errors import BenchError
+
+
+def proposal(tool: str, **args: Any) -> dict[str, Any]:
+    """A call the answer proposes; the model judges whether to make it."""
+    return {"tool": tool, "args": {k: v for k, v in args.items() if v is not None}}
+
+
+def success(fields: dict[str, Any] | None = None, *, next: dict[str, Any] | None = None,
+            warnings: list[str] | None = None, why: str = "") -> dict[str, Any]:
+    """A tool's success: its fields, then ``warnings``, ``next`` and ``why`` when given."""
+    out = ok(fields or {})
+    if warnings:
+        out["warnings"] = list(warnings)
+    if next:
+        out["next"] = next
+    if why:
+        out["why"] = why
+    return out
+
+
+def failure(error: BenchError, *, next: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A tool's failure: ``error`` is the cause, and the command's fields follow."""
+    fields = error.fields()
+    cause, hint = fields.pop("cause"), fields.pop("hint", "")
+    out = err(cause, hint, **fields)
+    if next:
+        out["next"] = next
+    return out

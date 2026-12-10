@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-from ....shared.atomic import read_json
+from ..atomic import read_json
 
 
 def build_log_path(run_dir: str) -> str:

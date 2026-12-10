@@ -36,7 +36,7 @@ class StoreTests(_Store):
 
 class RefactorTests(_Store):
     def test_a_refactor_run_is_kept_when_neutral_and_only_a_refactor(self) -> None:
-        from mimir.servers.proxy._lib import ratchet
+        from mimir.shared.bench import ratchet
         def verdict(feasible, value, goal="min", neutral=False):
             return ratchet.objectives_verdict(feasible, {"t": value}, {"t": 10.0}, [{"metric": "t", "goal": goal}],
                                               {"t": 0.02}, neutral=neutral)[0]

@@ -128,7 +128,7 @@ def _diff_run_dirs(dir_a: str, dir_b: str) -> dict:
 
 def parse_runner_log(content: str) -> tuple[list[dict], dict]:
     """The per-case rows and the summary from the runner's ``[proxy_runner]`` log lines."""
-    from .metrics import coerce
+    from ....shared.bench.metrics import coerce
 
     def _pairs(tokens: list[str]) -> dict:
         row: dict = {}

@@ -12,7 +12,8 @@ import unittest
 from unittest import mock
 
 from mimir.servers.proxy import server_proxy
-from mimir.servers.proxy._lib import command, measure, proc_run, procs, profiling
+from mimir.servers.proxy._lib import command, measure, procs, profiling
+from mimir.shared.bench import proc_run
 from mimir.servers.proxy._ops import _eval_ratchet, eval_runs
 from mimir.shared.cluster.script import NODE_PYTHON_MISSING
 from mimir.tests.support.proxy import _TmpStorageTest, _eval

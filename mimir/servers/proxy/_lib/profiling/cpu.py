@@ -17,7 +17,7 @@ import time
 from collections import Counter
 from typing import Callable, TextIO
 
-from .. import proc_run
+from .....shared.bench import proc_run
 from . import callgrind
 from .target import Target, missing, python_exposes_frames
 from .frames import Frame, fortran_name, outside

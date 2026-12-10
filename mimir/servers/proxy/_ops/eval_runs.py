@@ -22,7 +22,8 @@ from .._lib.procs import (
     opt_active_run_dir,
     update_opt_active_link,
 )
-from .._lib.ratchet import bounded_references, effective_repeat, reference_elsewhere
+from .._lib.ratchet_store import bounded_references, reference_elsewhere
+from ....shared.bench.ratchet import effective_repeat
 from ....shared import run_channel
 from .._lib import measurement, tree_snapshot
 from ....shared.atomic import write_json

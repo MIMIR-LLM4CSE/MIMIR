@@ -8,8 +8,8 @@ from __future__ import annotations
 import math
 import os
 
-from .profiling.frames import FORTRAN_EXT
-
+# Fortran's source suffixes, which a profile's frames are matched against too.
+FORTRAN_EXT = (".f", ".for", ".f77", ".f90", ".f95", ".f03", ".f08", ".fpp", ".cuf")
 # Files a CPU profile places: an edit of any other (a build file, a configuration, a GPU
 # kernel, data) may change everything, and leaves the ceiling unknown.
 SOURCE_EXT = (".py", ".pyx", ".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx",

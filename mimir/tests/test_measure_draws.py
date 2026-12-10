@@ -11,8 +11,9 @@ import os
 import statistics
 import unittest
 
-from mimir.servers.proxy._lib import ratchet
+from mimir.shared.bench import ratchet
 from mimir.tests.test_proxy_opt_loop import _RatchetFixture
+from mimir.servers.proxy._lib import ratchet_store
 
 _MACHINE = {"host": "h", "machine_signature": "sig", "power": {"governors": ["performance"]}}
 
@@ -56,7 +57,7 @@ class DrawsSettleTests(_RatchetFixture):
 
     def test_a_gain_is_kept_only_when_its_draws_rank_apart(self) -> None:
         self.assertEqual(self._run("r0", [10.0, 10.2, 10.1])["verdict"], "accept")
-        self.assertEqual(ratchet.load_best(self.st, "tiny")["replicates"], [10.0, 10.2, 10.1])
+        self.assertEqual(ratchet_store.load_best(self.st, "tiny")["replicates"], [10.0, 10.2, 10.1])
         # The median clears the margin, but one draw sits among the best's.
         mixed = self._run("r1", [9.0, 10.15, 9.2])
         self.assertEqual(mixed["verdict"], "reject")
@@ -64,13 +65,13 @@ class DrawsSettleTests(_RatchetFixture):
         self.assertIn("repeat=9", mixed["recommendation"])
         clear = self._run("r2", [9.0, 9.1, 9.05])
         self.assertEqual((clear["verdict"], clear["p_value"]), ("accept", 0.05))
-        self.assertEqual(ratchet.load_best(self.st, "tiny")["run_id"], "r2")
+        self.assertEqual(ratchet_store.load_best(self.st, "tiny")["run_id"], "r2")
 
     def test_a_noisy_baseline_is_no_reference(self) -> None:
         noisy = self._run("r0", [10.0, 22.0, 15.0])
         self.assertEqual(noisy["verdict"], "noisy")
         self.assertEqual(self.st.load_opt_config("tiny").get("baseline_run_id", ""), "")
-        self.assertIsNone(ratchet.load_best(self.st, "tiny"))
+        self.assertIsNone(ratchet_store.load_best(self.st, "tiny"))
         self.assertIn("Quiet the machine", noisy["recommendation"])
 
     def test_a_run_under_other_clock_settings_is_not_judged_and_a_moving_clock_is_said(self) -> None:
@@ -342,7 +343,7 @@ class ForkTests(_RatchetFixture):
 class BuildTraceTests(unittest.TestCase):
     def test_an_edit_of_a_header_everything_includes_is_said(self) -> None:
         import tempfile
-        from mimir.servers.proxy._lib import build_trace
+        from mimir.shared.bench import build_trace
         root = tempfile.mkdtemp()
         header = os.path.join(root, "src", "grid.h")
         os.makedirs(os.path.join(root, "build", "obj"))
@@ -396,7 +397,7 @@ class CeilingTests(_RatchetFixture):
         self.assertEqual(found["reach"], {"a.py": 1.0, "b.py": 0.75})
 
     def test_the_ceiling_adds_what_the_profile_cannot_place_and_its_error(self) -> None:
-        from mimir.servers.proxy._lib import ceiling
+        from mimir.shared.bench import ceiling
         prof = {"tool": "perf", "samples": 10000, "files": {"a.c": 0.9, "b.c": 0.05},
                 "reach": {"a.c": 0.95, "b.c": 0.05}, "outside": {"libm": 0.05}}
         found = ceiling.estimate(prof, ["b.c"])
@@ -411,7 +412,7 @@ class CeilingTests(_RatchetFixture):
                          ["CMakeLists.txt", "new.c"])
 
     def test_a_header_reaches_the_files_built_with_it(self) -> None:
-        from mimir.servers.proxy._lib import ceiling
+        from mimir.shared.bench import ceiling
         root = os.path.realpath(self.root)
         rules = {"x.o": {f"{root}/x.c", f"{root}/inc/h.h"}, "y.o": {f"{root}/y.c"}}
         self.assertEqual(ceiling.compiled_with(["inc/h.h"], rules, root), {"x.c"})
@@ -461,5 +462,5 @@ class CeilingTests(_RatchetFixture):
         settled = self._results()
         self.assertEqual(settled["verdict"], "accept")
         self.assertIn("past the 10.0%", settled.get("ceiling_note", ""))
-        row = ratchet.read_ledger(self.st, "tiny")[-1]
+        row = ratchet_store.read_ledger(self.st, "tiny")[-1]
         self.assertEqual(row["ceiling"], 0.1)

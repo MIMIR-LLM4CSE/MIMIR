@@ -1,4 +1,4 @@
-"""The helpers a harness marks its measured region with (``_lib/region.py`` reads the
+"""The helpers a harness marks its measured region with (``shared/bench/region.py`` reads the
 marks): ``mimir_region.py``, ``mimir_region.h`` (C, C++), ``mimir_region.f90`` (Fortran).
 They are copied next to a harness, which then needs nothing of MIMIR's to run."""
 from __future__ import annotations

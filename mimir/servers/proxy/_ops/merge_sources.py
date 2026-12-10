@@ -12,7 +12,8 @@ from datetime import datetime
 
 from ....shared.paths.protected import GIT_INERT
 from .._lib import history, tree_snapshot
-from .._lib.ratchet import baseline_value, load_best, read_ledger, relative
+from ....shared.bench.ratchet import baseline_value, relative
+from .._lib.ratchet_store import load_best, read_ledger
 from ....shared.git_project import PUT_UNDER_GIT
 from .._lib.store import Store
 

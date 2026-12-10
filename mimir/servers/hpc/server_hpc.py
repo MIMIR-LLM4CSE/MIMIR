@@ -35,9 +35,8 @@ from .cli import (
     chosen_host,
     no_scheduler_hint,
     validate_comment,
-    validate_mem,
-    validate_time,
 )
+from ...shared.cluster.script import validate_mem, validate_time
 from . import jobs
 from .jobs import (
     JOB_ID_RE,

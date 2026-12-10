@@ -12,7 +12,7 @@ from mimir.tests.support.proxy import (
     eval_runs,
     pin_local_scheduler,
     procs,
-    ratchet,
+    ratchet_store,
     server_proxy,
 )
 from mimir.shared.atomic import write_json  # noqa: E402
@@ -308,7 +308,7 @@ class RatchetLoopTests(_RatchetFixture):
         res = self._results()
         self.assertEqual(res["verdict"], "accept")
         self.assertNotIn("timing_warning", res)
-        self.assertEqual(ratchet.load_best(self.st, "tiny")["wall_value"], 5.0)
+        self.assertEqual(ratchet_store.load_best(self.st, "tiny")["wall_value"], 5.0)
 
         # Self-reported time_s "improves" while the measured wall time blows
         # up: still accepted (the objective is time_s) but flagged for audit.
@@ -321,7 +321,7 @@ class RatchetLoopTests(_RatchetFixture):
         self.assertIn("WARNING", res["recommendation"])
         self.assertEqual(res["wall_value"], 9.0)
         # The audit values persist in the ledger and the best pointer.
-        self.assertEqual(ratchet.load_best(self.st, "tiny")["wall_value"], 9.0)
+        self.assertEqual(ratchet_store.load_best(self.st, "tiny")["wall_value"], 9.0)
         with open(self.st.opt_ledger_file("tiny")) as fh:
             entries = [json.loads(x) for x in fh if x.strip()]
         self.assertIn("timing_warning", entries[-1])
@@ -470,7 +470,7 @@ class RunnerSettlesRatchetTests(_TmpStorageTest):
         lines = self._ledger_lines()
         self.assertEqual(len(lines), 1)
         self.assertEqual(lines[0]["verdict"], "accept")
-        best = ratchet.load_best(self.st, "fast")
+        best = ratchet_store.load_best(self.st, "fast")
         self.assertIsNotNone(best)
         self.assertEqual(best["run_id"], os.path.basename(run_dir))
         self.assertTrue(os.path.isfile(os.path.join(run_dir, "ratchet.json")))
@@ -609,7 +609,7 @@ class MachinePinningTests(_RatchetFixture):
         self.assertIn("node07", res["recommendation"])
         self.assertIn("rebaseline", res["next_step"])
         # The 4.5x "speedup" is hardware: it must not become the best.
-        self.assertEqual(ratchet.load_best(self.st, "tiny")["primary_value"], 9.0)
+        self.assertEqual(ratchet_store.load_best(self.st, "tiny")["primary_value"], 9.0)
         self.assertEqual(res["stall"], 0)
 
         # Same machine as the baseline: compared as usual.

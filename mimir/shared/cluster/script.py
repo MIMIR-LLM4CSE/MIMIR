@@ -22,6 +22,20 @@ _CONSTRAINT_RE = re.compile(r"[A-Za-z0-9_.&|,!*()\[\]:=-]+")
 _NODELIST_RE = re.compile(r"[A-Za-z0-9_.,\[\]-]+")
 
 
+# Slurm's time forms, which the LSF header converts: MM, MM:SS, HH:MM:SS, D-HH, D-HH:MM,
+# D-HH:MM:SS. A memory size carries its unit.
+_WALL_TIME_RE = re.compile(r"\d+(-\d{1,2}(:\d{2}(:\d{2})?)?|(:\d{2}){0,2})")
+_MEM_RE = re.compile(r"\d+[KMGTP]")
+
+
+def validate_time(value: str) -> bool:
+    return isinstance(value, str) and bool(_WALL_TIME_RE.fullmatch(value))
+
+
+def validate_mem(value: str) -> bool:
+    return isinstance(value, str) and bool(_MEM_RE.fullmatch(value.upper()))
+
+
 def validate_target(constraint: str = "", nodelist: str = "",
                     nodes: int | None = None, ntasks: int | None = None) -> str | None:
     """An error message for a bad node-targeting argument, or None."""

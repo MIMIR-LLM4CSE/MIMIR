@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from ....shared.launcher import launch_argv
 from ....shared.cluster import node_runtime, shared_roots
 from . import with_next, err, ok
-from .._lib import build as build_mod
+from ....shared.bench import build as build_mod
 from .._lib import placement
 from .._lib.command import batch_header_lines, build_batch_script
 from .._lib import node_python

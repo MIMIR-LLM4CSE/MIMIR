@@ -15,10 +15,12 @@ from pathlib import Path
 SERVERS_DIR = Path(__file__).resolve().parents[1] / "servers"
 
 from mimir.servers.proxy._lib.store import Store
-from mimir.servers.proxy._lib import execute, metrics, procs, ratchet, report
+from mimir.servers.proxy._lib import execute, procs, report
+from mimir.shared.bench import metrics, ratchet
 from mimir.tests.support.proxy import _TmpStorageTest, pin_local_scheduler
 from mimir.shared.atomic import write_json
 from mimir.shared.atomic import read_json
+from mimir.servers.proxy._lib import ratchet_store
 
 try:
     import numpy as _np
@@ -592,9 +594,9 @@ class RatchetStoreTests(_TmpStorageTest):
         file B from another — a combination that was never measured together, which can
         still run and produce a number that means nothing.
         """
-        snap = ratchet.save_best(self.st, "p", "run1", 3.0, "tree-abc123")
+        snap = ratchet_store.save_best(self.st, "p", "run1", 3.0, "tree-abc123")
         self.assertEqual(snap, "tree-abc123")
-        best = ratchet.load_best(self.st, "p")
+        best = ratchet_store.load_best(self.st, "p")
         self.assertEqual(best["run_id"], "run1")
         self.assertEqual(best["primary_value"], 3.0)
         self.assertEqual(best["tree_snapshot"], "tree-abc123")
@@ -602,12 +604,12 @@ class RatchetStoreTests(_TmpStorageTest):
     def test_a_run_with_no_recorded_tree_records_none(self) -> None:
         # Best tracking still survives, but reset_to_best refuses rather than restoring
         # something it cannot identify.
-        self.assertIsNone(ratchet.save_best(self.st, "q", "run1", 3.0, ""))
-        self.assertIsNone(ratchet.load_best(self.st, "q")["tree_snapshot"])
+        self.assertIsNone(ratchet_store.save_best(self.st, "q", "run1", 3.0, ""))
+        self.assertIsNone(ratchet_store.load_best(self.st, "q")["tree_snapshot"])
 
     def test_ledger_appends_lines(self) -> None:
-        ratchet.append_ledger(self.st, "p", {"run_id": "r1", "verdict": "accept"})
-        ratchet.append_ledger(self.st, "p", {"run_id": "r2", "verdict": "reject"})
+        ratchet_store.append_ledger(self.st, "p", {"run_id": "r1", "verdict": "accept"})
+        ratchet_store.append_ledger(self.st, "p", {"run_id": "r2", "verdict": "reject"})
         with open(self.st.opt_ledger_file("p")) as fh:
             lines = [json.loads(x) for x in fh if x.strip()]
         self.assertEqual([e["verdict"] for e in lines], ["accept", "reject"])

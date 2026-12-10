@@ -16,15 +16,15 @@ from .._lib.procs import (
     opt_active_run_dir,
 )
 from .._lib.measure_queue import MEASURE_MODES
-from .._lib.ratchet import (
-    append_ledger, effective_repeat, incumbent_tree, load_best, read_ledger, save_best,
-)
+from .._lib.ratchet_store import append_ledger, load_best, read_ledger, save_best
+from ....shared.bench.ratchet import effective_repeat, incumbent_tree
 from ._eval_validate import (
     check_optimize_paths,
     check_reference_requirements,
     check_requirements,
 )
-from .._lib import measurement, requests, spec as spec_lib, tree_snapshot
+from .._lib import measurement, requests, tree_snapshot
+from ....shared.bench import spec as spec_lib
 from . import requests_ops
 from ._eval_ratchet import retire_failing_best
 from .code_map import session as code_map_session
@@ -598,7 +598,7 @@ def _run_of_this_tree(st: Store, name: str, fingerprint: str,
     suite, registration and references as they stand), feasibly and quietly, and its
     machine. One taken here counts only under this machine's clock settings now; one taken
     elsewhere (a compute node, from the login node) counts, compared to there."""
-    from .._lib.ratchet import noise_limit
+    from ....shared.bench.ratchet import noise_limit
     from ....shared.cluster.cpu_facts import power_state
     cfg = st.load_opt_config(name) or {}
     for row in reversed(read_ledger(st, name)):

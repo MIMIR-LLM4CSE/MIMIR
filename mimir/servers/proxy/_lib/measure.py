@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-from . import proc_run
+from ....shared.bench import proc_run
 
 # sacct's figures arrive once the step's accounting is flushed: a few tries, after the run.
 _SACCT_TRIES, _SACCT_WAIT_S = 3, 2.0

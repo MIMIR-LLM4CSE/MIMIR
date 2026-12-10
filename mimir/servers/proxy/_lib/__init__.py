@@ -1,5 +1,5 @@
-"""The proxy server's helper library: store, procs, metrics, command, build, report,
-execute, ratchet, tree_snapshot, placement.
+"""The proxy server's helper library, on top of ``shared.bench``: store, procs, command,
+report, execute, ratchet_store, tree_snapshot, placement.
 
-store <- procs/metrics/command/build/report/tree_snapshot/placement <- execute/ratchet.
+store <- procs/command/report/tree_snapshot/placement <- execute/ratchet_store.
 """

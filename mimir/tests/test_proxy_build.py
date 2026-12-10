@@ -1,10 +1,10 @@
-"""The build step the ratchet runs before it measures (``_lib/build.py``).
+"""The build step the ratchet runs before it measures (``shared/bench/build.py``).
 
 It happens once per run before any case; a failed build gives no verdict and no ledger
 entry; a restore leaves sources the build system notices.
 """
 
-from mimir.servers.proxy._lib import build_files
+from mimir.shared.bench import build_files
 from mimir.shared.launcher import launch_argv
 import json
 import os
@@ -19,7 +19,7 @@ from mimir.tests.support.proxy import (
     build,
     eval_observe,
     procs,
-    ratchet,
+    ratchet_store,
     registry,
     server_proxy,
     tree_snapshot,
@@ -317,7 +317,7 @@ class FailedBuildTests(_TmpStorageTest):
     def test_a_failed_build_leaves_no_verdict_and_no_ledger(self) -> None:
         self._session_with_failed_build()
         server_proxy.proxy_eval_status(op="results", proxy_name="tiny")
-        self.assertIsNone(ratchet.load_best(self.st, "tiny"))
+        self.assertIsNone(ratchet_store.load_best(self.st, "tiny"))
         self.assertFalse(os.path.exists(self.st.opt_ledger_file("tiny")))
         cfg = self.st.load_opt_config("tiny")
         self.assertEqual(cfg.get("stall", 0), 0)

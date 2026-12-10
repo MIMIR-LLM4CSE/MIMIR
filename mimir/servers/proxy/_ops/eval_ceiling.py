@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import os
 
-from .._lib import build_trace, ceiling, spec as spec_lib, tree_snapshot
-from .._lib.metric_catalog import NOISY_METRICS
+from ....shared.bench import build_trace, ceiling, spec as spec_lib
+from .._lib import tree_snapshot
+from ....shared.bench.metric_catalog import NOISY_METRICS
 from .._lib.profiling import profile_path
-from .._lib.ratchet import load_best
+from .._lib.ratchet_store import load_best
 from ....shared.atomic import read_json
 from . import err, ok
 from .._lib.store import Store

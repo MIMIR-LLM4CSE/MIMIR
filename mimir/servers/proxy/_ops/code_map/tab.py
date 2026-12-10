@@ -8,7 +8,8 @@ import os
 
 from ..._lib import history, requests
 from .....shared.atomic import read_json
-from ..._lib.ratchet import baseline_value, load_best, read_ledger, relative
+from .....shared.bench.ratchet import baseline_value, relative
+from ..._lib.ratchet_store import load_best, read_ledger
 from .. import merge_sources
 from ..asks import offer
 from .session import delta, merged, session

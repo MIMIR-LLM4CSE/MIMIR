@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 import uuid
 
-from . import proc_run  # noqa: E402  (kills the whole process group on timeout)
+from ....shared.bench import proc_run  # noqa: E402  (kills the whole process group on timeout)
 
 # Long enough for a large tree on a slow filesystem, short enough that a hung git can
 # never become a hung optimisation run.

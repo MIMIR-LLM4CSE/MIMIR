@@ -18,7 +18,8 @@ from .._lib.procs import (
     opt_active_run_dir,
 )
 from ....shared import build_progress
-from .._lib import proc_run, tree_snapshot
+from ....shared.bench import proc_run
+from .._lib import tree_snapshot
 from ....shared.atomic import write_json
 from .._lib.store import (
     run_dir_names,

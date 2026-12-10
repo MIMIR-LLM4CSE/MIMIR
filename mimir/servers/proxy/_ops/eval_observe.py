@@ -13,11 +13,13 @@ from .._lib.procs import (
     run_state,
     opt_active_run_dir,
 )
-from .._lib.ratchet import incumbent_of, load_best, read_ledger
+from ....shared.bench.ratchet import incumbent_of
+from .._lib.ratchet_store import load_best, read_ledger
 from .._lib.report import diff_run_pair, parse_runner_log
 from ._eval_ratchet import TRADEOFF_STEP, ratchet_state
 from ....shared import build_progress
-from .._lib import build, build_files, profiling, requests
+from ....shared.bench import build, build_files
+from .._lib import profiling, requests
 from .._lib.store import run_dir_names
 from ....shared.atomic import read_json
 from .eval_common import (
@@ -518,7 +520,7 @@ def results(st: Store, proxy_name: str = "") -> dict:
 
 def harness_counted(final_metrics: dict | None) -> str:
     """What a run's figures include of its harness, when the harness marks no measured
-    region (``_lib/region.py``); "" when it does."""
+    region (``shared/bench/region.py``); "" when it does."""
     results = [r for r in (final_metrics or {}).get("results") or [] if isinstance(r.get("metrics"), dict)]
     if not results or any(r["metrics"].get("regions") for r in results):
         return ""
@@ -625,7 +627,7 @@ PATCH_MAX_CHARS = 200_000
 def run_patch(st: Store, run_id: str, against: str = "", proxy_name: str = "") -> dict:
     """The code run *run_id* changed, as unified diffs: against the run it was measured on,
     or against run *against*. Read from the trees snapshotted at their launches."""
-    from .._lib.ratchet import incumbent_tree
+    from ....shared.bench.ratchet import incumbent_tree
     from .._lib import tree_snapshot
     cfg = st.load_opt_config(proxy_name)
     if not cfg:
@@ -657,7 +659,7 @@ def run_patch(st: Store, run_id: str, against: str = "", proxy_name: str = "") -
 
 def metrics_of(st: Store, proxy_name: str = "") -> dict:
     """The catalogue as this session can use it, its spec, and how the spec changed."""
-    from .._lib import metric_catalog, spec as spec_lib
+    from ....shared.bench import metric_catalog, spec as spec_lib
     cfg = st.load_opt_config(proxy_name)
     if not cfg:
         return ok({"metrics": metric_catalog.of_session({}), "spec": None,
@@ -699,7 +701,7 @@ def session_summary(st: Store, name: str) -> dict:
     cfg = st.load_opt_config(name)
     if not cfg:
         return {"error": f"no optimisation session named {name}"}
-    from .._lib import spec as spec_lib
+    from ....shared.bench import spec as spec_lib
     rows = read_ledger(st, cfg.get("proxy_name", name))
     keep = ("run_id", "axis", "verdict", "primary_value", "p_value", "near_miss", "regressed")
     return {

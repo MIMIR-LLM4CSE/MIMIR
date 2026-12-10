@@ -9,10 +9,11 @@ import unittest
 from unittest import mock
 
 from mimir.servers.proxy import server_proxy
-from mimir.servers.proxy._lib import execute, ratchet
+from mimir.servers.proxy._lib import execute
 from mimir.servers.proxy._ops import eval_runs, references
 from mimir.tests.support.proxy import _FakeSbatchTest, _TmpStorageTest, _eval
 from mimir.tests.test_proxy_opt_loop import _RatchetFixture
+from mimir.servers.proxy._lib import ratchet_store
 
 
 def _machine(host: str, signature: str, context: str = "compute") -> dict:
@@ -92,7 +93,7 @@ class SettleTests(_ReferenceSession):
         self.assertIn("'of_baseline'", res["next_step"])
         # Not even the baseline: nothing measured against it is recorded.
         self.assertFalse(self.st.load_opt_config("tiny").get("baseline_run_id"))
-        self.assertIsNone(ratchet.load_best(self.st, "tiny"))
+        self.assertIsNone(ratchet_store.load_best(self.st, "tiny"))
 
     def test_the_reference_s_machine_or_a_relative_bound_compares(self) -> None:
         self._with_reference(_machine("node01", "sig-node"), {"threshold": 1e-6})

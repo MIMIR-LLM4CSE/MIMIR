@@ -8,12 +8,13 @@ import tempfile
 import unittest
 
 from mimir.servers.proxy import server_proxy
-from mimir.servers.proxy._lib import ratchet, spec as spec_lib
+from mimir.shared.bench import ratchet, spec as spec_lib
 from mimir.servers.proxy._ops import _eval_ratchet, eval_observe
 from mimir.servers.workspace import server_bash
 from mimir.tests.support.proxy import _eval
 from mimir.tests.test_proxy_opt_loop import _RatchetFixture
 from mimir.servers.proxy._lib.store import Store
+from mimir.servers.proxy._lib import ratchet_store
 
 TIME_ERR = [{"metric": "time_s", "goal": "min"}, {"metric": "err", "goal": "min"}]
 
@@ -93,14 +94,14 @@ class SettleTests(_RatchetFixture):
         self.assertEqual((traded["verdict"], traded["better"], traded["worse"]), ("tradeoff", ["time_s"], ["err"]))
         self.assertIn("A tradeoff: better on time_s, worse on err", traded["recommendation"])
         self.assertIn("proxy_judge(run_id='r2'", traded["next_step"])
-        self.assertEqual(ratchet.load_best(self.st, "tiny")["run_id"], "r1")
+        self.assertEqual(ratchet_store.load_best(self.st, "tiny")["run_id"], "r1")
         self.assertEqual(self.st.load_opt_config("tiny")["stall"], 0)
 
         # The agent's verdict on the run is its judgement in the ledger.
         said = server_proxy.proxy_judge(run_id="r2", decision="accept",
                                         reason="20% faster, error far under tolerance")
         self.assertEqual((said["verdict"], said["judged_by"]), ("accept", "agent"), said)
-        self.assertEqual(ratchet.load_best(self.st, "tiny")["run_id"], "r2")
+        self.assertEqual(ratchet_store.load_best(self.st, "tiny")["run_id"], "r2")
 
         # Twice the baseline's memory: broken, whatever it gains.
         broken = self._settle("r3", 5.0, 1e-7, peak=250.0)
@@ -172,9 +173,9 @@ class SettleTests(_RatchetFixture):
         said = _eval(op="configure", spec={**tighten, "reason": "the boundary is fixed"}, confirm=True)
         self.assertEqual(said.get("status"), "ok", said)
         self.assertEqual((said["retired"]["retired"], said["retired"]["also_retired"]), ("r3", ["r2"]))
-        self.assertEqual(ratchet.load_best(self.st, "tiny")["run_id"], "r1")
+        self.assertEqual(ratchet_store.load_best(self.st, "tiny")["run_id"], "r1")
         self.assertIn("r1 is the best again", said["note"])
-        rows = {r["run_id"]: r for r in ratchet.read_ledger(self.st, "tiny")}
+        rows = {r["run_id"]: r for r in ratchet_store.read_ledger(self.st, "tiny")}
         self.assertEqual(rows["r3"]["retired"]["reason"], "the boundary is fixed")
         self.assertNotIn("retired", rows["r1"])
         # The corrected code, slower than the wrong best, is judged against what met the constraint.

@@ -6,7 +6,6 @@ attribute (``cli.run_bash``) so a test replaces it in one place."""
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 from ...shared.responses import err, ok
 from ...shared.secret_env import without_secrets
@@ -134,16 +133,6 @@ def current_user() -> str:
         return getpass.getuser()
     except Exception:
         return os.environ.get("USER", "")
-
-
-def validate_time(value: str) -> bool:
-    # Slurm's forms, which the LSF header converts: MM, MM:SS, HH:MM:SS, D-HH, D-HH:MM, D-HH:MM:SS
-    return bool(re.fullmatch(r"\d+(-\d{1,2}(:\d{2}(:\d{2})?)?|(:\d{2}){0,2})", value))
-
-
-def validate_mem(value: str) -> bool:
-    # Examples: 8G, 32000M, 2T
-    return bool(re.fullmatch(r"\d+[KMGTP]", value.upper()))
 
 
 COMMENT_MAX = 512

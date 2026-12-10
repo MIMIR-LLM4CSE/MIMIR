@@ -12,7 +12,8 @@ import unittest
 from unittest import mock
 
 from mimir.servers.proxy import region as helpers
-from mimir.servers.proxy._lib import execute, measure, metrics, proc_run, profiling
+from mimir.servers.proxy._lib import execute, measure, profiling
+from mimir.shared.bench import metrics, proc_run
 from mimir.servers.proxy._lib.profiling import Frame, callgrind, cpu, describe, frames
 from mimir.servers.proxy._lib.profiling.target import split
 from mimir.servers.proxy import server_proxy
@@ -478,7 +479,7 @@ class GpuTests(_Tmp):
         self.assertNotIn("device_peak_mb", done.region)
 
     def test_the_region_weighs_the_gpu_memory_of_its_own_processes(self) -> None:
-        from mimir.servers.proxy._lib import region as reader
+        from mimir.shared.bench import region as reader
         seen = iter([{"42": 300.0, "7": 9000.0}, {"42": 900.0, "7": 9000.0}] + [{"42": 400.0}] * 50)
         with mock.patch.object(reader, "sample_device", side_effect=lambda vendor: next(seen)), \
              mock.patch.object(reader, "_clear_peak", return_value=True):

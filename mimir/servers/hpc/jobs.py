@@ -41,9 +41,8 @@ from .cli import (
     no_scheduler_hint,
     lines_of,
     validate_comment,
-    validate_mem,
-    validate_time,
 )
+from ...shared.cluster.script import validate_mem, validate_time
 
 def add_unwatched(payload: dict) -> None:
     """Attach the jobs this session submitted that no descriptor covers, on every reachable

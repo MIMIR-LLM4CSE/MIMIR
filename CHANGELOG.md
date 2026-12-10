@@ -23,6 +23,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The job is read like a local one: its status, its cancel and the resume when it ends.
 
 ### Changed
+- **The proxy's measurement core is a library, `shared/bench/`.** The ratchet's decisions,
+  the spec and metric catalogue, the metrics, the build, the process runner and the
+  measured region move there unchanged, and the proxy server imports them; the library
+  adds what the `bench` and `lab` servers will stand on: a workspace that resolves its
+  paths once, a store outside the workspace (`MIMIR_BENCH_DIR`, else the project's state
+  directory) with its disk usage and a collection of unused blobs, snapshots stored as
+  content with a three-way merge, `bench.toml` read with every problem on its line, and
+  errors that always carry their cause. `tomli` is a new dependency on Python 3.10.
 - **MIMIR's calls to a remote scheduler share one ssh connection per host.** A tool
   reading a cluster behind `ssh` makes several round trips, each paying the whole
   handshake (seconds, to a login node behind a gateway). A connection is now

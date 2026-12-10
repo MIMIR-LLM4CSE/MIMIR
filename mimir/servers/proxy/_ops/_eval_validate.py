@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 
-from .._lib.metrics import VALID_OPT_OPERATORS
+from ....shared.bench.metrics import VALID_OPT_OPERATORS
 from .._lib.store import Store
 
 # Computed server-side from a sealed reference, so a requirement on one of these

@@ -1,6 +1,6 @@
 """Settling the ratchet: one run's verdict, written once (flock, frozen ``ratchet.json``).
 
-Called by the results op and by the detached runner; the decisions are in ``_lib/ratchet.py``.
+Called by the results op and by the detached runner; the decisions are ``shared/bench/ratchet.py``'s.
 """
 
 from __future__ import annotations
@@ -8,30 +8,32 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 
-from .._lib.ratchet import (
+from ....shared.bench.ratchet import (
     NEAR_BOUND,
     NOISY_METRICS,
-    append_ledger,
     bound_of,
     bound_ratio,
     effective_min_improvement,
-    load_best,
     better_by_rank,
     near_miss,
     noise_limit,
     objectives_verdict,
-    read_ledger,
-    reference_elsewhere,
     regression,
     relative,
-    rewrite_ledger,
     run_primary_value,
     run_series,
+)
+from .._lib.ratchet_store import (
+    append_ledger,
+    load_best,
+    read_ledger,
+    reference_elsewhere,
+    rewrite_ledger,
     save_best,
 )
 from ....shared.atomic import write_json
-from .._lib import metric_catalog, spec as spec_lib
-from .._lib.build_trace import rebuild_note
+from ....shared.bench import metric_catalog, spec as spec_lib
+from ....shared.bench.build_trace import rebuild_note
 from .._lib.profiling import peaks
 from .._lib.requests import is_refactor
 from .._lib.store import (file_lock)
@@ -639,7 +641,7 @@ def retire_failing_best(st: Store, name: str, cfg: dict, reason: str) -> dict | 
     kept run before it that does is the best again, else there is none. Each kept run passed
     over is marked ``retired`` in its ledger row, with why. None when the best still holds.
     """
-    from .._lib import metrics as metrics_mod
+    from ....shared.bench import metrics as metrics_mod
     with file_lock(os.path.join(st.opt_session_runs_dir(name), ".ratchet.lock")):
         best = load_best(st, name)
         if not best:
