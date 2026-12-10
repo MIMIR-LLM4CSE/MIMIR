@@ -49,7 +49,7 @@ _STEPS: dict = {"key": None, "value": {}}
 def _hottest(st: Store, proxy_name: str, run_id: str) -> dict | None:
     """The costliest workspace file of *run_id*'s profile and its share, and its costliest
     GPU kernel when it ran any; None when it was not profiled."""
-    from .._lib import profiling
+    from ....shared.bench import profiling
     from ....shared.atomic import read_json
     prof = read_json(profiling.profile_path(os.path.join(st.opt_session_runs_dir(proxy_name), run_id))) if run_id else None
     files = (prof or {}).get("files") or {}

@@ -19,7 +19,8 @@ from .._lib.report import diff_run_pair, parse_runner_log
 from ._eval_ratchet import TRADEOFF_STEP, ratchet_state
 from ....shared import build_progress
 from ....shared.bench import build, build_files
-from .._lib import profiling, requests
+from ....shared.bench import profiling
+from .._lib import requests
 from .._lib.store import run_dir_names
 from ....shared.atomic import read_json
 from .eval_common import (

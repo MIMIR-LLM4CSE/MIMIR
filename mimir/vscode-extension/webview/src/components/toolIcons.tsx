@@ -35,7 +35,7 @@ export const KIND_ICONS: Record<string, ReactNode> = {
   // cluster & environment
   cluster: "🛰️", env: "📦", modules: "🧩",
   // the proxy harness, and the bench
-  proxy: "🧪", "proxy eval": "⚡", bench: "📏",
+  proxy: "🧪", "proxy eval": "⚡", bench: "📏", lab: "🔬",
   // agent state
   memory: "🧠", plan: "🗺️", todo: "📋", skill: "📘", agent: "🤝", ask: "❓",
   // outside the workspace

@@ -33,6 +33,7 @@ SERVERS: dict[str, str] = {
     "symbolic_math": SERVER_BASE + "utilities/server_symbolic_math.py",
     "proxy": SERVER_BASE + "proxy/server_proxy.py",
     "bench": SERVER_BASE + "bench/server_bench.py",
+    "lab": SERVER_BASE + "lab/server_lab.py",
     "agent": SERVER_BASE + "agent_state/server_spawn_agent.py",
     "interaction": SERVER_BASE + "interaction/server_interaction.py",
 }
@@ -74,6 +75,7 @@ SERVER_DESCRIPTIONS: dict[str, str] = {
     "symbolic_math": "Symbolic math (SymPy): algebra, calculus, matrices (symbolic).",
     "proxy": "Proxy/surrogate registry, benchmarks, runs, and optimization loop.",
     "bench": "Measure one piece of code and keep only the edits that make it better.",
+    "lab": "Around a bench: where the time goes, requests, forks and their merge.",
     "agent": "Fan work out to fresh sub-agents: read-only exploration, or a separable sub-task.",
     "interaction": "Ask the user structured questions via the elicitation channel.",
 }

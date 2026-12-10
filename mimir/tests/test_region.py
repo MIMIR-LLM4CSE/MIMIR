@@ -12,10 +12,11 @@ import unittest
 from unittest import mock
 
 from mimir.servers.proxy import region as helpers
-from mimir.servers.proxy._lib import execute, measure, profiling
+from mimir.servers.proxy._lib import execute, measure
+from mimir.shared.bench import profiling
 from mimir.shared.bench import metrics, proc_run
-from mimir.servers.proxy._lib.profiling import Frame, callgrind, cpu, describe, frames
-from mimir.servers.proxy._lib.profiling.target import split
+from mimir.shared.bench.profiling import Frame, callgrind, cpu, describe, frames
+from mimir.shared.bench.profiling.target import split
 from mimir.servers.proxy import server_proxy
 from mimir.servers.proxy._ops import _eval_ratchet, eval_observe, eval_runs
 from mimir.servers.proxy._lib import procs
@@ -520,7 +521,7 @@ class GpuTests(_Tmp):
         self.addCleanup(patcher.stop)
 
     def _trace(self, region_s):
-        from mimir.servers.proxy._lib.profiling import gpu
+        from mimir.shared.bench.profiling import gpu
         with mock.patch.object(gpu, "sample_device", return_value=None), open(os.devnull, "w") as log:
             return gpu.trace("nsys", describe(["true"]), self.dir, self.dir, [], log, 60, 20.0, region_s)
 

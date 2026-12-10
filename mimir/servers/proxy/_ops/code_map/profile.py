@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-from ..._lib import profiling
+from .....shared.bench import profiling
 from .....shared.atomic import read_json
 from ..._lib.store import Store
 

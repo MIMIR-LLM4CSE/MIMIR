@@ -15,7 +15,7 @@ import shutil
 import subprocess
 from typing import Callable, TextIO
 
-from .....shared.bench import proc_run
+from .. import proc_run
 from .target import Target, missing
 from .cpu import attribute
 from .frames import Frame, fortran_name, is_fortran

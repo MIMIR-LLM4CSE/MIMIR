@@ -12,7 +12,8 @@ import os
 import threading
 
 from .....shared import code_map
-from ..._lib import history, profiling, tree_snapshot
+from ..._lib import history, tree_snapshot
+from .....shared.bench import profiling
 from .....shared.atomic import read_json
 from .....shared.bench.ratchet import baseline_value, incumbent_of, relative
 from ..._lib.ratchet_store import read_ledger

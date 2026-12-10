@@ -14,7 +14,7 @@ import subprocess
 from collections import Counter, defaultdict
 from typing import Callable, TextIO
 
-from .....shared.bench import proc_run
+from .. import proc_run
 from .frames import Frame, fortran_name
 
 _NAMED_RE = re.compile(r"^\(\d+\)\s*")

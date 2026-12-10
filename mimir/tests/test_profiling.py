@@ -14,9 +14,10 @@ import time
 import unittest
 from unittest import mock
 
-from mimir.servers.proxy._lib import procs, profiling
-from mimir.servers.proxy._lib.profiling import Frame, asm, cpu, frames, gpu, memory
-from mimir.servers.proxy._lib.profiling import describe as T
+from mimir.servers.proxy._lib import procs
+from mimir.shared.bench import profiling
+from mimir.shared.bench.profiling import Frame, asm, cpu, frames, gpu, memory
+from mimir.shared.bench.profiling import describe as T
 from mimir.servers.proxy import server_proxy
 from mimir.shared.bench import proc_run
 from mimir.servers.proxy._ops import eval_runs

@@ -14,8 +14,8 @@ import subprocess
 import tempfile
 import time
 
-from .....shared.atomic import read_json, write_json
-from .....shared.paths.state import state_dir
+from ...atomic import read_json, write_json
+from ...paths.state import state_dir
 
 _TRIAD = r"""
 #include <stdio.h>

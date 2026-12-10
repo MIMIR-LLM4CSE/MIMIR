@@ -1,0 +1,236 @@
+"""The lab around a bench: requests tagged by a trial's note, forks set up in a copy,
+their kept edits merged back one measured trial at a time (cleanly, and through a
+conflict), the map of it all, the profile's refusals, and the tools through the server."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from mimir.shared import exec_seals
+from mimir.shared.bench import campaign, lab
+from mimir.shared.bench.errors import BenchError
+from mimir.shared.bench.store import BenchStore
+
+# The time is the sum of two costs set on lines far apart, so two forks can each edit one.
+SOLVER = """\
+import os, sys
+import numpy as np
+cfg = dict(line.split("=") for line in open("src/kernel.txt").read().split())
+os.makedirs(sys.argv[1], exist_ok=True)
+np.save(os.path.join(sys.argv[1], "field.npy"), np.arange(8.0))
+print("Elapsed:", float(cfg["cost_a"]) + float(cfg["cost_b"]), "s")
+"""
+_FILLER = "".join(f"pad{i}=0\n" for i in range(8))
+
+
+def _write(path: str, text: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def _kernel(root: str, a: str = "1.0", b: str = "1.0") -> None:
+    _write(os.path.join(root, "src", "kernel.txt"), f"cost_a={a}\n{_FILLER}cost_b={b}\n")
+
+
+def _fields() -> dict:
+    return {"name": "kern",
+            "code": {"paths": ["src/"]},
+            "run": {"cmd": f"{sys.executable} solve.py {{trial.outputs}}", "repeat": 3,
+                    "time": {"regex": r"Elapsed:\s+([0-9.]+)", "unit": "s"}},
+            "check": {"metrics": {"l2_rel": {"lte": 1e-9}}},
+            "goal": {"minimize": "time_s"}}
+
+
+def _wid(root: str) -> str:
+    from mimir.shared.paths.state import workspace_id
+    return workspace_id(os.path.realpath(root))
+
+
+class _Lab(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.real = os.path.join(self.tmp, "real")
+        _write(os.path.join(self.real, "solve.py"), SOLVER)
+        _kernel(self.real)
+        env = mock.patch.dict(os.environ, {"MIMIR_BENCH_DIR": os.path.join(self.tmp, "benches")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.store = BenchStore.at()
+        self.addCleanup(exec_seals.unseal, f"bench-{_wid(self.real)}-kern")
+        self.assertEqual(campaign.setup(self.store, self.real, "kern", fields=_fields())["status"], "ok")
+
+    def fork(self, axis: str, a: str = "1.0", b: str = "1.0") -> str:
+        """A copy of the parent's tree, forked on *axis*, set up, edited and kept."""
+        copy = os.path.join(self.tmp, f"copy-{axis}")
+        shutil.copytree(self.real, copy)
+        res = lab.fork(self.store, "kern", axis, copy)
+        child = res["forked"]
+        self.addCleanup(exec_seals.unseal, f"bench-{_wid(copy)}-{child}")
+        self.assertEqual(res["next"]["tool"], "bench_setup")
+        self.assertEqual(campaign.setup(self.store, "", child, from_step="doctor")["status"], "ok")
+        _kernel(copy, a, b)
+        self.assertEqual(campaign.try_trial(self.store, child, axis)["verdict"], "accept")
+        return child
+
+    def text(self) -> str:
+        with open(os.path.join(self.real, "src", "kernel.txt"), encoding="utf-8") as fh:
+            return fh.read()
+
+    def measure(self, res: dict) -> dict:
+        """Run the trial a merge step proposes, then go on."""
+        self.assertEqual(res["next"]["tool"], "bench_try", res)
+        campaign.try_trial(self.store, "kern", res["next"]["args"]["note"])
+        return lab.merge(self.store, "next", "kern")
+
+
+class RequestTests(_Lab):
+    def test_a_trial_tagged_with_a_request_is_read_back_with_it(self) -> None:
+        opened = lab.request_open(self.store, "kern", mode="try", kind="algorithm", idea="halve cost a",
+                                  targets=["src/kernel.txt", {"file": "solve.py", "symbol": "main"}])
+        self.assertEqual(opened["request"]["id"], "R1")
+        self.assertEqual(opened["request"]["from_trial"], 0)
+        self.assertTrue(opened["next"]["args"]["note"].startswith("[R1]"))
+        _kernel(self.real, a="0.5")
+        campaign.try_trial(self.store, "kern", "[R1] halve cost a")
+        got = lab.request_view(self.store, "kern", "R1")
+        self.assertEqual([t["trial"] for t in got["trials"]], [1])
+        lab.request_update(self.store, "kern", "R1", status="done", conclusion="kept")
+        self.assertEqual(lab.request_view(self.store, "kern")["requests"][0]["status"], "done")
+        self.assertEqual(lab.request_of("[R3.2] x"), ("R3", 2))
+        self.assertIsNone(lab.request_of("no tag"))
+
+    def test_a_request_out_of_its_vocabulary_is_refused(self) -> None:
+        with self.assertRaises(BenchError):
+            lab.request_open(self.store, "kern", mode="guess", kind="other", idea="x")
+        with self.assertRaises(BenchError):
+            lab.request_update(self.store, "kern", "R9", status="done")
+
+
+class ForkTests(_Lab):
+    def test_a_fork_is_the_bench_set_up_again_in_the_copy(self) -> None:
+        child = self.fork("cost a", a="0.2")
+        self.assertEqual(child, "kern.cost-a")
+        self.assertEqual(lab.forked_from(self.store, child)["parent"], "kern")
+        self.assertEqual(campaign.Bench.open(self.store, child).ws.root, os.path.realpath(
+            os.path.join(self.tmp, "copy-cost a")))
+
+    def test_the_parents_own_tree_is_not_a_copy(self) -> None:
+        with self.assertRaises(BenchError) as caught:
+            lab.fork(self.store, "kern", "x", self.real)
+        self.assertIn("copy", caught.exception.cause)
+
+    def test_a_copy_missing_what_the_bench_edits_is_refused(self) -> None:
+        copy = os.path.join(self.tmp, "bare")
+        _write(os.path.join(copy, "solve.py"), SOLVER)
+        with self.assertRaises(BenchError) as caught:
+            lab.fork(self.store, "kern", "x", copy)
+        self.assertIn("src", caught.exception.cause)
+
+
+class MergeTests(_Lab):
+    def test_two_forks_on_different_lines_merge_and_both_gains_are_kept(self) -> None:
+        a = self.fork("cost a", a="0.2")
+        b = self.fork("cost b", b="0.3")
+        plan = lab.merge(self.store, "plan", "kern")
+        self.assertEqual([s["bench"] for s in plan["sources"]], [a, b])
+        self.assertEqual(plan["overlapping"], {f"{a} + {b}": ["src/kernel.txt"]})
+        step = lab.merge(self.store, "start", "kern", plan["next"]["args"]["benches"])
+        self.assertIn("cost_a=0.2", self.text())
+        step = self.measure(step)
+        self.assertIn("cost_a=0.2", self.text())
+        self.assertIn("cost_b=0.3", self.text())
+        done = self.measure(step)
+        self.assertEqual(done["phase"], "done")
+        self.assertEqual([s["status"] for s in done["sources"]], ["measured", "measured"])
+        best = campaign.Bench.open(self.store, "kern").best()
+        self.assertAlmostEqual(best["values"]["time_s"], 0.5)
+
+    def test_a_conflict_waits_for_its_resolution_then_is_measured(self) -> None:
+        a = self.fork("fast a", a="0.2")
+        c = self.fork("other a", a="0.4")
+        step = lab.merge(self.store, "start", "kern", [a, c])
+        step = self.measure(step)
+        self.assertEqual(step["phase"], "conflict")
+        self.assertIn("src/kernel.txt", step["conflicts"])
+        self.assertIn("<<<<<<<", self.text())
+        with self.assertRaises(BenchError):
+            lab.merge(self.store, "resolved", "kern", resolution="none yet")
+        _kernel(self.real, a="0.2")
+        step = lab.merge(self.store, "resolved", "kern", resolution="kept the faster")
+        self.assertEqual(step["phase"], "measure")
+        done = self.measure(step)
+        self.assertEqual(done["phase"], "done")
+        self.assertEqual(lab.merge(self.store, "report", "kern")["sources"][1]["status"], "lost_in_merge")
+        self.assertIn(c, done["warnings"][0])
+
+    def test_a_fork_that_kept_nothing_is_refused_in_the_plan(self) -> None:
+        copy = os.path.join(self.tmp, "copy-idle")
+        shutil.copytree(self.real, copy)
+        child = lab.fork(self.store, "kern", "idle", copy)["forked"]
+        self.addCleanup(exec_seals.unseal, f"bench-{_wid(copy)}-{child}")
+        campaign.setup(self.store, "", child, from_step="doctor")
+        plan = lab.merge(self.store, "plan", "kern")
+        self.assertEqual(plan["sources"], [])
+        self.assertEqual(plan["refused"][0]["bench"], child)
+
+
+class MapTests(_Lab):
+    def test_the_map_holds_every_bench_its_trials_forks_and_requests(self) -> None:
+        lab.request_open(self.store, "kern", mode="study", kind="layout", idea="look at the loop order")
+        _kernel(self.real, a="0.5")
+        campaign.try_trial(self.store, "kern", "[R1] reorder")
+        child = self.fork("cost b", a="0.5", b="0.5")
+        found = {b["bench"]: b for b in lab.map_state(self.store)["benches"]}
+        self.assertEqual(set(found), {"kern", child})
+        self.assertEqual(found["kern"]["trials"][1]["request"], "R1")
+        self.assertEqual(found["kern"]["requests"][0]["mode"], "study")
+        self.assertEqual(found[child]["fork"]["parent"], "kern")
+        self.assertIsNone(found["kern"]["merge"])
+
+
+class ProfileTests(_Lab):
+    def test_an_unknown_level_or_profiler_is_refused(self) -> None:
+        with self.assertRaises(BenchError):
+            lab.profile(self.store, "kern", "everything")
+        with self.assertRaises(BenchError):
+            lab.profile(self.store, "kern", "file", tool="nope")
+
+    def test_a_profile_names_the_trial_on_disk_and_lands_in_the_store(self) -> None:
+        with mock.patch.object(lab.profiling, "profile", return_value={}) as run, \
+                mock.patch.object(lab.profiling, "top", return_value={"files": []}):
+            res = lab.profile(self.store, "kern", "file")
+        self.assertEqual(res["of"], "trial-0")
+        self.assertTrue(res["dir"].startswith(self.store.dir))
+        self.assertEqual(run.call_args.kwargs["level"], "file")
+        _kernel(self.real, a="0.7")
+        with mock.patch.object(lab.profiling, "profile", return_value={}), \
+                mock.patch.object(lab.profiling, "top", return_value={}):
+            self.assertEqual(lab.profile(self.store, "kern", "file")["of"], "edited")
+
+
+class ServerTests(_Lab):
+    def test_the_tools_answer_through_the_server(self) -> None:
+        from mimir.servers.lab import server_lab
+        with mock.patch("mimir.servers.lab.server_lab.BenchStore.at", return_value=self.store):
+            opened = asyncio.run(server_lab.lab_map(op="open", name="kern", idea="tile the loop"))
+            self.assertEqual(opened["request"]["id"], "R1")
+            listed = asyncio.run(server_lab.lab_map(op="list", name="kern"))
+            self.assertEqual(len(listed["requests"]), 1)
+            bad = asyncio.run(server_lab.lab_map(op="nope", name="kern"))
+            self.assertEqual(bad["status"], "error")
+            missing = asyncio.run(server_lab.lab_merge(op="next", name="kern"))
+            self.assertEqual(missing["status"], "error")
+            self.assertIn("lab_merge", missing["hint"])
+            self.assertEqual(server_lab.map_state({})["benches"][0]["bench"], "kern")
+
+
+if __name__ == "__main__":
+    unittest.main()

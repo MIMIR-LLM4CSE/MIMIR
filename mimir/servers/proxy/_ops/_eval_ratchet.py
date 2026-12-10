@@ -34,7 +34,7 @@ from .._lib.ratchet_store import (
 from ....shared.atomic import write_json
 from ....shared.bench import metric_catalog, spec as spec_lib
 from ....shared.bench.build_trace import rebuild_note
-from .._lib.profiling import peaks
+from ....shared.bench.profiling import peaks
 from .._lib.requests import is_refactor
 from .._lib.store import (file_lock)
 from ....shared.atomic import read_json

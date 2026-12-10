@@ -29,6 +29,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   comes when the job ends, a job that holds fewer GPUs than asked stops at once with that
   reason, nothing but a shell runs on the node, and a `[budget]` (trials, node-hours) is
   required. `proxy` stays as it was.
+- **A lab server around the bench.** `lab_profile` says where the time goes in the code
+  as it stands, without measuring it. `lab_map` keeps the requests put to the agent, and a
+  trial whose note starts with a request's tag (`[R3]`) belongs to it. `lab_fork` sets a
+  bench up again in a sub-agent's copy for one axis, and `lab_merge` brings the forks'
+  kept edits back one at a time, each merged into the files and measured as a trial; a
+  conflict waits for its resolution, and a fork whose gain is lost in the merge is named.
 - **A reference is sealed on the compute node.** `proxy_cluster(op='reference')` and
   `op='benchmark_create'` run `proxy_exec`'s job on the node: the proxy is built there
   and its output sealed with the node's numbers. That is the route when the host

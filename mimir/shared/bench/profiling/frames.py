@@ -11,7 +11,7 @@ import posixpath
 import re
 from typing import Callable, NamedTuple
 
-from .....shared.bench.ceiling import FORTRAN_EXT
+from ..ceiling import FORTRAN_EXT
 
 
 _GFORTRAN_RE = re.compile(r"^__(?P<mod>\w+?)_MOD_(?P<proc>\w+)$")
@@ -117,7 +117,7 @@ def symbols(root: str, files: list[str]) -> Callable[[str, str], tuple[str, int]
     its name as the profilers report it (``module::procedure``, ``Scope::name(args)``, a
     plain or ``name_`` symbol) and the library it ran in; None when it is the system's,
     unknown, or defined in more than one file. The sources are read on the first call."""
-    from .....shared import code_map
+    from ... import code_map
     index: dict[str, list[tuple[str, str, int]]] | None = None
 
     def build() -> dict[str, list[tuple[str, str, int]]]:

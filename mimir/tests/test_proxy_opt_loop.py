@@ -209,7 +209,7 @@ class RatchetLoopTests(_RatchetFixture):
         self._complete_run("20240101T000000Z", all_passed=True, time_s=10.0)
         self.assertEqual(self._results()["verdict"], "accept")
         best_dir = os.path.join(self.st.opt_session_runs_dir("tiny"), "20240101T000000Z")
-        from mimir.servers.proxy._lib import profiling
+        from mimir.shared.bench import profiling
         os.makedirs(os.path.dirname(profiling.profile_path(best_dir)))
         write_json(profiling.profile_path(best_dir), {"tool": "perf", "files": {"optimized.py": 0.9}})
 

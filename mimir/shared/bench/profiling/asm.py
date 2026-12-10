@@ -14,7 +14,7 @@ import subprocess
 from collections import defaultdict
 from typing import TextIO
 
-from .....shared.bench import proc_run
+from .. import proc_run
 from . import gpu
 from .target import Target
 

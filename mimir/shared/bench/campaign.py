@@ -748,7 +748,7 @@ def _prune(b: Bench) -> None:
 DECISIONS = ("keep", "revert", "judge", "apply", "rebaseline", "stop", "end")
 
 
-def _restore(b: Bench, files: dict) -> list[str]:
+def restore_files(b: Bench, files: dict) -> list[str]:
     """code.paths back to *files*, a file it covers now and *files* lacks removed."""
     target = {**{f: None for f in b.ws.expand(list(b.cfg.code_paths))}, **files}
     return snapshots.restore(b.ws, b.store.blobs(b.name), target)
@@ -804,7 +804,7 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
                                 "gain_pct": round((base - top) / base * 100, 2) if base and top is not None else None},
                                why="the campaign is closed and the run command is free to run again")
     if action == "revert":
-        changed = _restore(b, b.files(best["trial"]))
+        changed = restore_files(b, b.files(best["trial"]))
         return replies.success({"bench": name, "restored_to": best["trial"], "files": changed},
                                next=replies.proposal("bench_try", name=name, note="<another change>"),
                                why="code.paths holds the best's files again")
@@ -820,7 +820,7 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
         if conflicts:
             raise BenchError(f"trial {trial}'s edit overlaps what is on disk in {', '.join(conflicts)}",
                              hint="Nothing was written. bench_status(what='diff', trial=...) shows the edit to apply by hand.")
-        changed = _restore(b, merged)
+        changed = restore_files(b, merged)
         return replies.success({"bench": name, "applied": trial, "files": changed},
                                next=replies.proposal("bench_try", name=name, note=f"combine: trial {trial} + ..."),
                                why="the trial's edit is on the files beside what they held; measure the combination")
@@ -844,7 +844,7 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
                            {"trial": back, "values": held.get("values", {}), "draws": held.get("draws", {})}, indent=2)
         b.write_ledger(rows)
     now_best = b.best()["trial"]
-    changed = _restore(b, b.files(now_best))
+    changed = restore_files(b, b.files(now_best))
     return replies.success({"bench": name, "best": now_best, "files": changed}, why=f"recorded: {reason}")
 
 

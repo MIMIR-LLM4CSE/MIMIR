@@ -12,8 +12,8 @@ import os
 import re
 import subprocess
 
-from .....shared.atomic import write_json
-from .....shared.atomic import read_json
+from ...atomic import write_json
+from ...atomic import read_json
 from . import asm, cpu, gpu, memory, scaling
 from .target import Target, describe
 from .cpu import attribute, choose, cprofile_files, perf_allowed, perf_stacks, pyspy_stacks
@@ -97,7 +97,7 @@ def profile(argv: list[str], out_dir: str, root: str, files: list[str], *,
 def _languages(files: list[str], resolve) -> set[str]:
     """The languages of the code optimized (of every workspace file but the harness's
     when the code is not named)."""
-    from .....shared import code_map
+    from ... import code_map
     role = getattr(resolve, "role", None)
     picked = [f for f in files if role and role(f) == "code"] or \
         [f for f in files if not (role and role(f) == "harness")]

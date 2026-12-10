@@ -165,7 +165,7 @@ class PeaksTests(unittest.TestCase):
     def test_registered_peaks_first_and_those_missing_measured_once(self) -> None:
         import tempfile
         from unittest import mock
-        from mimir.servers.proxy._lib.profiling import peaks
+        from mimir.shared.bench.profiling import peaks
         calls = []
 
         def fake_measure():
@@ -187,7 +187,7 @@ class PeaksTests(unittest.TestCase):
 
 class ScalingTests(unittest.TestCase):
     def test_amdahl_s_fraction_is_fitted_to_the_speedups(self) -> None:
-        from mimir.servers.proxy._lib.profiling import scaling
+        from mimir.shared.bench.profiling import scaling
         s = 0.2
         points = [(p, 1 / (s + (1 - s) / p)) for p in (2, 4, 8)]
         self.assertAlmostEqual(scaling.amdahl_fraction(points), 0.2, places=6)
@@ -198,8 +198,8 @@ class ScalingTests(unittest.TestCase):
         import sys
         import tempfile
         from unittest import mock
-        from mimir.servers.proxy._lib.profiling import scaling
-        from mimir.servers.proxy._lib.profiling.target import Target
+        from mimir.shared.bench.profiling import scaling
+        from mimir.shared.bench.profiling.target import Target
         script = os.path.join(tempfile.mkdtemp(), "w.py")
         with open(script, "w") as fh:
             fh.write("import os, time\ntime.sleep(0.2 / int(os.environ['OMP_NUM_THREADS']) + 0.05)\n")
@@ -369,7 +369,7 @@ class ProfilerToolTests(unittest.TestCase):
         import sys
         import tempfile
         from unittest import mock
-        from mimir.servers.proxy._lib import profiling
+        from mimir.shared.bench import profiling
         work = tempfile.mkdtemp()
         script = os.path.join(work, "w.py")
         with open(script, "w") as fh:
@@ -389,8 +389,8 @@ class CeilingTests(_RatchetFixture):
     """The most an edit can gain, read from the best run's profile before it is measured."""
 
     def test_a_file_reaches_every_stack_it_is_on(self) -> None:
-        from mimir.servers.proxy._lib.profiling.cpu import attribute
-        from mimir.servers.proxy._lib.profiling.frames import Frame
+        from mimir.shared.bench.profiling.cpu import attribute
+        from mimir.shared.bench.profiling.frames import Frame
         found = attribute([([Frame("a.py", "main"), Frame("b.py", "f")], 3),
                            ([Frame("a.py", "main")], 1)], lambda w: w)
         self.assertEqual(found["files"], {"b.py": 0.75, "a.py": 0.25})
@@ -418,7 +418,7 @@ class CeilingTests(_RatchetFixture):
         self.assertEqual(ceiling.compiled_with(["inc/h.h"], rules, root), {"x.c"})
 
     def _profiled_baseline(self, share: float) -> None:
-        from mimir.servers.proxy._lib.profiling import profile_path
+        from mimir.shared.bench.profiling import profile_path
         self._init()
         self._baseline_run()
         path = profile_path(os.path.join(self.st.opt_session_runs_dir("tiny"), "20231231T235959Z"))

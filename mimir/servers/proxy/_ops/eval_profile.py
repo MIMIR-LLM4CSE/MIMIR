@@ -35,7 +35,7 @@ async def profile_now(st: Store, proxy_name: str = "", wait_s: float = RUN_WAIT_
     """Profile the code as it stands, without measuring it (op='profile'), at each *level*:
     read from the profile of a run of this tree when it has that view, else built and run
     in a directory of its own and filed with that run, for the code map to show."""
-    from .._lib import profiling
+    from ....shared.bench import profiling
     levels = list(dict.fromkeys([level] if isinstance(level, str) else level))
     unknown = [lv for lv in levels if lv not in profiling.LEVELS]
     if unknown or not levels:

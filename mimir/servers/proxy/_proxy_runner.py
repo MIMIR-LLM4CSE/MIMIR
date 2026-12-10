@@ -20,7 +20,8 @@ from typing import NoReturn
 
 from ...shared.bench import build as build_mod, metrics, proc_run, ratchet, spec
 from ...shared.bench.build_files import read_report
-from ._lib import command, execute, measure_queue, profiling, tree_snapshot
+from ._lib import command, execute, measure_queue, tree_snapshot
+from ...shared.bench import profiling
 from ...shared.atomic import read_json
 from ...shared.cluster.cpu_facts import frequency_sample
 from ._lib.store import Store

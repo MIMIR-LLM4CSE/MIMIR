@@ -29,7 +29,7 @@ SENSITIVE_TOOLS = {
     "cluster_allocate", "cluster_submit", "cluster_cancel", "cluster_probe_node", "memory_delete",
     "memory_clear", "memory_add", "memory_update", "todo_delete_plan",
     "proxy_manage", "proxy_exec", "proxy_eval", "proxy_cluster", "proxy_merge", "proxy_judge",
-    "bench_setup", "bench_try", "bench_decide",
+    "bench_setup", "bench_try", "bench_decide", "lab_profile", "lab_fork", "lab_merge",
     "env_pip_install", "env_pip_uninstall", "env_create", "env_delete",
 }
 
@@ -40,7 +40,7 @@ PLAN_BLOCKED_TOOLS = {
     "replace_all_in_file", "replace_lines", "write_file",
     "http_post", "memory_delete", "memory_clear",
     "proxy_manage", "proxy_exec", "proxy_eval", "proxy_cluster", "proxy_merge", "proxy_judge",
-    "bench_setup", "bench_try", "bench_decide",
+    "bench_setup", "bench_try", "bench_decide", "lab_profile", "lab_fork", "lab_merge",
     "cluster_allocate", "cluster_submit", "cluster_cancel",
     "env_pip_install", "env_pip_uninstall", "env_create", "env_delete",
 }
