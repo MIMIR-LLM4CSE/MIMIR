@@ -60,13 +60,29 @@ _METADATA_DEFAULTS: dict = {
 }
 
 
+# Top-level fields a caller may also pass inside ``metadata``: they are moved to their field.
+_LIFTED = ("description",)
+
+_KINDS = {str: "a string", list: "a list", dict: "a mapping"}
+
+
+def _lift(metadata: dict | None) -> tuple[dict, dict]:
+    """*metadata* without the top-level fields it carries, and those fields."""
+    meta = dict(metadata or {})
+    return meta, {k: meta.pop(k) for k in _LIFTED if k in meta}
+
+
 def _check_metadata(metadata: dict | None) -> str | None:
     if not metadata:
         return None
-    unknown = sorted(set(metadata) - set(_METADATA_DEFAULTS))
+    unknown = sorted(set(metadata) - set(_METADATA_DEFAULTS) - set(_LIFTED))
     if unknown:
         return (f"Unknown metadata key(s): {', '.join(unknown)}. "
-                f"Valid keys: {', '.join(sorted(_METADATA_DEFAULTS))}.")
+                f"Valid keys: {', '.join(sorted([*_METADATA_DEFAULTS, *_LIFTED]))}.")
+    for key, value in metadata.items():
+        kind: type = str if key in _LIFTED else type(_METADATA_DEFAULTS[key])
+        if kind in _KINDS and value is not None and not isinstance(value, kind):
+            return f"metadata {key} is {_KINDS[kind]}, not {type(value).__name__}: {value!r}."
     # Caught here rather than at build time: a shell operator in build_cmd fails
     # half an hour into the first run, with a message about a missing target.
     bad = build.check_cmd(str(metadata.get("build_cmd") or ""))
@@ -294,12 +310,14 @@ def register(
     meta_err = _check_metadata(metadata)
     if meta_err:
         return err(meta_err)
+    metadata, lifted = _lift(metadata)
+    description = description or lifted.get("description", "")
 
     abs_exe = os.path.abspath(executable_path)
     # A compiled proxy that has never been built has no executable yet, and refusing
     # the registration would refuse the very build_cmd that would produce it. The
     # runner checks again after building, where the absence means something.
-    declares_build = bool((metadata or {}).get("build_cmd", "").strip())
+    declares_build = bool(metadata.get("build_cmd", "").strip())
     if not os.path.isfile(abs_exe) and not declares_build:
         return err(f"executable_path not found: {abs_exe}",
                    hint="Provide an absolute path to an existing file, or declare "
@@ -323,7 +341,7 @@ def register(
             "param_file_path":     param_file_path,
             "param_file_format":   param_file_format,
             **{k: (list(v) if isinstance(v, list) else v) for k, v in _METADATA_DEFAULTS.items()},
-            **(metadata or {}),
+            **metadata,
             "registered_at":       datetime.now(timezone.utc).isoformat(),
         }
         reg[name] = entry
@@ -356,6 +374,8 @@ def update(
     meta_err = _check_metadata(metadata)
     if meta_err:
         return err(meta_err)
+    metadata, lifted = _lift(metadata)
+    description = description or lifted.get("description", "")
     with st.registry_lock():
         reg, _reg_err = st.load_registry_or_err()
         if _reg_err:
@@ -367,7 +387,7 @@ def update(
         if executable_path:
             abs_exe = os.path.abspath(executable_path)
             declares_build = bool(
-                str((metadata or {}).get("build_cmd",
+                str(metadata.get("build_cmd",
                                          entry.get("build_cmd", "")) or "").strip())
             if not os.path.isfile(abs_exe) and not declares_build:
                 return err(f"executable_path not found: {abs_exe}")
@@ -388,7 +408,7 @@ def update(
             if param_file_format.lower() not in PARAM_EXT:
                 return err(f"Invalid param_file_format '{param_file_format}'.")
             entry["param_file_format"] = param_file_format
-        for key, value in (metadata or {}).items():
+        for key, value in metadata.items():
             entry[key] = value
         entry["updated_at"] = datetime.now(timezone.utc).isoformat()
         reg[name] = entry

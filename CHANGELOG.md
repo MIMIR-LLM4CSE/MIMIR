@@ -124,6 +124,18 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original to be restored before a rebaseline, so the gains are not folded into it.
 
 ### Fixed
+- **An optimisation session opens in a workspace reached through a symbolic link.**
+  The tracked files were spelled through the link and the snapshot's tree resolved, so
+  git refused them as outside the repository ("Could not snapshot the baseline tree",
+  with no cause), and the copy fallback wrote its copies outside the store. Paths are
+  now compared once resolved; a path really outside the tree is refused by name, and a
+  snapshot or restore that fails says what git or the filesystem answered. A run whose
+  launch snapshot fails is refused instead of running with nothing to keep or restore.
+- **`proxy_manage` registration metadata takes `description` and refuses wrong types
+  by name.** A `description` inside `metadata` goes to the registration's description
+  instead of being refused as an unknown key, and a list given where a string is due
+  (`build_cmd` as argv, say) is refused with the field's name instead of crashing the
+  server.
 - **A node probe sent over `ssh` brings its result back when the node does not share
   the login node's home.** It wrote its files under `$HOME` as the node sees it and
   read them back under `$HOME` as the login node sees it, and its log path held a

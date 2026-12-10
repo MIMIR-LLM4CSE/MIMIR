@@ -1,10 +1,10 @@
 """Atomic snapshots of the file set under optimization, taken and restored as one.
 
 A shadow git repository in the store (never the user's ``.git``), shared by every proxy
-and every copy of the workspace that keeps this store: each git call has an index of its
-own, so a snapshot holds its paths and nothing another proxy staged, and two copies never
-race on one index. A copy-per-snapshot fallback without git. A restore writes only the files
-whose content differs: a fresh mtime tells the build system to recompile.
+and every copy of the workspace that keeps this store, each git call with an index of its
+own; a copy-per-snapshot fallback without git. A restore writes only the files whose
+content differs. Paths are compared once resolved (a tree reached through a symbolic link
+is one tree), and a failure raises ``SnapshotError`` with git's stderr or the ``OSError``.
 """
 
 from __future__ import annotations
@@ -35,6 +35,16 @@ _IDENTITY = (
 )
 
 
+class SnapshotError(Exception):
+    """A snapshot that could not be taken or restored; the message says why."""
+
+
+def _why(r: subprocess.CompletedProcess, what: str) -> str:
+    """What a failed git call said: its stderr's last lines, else its exit code."""
+    said = (r.stderr or "").strip().splitlines()[-3:] if isinstance(r.stderr, str) else []
+    return f"git {what} failed: " + ("; ".join(said) if said else f"exit {r.returncode}")
+
+
 def git_available() -> bool:
     try:
         out = proc_run.run(["git", "--version"], timeout=10,
@@ -54,44 +64,57 @@ def _git(git_dir: str, work_tree: str, *args: str, index: str = "") -> subproces
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
+def _resolved(path: str) -> str:
+    """*path* with its directories resolved and its last component kept: a tracked file
+    that is itself a link stays that link."""
+    path = os.path.abspath(path)
+    return os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+
+
 def _rel(work_tree: str, paths: list[str]) -> list[str]:
-    """Tracked paths as work-tree-relative pathspecs, which is what git wants."""
+    """Tracked paths as work-tree-relative pathspecs, which is what git wants. A path
+    outside the work tree raises: git would refuse it, and a copy would land outside the
+    snapshot."""
+    root = os.path.realpath(work_tree)
     out = []
     for p in paths:
-        rp = os.path.relpath(os.path.abspath(p), os.path.abspath(work_tree))
+        rp = os.path.relpath(_resolved(p), root)
+        if rp == os.pardir or rp.startswith(os.pardir + os.sep) or os.path.isabs(rp):
+            raise SnapshotError(f"{p} is outside the work tree {root}")
         out.append(rp)
     return out
 
 
 # ── git-backed implementation ────────────────────────────────────────────────
 
-def _git_snapshot(git_dir: str, work_tree: str, paths: list[str], message: str) -> str | None:
+def _git_snapshot(git_dir: str, work_tree: str, paths: list[str], message: str) -> str:
+    rels = _rel(work_tree, paths)
     if not os.path.isdir(git_dir):
         r = proc_run.run(["git", "init", "--bare", "--quiet", git_dir], timeout=_GIT_TIMEOUT_S,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         if r.returncode != 0:
-            return None
+            raise SnapshotError(_why(r, f"init {git_dir}"))
     # Only the paths that exist: a fresh index has no entry for a deleted one, which the
     # snapshot then lacks.
-    rels = [r for r in _rel(work_tree, paths) if os.path.lexists(os.path.join(work_tree, r))]
+    rels = [r for r in rels if os.path.lexists(os.path.join(work_tree, r))]
     with tempfile.TemporaryDirectory(prefix="mimir-index-") as tmp:
         index = os.path.join(tmp, "index")
-        if rels and _git(git_dir, work_tree, "add", "-f", "--", *rels, index=index).returncode != 0:
-            return None
+        if rels and (added := _git(git_dir, work_tree, "add", "-f", "--", *rels, index=index)).returncode != 0:
+            raise SnapshotError(_why(added, "add"))
         tree = _git(git_dir, work_tree, "write-tree", index=index)
     if tree.returncode != 0:
-        return None
+        raise SnapshotError(_why(tree, "write-tree"))
     # Chained on HEAD, which keeps every snapshot reachable; compare-and-swap, so two copies
     # snapshotting at once each land, one after the other.
     for _ in range(_HEAD_TRIES):
         head = _git(git_dir, work_tree, "rev-parse", "-q", "--verify", "HEAD").stdout.strip()
         c = _git(git_dir, work_tree, "commit-tree", tree.stdout.strip(), *(["-p", head] if head else []), "-m", message)
         if c.returncode != 0:
-            return None
+            raise SnapshotError(_why(c, "commit-tree"))
         sid = c.stdout.strip()
         if _git(git_dir, work_tree, "update-ref", "HEAD", sid, head or _NO_REF).returncode == 0:
             return sid
-    return None
+    raise SnapshotError(f"git update-ref lost the race for HEAD {_HEAD_TRIES} times")
 
 
 def _snapshot_blobs(git_dir: str, work_tree: str, snapshot_id: str,
@@ -137,7 +160,7 @@ def _worktree_blobs(git_dir: str, work_tree: str,
 
 
 def _git_restore(git_dir: str, work_tree: str, paths: list[str],
-                 snapshot_id: str) -> list[str] | None:
+                 snapshot_id: str) -> list[str]:
     """Check out only the tracked paths whose content differs from the snapshot (or is missing).
 
     A failed probe falls back to checking out everything.
@@ -145,16 +168,12 @@ def _git_restore(git_dir: str, work_tree: str, paths: list[str],
     rels = _rel(work_tree, paths)
     snapshot = _snapshot_blobs(git_dir, work_tree, snapshot_id, rels)
     current = _worktree_blobs(git_dir, work_tree, rels) if snapshot is not None else None
-    if snapshot is None or current is None:
-        if _git(git_dir, work_tree, "checkout", snapshot_id, "--", *rels).returncode != 0:
-            return None
-        return list(rels)
-
-    stale = [rel for rel, sha in snapshot.items() if current.get(rel) != sha]
+    stale = (list(rels) if snapshot is None or current is None
+             else [rel for rel, sha in snapshot.items() if current.get(rel) != sha])
     if not stale:
         return []
-    if _git(git_dir, work_tree, "checkout", snapshot_id, "--", *stale).returncode != 0:
-        return None
+    if (out := _git(git_dir, work_tree, "checkout", snapshot_id, "--", *stale)).returncode != 0:
+        raise SnapshotError(_why(out, f"checkout {snapshot_id}"))
     return stale
 
 
@@ -170,11 +189,12 @@ def _copy_root(git_dir: str) -> str:
     return os.path.join(os.path.dirname(git_dir), "tree_snapshots")
 
 
-def _copy_snapshot(git_dir: str, work_tree: str, paths: list[str], message: str) -> str | None:
+def _copy_snapshot(git_dir: str, work_tree: str, paths: list[str], message: str) -> str:
     snap_id = uuid.uuid4().hex[:12]
     dest_root = os.path.join(_copy_root(git_dir), snap_id)
+    rels = _rel(work_tree, paths)
     try:
-        for rel in _rel(work_tree, paths):
+        for rel in rels:
             src = os.path.join(work_tree, rel)
             if not os.path.isfile(src):
                 continue
@@ -184,8 +204,9 @@ def _copy_snapshot(git_dir: str, work_tree: str, paths: list[str], message: str)
         os.makedirs(dest_root, exist_ok=True)
         with open(os.path.join(dest_root, ".message"), "w", encoding="utf-8") as fh:
             fh.write(message)
-    except OSError:
-        return None
+    except OSError as exc:
+        shutil.rmtree(dest_root, ignore_errors=True)
+        raise SnapshotError(f"copying into {dest_root} failed: {exc}") from exc
     return snap_id
 
 
@@ -206,16 +227,17 @@ def _same_bytes(p1: str, p2: str) -> bool:
 
 
 def _copy_restore(git_dir: str, work_tree: str, paths: list[str],
-                  snapshot_id: str) -> list[str] | None:
+                  snapshot_id: str) -> list[str]:
     src_root = os.path.join(_copy_root(git_dir), snapshot_id)
     if not os.path.isdir(src_root):
-        return None
+        raise SnapshotError(f"snapshot {snapshot_id} is not in {_copy_root(git_dir)}")
+    rels = _rel(work_tree, paths)
     # Two passes: stage every file beside its target first, then rename them all. A
     # restore that fails halfway would leave a tree that was never measured — the exact
     # thing this module exists to prevent.
     staged: list[tuple[str, str, str]] = []
     try:
-        for rel in _rel(work_tree, paths):
+        for rel in rels:
             src = os.path.join(src_root, rel)
             if not os.path.isfile(src):
                 continue
@@ -237,34 +259,41 @@ def _copy_restore(git_dir: str, work_tree: str, paths: list[str],
             # Stamped as new, so the build system recompiles it; only files whose content differed
             # reach this loop.
             os.utime(final, None)
-    except OSError:
+    except OSError as exc:
         for tmp, _final, _rel_name in staged:
             try:
                 os.remove(tmp)
             except OSError:
                 pass
-        return None
+        raise SnapshotError(f"restoring from {src_root} failed: {exc}") from exc
     return [rel for _tmp, _final, rel in staged]
 
 
 # ── public API ───────────────────────────────────────────────────────────────
 
-def snapshot(git_dir: str, work_tree: str, paths: list[str], message: str) -> str | None:
-    """Record the current state of *paths*. Returns an opaque id, or None on failure."""
+def snapshot(git_dir: str, work_tree: str, paths: list[str], message: str) -> str:
+    """Record the current state of *paths* as an opaque id; git first, else copies.
+    Raises ``SnapshotError`` with each backend's cause when neither can."""
     if not paths:
-        return None
+        raise SnapshotError("no paths to snapshot")
+    git_why = "git is not available"
     if git_available():
-        sid = _git_snapshot(git_dir, work_tree, paths, message)
-        if sid:
-            return sid
-    return _copy_snapshot(git_dir, work_tree, paths, message)
+        try:
+            return _git_snapshot(git_dir, work_tree, paths, message)
+        except SnapshotError as exc:
+            git_why = str(exc)
+    try:
+        return _copy_snapshot(git_dir, work_tree, paths, message)
+    except SnapshotError as exc:
+        raise SnapshotError(f"{git_why}; the copy fallback: {exc}") from exc
 
 
 def restore(git_dir: str, work_tree: str, paths: list[str],
-            snapshot_id: str) -> list[str] | None:
-    """Put *paths* back to *snapshot_id*: the paths rewritten ([] is success), or None on failure."""
+            snapshot_id: str) -> list[str]:
+    """Put *paths* back to *snapshot_id*: the paths rewritten ([] when none differed).
+    Raises ``SnapshotError`` with the cause when it cannot."""
     if not snapshot_id or not paths:
-        return None
+        raise SnapshotError("no snapshot or no paths to restore")
     # A copy-backed id is a short hex tag with a directory to match; anything else is a
     # git object. Checked by existence rather than by shape, so the two never disagree.
     if os.path.isdir(os.path.join(_copy_root(git_dir), snapshot_id)):
@@ -305,7 +334,10 @@ def apply_patch(git_dir: str, work_tree: str, paths: list[str], a: str, b: str) 
     """
     if not (a and b) or not git_available():
         return [], "the snapshots are copies, not git commits: there is no patch to take"
-    rels = _rel(work_tree, paths)
+    try:
+        rels = _rel(work_tree, paths)
+    except SnapshotError as exc:
+        return [], str(exc)
     patch = _git(git_dir, work_tree, "diff", "--binary", a, b, "--", *rels)
     if patch.returncode != 0:
         return [], (patch.stderr or "git diff failed").strip()
@@ -404,10 +436,13 @@ def fingerprint(work_tree: str, paths: list[str]) -> str:
     question the ledger needs even when the snapshot backend is the fallback.
     """
     h = hashlib.sha256()
-    for rel in sorted(_rel(work_tree, paths)):
+    root = os.path.realpath(work_tree)
+    # Each path relative to the resolved tree, so two spellings of one file hash alike.
+    rels = [os.path.relpath(_resolved(p), root) for p in paths]
+    for rel in sorted(rels):
         h.update(rel.encode("utf-8"))
         try:
-            with open(os.path.join(work_tree, rel), "rb") as fh:
+            with open(os.path.join(root, rel), "rb") as fh:
                 h.update(fh.read())
         except OSError:
             h.update(b"<missing>")

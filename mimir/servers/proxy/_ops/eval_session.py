@@ -176,12 +176,13 @@ def init(
         baseline_fp  = prior.get("baseline_fingerprint", "")
         baseline_run = prior.get("baseline_run_id", "")
     else:
-        baseline_id = tree_snapshot.snapshot(
-            st.opt_git_dir(), st.real_root(), abs_paths,
-            f"baseline: {proxy_name} before optimisation",
-        )
-        if not baseline_id:
-            return err("Could not snapshot the baseline tree.",
+        try:
+            baseline_id = tree_snapshot.snapshot(
+                st.opt_git_dir(), st.real_root(), abs_paths,
+                f"baseline: {proxy_name} before optimisation",
+            )
+        except tree_snapshot.SnapshotError as exc:
+            return err(f"Could not snapshot the baseline tree: {exc}",
                        hint="Check that optimize_paths are readable and the proxy store "
                             "is writable.")
         baseline_fp  = tree_snapshot.fingerprint(st.real_root(), abs_paths)
@@ -372,10 +373,11 @@ def reset(st: Store, proxy_name: str = "") -> dict:
         return err("No baseline tree recorded for this session.",
                    hint="Call proxy_eval(op='init', ...) again.")
 
-    rewritten = tree_snapshot.restore(
-        st.opt_git_dir(), st.real_root(), paths, baseline_id)
-    if rewritten is None:
-        return err("Could not restore the baseline tree.",
+    try:
+        rewritten = tree_snapshot.restore(
+            st.opt_git_dir(), st.real_root(), paths, baseline_id)
+    except tree_snapshot.SnapshotError as exc:
+        return err(f"Could not restore the baseline tree: {exc}",
                    hint="The snapshot store may be missing or unwritable.")
 
     return ok(with_next({
@@ -416,10 +418,11 @@ def reset_to_best(st: Store, proxy_name: str = "") -> dict:
 
     # All of them or none: restoring a per-file best would assemble a combination that
     # was never measured together.
-    rewritten = tree_snapshot.restore(
-        st.opt_git_dir(), st.real_root(), paths, snapshot)
-    if rewritten is None:
-        return err("Could not restore the best tree.",
+    try:
+        rewritten = tree_snapshot.restore(
+            st.opt_git_dir(), st.real_root(), paths, snapshot)
+    except tree_snapshot.SnapshotError as exc:
+        return err(f"Could not restore the best tree: {exc}",
                    hint="Use proxy_eval(op='reset', confirm=True) to restore the baseline.")
 
     return ok(with_next({
@@ -453,9 +456,10 @@ def reset_to_request(st: Store, request_id: str) -> dict:
     if not paths:
         return err("optimize_paths not set in config.",
                    hint="Call proxy_eval(op='init', ...) again.")
-    rewritten = tree_snapshot.restore(st.opt_git_dir(), st.real_root(), paths, start["tree"])
-    if rewritten is None:
-        return err("Could not restore the request's starting tree.",
+    try:
+        rewritten = tree_snapshot.restore(st.opt_git_dir(), st.real_root(), paths, start["tree"])
+    except tree_snapshot.SnapshotError as exc:
+        return err(f"Could not restore the request's starting tree: {exc}",
                    hint="The snapshot store may be missing or unwritable.")
     return ok(with_next({
         **_restored_payload(paths, rewritten),
@@ -526,12 +530,13 @@ def rebaseline(st: Store, proxy_name: str = "") -> dict:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     archived = _archive_session_history(st, name, stamp)
 
-    baseline_id = tree_snapshot.snapshot(
-        st.opt_git_dir(), st.real_root(), paths,
-        f"rebaseline: {name} at {stamp}",
-    )
-    if not baseline_id:
-        return err("Could not snapshot the new baseline tree.",
+    try:
+        baseline_id = tree_snapshot.snapshot(
+            st.opt_git_dir(), st.real_root(), paths,
+            f"rebaseline: {name} at {stamp}",
+        )
+    except tree_snapshot.SnapshotError as exc:
+        return err(f"Could not snapshot the new baseline tree: {exc}",
                    hint="Check that optimize_paths are readable and the proxy store "
                         "is writable.")
 

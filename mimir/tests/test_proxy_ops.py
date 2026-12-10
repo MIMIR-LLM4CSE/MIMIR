@@ -80,6 +80,21 @@ class RegisterMetadataTests(_TmpStorageTest):
         self.assertIn("Unknown metadata key", res["error"])
         self.assertIn("arch", res["error"])  # valid keys listed
 
+    def test_a_description_in_metadata_lands_in_its_field(self) -> None:
+        res = self._register(metadata={"description": "a 3-D stencil", "arch": "x86"})
+        self.assertEqual(res.get("status"), "ok", res)
+        self.assertEqual(res["registered"]["description"], "a 3-D stencil")
+        res = server_proxy.proxy_manage(op="update", name="tiny",
+                                        metadata={"description": "the same, tiled"}, confirm=True)
+        self.assertEqual(res["updated"]["description"], "the same, tiled")
+
+    def test_a_list_where_a_string_is_due_is_refused_by_name(self) -> None:
+        res = self._register(metadata={"build_cmd": ["make", "-j4"]})
+        self.assertEqual(res.get("status"), "error")
+        self.assertIn("build_cmd is a string", res["error"])
+        res = self._register(metadata={"tags": "cfd"})
+        self.assertIn("tags is a list", res["error"])
+
     def test_update_patches_only_provided_metadata(self) -> None:
         self._register(metadata={"arch": "x86", "notes": "n1"})
         res = server_proxy.proxy_manage(op="update", name="tiny",

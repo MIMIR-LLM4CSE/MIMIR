@@ -70,10 +70,13 @@ def report(st: Store, proxy_name: str = "") -> dict:
     if not cfg:
         return err("No optimization session found.")
     paths = list(cfg.get("optimize_paths") or [])
-    tree = tree_snapshot.snapshot(st.opt_git_dir(), st.real_root(), paths,
-                                  f"ceiling: {cfg.get('proxy_name', '')}") if paths else None
-    if not tree:
+    if not paths:
         return err("The session tracks no files to compare with its best run.")
+    try:
+        tree = tree_snapshot.snapshot(st.opt_git_dir(), st.real_root(), paths,
+                                      f"ceiling: {cfg.get('proxy_name', '')}")
+    except tree_snapshot.SnapshotError as exc:
+        return err(f"Could not snapshot the files on disk: {exc}")
     found = of_tree(st, cfg, tree)
     need = float(cfg.get("min_improvement", 0.0) or 0.0)
     if found.get("ceiling") is not None:

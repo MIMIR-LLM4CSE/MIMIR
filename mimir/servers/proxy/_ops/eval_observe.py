@@ -267,7 +267,7 @@ _REDRAW_REPEAT = 9
 _REDRAW_MAX_S = 60.0
 
 
-def _code_said(optimize_paths: list) -> str:
+def _code_said(optimize_paths: list | None) -> str:
     """The code a next edit goes to, as a next step names it: never the harness."""
     paths = [str(p) for p in optimize_paths or []]
     if len(paths) == 1:

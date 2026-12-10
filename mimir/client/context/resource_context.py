@@ -81,7 +81,7 @@ def _resolve_token(token: str, registry: dict[str, dict[str, Any]]) -> str | Non
     return None
 
 
-def attachable(resources: dict[str, dict] | None) -> dict[str, dict]:
+def attachable(resources: dict[str, dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
     """The resources a message may attach: every one but the states, which are a
     frontend's to show (``shared.state``)."""
     return {uri: info for uri, info in (resources or {}).items() if not info.get("state")}

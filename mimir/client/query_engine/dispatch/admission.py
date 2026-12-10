@@ -162,7 +162,9 @@ def _unknown_arguments(agent: DispatchAgent, call: Call) -> tuple[list[str], lis
         if not isinstance(fn, dict) or fn.get("name") != call.name:
             continue
         params = fn.get("parameters")
-        props = params.get("properties") if isinstance(params, dict) else None
+        if not isinstance(params, dict):
+            return [], []
+        props = params.get("properties")
         if not isinstance(props, dict) or params.get("additionalProperties"):
             return [], []
         known = [name for name in props if name != DOING_ARG]

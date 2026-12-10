@@ -227,6 +227,41 @@ class AnySessionTests(_Elsewhere):
             self.assertFalse(self._blocked())
 
 
+class LinkedRootTests(_Elsewhere):
+    """The proxy's tree reached through a symbolic link, every path spelled through it."""
+
+    def test_a_session_opens_runs_and_resets_through_the_link(self) -> None:
+        hold = tempfile.TemporaryDirectory()
+        self.addCleanup(hold.cleanup)
+        link = os.path.join(hold.name, "work")
+        os.symlink(self.far, link)
+        harness, tracked = (os.path.join(link, os.path.basename(p)) for p in (self.harness, self.tracked))
+        server_proxy.proxy_manage(op="register", name="far", executable_path=harness,
+                                  run_cmd_template=f"{sys.executable} {{executable}}",
+                                  root=link, confirm=True)
+        server_proxy.proxy_manage(op="suite_define", name="farb", root=link, confirm=True,
+                                  cases=[{"case_id": "a", "proxy_name": "far"}])
+        res = _eval(op="init", proxy_name="far", benchmark_name="farb", root=link,
+                    requirements=[{"metric": "time_s", "operator": "lt", "threshold": 100.0}],
+                    proxy_source_path=harness, optimize_paths=[tracked], confirm=True)
+        self.assertEqual(res.get("status"), "ok", res)
+        # git took it: the copy fallback is for a machine without git.
+        st = Store.at(link)
+        if shutil.which("git"):
+            self.assertRegex(st.load_opt_config("far")["baseline_id"], r"^[0-9a-f]{40}$")
+            self.assertFalse(os.path.exists(os.path.join(st.dir, "tree_snapshots")))
+        res = _eval(op="run", proxy_name="far", root=link, confirm=True)
+        self.assertEqual(res.get("verdict"), "accept", res)
+        with open(self.tracked, "w") as fh:
+            fh.write("K = 2\n")
+        res = _eval(op="reset", proxy_name="far", root=link, confirm=True)
+        self.assertEqual(res.get("status"), "ok", res)
+        with open(self.tracked) as fh:
+            self.assertEqual(fh.read(), "K = 1\n")
+        # Nothing landed beside the tree.
+        self.assertEqual(os.listdir(hold.name), ["work"])
+
+
 class ClusterRootTests(_FakeSbatchTest):
     def test_the_job_works_in_the_proxy_s_root_and_runs_the_code_staged_there(self) -> None:
         far = tempfile.TemporaryDirectory()

@@ -129,8 +129,14 @@ def prepare_run(
     # the run, not whatever the files hold when it settles — the agent may edit while a
     # run is in flight, and an accepted "best" that never ran would poison every later
     # comparison. Recorded as a tree snapshot, so a multi-file edit is captured whole.
-    launch_id = tree_snapshot.snapshot(
-        st.opt_git_dir(), st.real_root(), paths, f"launch: {name}") if paths else None
+    launch_id = ""
+    if paths:
+        try:
+            launch_id = tree_snapshot.snapshot(st.opt_git_dir(), st.real_root(), paths, f"launch: {name}")
+        except tree_snapshot.SnapshotError as exc:
+            return {}, err(f"Could not snapshot the files this run measures: {exc}",
+                           hint="Without it the run could not be kept or restored. Check that "
+                                "optimize_paths are readable and the proxy store is writable."), ""
     ceiling: dict = {}
     if launch_id and cfg.get("baseline_run_id"):
         ceiling = eval_ceiling.of_tree(st, cfg, launch_id)

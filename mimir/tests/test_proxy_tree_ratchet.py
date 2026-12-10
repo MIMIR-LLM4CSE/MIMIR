@@ -93,14 +93,10 @@ class TreeAtomicityTests(_Workspace):
         return sid
 
     def _restore(self, sid: str) -> list[str]:
-        """Restore and assert it worked; returns the files it actually rewrote.
-
-        None is the only failure — an empty list means the tree was already right.
-        """
-        rewritten = tree_snapshot.restore(
+        """Restore; returns the files it actually rewrote (a failure raises, and an
+        empty list means the tree was already right)."""
+        return tree_snapshot.restore(
             os.path.join(self.wt, "proxy_bench", "opt.git"), self.wt, [self.a, self.b], sid)
-        self.assertIsNotNone(rewritten, "restore failed")
-        return rewritten
 
     def _scenario(self) -> None:
         """baseline -> an accepted run -> a regression touching ONE file."""
@@ -172,6 +168,62 @@ class TreeAtomicityTests(_Workspace):
         before = tree_snapshot.fingerprint(self.wt, [self.a, self.b])
         self._write(self.b, "CHANGED\n")
         self.assertNotEqual(before, tree_snapshot.fingerprint(self.wt, [self.a, self.b]))
+
+
+class LinkedWorkspaceTests(_Workspace):
+    """A work tree reached through a symbolic link: the tree resolved, the tracked paths
+    spelled through the link, as a session opened from the link records them."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        hold = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, hold, True)
+        self.link = os.path.join(hold, "work")
+        os.symlink(self.wt, self.link)
+        self.real = os.path.realpath(self.wt)
+        self.git = os.path.join(self.wt, "proxy_bench", "opt.git")
+        self.paths = [os.path.join(self.link, "pkg", "solver.py"), os.path.join(self.link, "pkg", "kernel.py")]
+
+    def test_both_backends_snapshot_and_restore_through_the_link(self) -> None:
+        for backend in ("git", "copy"):
+            with self.subTest(backend=backend), \
+                    mock.patch.object(tree_snapshot, "git_available",
+                                      return_value=backend == "git" and tree_snapshot.git_available()):
+                self._write(self.a, "A0\n")
+                sid = tree_snapshot.snapshot(self.git, self.real, self.paths, "baseline")
+                self.assertEqual(tree_snapshot.listing(self.git, self.real, sid),
+                                 ["pkg/kernel.py", "pkg/solver.py"])
+                self._write(self.a, "A1\n")
+                self.assertEqual(tree_snapshot.restore(self.git, self.real, self.paths, sid),
+                                 ["pkg/solver.py"])
+                self.assertEqual(self._read(self.a), "A0")
+
+    def test_the_fingerprint_is_one_whatever_the_spelling(self) -> None:
+        self.assertEqual(tree_snapshot.fingerprint(self.real, self.paths),
+                         tree_snapshot.fingerprint(self.link, [self.a, self.b]))
+
+    def test_a_path_outside_the_tree_is_refused_and_nothing_is_copied(self) -> None:
+        other = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, other, True)
+        outside = os.path.join(other, "stray.py")
+        self._write(outside, "S\n")
+        with self.assertRaises(tree_snapshot.SnapshotError) as caught:
+            tree_snapshot.snapshot(self.git, self.real, [outside], "baseline")
+        self.assertIn("outside the work tree", str(caught.exception))
+        self.assertEqual(os.listdir(other), ["stray.py"])
+        self.assertFalse(os.path.exists(os.path.join(self.wt, "proxy_bench", "tree_snapshots")))
+
+    def test_a_failure_says_what_each_backend_met(self) -> None:
+        if not tree_snapshot.git_available():
+            self.skipTest("git is not installed")
+        blocker = os.path.join(self.wt, "not_a_dir")
+        self._write(blocker, "")
+        with self.assertRaises(tree_snapshot.SnapshotError) as caught:
+            tree_snapshot.snapshot(os.path.join(blocker, "opt.git"), self.real, self.paths, "baseline")
+        said = str(caught.exception)
+        self.assertIn("git init", said)
+        self.assertIn("copy fallback", said)
+        self.assertIn("Not a directory", said)
 
 
 class GuidanceTests(unittest.TestCase):

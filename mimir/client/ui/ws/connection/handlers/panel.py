@@ -238,7 +238,8 @@ class PanelHandlers(Handlers):
         reader's args fill the rest. Its server words it; the frontend sends the text.
         """
         name = str(msg.get("name") or "")
-        args = msg.get("args") if isinstance(msg.get("args"), dict) else {}
+        raw = msg.get("args")
+        args: dict = raw if isinstance(raw, dict) else {}
         of = next((s for s, offers in self._prompts.items() if prompt_offered(offers, name, args)), None)
         if of is None:
             await self.screen.command_reply("panel", "This request is no longer offered.", tone="warn")

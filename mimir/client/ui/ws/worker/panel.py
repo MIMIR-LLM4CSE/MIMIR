@@ -141,7 +141,9 @@ async def read_state(agent: Any, name: str, args: dict) -> dict | None:
     """``{uri, name, schema, data}`` of the state *name* read with *args*, unread; None
     when no server publishes it or the one that does cannot answer."""
     info = (agent.resources or {}).get(state.uri(name))
-    session = agent.sessions.get((info or {}).get("session", "")) if info and info.get("state") else None
+    if not info or not info.get("state"):
+        return None
+    session = agent.sessions.get(info.get("session", ""))
     if session is None:
         return None
     args = {str(k): v for k, v in (args or {}).items() if isinstance(v, (str, bool, int, float, list))}

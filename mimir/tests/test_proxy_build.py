@@ -422,10 +422,8 @@ class SelectiveRestoreTests(_TmpStorageTest):
                 mtimes = (os.path.getmtime(a), os.path.getmtime(b))
 
                 rewritten = restore(_gd, self.root, [a, b], sid)
-                # An empty list is a success. `if not restore(...)` is the one way to
-                # read this wrong, which is why callers test `is None`.
+                # An empty list is a success: a failure raises.
                 self.assertEqual(rewritten, [])
-                self.assertIsNotNone(rewritten)
                 self.assertEqual((os.path.getmtime(a), os.path.getmtime(b)), mtimes)
 
     def test_a_file_deleted_from_disk_is_restored(self) -> None:
