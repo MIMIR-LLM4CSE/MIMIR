@@ -11,7 +11,7 @@ const TOOL_KINDS = [
   "bash", "shell", "job", "verdict",
   "eval", "symbolic", "string", "date",
   "cluster", "env", "modules",
-  "proxy", "proxy eval",
+  "proxy", "proxy eval", "bench",
   "memory", "plan", "todo", "skill", "agent", "ask",
   "web", "github", "system",
   "tool",

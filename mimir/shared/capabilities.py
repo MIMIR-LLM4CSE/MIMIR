@@ -113,8 +113,8 @@ TOOL_KINDS = (
     "eval", "symbolic", "string", "date",
     # cluster & environment
     "cluster", "env", "modules",
-    # the proxy harness
-    "proxy", "proxy eval",
+    # the proxy harness, and the bench
+    "proxy", "proxy eval", "bench",
     # agent state. `plan` is a saved, titled plan in prose; `todo` is the ordered
     # checklist of steps. One server holds both, and they are not the same object:
     # writing the checklist and recording a plan are different acts on different things.

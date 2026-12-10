@@ -1,0 +1,174 @@
+"""The phases of a trial, run on this machine: the build, each case's draws, the check. Every
+command is argv run from the workspace (no shell), with the ``{case.*}``, ``{trial.*}`` and
+``{reference.outputs}`` it names filled in; its output goes to the trial's directory, and
+what it measured comes back as data. A command that cannot start raises ``BenchError``."""
+
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import subprocess
+import time
+
+from . import build as build_mod, proc_run
+from .config import BenchConfig, Case
+from .errors import BenchError, tail
+from .measure import run_time
+from .metrics import field_norms, finite_check, load_field, parse_metrics_block, strip_reserved_metrics
+from .workspace import Workspace
+
+_PLACEHOLDER = re.compile(r"\{([a-z]+(?:\.[A-Za-z0-9_]+)?)\}")
+# The case a bench without [[cases]] runs: its command alone.
+DEFAULT_CASE = Case("default")
+
+
+def render(cmd: str, values: dict[str, str]) -> list[str]:
+    """*cmd* as argv with its placeholders filled; one this phase lacks raises."""
+    try:
+        argv = shlex.split(cmd)
+    except ValueError as exc:
+        raise BenchError(f"cannot split {cmd!r} into arguments: {exc}") from exc
+
+    def fill(m: re.Match) -> str:
+        if m.group(1) not in values:
+            raise BenchError(f"{cmd!r} names {{{m.group(1)}}}, which this phase does not have",
+                             hint=f"Known here: {', '.join('{' + k + '}' for k in sorted(values))}.")
+        return values[m.group(1)]
+    return [_PLACEHOLDER.sub(fill, arg) for arg in argv]
+
+
+def outputs_dir(base: str, case: str) -> str:
+    return os.path.join(base, "outputs", case)
+
+
+def case_values(ws: Workspace, case: Case, trial_dir: str, reference_dir: str = "") -> dict[str, str]:
+    out = {"workspace": ws.root, "trial.dir": trial_dir, "trial.outputs": outputs_dir(trial_dir, case.name),
+           "case.name": case.name, **{f"case.{k}": v for k, v in case.values.items()}}
+    if reference_dir:
+        out["reference.outputs"] = outputs_dir(reference_dir, case.name)
+    return out
+
+
+def cases_of(cfg: BenchConfig) -> tuple[Case, ...]:
+    return cfg.cases or (DEFAULT_CASE,)
+
+
+def build(ws: Workspace, cfg: BenchConfig, trial_dir: str) -> dict:
+    """The build's record (``status`` ok, skipped, failed, timeout, invalid, launch_error)."""
+    if cfg.build is None:
+        return {"status": "skipped"}
+    entry = {"build_cmd": cfg.build.cmd, "build_cwd": "" if cfg.build.cwd == "." else cfg.build.cwd,
+             "build_env": cfg.build.env, "build_timeout_s": cfg.build.timeout_s}
+    os.makedirs(trial_dir, exist_ok=True)
+    return build_mod.run_build(ws.root, entry, trial_dir, proxy=cfg.name)
+
+
+def _execute(argv: list[str], ws: Workspace, log: str, timeout: float, measured: bool):
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    try:
+        with open(log, "w", encoding="utf-8") as fh:
+            return proc_run.run(argv, cwd=ws.root, stdout=fh, stderr=subprocess.STDOUT,
+                                timeout=timeout, rusage=measured)
+    except OSError as exc:
+        raise BenchError(f"cannot start {argv[0]}: {exc}", cmd=shlex.join(argv),
+                         hint="Name a program that exists (built, or on the PATH), relative to the workspace.") from exc
+
+
+def _read(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws: int, timeout: float) -> dict:
+    """*draws* runs of *case*: ``status`` ok, crashed, timeout or no_time, and each draw's
+    ``time_s`` (with where it came from), ``wall_s``, peak memory and printed metrics."""
+    values = case_values(ws, case, trial_dir)
+    argv = render(cfg.run.cmd, values)
+    os.makedirs(values["trial.outputs"], exist_ok=True)
+    rows: list[dict] = []
+    out = {"case": case.name, "cmd": shlex.join(argv), "draws": rows}
+    for k in range(max(1, draws)):
+        log = os.path.join(trial_dir, "logs", f"{case.name}.{k}.log")
+        started = time.monotonic()
+        try:
+            proc = _execute(argv, ws, log, timeout, measured=True)
+        except subprocess.TimeoutExpired:
+            return {**out, "status": "timeout", "log": log, "stderr_tail": tail(_read(log)),
+                    "cause": f"draw {k} ran past {timeout:.0f}s"}
+        wall = time.monotonic() - started
+        text = _read(log)
+        if proc.returncode != 0:
+            return {**out, "status": "crashed", "returncode": proc.returncode, "log": log,
+                    "stderr_tail": tail(text), "cause": f"draw {k} exited {proc.returncode}"}
+        seconds, source = run_time(text, wall, getattr(proc, "region", None), cfg.run.time)
+        if seconds is None:
+            return {**out, "status": "no_time", "log": log, "stderr_tail": tail(text),
+                    "cause": f"run.time.regex found no time in draw {k}'s output"}
+        printed = parse_metrics_block(text)
+        strip_reserved_metrics(printed)
+        numeric = {m: v for m, v in printed.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+        peak = getattr(proc, "peak_rss_kb", None)
+        rows.append({**numeric, "time_s": seconds, "time_from": source, "wall_s": round(wall, 6),
+                     **({"peak_rss_mb": round(peak / 1024, 1)} if peak else {})})
+    return {**out, "status": "ok", "log": log}
+
+
+def check_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, reference_dir: str,
+               timeout: float) -> dict:
+    """*case*'s check: ``status`` passed, failed, timeout or skipped, and the metrics it printed."""
+    if cfg.check is None or not cfg.check.cmd:
+        return {"case": case.name, "status": "skipped", "metrics": {}}
+    argv = render(cfg.check.cmd, case_values(ws, case, trial_dir, reference_dir))
+    log = os.path.join(trial_dir, "logs", f"{case.name}.check.log")
+    try:
+        proc = _execute(argv, ws, log, timeout, measured=False)
+    except subprocess.TimeoutExpired:
+        return {"case": case.name, "status": "timeout", "log": log, "metrics": {}}
+    text = _read(log)
+    printed = parse_metrics_block(text)
+    strip_reserved_metrics(printed)
+    metrics = {m: v for m, v in printed.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    return {"case": case.name, "status": "passed" if proc.returncode == 0 else "failed",
+            "returncode": proc.returncode, "log": log, "metrics": metrics,
+            **({"stderr_tail": tail(text)} if proc.returncode else {})}
+
+
+_NORMS = ("l2_abs", "l2_rel", "linf_abs", "linf_rel")
+
+
+def _field(path: str):
+    if path.endswith(".npy"):
+        try:
+            import numpy as np
+            return np.load(path, allow_pickle=False)
+        except Exception:
+            return None
+    return load_field(path, "npz")
+
+
+def compare_outputs(trial_dir: str, reference_dir: str, case: str) -> dict:
+    """The server's own comparison of *case*'s fields (``.npz``, ``.npy``) with the
+    reference's: each norm's worst over the files, ``finite``, and the files missing or
+    unreadable. {} when the reference holds no field."""
+    ref_root, run_root = outputs_dir(reference_dir, case), outputs_dir(trial_dir, case)
+    names = sorted(os.path.relpath(os.path.join(d, n), ref_root)
+                   for d, _dirs, files in os.walk(ref_root) for n in files if n.endswith((".npz", ".npy")))
+    if not names:
+        return {}
+    worst: dict[str, float] = {}
+    missing, finite = [], True
+    for name in names:
+        ref, got = _field(os.path.join(ref_root, name)), _field(os.path.join(run_root, name))
+        if ref is None or got is None:
+            missing.append(name)
+            continue
+        finite = finite and finite_check(got)
+        for key, value in field_norms(ref, got).items():
+            if key in _NORMS and isinstance(value, float):
+                worst[key] = max(worst.get(key, 0.0), value)
+    return {**worst, "finite": 1.0 if finite and not missing else 0.0,
+            **({"fields_missing": missing} if missing else {})}

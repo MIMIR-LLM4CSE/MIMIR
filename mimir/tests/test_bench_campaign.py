@@ -1,0 +1,223 @@
+"""A bench's campaign end to end, on this machine: a solver whose time and outputs are
+read from a kernel file, through a workspace reached by a symbolic link."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from mimir.shared import exec_seals
+from mimir.shared.bench import campaign
+from mimir.shared.bench.errors import BenchError
+from mimir.shared.bench.store import BenchStore
+
+SOLVER = """\
+import os, sys
+import numpy as np
+cfg = dict(line.split("=") for line in open("src/kernel.txt").read().split())
+os.makedirs(sys.argv[1], exist_ok=True)
+np.save(os.path.join(sys.argv[1], "field.npy"), np.arange(8.0) * float(cfg["scale"]))
+print("Elapsed:", cfg["cost"], "s")
+"""
+
+
+def _write(path: str, text: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def _fields(cost: str = "2.0") -> dict:
+    return {"name": "kern",
+            "code": {"paths": ["src/"]},
+            "run": {"cmd": f"{sys.executable} solve.py {{trial.outputs}}", "repeat": 3,
+                    "time": {"regex": r"Elapsed:\s+([0-9.]+)", "unit": "s"}},
+            "check": {"metrics": {"l2_rel": {"lte": 1e-9}}},
+            "goal": {"minimize": "time_s"}}
+
+
+class _Bench(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.real = os.path.join(tmp, "real")
+        self.link = os.path.join(tmp, "link")
+        _write(os.path.join(self.real, "solve.py"), SOLVER)
+        self.kernel(cost="2.0")
+        os.symlink(self.real, self.link)
+        env = mock.patch.dict(os.environ, {"MIMIR_BENCH_DIR": os.path.join(tmp, "benches")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.store = BenchStore.at()
+        self.addCleanup(exec_seals.unseal, f"bench-{_wid(self.real)}-kern")
+
+    def kernel(self, cost: str, scale: str = "1.0") -> None:
+        _write(os.path.join(self.real, "src", "kernel.txt"), f"cost={cost}\nscale={scale}\n")
+
+    def setup_bench(self) -> dict:
+        return campaign.setup(self.store, self.link, "kern", fields=_fields())
+
+    def listing(self) -> list[str]:
+        return sorted(os.path.relpath(os.path.join(d, f), self.real)
+                      for d, _dirs, files in os.walk(self.real) for f in files)
+
+
+def _wid(root: str) -> str:
+    from mimir.shared.paths.state import workspace_id
+    return workspace_id(os.path.realpath(root))
+
+
+class SetupTests(_Bench):
+    def test_setup_reaches_the_baseline_in_one_call_and_writes_nothing_in_the_workspace(self) -> None:
+        before = self.listing()
+        res = self.setup_bench()
+        self.assertEqual(res["status"], "ok", res)
+        self.assertEqual([s["step"] for s in res["steps"]],
+                         ["config", "doctor", "build", "run", "check", "reference", "baseline", "campaign"])
+        self.assertEqual(res["baseline"]["value"], 2.0)
+        self.assertEqual(res["next"]["tool"], "bench_try")
+        self.assertEqual(self.listing(), before)
+        self.assertFalse(self.store.dir.startswith(self.real))
+
+    def test_a_bench_with_a_missing_code_path_is_refused_by_name(self) -> None:
+        fields = {**_fields(), "code": {"paths": ["src/absent.f90"]}}
+        with self.assertRaises(BenchError) as caught:
+            campaign.setup(self.store, self.link, "kern", fields=fields)
+        self.assertIn("src/absent.f90", str(caught.exception))
+
+    def test_a_run_that_fails_stops_at_the_run_with_its_output(self) -> None:
+        os.remove(os.path.join(self.real, "src", "kernel.txt"))
+        _write(os.path.join(self.real, "src", "other.txt"), "x")
+        res = self.setup_bench()
+        self.assertEqual(res["stopped_at"], "run")
+        self.assertIn("kernel.txt", res["steps"][-1]["stderr_tail"])
+        self.assertEqual(res["next"]["args"]["from_step"], "build")
+        self.assertEqual(campaign.Bench.open(self.store, "kern").active(), "")
+
+    def test_the_run_program_is_sealed_while_the_campaign_is_open(self) -> None:
+        self.setup_bench()
+        sealed = exec_seals.sealed()
+        self.assertIn(os.path.join(os.path.realpath(self.real), "solve.py"), sealed)
+        campaign.decide(self.store, "kern", "end")
+        self.assertNotIn(os.path.join(os.path.realpath(self.real), "solve.py"), exec_seals.sealed())
+
+
+class TrialTests(_Bench):
+    def setUp(self) -> None:
+        super().setUp()
+        self.assertEqual(self.setup_bench()["status"], "ok")
+
+    def test_a_faster_edit_is_accepted_and_becomes_the_best(self) -> None:
+        self.kernel(cost="1.0")
+        res = campaign.try_trial(self.store, "kern", "halve the cost")
+        self.assertEqual((res["verdict"], res["kind"]), ("accept", "improved"), res)
+        self.assertEqual(res["delta_pct"], -50.0)
+        self.assertEqual(res["best"], {"trial": 1, "value": 1.0})
+
+    def test_a_slower_edit_is_rejected_and_revert_restores_the_best(self) -> None:
+        self.kernel(cost="3.0")
+        res = campaign.try_trial(self.store, "kern", "slower")
+        self.assertEqual((res["verdict"], res["kind"]), ("reject", "regressed"), res)
+        self.assertEqual(res["next"], {"tool": "bench_decide", "args": {"name": "kern", "action": "revert"}})
+        back = campaign.decide(self.store, "kern", "revert")
+        self.assertEqual(back["files"], ["src/kernel.txt"])
+        with open(os.path.join(self.real, "src", "kernel.txt")) as fh:
+            self.assertIn("cost=2.0", fh.read())
+
+    def test_a_wrong_answer_fails_the_check_however_fast(self) -> None:
+        self.kernel(cost="0.5", scale="1.5")
+        res = campaign.try_trial(self.store, "kern", "fast and wrong")
+        self.assertEqual((res["verdict"], res["kind"], res["feasible"]), ("reject", "check_failed", False))
+        self.assertIn("l2_rel", res["why"])
+
+    def test_a_new_file_under_code_paths_is_kept_and_removed_on_revert(self) -> None:
+        _write(os.path.join(self.real, "src", "helper.txt"), "new")
+        self.kernel(cost="3.0")
+        campaign.try_trial(self.store, "kern", "a helper")
+        campaign.decide(self.store, "kern", "revert")
+        self.assertFalse(os.path.exists(os.path.join(self.real, "src", "helper.txt")))
+
+    def test_the_same_files_twice_say_they_measure_the_noise(self) -> None:
+        res = campaign.try_trial(self.store, "kern", "nothing")
+        self.assertEqual(res["kind"], "within_margin")
+        self.assertTrue(any("noise" in w for w in res["warnings"]))
+
+    def test_another_machine_is_incomparable(self) -> None:
+        with mock.patch.object(campaign, "local_machine", return_value={"host": "elsewhere", "machine_signature": "x"}):
+            res = campaign.try_trial(self.store, "kern", "moved")
+        self.assertEqual((res["verdict"], res["kind"]), ("incomparable", "machine"))
+
+    def test_a_tradeoff_kept_records_its_reason(self) -> None:
+        self.kernel(cost="3.0")
+        campaign.try_trial(self.store, "kern", "slower but simpler")
+        kept = campaign.decide(self.store, "kern", "keep", trial=1, reason="simpler to port")
+        self.assertEqual(kept["best"], 1)
+        rows = campaign.status(self.store, "kern", "trials")["trials"]
+        self.assertEqual(rows[1]["judged"]["reason"], "simpler to port")
+
+    def test_status_reads_the_overview_diff_metrics_and_usage(self) -> None:
+        self.kernel(cost="1.0")
+        campaign.try_trial(self.store, "kern", "faster")
+        over = campaign.status(self.store, "kern")
+        self.assertEqual((over["baseline"], over["best"], over["trials"]), (2.0, {"trial": 1, "value": 1.0}, 1))
+        diff = campaign.status(self.store, "kern", "diff", trial=1)["diff"]
+        self.assertIn("-cost=2.0", diff)
+        self.assertIn("+cost=1.0", diff)
+        self.assertEqual(campaign.status(self.store, "kern", "metrics", trial=1)["values"]["time_s"], 1.0)
+        self.assertGreater(campaign.status(self.store, "kern", "usage")["bytes"], 0)
+        self.assertEqual([b["bench"] for b in campaign.status(self.store)["benches"]], ["kern"])
+
+    def test_the_budget_stops_the_trials(self) -> None:
+        cfg = os.path.join(self.store.bench("kern"), "bench.toml")
+        with open(cfg, "a") as fh:
+            fh.write("\n[budget]\nmax_trials = 1\n")
+        campaign.try_trial(self.store, "kern", "one")
+        with self.assertRaises(BenchError) as caught:
+            campaign.try_trial(self.store, "kern", "two")
+        self.assertIn("budget", str(caught.exception))
+
+    def test_end_reports_the_gain(self) -> None:
+        self.kernel(cost="1.0")
+        campaign.try_trial(self.store, "kern", "faster")
+        res = campaign.decide(self.store, "kern", "end")
+        self.assertEqual(res["gain_pct"], 50.0)
+        with self.assertRaises(BenchError):
+            campaign.try_trial(self.store, "kern", "after the end")
+
+
+class OutsideTests(_Bench):
+    def test_an_edit_outside_code_paths_makes_the_trial_incomparable(self) -> None:
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", self.real]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-qm", "base"], check=True)
+        self.assertEqual(self.setup_bench()["status"], "ok")
+        with open(os.path.join(self.real, "solve.py"), "a") as fh:
+            fh.write("# touched\n")
+        res = campaign.try_trial(self.store, "kern", "outside")
+        self.assertEqual((res["verdict"], res["kind"]), ("incomparable", "outside"))
+        self.assertIn("solve.py", res["why"])
+        self.assertEqual(res["next"]["args"]["action"], "rebaseline")
+
+
+class ServerTests(_Bench):
+    def test_the_tools_answer_and_a_refusal_is_structured(self) -> None:
+        from mimir.servers.bench import server_bench
+        with mock.patch("mimir.servers.bench.server_bench.BenchStore.at", return_value=self.store):
+            missing = asyncio.run(server_bench.bench_try(name="nope"))
+            self.assertEqual(missing["status"], "error")
+            self.assertIn("bench_setup", missing["hint"])
+            done = asyncio.run(server_bench.bench_setup(name="kern", fields=_fields(), root=self.link))
+            self.assertEqual(done["status"], "ok", done)
+            self.assertEqual(server_bench.bench_state({})["benches"][0]["bench"], "kern")
+            self.assertEqual(asyncio.run(server_bench.bench_decide(name="kern", action="end"))["status"], "ok")
+
+
+if __name__ == "__main__":
+    unittest.main()

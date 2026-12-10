@@ -16,6 +16,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **A bench server: measure a piece of code and keep only what makes it better.** Four
+  tools. `bench_setup` writes `bench.toml` (the files a trial may change, the build, the
+  run with its cases, the check, the goal), checks the machine and measures the baseline
+  in one call, its outputs kept as the reference. `bench_try` measures the files as they
+  are now and judges them against the best: accepted, rejected, a tradeoff, or not
+  comparable when the machine or a file outside the bench changed, with the reason.
+  `bench_decide` reverts, keeps, applies a trial's edit or ends; `bench_status` reads it
+  all back. Everything a bench keeps lives under MIMIR's state (`MIMIR_STATE_HOME`, or
+  `MIMIR_BENCH_DIR` to put it elsewhere), never in the project. It runs on this machine
+  for now; `proxy` stays as it was.
 - **A reference is sealed on the compute node.** `proxy_cluster(op='reference')` and
   `op='benchmark_create'` run `proxy_exec`'s job on the node: the proxy is built there
   and its output sealed with the node's numbers. That is the route when the host

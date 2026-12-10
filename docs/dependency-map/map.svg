@@ -26,7 +26,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 </style>
 <rect class="bg" width="1155" height="1026"/>
 <text class="head" x="14" y="26">MIMIR dependency map</text>
-<text class="meta" x="14" y="44">65 units · 318 load-time edges · 7 deferred-only · 0 rule breaks · 0 cycles across units</text>
+<text class="meta" x="14" y="44">66 units · 322 load-time edges · 7 deferred-only · 0 rule breaks · 0 cycles across units</text>
 <rect class="band" x="8" y="60" width="966" height="48" rx="4"/>
 <text class="label" x="14" y="82">rank 11</text>
 <text class="label" x="14" y="96">front-ends</text>
@@ -317,44 +317,47 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,98 C1082.5,446 285,446 285,794" stroke-width="3.6"><title>servers.agent_state → shared.responses · 5 import(s)</title></path>
 <path class="edge" d="M1082.5,98 C1082.5,446 386.5,446 386.5,794" stroke-width="2"><title>servers.agent_state → shared.run_channel · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,98 C1082.5,446 491.5,446 491.5,794" stroke-width="2"><title>servers.agent_state → shared.skill_file · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,197 C1082.5,475.5 275,475.5 275,754" stroke-width="3"><title>servers.external → shared.capabilities · 3 import(s)</title></path>
-<path class="edge deferred" d="M1082.5,197 C1082.5,475.5 641,475.5 641,754" stroke-width="2"><title>servers.external → shared.embed · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,197 C1082.5,495.5 285,495.5 285,794" stroke-width="3"><title>servers.external → shared.responses · 3 import(s)</title></path>
-<path class="edge" d="M1082.5,197 C1082.5,495.5 641,495.5 641,794" stroke-width="2.6"><title>servers.external → shared.tls · 2 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,525 180.5,525 180.5,754" stroke-width="3"><title>servers.hpc → shared.atomic · 3 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,579 209,579 209,862" stroke-width="2"><title>servers.hpc → shared.build_progress · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,525 275,525 275,754" stroke-width="3"><title>servers.hpc → shared.capabilities · 3 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,579 307,579 307,862" stroke-width="3.3"><title>servers.hpc → shared.clock · 4 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,613 250,613 250,930" stroke-width="4.5"><title>servers.hpc → shared.cluster · 21 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,525 641,525 641,754" stroke-width="2.6"><title>servers.hpc → shared.embed · 2 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,525 808,525 808,754" stroke-width="2.6"><title>servers.hpc → shared.jobs · 2 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,525 884.5,525 884.5,754" stroke-width="2"><title>servers.hpc → shared.launcher · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,613 432,613 432,930" stroke-width="3.3"><title>servers.hpc → shared.paths · 4 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,545 285,545 285,794" stroke-width="3.8"><title>servers.hpc → shared.responses · 6 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,613 515.5,613 515.5,930" stroke-width="2"><title>servers.hpc → shared.secret_env · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,579 405,579 405,862" stroke-width="2"><title>servers.hpc → shared.shell_activity · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,296 C1082.5,545 575,545 575,794" stroke-width="2.6"><title>servers.hpc → shared.state · 2 import(s)</title></path>
-<path class="edge" d="M1082.5,395 C1082.5,574.5 275,574.5 275,754" stroke-width="2"><title>servers.interaction → shared.capabilities · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,395 C1082.5,594.5 285,594.5 285,794" stroke-width="2"><title>servers.interaction → shared.responses · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,395 C1082.5,594.5 735.5,594.5 735.5,794" stroke-width="2"><title>servers.interaction → shared.user_question · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,624 180.5,624 180.5,754" stroke-width="4.5"><title>servers.proxy → shared.atomic · 38 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,712 177,712 177,930" stroke-width="4.5"><title>servers.proxy → shared.bench · 46 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,678 209,678 209,862" stroke-width="3"><title>servers.proxy → shared.build_progress · 3 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,624 275,624 275,754" stroke-width="2"><title>servers.proxy → shared.capabilities · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,712 250,712 250,930" stroke-width="4.5"><title>servers.proxy → shared.cluster · 17 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,624 470.5,624 470.5,754" stroke-width="3.6"><title>servers.proxy → shared.code_map · 5 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,624 724.5,624 724.5,754" stroke-width="2"><title>servers.proxy → shared.exec_seals · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,712 344.5,712 344.5,930" stroke-width="2.6"><title>servers.proxy → shared.git_project · 2 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,624 808,624 808,754" stroke-width="2.6"><title>servers.proxy → shared.jobs · 2 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,624 884.5,624 884.5,754" stroke-width="3.6"><title>servers.proxy → shared.launcher · 5 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,624 961,624 961,754" stroke-width="2"><title>servers.proxy → shared.locks · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,712 432,712 432,930" stroke-width="4.5"><title>servers.proxy → shared.paths · 10 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,644 191,644 191,794" stroke-width="2"><title>servers.proxy → shared.processes · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,644 285,644 285,794" stroke-width="3.8"><title>servers.proxy → shared.responses · 6 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,644 386.5,644 386.5,794" stroke-width="2"><title>servers.proxy → shared.run_channel · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,494 C1082.5,644 575,644 575,794" stroke-width="2"><title>servers.proxy → shared.state · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,593 C1082.5,673.5 275,673.5 275,754" stroke-width="3.3"><title>servers.utilities → shared.capabilities · 4 import(s)</title></path>
-<path class="edge" d="M1082.5,593 C1082.5,693.5 285,693.5 285,794" stroke-width="3.3"><title>servers.utilities → shared.responses · 4 import(s)</title></path>
+<path class="edge" d="M1082.5,182.9 C1082.5,556.4 177,556.4 177,930" stroke-width="3"><title>servers.bench → shared.bench · 3 import(s)</title></path>
+<path class="edge" d="M1082.5,182.9 C1082.5,468.4 275,468.4 275,754" stroke-width="2"><title>servers.bench → shared.capabilities · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,182.9 C1082.5,488.4 575,488.4 575,794" stroke-width="2"><title>servers.bench → shared.state · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,267.7 C1082.5,510.9 275,510.9 275,754" stroke-width="3"><title>servers.external → shared.capabilities · 3 import(s)</title></path>
+<path class="edge deferred" d="M1082.5,267.7 C1082.5,510.9 641,510.9 641,754" stroke-width="2"><title>servers.external → shared.embed · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,267.7 C1082.5,530.9 285,530.9 285,794" stroke-width="3"><title>servers.external → shared.responses · 3 import(s)</title></path>
+<path class="edge" d="M1082.5,267.7 C1082.5,530.9 641,530.9 641,794" stroke-width="2.6"><title>servers.external → shared.tls · 2 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,553.3 180.5,553.3 180.5,754" stroke-width="3"><title>servers.hpc → shared.atomic · 3 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,607.3 209,607.3 209,862" stroke-width="2"><title>servers.hpc → shared.build_progress · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,553.3 275,553.3 275,754" stroke-width="3"><title>servers.hpc → shared.capabilities · 3 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,607.3 307,607.3 307,862" stroke-width="3.3"><title>servers.hpc → shared.clock · 4 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,641.3 250,641.3 250,930" stroke-width="4.5"><title>servers.hpc → shared.cluster · 21 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,553.3 641,553.3 641,754" stroke-width="2.6"><title>servers.hpc → shared.embed · 2 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,553.3 808,553.3 808,754" stroke-width="2.6"><title>servers.hpc → shared.jobs · 2 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,553.3 884.5,553.3 884.5,754" stroke-width="2"><title>servers.hpc → shared.launcher · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,641.3 432,641.3 432,930" stroke-width="3.3"><title>servers.hpc → shared.paths · 4 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,573.3 285,573.3 285,794" stroke-width="3.8"><title>servers.hpc → shared.responses · 6 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,641.3 515.5,641.3 515.5,930" stroke-width="2"><title>servers.hpc → shared.secret_env · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,607.3 405,607.3 405,862" stroke-width="2"><title>servers.hpc → shared.shell_activity · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,352.6 C1082.5,573.3 575,573.3 575,794" stroke-width="2.6"><title>servers.hpc → shared.state · 2 import(s)</title></path>
+<path class="edge" d="M1082.5,437.4 C1082.5,595.7 275,595.7 275,754" stroke-width="2"><title>servers.interaction → shared.capabilities · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,437.4 C1082.5,615.7 285,615.7 285,794" stroke-width="2"><title>servers.interaction → shared.responses · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,437.4 C1082.5,615.7 735.5,615.7 735.5,794" stroke-width="2"><title>servers.interaction → shared.user_question · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,638.1 180.5,638.1 180.5,754" stroke-width="4.5"><title>servers.proxy → shared.atomic · 38 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,726.1 177,726.1 177,930" stroke-width="4.5"><title>servers.proxy → shared.bench · 46 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,692.1 209,692.1 209,862" stroke-width="3"><title>servers.proxy → shared.build_progress · 3 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,638.1 275,638.1 275,754" stroke-width="2"><title>servers.proxy → shared.capabilities · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,726.1 250,726.1 250,930" stroke-width="4.5"><title>servers.proxy → shared.cluster · 17 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,638.1 470.5,638.1 470.5,754" stroke-width="3.6"><title>servers.proxy → shared.code_map · 5 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,638.1 724.5,638.1 724.5,754" stroke-width="2"><title>servers.proxy → shared.exec_seals · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,726.1 344.5,726.1 344.5,930" stroke-width="2.6"><title>servers.proxy → shared.git_project · 2 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,638.1 808,638.1 808,754" stroke-width="2.6"><title>servers.proxy → shared.jobs · 2 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,638.1 884.5,638.1 884.5,754" stroke-width="3.6"><title>servers.proxy → shared.launcher · 5 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,638.1 961,638.1 961,754" stroke-width="2"><title>servers.proxy → shared.locks · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,726.1 432,726.1 432,930" stroke-width="4.5"><title>servers.proxy → shared.paths · 10 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,658.1 191,658.1 191,794" stroke-width="2"><title>servers.proxy → shared.processes · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,658.1 285,658.1 285,794" stroke-width="3.8"><title>servers.proxy → shared.responses · 6 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,658.1 386.5,658.1 386.5,794" stroke-width="2"><title>servers.proxy → shared.run_channel · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,522.3 C1082.5,658.1 575,658.1 575,794" stroke-width="2"><title>servers.proxy → shared.state · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,607.1 C1082.5,680.6 275,680.6 275,754" stroke-width="3.3"><title>servers.utilities → shared.capabilities · 4 import(s)</title></path>
+<path class="edge" d="M1082.5,607.1 C1082.5,700.6 285,700.6 285,794" stroke-width="3.3"><title>servers.utilities → shared.responses · 4 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,723 180.5,723 180.5,754" stroke-width="2"><title>servers.workspace → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,777 209,777 209,862" stroke-width="2.6"><title>servers.workspace → shared.build_progress · 2 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,723 275,723 275,754" stroke-width="3.3"><title>servers.workspace → shared.capabilities · 4 import(s)</title></path>
@@ -368,10 +371,11 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,692 C1082.5,811 599,811 599,930" stroke-width="4.2"><title>servers.workspace → shared.shell · 8 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,777 405,777 405,862" stroke-width="2"><title>servers.workspace → shared.shell_activity · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,743 575,743 575,794" stroke-width="2"><title>servers.workspace → shared.state · 1 import(s)</title></path>
-<path class="edge" d="M177,930 C177,855 180.5,855 180.5,780" stroke-width="3.3"><title>shared.bench → shared.atomic · 4 import(s)</title></path>
-<path class="edge" d="M177,930 C177,910 250,910 250,930" stroke-width="2"><title>shared.bench → shared.cluster · 1 import(s)</title></path>
+<path class="edge" d="M177,930 C177,855 180.5,855 180.5,780" stroke-width="3.6"><title>shared.bench → shared.atomic · 5 import(s)</title></path>
+<path class="edge" d="M177,930 C177,910 250,910 250,930" stroke-width="2.6"><title>shared.bench → shared.cluster · 2 import(s)</title></path>
+<path class="edge" d="M177,930 C177,855 724.5,855 724.5,780" stroke-width="2"><title>shared.bench → shared.exec_seals · 1 import(s)</title></path>
 <path class="edge" d="M177,930 C177,855 961,855 961,780" stroke-width="2"><title>shared.bench → shared.locks · 1 import(s)</title></path>
-<path class="edge" d="M177,930 C177,910 432,910 432,930" stroke-width="2.6"><title>shared.bench → shared.paths · 2 import(s)</title></path>
+<path class="edge" d="M177,930 C177,910 432,910 432,930" stroke-width="3.3"><title>shared.bench → shared.paths · 4 import(s)</title></path>
 <path class="edge" d="M177,930 C177,875 285,875 285,820" stroke-width="2"><title>shared.bench → shared.responses · 1 import(s)</title></path>
 <path class="edge" d="M209,888 C209,909 599,909 599,930" stroke-width="2"><title>shared.build_progress → shared.shell · 1 import(s)</title></path>
 <path class="edge" d="M380,780 C380,855 432,855 432,930" stroke-width="2"><title>shared.checklist → shared.paths · 1 import(s)</title></path>
@@ -426,11 +430,12 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <g class="node front"><title>evals — Measuring the agent: benchmark adapters, repeated runs under prose variants, and the</title><rect x="847" y="72" width="54" height="26" rx="4"/><text x="874" y="89" text-anchor="middle">evals</text></g>
 <g class="node front"><title>runner — The headless run engine: the agent over a list of tasks, as a library.</title><rect x="913" y="72" width="61" height="26" rx="4"/><text x="943.5" y="89" text-anchor="middle">runner</text></g>
 <g class="node servers"><title>servers.agent_state — Agent-state and memory MCP server (standalone script).</title><rect x="1034" y="72" width="97" height="26" rx="4"/><text x="1082.5" y="89" text-anchor="middle">agent_state</text></g>
-<g class="node servers"><title>servers.external — External-tool MCP servers (standalone scripts).</title><rect x="1034" y="171" width="97" height="26" rx="4"/><text x="1082.5" y="188" text-anchor="middle">external</text></g>
-<g class="node servers"><title>servers.hpc — HPC MCP servers (standalone scripts).</title><rect x="1034" y="270" width="97" height="26" rx="4"/><text x="1082.5" y="287" text-anchor="middle">hpc</text></g>
-<g class="node servers"><title>servers.interaction — Interaction MCP server (standalone script).</title><rect x="1034" y="369" width="97" height="26" rx="4"/><text x="1082.5" y="386" text-anchor="middle">interaction</text></g>
-<g class="node servers"><title>servers.proxy — Proxy-optimization MCP server (standalone script).</title><rect x="1034" y="468" width="97" height="26" rx="4"/><text x="1082.5" y="485" text-anchor="middle">proxy</text></g>
-<g class="node servers"><title>servers.utilities — Utility MCP servers (standalone scripts).</title><rect x="1034" y="567" width="97" height="26" rx="4"/><text x="1082.5" y="584" text-anchor="middle">utilities</text></g>
+<g class="node servers"><title>servers.bench — Bench MCP server (standalone script).</title><rect x="1034" y="156.9" width="97" height="26" rx="4"/><text x="1082.5" y="173.9" text-anchor="middle">bench</text></g>
+<g class="node servers"><title>servers.external — External-tool MCP servers (standalone scripts).</title><rect x="1034" y="241.7" width="97" height="26" rx="4"/><text x="1082.5" y="258.7" text-anchor="middle">external</text></g>
+<g class="node servers"><title>servers.hpc — HPC MCP servers (standalone scripts).</title><rect x="1034" y="326.6" width="97" height="26" rx="4"/><text x="1082.5" y="343.6" text-anchor="middle">hpc</text></g>
+<g class="node servers"><title>servers.interaction — Interaction MCP server (standalone script).</title><rect x="1034" y="411.4" width="97" height="26" rx="4"/><text x="1082.5" y="428.4" text-anchor="middle">interaction</text></g>
+<g class="node servers"><title>servers.proxy — Proxy-optimization MCP server (standalone script).</title><rect x="1034" y="496.3" width="97" height="26" rx="4"/><text x="1082.5" y="513.3" text-anchor="middle">proxy</text></g>
+<g class="node servers"><title>servers.utilities — Utility MCP servers (standalone scripts).</title><rect x="1034" y="581.1" width="97" height="26" rx="4"/><text x="1082.5" y="598.1" text-anchor="middle">utilities</text></g>
 <g class="node servers"><title>servers.workspace — Workspace MCP servers (standalone scripts).</title><rect x="1034" y="666" width="97" height="26" rx="4"/><text x="1082.5" y="683" text-anchor="middle">workspace</text></g>
 <g class="node shared"><title>shared.atomic — Writing a file so that a reader sees the old content or the new one, never half.</title><rect x="150" y="754" width="61" height="26" rx="4"/><text x="180.5" y="771" text-anchor="middle">atomic</text></g>
 <g class="node shared"><title>shared.bench — The bench library: what a bench is (``config``), where its files live (``workspace``,</title><rect x="150" y="930" width="54" height="26" rx="4"/><text x="177" y="947" text-anchor="middle">bench</text></g>

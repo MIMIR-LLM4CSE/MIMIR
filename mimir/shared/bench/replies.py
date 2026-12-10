@@ -28,11 +28,12 @@ def success(fields: dict[str, Any] | None = None, *, next: dict[str, Any] | None
     return out
 
 
-def failure(error: BenchError, *, next: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A tool's failure: ``error`` is the cause, and the command's fields follow."""
-    fields = error.fields()
-    cause, hint = fields.pop("cause"), fields.pop("hint", "")
-    out = err(cause, hint, **fields)
+def failure(error: BenchError, *, next: dict[str, Any] | None = None,
+            fields: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A tool's failure: ``error`` is the cause, the command's fields and *fields* follow."""
+    said = error.fields()
+    cause, hint = said.pop("cause"), said.pop("hint", "")
+    out = err(cause, hint, **{**(fields or {}), **said})
     if next:
         out["next"] = next
     return out

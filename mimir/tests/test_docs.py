@@ -28,7 +28,7 @@ NOT_IN_THE_REPOSITORY = frozenset({
     "best.json", "build.json", "current.json", "embeddings.json", "machine.json",
     "merge.json", "meta.json", "metrics.json", "phase.json", "preferences.json", "probe.json",
     "processes.json", "ratchet.json", "region.json", "registry.json", "requests.json", "runs.json",
-    "manifest.json", "blobs/", "lab/",
+    "manifest.json", "blobs/", "lab/", "campaign.json", "trial.json", "logs/", "outputs/",
     "subagent.json",
     "tree_at_launch.json",
     "watcher.json", "todo_list.md", "postrun.py", "MEMORY.md", "PLANS.md", "seals/proxy.json",
