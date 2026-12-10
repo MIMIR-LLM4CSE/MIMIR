@@ -73,6 +73,7 @@ an error — and each front-end renders it (`ui/cli/chat_commands.render_text`;
 | `/subagents explore\|build` | both | how far a sub-agent may go |
 | `/backend ollama\|vllm\|ray` | both | switch the LLM backend (process-wide) |
 | `/memory list\|clear\|delete <name>` | both | the memory store |
+| `/bench list\|status <name>\|usage\|end <name>` | both | each bench against its baseline, one bench, the disk the benches take, close a campaign |
 | `/proxy list\|clean <name>` | both | name the proxies; delete one's runs, state and snapshots, and say what was kept |
 | `/modules [refresh\|<term>]` | both | module-catalogue status, rebuild, or search. Status never builds |
 | `/trust <tool>`, `/untrust <tool>` | CLI | session-wide trust for one tool |

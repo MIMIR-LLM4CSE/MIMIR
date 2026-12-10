@@ -540,7 +540,7 @@ summary (`chat_session.format_ledger_summary`, `/ledger` to expand).
 A drawer beside the session list, opened with the `⚗` button. Its sections are the
 states the servers publish (`mimir://<name>`, data of a versioned schema), drawn by
 `webview/src/views/`: one adapter per schema words and lays it out (`machine`, `cluster`,
-`architecture`, `optimisation`), the drawer's order is decided there (`orderSections`),
+`architecture`, `bench`, `optimisation`), the drawer's order is decided there (`orderSections`),
 and a schema it does not know is shown by its fields (`generic`), which is what lets a
 plugin server add a section with no change here. The sub-agent rung is not here: how far
 delegation may go is an agent setting, and it sits in the settings popover beside
@@ -604,7 +604,7 @@ machines. Which rows are open lives in `SciencePanel`, keyed on the servers' own
 the answer survives a refresh; native `<details>` would lose it, since the drawer
 re-renders on every `panel_report`.
 
-**A section may draw a curve.** A section answering a `chart` (the Optimisation section)
+**A section may draw a curve.** A section answering a `chart` (the Bench and Optimisation sections)
 gets `PanelCurve` at its head: the best value large, its change over the baseline as a
 pill (green when it goes the way the goal points, with the factor won), tried and kept;
 then every run in the order it settled — kept filled in the section's accent, not kept
@@ -621,7 +621,10 @@ there is a choice to make (`""` asks for a pick; no run moves it). The pick is t
 section (`choosePanel`, in `localStorage` across reloads) and sends it with every
 `list_panel` as the state's read (`readsFor`: the Optimisation pick is
 `reads.optimisation.pick`); the client keeps the last reads for the reports it serves on
-its own. The state echoes the pick as `selected`, `""` when it is no longer a session.
+its own. The state echoes the pick as `selected`, `""` when it is no longer a session. The
+Bench section likewise offers the workspace's benches when there are two or more
+(`reads.bench.pick`), and draws the followed one's trials, the baseline first, a trial
+running on a scheduler said as such.
 
 **A section may offer a view.** A section with `open: "code_map"` (the Architecture
 section) may also send a small `map` of it — components and the links between them —

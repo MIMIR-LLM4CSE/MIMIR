@@ -1909,7 +1909,7 @@ Measures one piece of code and keeps only the edits that make it better, here or
 | `bench_decide(name, action, trial?, reason?)` | `revert`, `keep`, `judge`, `apply`, `rebaseline`, `stop`, `end` |
 | `bench_status(name?, what='overview', trial?)` | Every bench, or one: `overview`, `trial` (the one running on a scheduler, settled once its job ends), `trials`, `diff`, `log`, `metrics`, `config`, `usage`, `doctor`, `help` (the manual and the schema) |
 
-The store is `shared/bench/store.bench_dir()`, under MIMIR's state and never in the workspace, so nothing a bench writes reaches the project's commits. The state `bench` (`mimir.bench/1`) lists the workspace's benches, each one's goal, target, campaign, baseline, best and last trial, and every tool that writes announces it.
+The store is `shared/bench/store.bench_dir()`, under MIMIR's state and never in the workspace, so nothing a bench writes reaches the project's commits. The state `bench` (`mimir.bench/1`) lists the workspace's benches, each one's goal, target, campaign, baseline, best, last trial, the trial running and its curve (`points`: each trial's value, verdict, kind, whether it was kept and the best after it, `campaign.curve`), with the one followed (`selected`: `pick=<bench>`, else the only bench, else the only one with an open campaign); every tool that writes announces it. Two resources attach a bench to a message: `bench://{name}` (its overview and `bench.toml`, `@bench:<name>`) and `trial://{name}/{number}` (a trial of its open campaign: its ledger row, its draws and the machine it ran on, `@trial:<name>/<number>`).
 
 ## lab/server_lab.py
 

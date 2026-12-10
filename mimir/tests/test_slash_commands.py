@@ -55,7 +55,7 @@ class AdvertisedCommandsExistTests(unittest.TestCase):
     def test_the_housekeeping_commands_are_on_both_surfaces(self) -> None:
         # A command added to one surface and not the other is a command that works in
         # one window and not the next.
-        for name in ("memory", "proxy", "modules"):
+        for name in ("memory", "bench", "proxy", "modules"):
             self.assertIn(name, _advertised())
             self.assertIsNotNone(CLI_COMMANDS.find(f"/{name}"), f"/{name} is missing from the CLI")
             self.assertIsNotNone(WS_COMMANDS.find(f"/{name}"), f"/{name} is missing from the socket")

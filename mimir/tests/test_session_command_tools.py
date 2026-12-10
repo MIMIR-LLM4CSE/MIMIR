@@ -125,5 +125,36 @@ class ProxyListTests(unittest.TestCase):
         self.assertIn("/proxy list", usage)
         self.assertIn("/proxy clean <name>", usage)
 
+class BenchCommandTests(unittest.TestCase):
+    """`/bench` reads the benches through the bench tools, never through the model."""
+
+    _LISTING = ('{"status": "ok", "dir": "/state/bench", "benches": [{"bench": "kern", '
+                '"goal": {"metric": "time_s"}, "campaign": {"status": "active"}, "baseline": 2.0, '
+                '"best": {"trial": 3, "value": 1.25}, "trials": 4, "running": 5}]}')
+
+    def test_list_reads_bench_status(self) -> None:
+        from mimir.tests.support.commands import cli
+        session = _FakeSession(self._LISTING)
+        agent = fake_agent(tool_owner={"bench_status": "bench"}, sessions={"bench": session}, turn=TurnState())
+        out = cli("/bench list", agent)
+        self.assertIn("kern", out)
+        self.assertIn("time_s 1.25 (trial 3), baseline 2, 4 trials, trial 5 running", out)
+        self.assertEqual(session.calls, [("bench_status", {})])
+
+    def test_end_closes_through_bench_decide(self) -> None:
+        from mimir.tests.support.commands import cli
+        session = _FakeSession('{"status": "ok", "baseline": 2.0, "best": {"trial": 3, "value": 1.25}, '
+                               '"gain_pct": 37.5}')
+        agent = fake_agent(tool_owner={"bench_decide": "bench"}, sessions={"bench": session}, turn=TurnState())
+        self.assertIn("37.5 %", cli("/bench end kern", agent))
+        self.assertEqual(session.calls, [("bench_decide", {"name": "kern", "action": "end"})])
+
+    def test_the_usage_line_names_every_subcommand(self) -> None:
+        from mimir.tests.support.commands import cli
+        usage = cli("/bench", object())
+        for sub in ("/bench list", "/bench status <name>", "/bench usage", "/bench end <name>"):
+            self.assertIn(sub, usage)
+
+
 if __name__ == "__main__":
     unittest.main()

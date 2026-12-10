@@ -1,6 +1,6 @@
 ---
 name: proxy-optimize
-description: Use whenever the goal is to make code faster or leaner — run time, memory, throughput, a speedup, a kernel, a profile to act on — even when the user does not say "proxy": sets up the proxy and its benchmark if none exists, then keeps a change only when a measured run improved the metric and broke no constraint.
+description: Use when an optimisation runs on a proxy (a proxy_eval session under way, a registered proxy, or the user asks for one): keeps a change only when a measured run improved the metric and broke no constraint. A new optimisation starts on a bench instead (the bench skill).
 disable-model-invocation: false
 ---
 

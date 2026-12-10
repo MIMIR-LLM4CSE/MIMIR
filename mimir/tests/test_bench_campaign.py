@@ -4,6 +4,7 @@ read from a kernel file, through a workspace reached by a symbolic link."""
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 import subprocess
@@ -215,7 +216,23 @@ class ServerTests(_Bench):
             self.assertIn("bench_setup", missing["hint"])
             done = asyncio.run(server_bench.bench_setup(name="kern", fields=_fields(), root=self.link))
             self.assertEqual(done["status"], "ok", done)
-            self.assertEqual(server_bench.bench_state({})["benches"][0]["bench"], "kern")
+            self.kernel(cost="1.0")
+            asyncio.run(server_bench.bench_try(name="kern", note="halve"))
+            self.kernel(cost="3.0")
+            asyncio.run(server_bench.bench_try(name="kern", note="worse"))
+            read = server_bench.bench_state({})
+            self.assertEqual((read["selected"], read["pinned"]), ("kern", False))
+            self.assertTrue(server_bench.bench_state({"pick": "kern"})["pinned"])
+            row = read["benches"][0]
+            self.assertEqual(row["bench"], "kern")
+            self.assertEqual([(p["trial"], p["kept"], p["best"]) for p in row["points"]],
+                             [(0, True, 2.0), (1, True, 1.0), (2, False, 1.0)])
+            attached = json.loads(server_bench._bench_resource("kern"))
+            self.assertEqual(attached["best"]["trial"], 1)
+            self.assertIn('name = "kern"', attached["bench_toml"])
+            trial = json.loads(server_bench._trial_resource("kern", "2"))
+            self.assertEqual((trial["verdict"], len(trial["draws"]["time_s"])), ("reject", 3))
+            self.assertIn("error", json.loads(server_bench._trial_resource("kern", "9")))
             self.assertEqual(asyncio.run(server_bench.bench_decide(name="kern", action="end"))["status"], "ok")
 
 

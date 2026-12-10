@@ -177,6 +177,28 @@ still possible — never report it as impossible. It moves to where the nodes se
    push after every kept best, not only at the end — a copy left there is lost with
    whatever was not pushed.
 
+## When the work belongs to a bench
+
+A bench measured on the nodes says so in its `bench.toml`, and `bench_try` submits the
+trial itself: never `cluster_submit` it, which would measure the same seconds and settle
+nothing, since no reference or best judges a hand-submitted run.
+
+- `[target]`: `scheduler = "slurm"` or `"lsf"` (this host's own; a host name reaches one
+  over ssh), `partition`, `gpus`, `cpus_per_task`, `mem`, `constraint`, `wall_time`. Pick
+  the node kind before the baseline (`cluster_node_profile(partition=...)`) and pin it
+  with `constraint`: a trial on another kind of node is `incomparable`.
+- `build_on`: `login` builds here before the job, `node` inside it, `partition:<name>` in
+  a job of its own the run waits on. A compile on a GPU partition spends its GPUs idle.
+- `[budget]` (`max_trials`, `max_node_hours`) is required: the doctor refuses a target
+  without one, and a trial past it is refused.
+- The doctor checks that the nodes see the workspace and the bench store (under MIMIR's
+  state; `MIMIR_BENCH_DIR` moves it to a shared filesystem when the home is not).
+- The job runs a shell script and nothing else: no Python, no module MIMIR brings. What
+  the build and run need (modules, environment) is in `[build] env` and the commands.
+- The answer says `state: running`: **end your turn**, the verdict comes when the job
+  ends. A job holding fewer GPUs than asked stops at once with that reason in its log.
+- Inside an allocation, MIMIR already runs on the node: a `local` target measures there.
+
 ## When the work belongs to a registered proxy
 
 A proxy under measurement does not go through `cluster_submit`. `proxy_cluster` submits it

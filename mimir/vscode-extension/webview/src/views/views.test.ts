@@ -178,3 +178,55 @@ describe("the Optimisation section", () => {
     expect(readsFor({ Optimisation: "far@/x", Cluster: "y" })).toEqual({ optimisation: { pick: "far@/x" } });
   });
 });
+
+describe("the Bench section", () => {
+  const point = (trial: number, verdict: string, value: number | null, kept: boolean, best: number, note = "") =>
+    ({ trial, verdict, kind: "", value, kept, best, note });
+  const bench = (name: string, over: Record<string, unknown> = {}) => ({
+    bench: name, target: "local", goal: { metric: "time_s", direction: "min" },
+    campaign: { id: "c1", status: "active" }, baseline: 2, best: { trial: 0, value: 2 }, trials: 0,
+    running: null, points: [point(0, "baseline", 2, true, 2)], ...over,
+  });
+  const state = (benches: Record<string, unknown>[], over: Record<string, unknown> = {}) =>
+    entry("bench", "mimir.bench/1", { benches, selected: benches.length === 1 ? benches[0].bench : "",
+      pinned: false, ...over });
+
+  it("draws the trials as a curve, the baseline first and the best after each", () => {
+    const [section] = stateSections([state([bench("kern", { best: { trial: 1, value: 1 }, points: [
+      point(0, "baseline", 2, true, 2), point(1, "accept", 1, true, 1, "halve"),
+      point(2, "reject", 1.5, false, 1), point(3, "reject", null, false, 1), point(4, "incomparable", 0.9, false, 1)] })])]);
+    expect(section.section).toBe("Bench");
+    expect(section.chart?.points.map((p) => p.kind)).toEqual(["kept", "kept", "not kept", "failed", "elsewhere"]);
+    expect([section.chart?.baseline, section.chart?.best, section.chart?.tried, section.chart?.kept]).toEqual([2, 1, 4, 1]);
+    expect(section.chart?.points[1].axis).toBe("halve");
+    expect(section.lines).toEqual([
+      { label: "bench", value: "kern" }, { label: "target", value: "local" }, { label: "state", value: "open" }]);
+  });
+
+  it("says the baseline before a trial, and a trial running", () => {
+    const [section] = stateSections([state([bench("kern", { running: 1, target: "slurm:gpu" })])]);
+    expect(section.chart).toBeUndefined();
+    expect(section.lines).toContainEqual({ label: "state", value: "trial 1 running", state: "running" });
+    expect(section.lines).toContainEqual({ label: "target", value: "slurm:gpu" });
+    expect(section.lines).toContainEqual({ label: "baseline", value: "2 time_s" });
+  });
+
+  it("offers the benches to follow, and sends the pick back", () => {
+    const [none] = stateSections([state([bench("a"), bench("b")])]);
+    expect(none.detail).toBe("Pick the bench to follow.");
+    expect(none.choice?.options.map((o) => o.value)).toEqual(["", "a", "b"]);
+    const [b] = stateSections([state([bench("a"), bench("b")], { selected: "b", pinned: true })]);
+    expect(b.choice?.value).toBe("b");
+    expect(readsFor({ Bench: "b" })).toEqual({ bench: { pick: "b" } });
+  });
+
+  it("is not drawn in a workspace without a bench", () => {
+    expect(stateSections([state([])])).toEqual([]);
+  });
+
+  it("comes before the optimisation in the drawer", () => {
+    const s = (name: string): PanelSection => ({ section: name, title: name, lines: [] });
+    expect(orderSections([s("Optimisation"), s("Bench"), s("Machine")]).map((x) => x.section))
+      .toEqual(["Machine", "Bench", "Optimisation"]);
+  });
+});

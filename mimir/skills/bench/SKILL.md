@@ -1,0 +1,104 @@
+---
+name: bench
+description: Use whenever the goal is to make code faster or leaner (run time, memory, throughput, a speedup, a kernel, a profile to act on) and no proxy session is already under way. Sets up a bench for the code if none exists, measures its baseline, then keeps a change only when a measured trial beat the best on record and still gives the right answer, here or on a scheduler's nodes.
+disable-model-invocation: false
+---
+
+An optimisation without a ratchet keeps whatever was measured last, and what was measured
+last is usually noise. A bench is the ratchet: nothing is kept that was not shown to be
+better than the best already on record, with the outputs still matching the reference.
+
+Four tools, and every answer is data: `verdict`, `kind`, `why`, the numbers, and `next`,
+the call the server would make next. `next` is a proposal: follow it unless you have a
+reason not to, and the judgement (a tradeoff worth keeping, a method to try) stays yours.
+`bench_status(what='help')` gives the manual and the whole `bench.toml` schema.
+
+## Setup: one call
+
+`bench_status()` lists the workspace's benches. For a new one,
+`bench_setup(name=..., fields={...})` writes `bench.toml`, runs the doctor, builds, runs
+every case, keeps the outputs as the reference and opens a campaign, in one call:
+
+```
+fields={
+  "code":  {"paths": ["src/kernels/", "src/solver.f90"]},   # the only files a trial changes
+  "build": {"cmd": "make -j8 solver"},
+  "run":   {"cmd": "./solver --input {case.input} --out {trial.outputs}", "repeat": 5,
+            "time": {"regex": "Elapsed:\\s+([0-9.]+)", "unit": "s"}},
+  "cases": [{"name": "small", "input": "data/small.in"}],
+  "check": {"metrics": {"l2_rel": {"lte": 1e-6}}},
+  "goal":  {"minimize": "time_s"},
+}
+```
+
+- **`code.paths` is the edit's perimeter.** A trial snapshots exactly those files (a
+  directory or a glob takes in a new file); a tracked file outside them that changed
+  since the baseline makes the trial `incomparable`. List the Makefile when build options
+  are part of what you optimise.
+- **The answer is checked by the server.** Write the fields as `.npy` or `.npz` under
+  `{trial.outputs}`: each is compared with the reference's (`l2_abs`, `l2_rel`,
+  `linf_abs`, `linf_rel`, `finite`). Bound the errors in `check.metrics`
+  (`{"l2_rel": {"lte": 1e-6}}`: a float32 rewrite needs about 1e-5). `of_baseline` bounds a
+  metric the code prints by a factor of the baseline's (`{"peak_mb": {"of_baseline": 1.1}}`).
+  A wrong trial is refused, however fast. Never print the error metrics from the code.
+- **The time** is the run's `time.regex` when the code prints one, else the region the
+  harness marks (on this machine), else the wall time. Print the solver's own timer when
+  it has one: start-up and I/O are not the code.
+- A step that fails is an error naming it (`stopped_at`), with the command, its exit
+  code and the end of its stderr. Fix it and call again with `from_step` as `next`
+  says: the steps before are not redone.
+
+Read the baseline before any edit: its value, its noise, the margin a trial must clear
+(`max(2 %, noise)`). A noisy baseline is said in `warnings`: quiet the machine first.
+
+## The loop
+
+1. Choose where the time goes, not where the code looks expensive:
+   `lab_profile(name, level='file')`, then `function` or `line`; `counters`, `kernel`,
+   `memory` and `asm` go deeper. A profile measures nothing.
+2. Edit the files in `code.paths`: one idea per trial, as many files as it needs.
+3. `bench_try(name, note='<what it tries>')` builds, runs every case, checks and judges.
+4. Read the answer and follow `next`:
+   - **accept** (`improved`): the new best. Try a further idea.
+   - **reject**: read `kind`. `regressed` or `within_margin`: profile before reverting,
+     the idea may be right and the version wrong; then `bench_decide(action='revert')`.
+     `check_failed`: the answer changed beyond its bound. `build_failed`, `crashed`,
+     `timeout`, `no_time`: `stderr_tail` and `bench_status(what='log')` say why.
+   - **tradeoff**: better on one objective, worse on another. Keep it only with a reason,
+     `bench_decide(action='keep', trial=n, reason=...)`; ask the user when it is close.
+   - **incomparable**: not judged. `machine` (another kind of node, or another host):
+     pin the target or rebaseline; `outside` (a file outside `code.paths` changed): put
+     it back, or `rebaseline` when the change is meant.
+5. `bench_decide(action='apply', trial=n)` brings an earlier trial's edit onto the files
+   beside what they hold, to measure two gains together.
+
+Never keep an edit the ratchet rejected: `revert` restores every file of `code.paths` at
+once, a file the best lacked removed. While a campaign is open the run program is sealed:
+running it by hand is a measurement outside the ratchet. `bench_try` is the way.
+
+## On a scheduler's nodes
+
+`[target] scheduler = "slurm"` (or `"lsf"`, or a host reached over ssh), with the
+partition, the GPUs and the rest, and a `[budget]` (`max_trials`, `max_node_hours`):
+the baseline and each trial are batch jobs running a shell script, with nothing but a
+shell on the node. The answer says `state: running`; end your turn, the verdict comes when
+the job ends (`bench_status(what='trial')` reads it). A job holding fewer GPUs than asked
+stops at once with that reason. A trial on another kind of node than the baseline's is
+`incomparable`: pin `constraint`. `run-on-cluster` has the rest: partitions, node kinds,
+a store the nodes must see.
+
+## Several axes at once
+
+Axes on different code, with trials long enough for waiting on them to cost, are worth
+running in parallel: one writing sub-agent per axis, each in its copy of the repository,
+all spawned in one response. Each forks the bench there first, `lab_fork(name, axis)`,
+then measures the copy's start and works its axis. Commit what the copies start from: a
+copy starts from the last commit. As soon as two are back with gains, merge them
+yourself: the `lab-merge` skill has the protocol.
+
+## When to stop
+
+When ideas stop paying, summarise: the best against the baseline, what was tried and
+what each gave (`bench_status(what='trials')`). `bench_decide(action='end')` closes the
+campaign with the gain, leaves the best on the files and lifts the seal. The disk a bench
+takes is `bench_status(what='usage')`; it lives under MIMIR's state, never in the project.

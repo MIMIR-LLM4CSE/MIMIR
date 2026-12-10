@@ -35,6 +35,18 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bench up again in a sub-agent's copy for one axis, and `lab_merge` brings the forks'
   kept edits back one at a time, each merged into the files and measured as a trial; a
   conflict waits for its resolution, and a fork whose gain is lost in the merge is named.
+- **The bench in the chat and the drawer.** `/bench list`, `/bench status <name>`,
+  `/bench usage` and `/bench end <name>` read and close benches without asking the
+  model. The drawer has a Bench section: the bench followed (a pick when there are
+  several), its target, a trial running, and the curve of its trials against the
+  baseline. `@bench:<name>` and `@trial:<name>/<n>` attach a bench or one of its trials
+  to a message.
+- **Skills for the bench.** `bench` (set one up and keep only what beats the best),
+  `lab-merge` (merge the forks' gains, each measured) and `lab-map` (a request studied or
+  tried, its trials tagged). A sub-agent working an axis forks the bench in its copy
+  (`lab_fork`), and the lead merges the forks with `lab_merge`. A new optimisation starts
+  on a bench; `run-on-cluster` and `parallelize-kernel` say how. The scientific eval has a
+  task kept by a bench, whose answer must give the gain the bench measured.
 - **A reference is sealed on the compute node.** `proxy_cluster(op='reference')` and
   `op='benchmark_create'` run `proxy_exec`'s job on the node: the proxy is built there
   and its output sealed with the node's numbers. That is the route when the host

@@ -412,6 +412,9 @@ the directory) followed by the methodology body. Built-in skills:
 | `debug-numerics` | Diagnose a computation that runs and is wrong |
 | `parallelize-kernel` | Thread, vectorise or distribute a kernel, and prove the speedup is real |
 | `run-on-cluster` | Build for the target node, size and submit a Slurm job, read what came back |
+| `bench` | Make code faster on a bench: the baseline in one call, then keep only the trials that beat the best and still give the right answer |
+| `lab-merge` | Merge the kept edits of a bench's forks, one measured trial each, and say which gains held |
+| `lab-map` | Record a request on a bench, study or try it with each variant tagged in its trial's note, and close it |
 | `proxy-optimize` | Optimize a registered proxy through the eval loop's accept/reject ratchet |
 | `map-request` | Study or try an R&D request from the code map, each variant measured from the same start |
 | `proxy-merge` | Merge proxies optimised in parallel in a copy of its own, and measure the whole against the gains alone |

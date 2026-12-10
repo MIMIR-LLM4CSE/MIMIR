@@ -8,12 +8,15 @@ The library is shared/bench; its store lives under MIMIR's state, never in the w
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 from typing import Annotated, Any, Callable
 
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 from ...shared import state
+from ...shared.atomic import read_json
 from ...shared.bench import campaign, replies
 from ...shared.bench.errors import BenchError
 from ...shared.bench.store import BenchStore
@@ -31,6 +34,8 @@ _RUN_OUTCOME = {
     "failed_when": {"feasible": [False]},
     "measured_when": {"feasible": [True]},
 }
+# The trials the drawer's curve keeps: a drawer a few hundred pixels wide tells no more apart.
+_CURVE_MAX = 120
 # Long enough for a build and every draw of every case; a draw's own limit is the library's.
 _TRIAL_TIMEOUT_S = 14400  # four hours
 
@@ -112,14 +117,57 @@ async def bench_status(
 
 
 @state.publish(mcp, STATE, "mimir.bench/1",
-               "The workspace's benches: each one's goal, target, campaign, baseline, best and last trial.")
+               "The workspace's benches: each one's goal, target, campaign, baseline, best, last trial and "
+               "its trials' curve; the one followed (selected), pick=<bench> to choose it.")
 def bench_state(args: dict) -> dict:
     """Every bench of this workspace as data (``mimir.bench/1``)."""
     try:
         reply = campaign.status(_store())
     except BenchError as exc:
         return {"benches": [], "error": exc.cause}
-    return {"dir": reply.get("dir"), "benches": reply.get("benches", [])}
+    store = _store()
+    benches = []
+    for row in reply.get("benches", []):
+        try:
+            benches.append({**row, "points": campaign.curve(campaign.Bench.open(store, row["bench"]))[-_CURVE_MAX:]})
+        except BenchError:
+            benches.append(row)
+    names = [b["bench"] for b in benches]
+    active = [b["bench"] for b in benches if (b.get("campaign") or {}).get("status") == "active"]
+    pick = str(args.get("pick") or "")
+    selected = (pick if pick in names else names[0] if len(names) == 1 else active[0] if len(active) == 1 else "")
+    return {"dir": reply.get("dir"), "benches": benches, "selected": selected, "pinned": pick in names}
+
+
+@mcp.resource("bench://{name}", name="bench",
+              description="A bench: its goal, target, campaign, baseline, best, last trial and bench.toml "
+                          "(attach with @bench:<name>).")
+def _bench_resource(name: str) -> str:
+    try:
+        summary = campaign.status(_store(), name)
+        config = campaign.status(_store(), name, "config")["text"]
+    except BenchError as exc:
+        return json.dumps({"error": exc.cause})
+    return json.dumps({**{k: v for k, v in summary.items() if k != "status"}, "bench_toml": config},
+                      ensure_ascii=False, default=str)
+
+
+@mcp.resource("trial://{name}/{number}", name="bench trial",
+              description="One trial of a bench's open campaign: its verdict, values, draws, why and note "
+                          "(attach with @trial:<name>/<number>).")
+def _trial_resource(name: str, number: str) -> str:
+    try:
+        b = campaign.Bench.open(_store(), name)
+        row = next((r for r in (b.ledger() if b.active() else []) if str(r.get("trial")) == number), None)
+    except BenchError as exc:
+        return json.dumps({"error": exc.cause})
+    if row is None:
+        return json.dumps({"error": f"no trial {number} in {name}'s open campaign"})
+    tdir = b.trial_dir(int(number))
+    held = read_json(os.path.join(tdir, "trial.json"), {}) or {}
+    return json.dumps({"bench": name, **row, "draws": held.get("draws"),
+                       "machine": read_json(os.path.join(tdir, "machine.json"), None)},
+                      ensure_ascii=False, default=str)
 
 
 if __name__ == "__main__":

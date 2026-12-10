@@ -26,7 +26,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 </style>
 <rect class="bg" width="1155" height="1026"/>
 <text class="head" x="14" y="26">MIMIR dependency map</text>
-<text class="meta" x="14" y="44">67 units · 328 load-time edges · 7 deferred-only · 0 rule breaks · 0 cycles across units</text>
+<text class="meta" x="14" y="44">67 units · 329 load-time edges · 8 deferred-only · 0 rule breaks · 0 cycles across units</text>
 <rect class="band" x="8" y="60" width="966" height="48" rx="4"/>
 <text class="label" x="14" y="82">rank 11</text>
 <text class="label" x="14" y="96">front-ends</text>
@@ -284,6 +284,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M794,98 C794,446 386.5,446 386.5,794" stroke-width="2"><title>client.ui.ws.worker → shared.run_channel · 1 import(s)</title></path>
 <path class="edge" d="M794,98 C794,446 575,446 575,794" stroke-width="2"><title>client.ui.ws.worker → shared.state · 1 import(s)</title></path>
 <path class="edge" d="M794,98 C794,446 641,446 641,794" stroke-width="2"><title>client.ui.ws.worker → shared.tls · 1 import(s)</title></path>
+<path class="edge deferred" d="M874,98 C874,382 518.5,382 518.5,666" stroke-width="2"><title>evals → client.config · 1 import(s)</title></path>
 <path class="edge" d="M874,98 C874,193 562,193 562,288" stroke-width="2"><title>evals → client.prompt · 1 import(s)</title></path>
 <path class="edge" d="M874,72 C874,52 943.5,52 943.5,72" stroke-width="3.8"><title>evals → runner · 6 import(s)</title></path>
 <path class="edge" d="M874,98 C874,514 515.5,514 515.5,930" stroke-width="2"><title>evals → shared.secret_env · 1 import(s)</title></path>
@@ -317,6 +318,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,98 C1082.5,446 285,446 285,794" stroke-width="3.6"><title>servers.agent_state → shared.responses · 5 import(s)</title></path>
 <path class="edge" d="M1082.5,98 C1082.5,446 386.5,446 386.5,794" stroke-width="2"><title>servers.agent_state → shared.run_channel · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,98 C1082.5,446 491.5,446 491.5,794" stroke-width="2"><title>servers.agent_state → shared.skill_file · 1 import(s)</title></path>
+<path class="edge" d="M1082.5,172.2 C1082.5,463.1 180.5,463.1 180.5,754" stroke-width="2"><title>servers.bench → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,172.2 C1082.5,551.1 177,551.1 177,930" stroke-width="3"><title>servers.bench → shared.bench · 3 import(s)</title></path>
 <path class="edge" d="M1082.5,172.2 C1082.5,463.1 275,463.1 275,754" stroke-width="2"><title>servers.bench → shared.capabilities · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,172.2 C1082.5,483.1 575,483.1 575,794" stroke-width="2"><title>servers.bench → shared.state · 1 import(s)</title></path>

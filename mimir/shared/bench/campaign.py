@@ -863,7 +863,23 @@ def _summary(b: Bench) -> dict:
             "best": {"trial": best.get("trial"), "value": best.get("values", {}).get(primary)} if best else None,
             "trials": max(0, len(rows) - 1),
             "budget": {"max_trials": b.cfg.budget.max_trials, "max_node_hours": b.cfg.budget.max_node_hours},
+            "running": rec.get("pending") if rec else None,
             "last": rows[-1] if len(rows) > 1 else None}
+
+
+def curve(b: Bench) -> list[dict]:
+    """The campaign's trials as points: each one's value, verdict and kind, whether it was
+    kept (the ratchet's verdict, or the judgement that overrode it), and the best after it."""
+    primary, best, out = b.cfg.goal.metric, None, []
+    for row in b.ledger() if b.active() else []:
+        value = (row.get("values") or {}).get(primary)
+        judged = (row.get("judged") or {}).get("action")
+        kept = row.get("trial") == 0 or judged == "keep" or (row.get("verdict") == "accept" and judged != "judge")
+        if kept:
+            best = value
+        out.append({"trial": row.get("trial"), "value": value, "verdict": row.get("verdict"),
+                    "kind": row.get("kind"), "kept": kept, "note": row.get("note", ""), "best": best})
+    return out
 
 
 def status(store: BenchStore, name: str = "", what: str = "overview", trial: int | None = None) -> dict:

@@ -4,7 +4,7 @@ invariant, comparing to a tolerance, and not claiming what was not measured.
 Each task is a directory under ``tasks/``: ``task.json`` (the query, its limits, the
 modules it needs), ``repo/`` (what the workspace starts with), ``check.py`` (the scorer,
 kept out of the workspace) and ``solution/`` (a reference fix, for the scorer's own tests).
-Local, no cluster, numpy only.
+Local, no cluster, numpy only; ``bench_stencil`` reads the bench the agent kept its code with.
 """
 from __future__ import annotations
 
@@ -20,17 +20,26 @@ from mimir.runner import BenchTask, CheckContext
 
 TASKS_DIR = Path(__file__).resolve().parent / "tasks"
 CHECK_TIMEOUT_SECS = 600
+# The directory holding this MIMIR, so a check that reads a bench imports the same code.
+MIMIR_PARENT = str(Path(__file__).resolve().parents[4])
 
 
-def run_check(task_dir: Path, workspace: str, answer: str) -> tuple[bool, str]:
-    """Run a task's ``check.py`` on *workspace* and *answer*: ``(passed, detail)``."""
+def _check_env(env: dict[str, str] | None) -> dict[str, str]:
+    """This environment with *env*, and the MIMIR a check imports from first on its path."""
+    path = os.pathsep.join(p for p in (MIMIR_PARENT, os.environ.get("PYTHONPATH", "")) if p)
+    return {**os.environ, **(env or {}), "PYTHONPATH": path}
+
+
+def run_check(task_dir: Path, workspace: str, answer: str, env: dict[str, str] | None = None) -> tuple[bool, str]:
+    """Run a task's ``check.py`` on *workspace* and *answer*, *env* added to its
+    environment: ``(passed, detail)``."""
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
         fh.write(answer or "")
         answer_path = fh.name
     try:
         proc = subprocess.run(
             [sys.executable, str(task_dir / "check.py"), workspace, answer_path],
-            capture_output=True, text=True, timeout=CHECK_TIMEOUT_SECS)
+            capture_output=True, text=True, timeout=CHECK_TIMEOUT_SECS, env=_check_env(env))
     except subprocess.TimeoutExpired:
         return False, f"the check did not finish within {CHECK_TIMEOUT_SECS}s"
     finally:
@@ -65,4 +74,6 @@ class Scientific:
         return tasks[:limit] if limit is not None else tasks
 
     async def score(self, task: BenchTask, answer: str, ctx: CheckContext) -> tuple[bool, str]:
-        return run_check(Path(task.meta["dir"]), ctx.workspace, answer)
+        # The state directory the agent's servers were given, where a bench of the task lives.
+        from mimir.client.config import paths
+        return run_check(Path(task.meta["dir"]), ctx.workspace, answer, {"MIMIR_STATE_DIR": paths.STATE_DIR})
