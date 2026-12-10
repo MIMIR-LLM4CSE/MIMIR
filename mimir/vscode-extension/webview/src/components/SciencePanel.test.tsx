@@ -59,7 +59,7 @@ describe("the optimisation's curve", () => {
   const optimisation: PanelSection = {
     section: "Optimisation",
     title: "Optimisation",
-    lines: [{ label: "proxy", value: "solver" }],
+    lines: [{ label: "bench", value: "solver" }],
     open: "code_map",
     chart: {
       metric: "time_s", goal: "min", baseline: 10, best: 8, tried: 3, kept: 1,
@@ -99,7 +99,7 @@ describe("the optimisation's curve", () => {
     const html = render([{
       ...optimisation,
       choice: {
-        label: "proxy", value: "b",
+        label: "bench", value: "b",
         options: [{ value: "", label: "pick one" }, { value: "a", label: "a" },
                   { value: "b", label: "b" }],
       },

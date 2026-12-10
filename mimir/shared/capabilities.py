@@ -82,7 +82,7 @@ PLAN_READONLY = "plan_readonly"        # dual-use exec tool allowed in a read-on
                                        # discovery invocations (e.g. bash_run for `rg`/`ls`/`cat`); a
                                        # call-time gate rejects its build/exec invocations there.
 CODE_EXEC = "code_exec"                # runs a program/shell command/code payload. Scoping signal for guards
-                                       # that must inspect *what* is executed (proxy exec guard); not a block.
+                                       # that must inspect *what* is executed (the bench's sealed run program); not a block.
 
 # --- Reach & cost ----------------------------------------------------------
 EXTERNAL_FETCH = "external_fetch"      # reaches outside the workspace (e.g. GitHub API)
@@ -113,8 +113,8 @@ TOOL_KINDS = (
     "eval", "symbolic", "string", "date",
     # cluster & environment
     "cluster", "env", "modules",
-    # the proxy harness, and the bench
-    "proxy", "proxy eval", "bench", "lab",
+    # the bench, and the lab around it
+    "bench", "lab",
     # agent state. `plan` is a saved, titled plan in prose; `todo` is the ordered
     # checklist of steps. One server holds both, and they are not the same object:
     # writing the checklist and recording a plan are different acts on different things.

@@ -2,7 +2,7 @@
 
 The bash server records a host whenever an ``ssh <host> <scheduler command>`` succeeds
 (from its own parse, never from text), with the kind of scheduler the command proved;
-the hpc and proxy servers send their commands there, spelled by that kind
+the hpc and bench servers send their commands there, spelled by that kind
 (``shared/schedulers``). Several hosts at once, filed per workspace; job directories
 are per session.
 """
@@ -390,7 +390,7 @@ def _choices(known: list[str]) -> str:
 
 # A submission's directory is identified by its SLURM_JOB_ID file (:func:`record_job_dir`
 # is the one writer). WATCHER_FILE is written by a submitter that runs its own watcher
-# (a proxy run), so a reload re-arms that watcher rather than a second one beside it.
+# (a bench trial), so a reload re-arms that watcher rather than a second one beside it.
 
 _JOBS_SUBDIR = "hpc_jobs"
 
@@ -426,7 +426,7 @@ def new_job_dir() -> str:
 def record_job_dir(job_id: str, **files: str) -> str:
     """File *job_id* (with *files*) as a job of this workspace; return its directory.
 
-    The one writer of the layout: submissions, adoptions and the proxy's runs.
+    The one writer of the layout: submissions, adoptions and the bench's trials.
     """
     job_dir = new_job_dir()
     for name, content in {SLURM_JOB_ID: job_id, **files}.items():

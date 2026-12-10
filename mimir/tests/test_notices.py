@@ -67,9 +67,9 @@ def test_a_refused_or_blocked_call_says_what_it_was():
     assert words(notice("blocked", tool="bash_run", mode="plan", why="exec",
                         detail="ssh login1 nvidia-smi")) == [
         "  ⚠ Blocked exec command in plan mode: bash_run — ssh login1 nvidia-smi"]
-    assert words(notice("call_refused", tool="proxy_manage", why="unknown_args",
+    assert words(notice("call_refused", tool="bench_setup", why="unknown_args",
                         args=["python_executable"], detail="update")) == [
-        "  ⛔ Not running proxy_manage: it has no parameter python_executable (update)"]
+        "  ⛔ Not running bench_setup: it has no parameter python_executable (update)"]
     assert words(notice("verdict_scope", scope="build", why="not_completed", named="ssh x",
                         outstanding=[]))[0].endswith("which did not complete — no run credited.")
 

@@ -1,6 +1,6 @@
 ---
 name: parallelize-kernel
-description: Use when the work is to parallelize or vectorize code — threads, OpenMP, SIMD, MPI ranks, a GPU — keeping the result correct and proving the speedup is real; on a bench, together with the bench skill (on a proxy, proxy-optimize).
+description: Use when the work is to parallelize or vectorize code — threads, OpenMP, SIMD, MPI ranks, a GPU — keeping the result correct and proving the speedup is real; on a bench, together with the bench skill.
 disable-model-invocation: false
 ---
 
@@ -17,10 +17,9 @@ to — and a speedup quoted against your own first parallel attempt is not a spe
 
 Then find where the time actually goes. The loop that looks expensive and the loop that
 is expensive are different loops often enough that guessing costs more than measuring.
-If a bench is set up for this code, run the loop through it (the `bench` skill; on a
-registered proxy, `proxy-optimize`): `lab_profile` says where the time goes, by source
-file, down to the function and the line with `level=...`, and
-the ratchet already owns the baseline, the accept/reject margin and the snapshotting,
+If a bench is set up for this code, run the loop through it (the `bench` skill):
+`lab_profile` says where the time goes, by source file, down to the function and the
+line with `level=...`, and the ratchet already owns the baseline, the accept/reject margin and the snapshotting,
 and doing that bookkeeping by hand is how an unreproducible 2% gain gets accepted.
 
 Decide the correctness contract **now**, before the first edit: is the parallel result

@@ -136,9 +136,9 @@ async def spawn_agent(
                     tool; refused while the earlier one is still running or is already
                     being continued. ``task`` says what to do next.
         root:       For a sub-agent given a writing or running tool: the tree it works a
-                    copy of, when it is not this workspace — the root of a proxy that
-                    lives elsewhere, whose axis it forks there. Its copy is of the git
-                    repository holding that tree, and it shares that tree's proxy store.
+                    copy of, when it is not this workspace — code that lives elsewhere,
+                    whose bench it forks there. Its copy is of the git repository
+                    holding that tree; its benches are this workspace's.
                     Empty: this workspace. Not with continue_from, whose copy keeps the
                     repository it was cut from.
     Returns:

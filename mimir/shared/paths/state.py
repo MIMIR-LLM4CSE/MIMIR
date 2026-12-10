@@ -36,6 +36,18 @@ def state_dir() -> str:
     return os.path.join(workspace_root(), ".mimir")
 
 
+def bench_dir(root: str = "") -> str:
+    """Where the benches of the workspace *root* (default: this one) live: ``MIMIR_BENCH_DIR``,
+    else ``MIMIR_STATE_DIR``'s ``bench/``, else ``MIMIR_STATE_HOME``'s (or ``~/.mimir``'s)
+    directory for the workspace; never the workspace itself."""
+    if env := os.environ.get("MIMIR_BENCH_DIR"):
+        return os.path.abspath(os.path.expanduser(env))
+    if env := os.environ.get("MIMIR_STATE_DIR"):
+        return os.path.join(os.path.abspath(env), "bench")
+    home = os.environ.get("MIMIR_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".mimir")
+    return os.path.join(os.path.abspath(home), workspace_id(root or workspace_root()), "bench")
+
+
 def global_state_dir(home: str | None = None) -> str:
     """The state shared by every workspace: ``<STATE_HOME>/global/``.
 

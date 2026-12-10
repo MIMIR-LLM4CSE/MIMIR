@@ -95,7 +95,8 @@ class BenchCommand(Command):
     help = (("list", "every bench of this workspace, its best against its baseline"),
             ("status <name>", "one bench: goal, target, campaign, best, last trial"),
             ("usage", "the disk the benches take, and where"),
-            ("end <name>", "close a bench's campaign, its best left on the files"))
+            ("end <name>", "close a bench's campaign, its best left on the files"),
+            ("import [path]", "what each proxy of a proxy_bench/ becomes as a bench"))
 
     async def run(self, host: CommandHost, args: list[str]) -> CommandResult:
         sub = args[0] if args else ""
@@ -130,6 +131,21 @@ class BenchCommand(Command):
                 f"{(payload.get('bytes') or 0) / 1024**2:.1f} MB in {payload.get('dir', '?')}",
                 [Item(name, f"{(row.get('bytes') or 0) / 1024**2:.1f} MB") for name, row in sorted(per.items())],
                 note="MIMIR_BENCH_DIR or MIMIR_STATE_HOME moves it.", label="/bench usage")
+        if sub == "import":
+            payload = await host.call_tool("bench_status", {"what": "import", "path": " ".join(args[1:])})
+            if (failed := _failure(payload, "import")):
+                return failed
+            rows = payload.get("proxies") or []
+            items = [Item(r.get("proxy", "?"), r["error"] if r.get("error") else
+                          f"bench {r.get('bench')}, {_plural(int(r.get('session_runs') or 0), 'run', 'runs')} kept in "
+                          f"lab/history" + (f"; to complete: {'; '.join(r['untranslated'])}" if r.get("untranslated")
+                                            else "")) for r in rows]
+            return CommandResult(
+                f"{_plural(len(rows), 'proxy', 'proxies')} in {payload.get('store', '?')} "
+                f"({(payload.get('bytes') or 0) / 1024**2:.0f} MB)", items,
+                note=("Ask the model to set each up: bench_setup(name=<proxy>, from_proxy=<this store>) writes "
+                      "its bench.toml, keeps its sessions' records and measures its baseline. Remove the "
+                      "directory once the benches stand."), label="/bench import")
         if sub == "end" and len(args) >= 2:
             payload = await host.call_tool("bench_decide", {"name": args[1], "action": "end"})
             if (failed := _failure(payload, "end")):
@@ -140,49 +156,6 @@ class BenchCommand(Command):
                                   Item("baseline", _value(payload.get("baseline"))),
                                   Item("gain", f"{_value(payload.get('gain_pct'))} %")],
                                  tone="warn", label="/bench end")
-        return self.usage()
-
-
-class ProxyCommand(Command):
-    """Without these the only way to remove a proxy's runs and optimisation state was
-    to delete a store directory whose path nobody has a reason to know — which is how a
-    deleted project came back with a finished checklist and an optimisation still
-    marked "in progress"."""
-    name = "proxy"
-    help = (("list", "name the registered proxies"),
-            ("clean <name>", "delete a proxy's runs, optimisation state and snapshots; "
-                             "reports what it left behind"))
-
-    async def run(self, host: CommandHost, args: list[str]) -> CommandResult:
-        sub = args[0] if args else ""
-        if sub == "list":
-            # "clean <name>" needs a name, and the only way to learn one was to ask the
-            # model to list them — an LLM round trip to read a registry file.
-            payload = await host.call_tool("proxy_get", {"op": "proxies"})
-            if (failed := _failure(payload, "list")):
-                return failed
-            entries = payload.get("proxies") or []
-            return CommandResult(
-                f"{_plural(len(entries), 'registered proxy', 'registered proxies')}"
-                if entries else "No proxies registered",
-                [Item(e.get("name", "?"), (e.get("description") or "").strip())
-                 for e in entries],
-                tone="ok" if entries else "empty", label="/proxy list")
-        if sub == "clean" and len(args) >= 2:
-            name = args[1]
-            # This one DELETES, so it goes through the tool rather than around it:
-            # `clean` is the op that knows what belongs to a proxy and what does not —
-            # sealed references and suites are shared, and reported rather than removed.
-            payload = await host.call_tool(
-                "proxy_manage", {"op": "clean", "name": name, "confirm": True})
-            if (failed := _failure(payload, "clean")):
-                return failed
-            # What survived is the part worth showing: it answers "I deleted everything
-            # and it still remembers".
-            items = [Item("removed", ", ".join(payload.get("removed") or ["nothing"]))]
-            items += [Item("kept", k) for k in (payload.get("kept") or [])]
-            return CommandResult(f"Cleaned proxy '{name}'", items, tone="warn",
-                                 label="/proxy clean")
         return self.usage()
 
 
@@ -268,4 +241,4 @@ class ModulesCommand(Command):
         return _module_hits(payload)
 
 
-HOUSEKEEPING_COMMANDS: tuple[Command, ...] = (MemoryCommand(), BenchCommand(), ProxyCommand(), ModulesCommand())
+HOUSEKEEPING_COMMANDS: tuple[Command, ...] = (MemoryCommand(), BenchCommand(), ModulesCommand())

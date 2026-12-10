@@ -1,6 +1,6 @@
 ---
 name: bench
-description: Use whenever the goal is to make code faster or leaner (run time, memory, throughput, a speedup, a kernel, a profile to act on) and no proxy session is already under way. Sets up a bench for the code if none exists, measures its baseline, then keeps a change only when a measured trial beat the best on record and still gives the right answer, here or on a scheduler's nodes.
+description: Use whenever the goal is to make code faster or leaner (run time, memory, throughput, a speedup, a kernel, a profile to act on). Sets up a bench for the code if none exists, measures its baseline, then keeps a change only when a measured trial beat the best on record and still gives the right answer, here or on a scheduler's nodes.
 disable-model-invocation: false
 ---
 
@@ -43,7 +43,10 @@ fields={
   A wrong trial is refused, however fast. Never print the error metrics from the code.
 - **The time** is the run's `time.regex` when the code prints one, else the region the
   harness marks (on this machine), else the wall time. Print the solver's own timer when
-  it has one: start-up and I/O are not the code.
+  it has one: start-up and I/O are not the code. A harness marks its region with the
+  helpers the commands name as `{harness.dir}`: `mimir_region.py` on `sys.path`
+  (`with region(): ...`), `mimir_region.h` for C and C++ (`-I {harness.dir}` in the build),
+  `mimir_region.f90` for Fortran.
 - A step that fails is an error naming it (`stopped_at`), with the command, its exit
   code and the end of its stderr. Fix it and call again with `from_step` as `next`
   says: the steps before are not redone.

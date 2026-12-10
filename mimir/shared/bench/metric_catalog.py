@@ -1,14 +1,11 @@
-"""The metrics a session can optimise or constrain: one catalogue the agent, the ratchet and
-the window read alike.
-
-Each metric says what it measures (label, unit), its natural direction, where its value comes
-from and whether two runs of the same code give the same value. A session adds the metrics its
-program reports (``declared`` in its config).
+"""The metrics a bench knows by name: what each measures (label, unit), its natural
+direction, where its value comes from, and whether two runs of the same code give the same
+value (``NOISY_METRICS``: measured several times, compared beyond a margin).
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 from .numerics import NUMERICAL_INVARIANT_METRICS
 
@@ -59,46 +56,3 @@ REFERENCE_ERRORS = ("l2_rel", "linf_rel", "l2_abs", "linf_abs")
 assert all(CATALOG[name].needs == "reference" for name in REFERENCE_ERRORS)
 
 
-def declared(cfg: dict) -> dict[str, Metric]:
-    """The metrics the session's program reports, as its config declares them."""
-    out = {}
-    for item in cfg.get("declared") or []:
-        name = str(item.get("metric") or "")
-        if name and name not in CATALOG:
-            out[name] = Metric(name, str(item.get("label") or name), str(item.get("unit") or ""),
-                               "max" if item.get("goal") == "max" else "min",
-                               "numerics" if item.get("source") == "numerics" else "program",
-                               bool(item.get("noisy", False)))
-    return out
-
-
-def lookup(cfg: dict, name: str) -> Metric | None:
-    return CATALOG.get(name) or declared(cfg).get(name)
-
-
-def is_noisy(cfg: dict, name: str) -> bool:
-    metric = lookup(cfg, name)
-    return bool(metric and metric.noisy)
-
-
-def missing(cfg: dict, metric: Metric, suite: dict | None = None, entry: dict | None = None) -> str:
-    """Why *metric* cannot have a value in this session, "" when it can."""
-    if metric.needs == "reference":
-        cases = (suite or {}).get("cases") or []
-        if not cases or any(not c.get("reference_name") for c in cases):
-            return ("needs a sealed reference on every case (proxy_exec op='benchmark_create'); "
-                    "the session has none")
-    if metric.needs == "conserved" and not (entry or {}).get("conserved_metric"):
-        return "needs the proxy's conserved_metric, which its registration does not name"
-    if metric.needs == "convergence" and not (cfg.get("convergence") or {}).get("h_param"):
-        return "needs a resolution sweep: init with convergence={'h_param': ...}"
-    return ""
-
-
-def of_session(cfg: dict, suite: dict | None = None, entry: dict | None = None) -> list[dict]:
-    """Every metric this session knows, each with whether it is available and why not."""
-    rows = []
-    for metric in (*CATALOG.values(), *declared(cfg).values()):
-        why = missing(cfg, metric, suite, entry)
-        rows.append({**asdict(metric), "available": not why, **({"why": why} if why else {})})
-    return rows

@@ -14,7 +14,7 @@ export interface ToolCallMessage {
   label: string;
   /** Short arg preview, e.g. a command line or search pattern (may be empty). */
   detail: string;
-  /** The tool's family of work — "edit", "shell", "proxy eval" (see TOOL_KINDS
+  /** The tool's family of work — "edit", "shell", "bench" (see TOOL_KINDS
    *  server-side). The word the row shows, and what its icon is picked from.
    *  Absent on rows from a session recorded before the row carried one. */
   kind?: string;

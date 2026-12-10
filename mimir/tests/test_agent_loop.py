@@ -2004,7 +2004,7 @@ class UnknownArgumentGuardTests(unittest.TestCase):
     """A call naming a parameter its tool does not have is refused, not run.
 
     A server drops what its schema does not name and answers ok: in a session, a
-    proxy's ``python_executable`` "updated" this way was never stored.
+    bench's ``python_executable`` "updated" this way was never stored.
     """
 
     def _run(self, args: str, schema: dict | None):
@@ -2017,16 +2017,16 @@ class UnknownArgumentGuardTests(unittest.TestCase):
         approvals = types.SimpleNamespace(batch=types.SimpleNamespace(
             record_snapshot=lambda p: None, snapshots={}))
         agent = fake_agent(
-            tool_caps={"proxy_manage": ToolCaps(name="proxy_manage")},
+            tool_caps={"bench_setup": ToolCaps(name="bench_setup")},
             get_tool_file_targets=lambda n, a: [], approvals=approvals, run_tool=run_tool,
             rewrite_tool_for_context=lambda n, a: (n, a), turn=TurnState())
         agent.tools = [{"type": "function", "function": {
-            "name": "proxy_manage", "parameters": schema}}] if schema is not None else []
+            "name": "bench_setup", "parameters": schema}}] if schema is not None else []
         msgs: list[dict] = []
         emitted: list[dict] = []
         with capture_events(emitted.append):
             asyncio.run(dispatch_module.dispatch_tool_calls(
-                [_tool_call("proxy_manage", args)], agent, msgs, build_execution_context(),
+                [_tool_call("bench_setup", args)], agent, msgs, build_execution_context(),
                 bound=list))
         return ran, msgs, emitted
 

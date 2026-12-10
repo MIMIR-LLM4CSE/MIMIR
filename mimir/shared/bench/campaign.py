@@ -21,10 +21,13 @@ from ..cluster import shared_roots, site
 from ..cluster.cpu_facts import local_machine
 from ..paths.protected import GIT_INERT
 from ..paths.state import workspace_id
-from . import cluster, config as config_mod, measure, replies, runner, snapshots
+from ..paths.work_root import PROXY_STORE_DIRNAME, workspace_root
+from . import build_trace, ceiling, cluster, config as config_mod, measure, migrate, replies, runner, snapshots
 from .config import BenchConfig
 from .errors import BenchError
+from .metric_catalog import NOISY_METRICS
 from .metrics import evaluate_requirements
+from .profiling import PROFILE_FILE
 from .ratchet import NOISE_CEILING, RANK_MIN_DRAWS, better_by_rank, effective_repeat, objectives_verdict
 from .store import BenchStore
 from .workspace import Workspace
@@ -106,6 +109,11 @@ class Bench:
 
     def files(self, trial: int, cid: str = "") -> dict:
         return snapshots.load(os.path.join(self.trial_dir(trial, cid), "manifest.json"))
+
+    def profile(self, trial: int, cid: str = "") -> dict | None:
+        """Trial *trial*'s profile (``lab_profile`` with its files on disk), or None."""
+        return read_json(os.path.join(self.store.lab(self.name), "profiles", cid or self.active(),
+                                      f"trial-{trial}", PROFILE_FILE))
 
     def tracked(self, also: dict | None = None) -> list[str]:
         """The files code.paths covers now, and those a manifest names (gone since, maybe)."""
@@ -256,7 +264,7 @@ def run_trial(b: Bench, number: int) -> dict:
     record["build"] = {k: built.get(k) for k in ("status", "duration_s", "returncode", "error", "log") if k in built}
     if built["status"] not in ("ok", "skipped"):
         return {**record, "outcome": "build_failed", "cause": built.get("error") or built["status"]}
-    draws = effective_repeat({"repeat": b.cfg.run.repeat, "primary_metric": b.cfg.goal.metric})
+    draws = effective_repeat(b.cfg.run.repeat, b.cfg.goal.metric)
     cases = []
     for case in runner.cases_of(b.cfg):
         ran = runner.run_case(b.ws, b.cfg, case, tdir, draws, DRAW_TIMEOUT_S)
@@ -318,11 +326,27 @@ def _config_text(ws: Workspace, fields: dict | None, from_file: str, current: st
 
 
 def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None, from_file: str = "",
-          from_step: str = "config") -> dict:
-    """Write and check bench.toml, run the doctor, measure the baseline and open a campaign:
-    one answer per step, stopping at the first that fails."""
+          from_step: str = "config", from_proxy: str = "") -> dict:
+    """Write and check bench.toml (from *fields*, a file, or the proxy *name* of the store
+    *from_proxy*), run the doctor, measure the baseline and open a campaign: one answer
+    per step, stopping at the first that fails."""
     if from_step not in STEPS:
         raise BenchError(f"from_step is one of {', '.join(STEPS)}")
+    if from_proxy and not fields:
+        drafted, notes = migrate.fields_of(os.path.dirname(migrate.proxy_store(from_proxy)),
+                                           migrate.proxy_store(from_proxy), name)
+        try:
+            config_mod.parse(config_mod.dumps(drafted), f"{name} drafted from the proxy")
+        except BenchError as exc:
+            return replies.failure(exc, next=replies.proposal("bench_setup", name=name, fields=drafted),
+                                   fields={"bench": name, "stopped_at": "config", "draft": drafted,
+                                           "untranslated": notes})
+        result = setup(store, root or os.path.dirname(migrate.proxy_store(from_proxy)), name, fields=drafted,
+                       from_step=from_step)
+        if os.path.isfile(store.config_path(name)):
+            copied = migrate.import_history(store, name, from_proxy, name)
+            result = {**result, "imported": {"proxy": name, "history": copied, "untranslated": notes}}
+        return result
     steps: list[dict] = []
     path = store.config_path(name)
     current = ""
@@ -342,6 +366,7 @@ def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
         store.remember(name, ws.root)
+        migrate.forget_exclude(ws.root)
         steps.append({"step": "config", "ok": True, "path": path, "files": len(ws.expand(list(cfg.code_paths)))})
     b = Bench.open(store, name, ws.root)
     if b.active() and b.campaign().get("status") in ("active", "measuring"):
@@ -425,6 +450,9 @@ def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
     margin = max(MIN_IMPROVEMENT, noise)
     warnings = ([f"the baseline's draws spread {noise:.0%}: a gain smaller than that cannot be told from noise"]
                 if noise > NOISE_CEILING else [])
+    code = [b.ws.path(f) for f in b.ws.expand(list(b.cfg.code_paths))]
+    if rebuild := build_trace.rebuild_note(b.ws.root, code, float(record.get("build", {}).get("duration_s") or 0)):
+        warnings.append(rebuild)
     steps.append({"step": "baseline", "ok": True, "value": record["values"][primary], "noise_pct": round(noise * 100, 2),
                   "margin_pct": round(margin * 100, 2), "draws": record["draws"].get(primary)})
     b.save_campaign({**b.campaign(), "status": "active", "machine": machine, "noise": noise, "margin": margin,
@@ -464,7 +492,7 @@ def _start(b: Bench, number: int, reference_dir: str) -> dict:
         record["build"] = {k: built.get(k) for k in ("status", "duration_s", "returncode", "error", "log") if k in built}
         if built["status"] not in ("ok", "skipped"):
             return {**record, "outcome": "build_failed", "cause": built.get("error") or built["status"]}
-    draws = effective_repeat({"repeat": b.cfg.run.repeat, "primary_metric": b.cfg.goal.metric})
+    draws = effective_repeat(b.cfg.run.repeat, b.cfg.goal.metric)
     submitted = cluster.start(b.ws, b.cfg, tdir, reference_dir, draws, DRAW_TIMEOUT_S, _watcher(b, number))
     return {**record, "outcome": "pending", "jobs": submitted, "draws_asked": draws}
 
@@ -558,10 +586,18 @@ def _open_campaign(b: Bench) -> dict:
 
 
 def _objectives(cfg: BenchConfig) -> list[dict]:
-    given = cfg.goal.spec.get("objectives")
-    if isinstance(given, list) and given and all(isinstance(o, dict) and o.get("metric") for o in given):
-        return given
-    return [{"metric": cfg.goal.metric, "goal": cfg.goal.direction}]
+    return [{"metric": cfg.goal.metric, "goal": cfg.goal.direction}, *cfg.goal.also]
+
+
+def _ceiling_said(b: Bench, rec: dict, best: int, files: dict) -> str | None:
+    """Amdahl's bound on an edit, from the best's profile, for a single time to minimise."""
+    objectives = _objectives(b.cfg)
+    if len(objectives) != 1 or objectives[0]["goal"] != "min" or objectives[0]["metric"] not in NOISY_METRICS:
+        return None
+    before = b.files(best)
+    changed = snapshots.changed(before, files)
+    return ceiling.warning(b.profile(best), changed, [f for f, sha in before.items() if sha], b.ws.root,
+                           float(rec.get("margin", MIN_IMPROVEMENT)))
 
 
 def try_trial(store: BenchStore, name: str, note: str) -> dict:
@@ -590,6 +626,8 @@ def try_trial(store: BenchStore, name: str, note: str) -> dict:
     warnings = []
     if files == b.files(best["trial"]):
         warnings.append("code.paths holds exactly the best's files: this trial measures the noise")
+    elif said := _ceiling_said(b, rec, best["trial"], files):
+        warnings.append(said)
     incumbent = best["trial"]
     not_run = {"trial": number, "outcome": "not_run", "values": {}}
     if b.cfg.target.local:
@@ -850,7 +888,7 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
 
 # ── reading it back ──────────────────────────────────────────────────────────
 
-VIEWS = ("overview", "trial", "trials", "diff", "log", "metrics", "config", "usage", "doctor", "help")
+VIEWS = ("overview", "trial", "trials", "diff", "log", "metrics", "config", "usage", "doctor", "import", "help")
 
 
 def _summary(b: Bench) -> dict:
@@ -882,11 +920,24 @@ def curve(b: Bench) -> list[dict]:
     return out
 
 
-def status(store: BenchStore, name: str = "", what: str = "overview", trial: int | None = None) -> dict:
+def _import_view(path: str) -> dict:
+    """What each proxy of the store *path* becomes, and the call that sets it up."""
+    found = migrate.drafts(path)
+    for row in found["proxies"]:
+        if "fields" in row:
+            row["setup"] = replies.proposal("bench_setup", name=row["bench"], from_proxy=found["store"])
+    return replies.success(found, why="each proxy drafted as a bench; bench_setup(from_proxy=...) writes it, "
+                                      "copies its sessions' records into lab/history and measures its baseline")
+
+
+def status(store: BenchStore, name: str = "", what: str = "overview", trial: int | None = None,
+           path: str = "") -> dict:
     if what not in VIEWS:
         raise BenchError(f"what is one of {', '.join(VIEWS)}")
     if what == "help":
         return replies.success({"manual": MANUAL})
+    if what == "import":
+        return _import_view(path or workspace_root())
     if not name:
         if what == "usage":
             return replies.success(store.usage())
@@ -896,6 +947,12 @@ def status(store: BenchStore, name: str = "", what: str = "overview", trial: int
                 rows.append(_summary(Bench.open(store, n)))
             except BenchError as exc:
                 rows.append({"bench": n, "error": exc.cause})
+        legacy = os.path.join(workspace_root(), PROXY_STORE_DIRNAME)
+        if os.path.isfile(os.path.join(legacy, "registry.json")):
+            return replies.success({"dir": store.dir, "benches": rows, "proxy_store": legacy},
+                                   next=replies.proposal("bench_status", what="import"),
+                                   warnings=[f"{legacy} holds proxies of the server benches replace: "
+                                             "bench_status(what='import') says what each becomes (/bench import)"])
         return replies.success({"dir": store.dir, "benches": rows},
                                next=None if rows else replies.proposal("bench_setup", name="<name>", fields={}))
     b = Bench.open(store, name)
@@ -956,7 +1013,8 @@ bench_status(name?, what='overview', trial?)
 bench.toml:
   name = "<bench>"            keep_outputs = "best" | "all" | "none"
   [code]   paths = [files, directories, globs]        the only files a trial may change
-  [build]  cmd, cwd, env = {...}, timeout_s            run before every trial
+  [build]  cmd (with {workspace}, {harness.dir}), cwd, env = {...}, timeout_s
+                                                        run before every trial
   [run]    cmd (with {case.<key>}, {trial.outputs}), repeat,
            time = { regex = '<one group>', unit = 's' | 'ms' | 'us' | 'min' }
   [[cases]] name, <key> = <value> ...
@@ -966,11 +1024,14 @@ bench.toml:
            partition, gpus, cpus_per_task, mem, constraint, exclusive, wall_time,
            build_on = "login" | "node" | "partition:<name>"
   [budget] max_trials, max_node_hours
-  [goal]   minimize = "time_s" | maximize = "<metric>"
+  [goal]   minimize = "time_s" | maximize = "<metric>",
+           also = [{ metric, goal = "min" | "max", tolerance = 0.1 }]   tradeoffs past it
 On a scheduler a trial is a job: its answer says state=running and the verdict comes
 when it ends (bench_status(what='trial')). The job runs node/trial.sh, a shell script,
 and stops at once when it holds fewer GPUs than asked; a [budget] is required there.
-The time is the regex's, else the region the harness marks (here only), else the wall time. Fields
+The time is the regex's, else the region the harness marks (here only), else the wall time.
+A harness marks its region with the helpers in {harness.dir}: mimir_region.py (on sys.path),
+mimir_region.h (C, C++: -I {harness.dir}), mimir_region.f90 (Fortran). Fields
 (.npz, .npy) under {trial.outputs} are compared with the reference's by the server itself:
 l2_abs, l2_rel, linf_abs, linf_rel, finite.
 """

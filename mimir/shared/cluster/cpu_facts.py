@@ -1,5 +1,5 @@
-"""What a machine is, parsed the same way by the platform server, a Slurm probe and the
-proxy runner, so profiles and timings of the same hardware agree.
+"""What a machine is, parsed the same way by the platform server, a Slurm probe and a
+bench's trial, so profiles and timings of the same hardware agree.
 
 Pure parsers, except the ``local_*`` helpers.
 """

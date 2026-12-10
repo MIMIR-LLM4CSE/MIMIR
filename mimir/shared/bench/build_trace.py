@@ -3,7 +3,7 @@
 Ninja keeps them in its log (``ninja -t deps``); make, CMake and Cargo leave make-format
 files (``*.d`` from gcc, clang and Cargo, ``.deps/*.Po``, ``depend.make``,
 ``compiler_depend.make``). A header every translation unit includes costs a whole rebuild
-at each edit: said before the first variant, it is a cost the session can avoid.
+at each edit: said at the baseline, it is a cost the campaign can avoid.
 """
 from __future__ import annotations
 
@@ -11,10 +11,12 @@ import os
 import shutil
 import subprocess
 
+from ..paths.work_root import PROXY_STORE_DIRNAME
+
 _MAKE_DEPS = (".d", ".Po")
 _MAKE_DEP_FILES = ("depend.make", "compiler_depend.make")
 _MAX_FILES = 20_000
-_SKIP_DIRS = {".git", "node_modules", "__pycache__", "proxy_bench", ".mimir"}
+_SKIP_DIRS = {".git", "node_modules", "__pycache__", PROXY_STORE_DIRNAME, ".mimir"}
 
 
 def _make_rules(text: str) -> dict[str, set[str]]:
@@ -95,7 +97,7 @@ def dependents(rules: dict[str, set[str]], path: str) -> list[str]:
 
 
 def rebuild_note(root: str, paths: list[str], build_s: float) -> str | None:
-    """What to say, at the baseline, when an edit of a file optimised recompiles much; None
+    """What to say, at the baseline, when an edit of a file in *paths* recompiles much; None
     when nothing does or the build is short."""
     if build_s < 60:
         return None
@@ -107,7 +109,6 @@ def rebuild_note(root: str, paths: list[str], build_s: float) -> str | None:
     if not costly:
         return None
     said = ", ".join(f"{os.path.relpath(p, root)} recompiles {n} files" for n, p in costly[:3])
-    return (f"The build took {build_s:.0f} s, and an edit of {said}. Before the first variant, "
-            "make each edit cheap: build the measured target alone, move what changes out of "
-            "the headers everything includes, or turn off in the project's configuration what "
-            "the measured case does not run, then rebaseline.")
+    return (f"the build took {build_s:.0f} s, and an edit of {said}: before the first trial, make "
+            "each edit cheap (build the measured target alone, move what changes out of the headers "
+            "everything includes, or turn off what the measured case does not run), then rebaseline")

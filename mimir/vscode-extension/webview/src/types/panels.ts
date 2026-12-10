@@ -78,9 +78,9 @@ export interface PanelSection {
   open?: string;
   /** A small map of what the view shows, drawn in the section (the code's components). */
   map?: PanelMiniMap;
-  /** A curve the section draws (the optimisation's runs, in the order they settled). */
+  /** A curve the section draws (a bench's trials, in the order they settled). */
   chart?: PanelChart;
-  /** What the reader may pick the section to show (which proxy). */
+  /** What the reader may pick the section to show (which bench). */
   choice?: PanelChoice;
 }
 
@@ -207,7 +207,7 @@ export interface ListPanelMessage {
   type: "list_panel";
   build?: boolean;
   refresh?: boolean;
-  /** The args each state is read with, by state name (which proxy, which tree). */
+  /** The args each state is read with, by state name (which bench, which tree). */
   reads?: Record<string, Record<string, string | boolean | string[]>>;
   /** The states drawn elsewhere than in the drawer, not read for it. */
   skip?: string[];
@@ -223,7 +223,7 @@ export interface CodeMapRequestMessage {
 export interface CodeMapMessage {
   type: "code_map";
   map?: unknown;
-  /** The optimisation session's steps, when a server publishes them (`mimir://optimisation.steps`). */
+  /** A bench's trials as steps, when the lab publishes them (`mimir://bench.map`). */
   session?: unknown;
   unmapped?: string;
 }

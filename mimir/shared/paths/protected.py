@@ -2,21 +2,16 @@
 
 ``.mimir/`` holds the plugins and servers MIMIR loads at its next start, ``.git/`` the
 configuration and hooks git runs (``core.fsmonitor`` fires on a plain ``git status``),
-``.vscode/`` the tasks and settings the editor applies, and the proxy registry the
-command ``proxy_exec`` runs. A file written there is code waiting for its moment, so
-the approval that guards running code has to guard writing it.
+and ``.vscode/`` the tasks and settings the editor applies. A file written there is
+code waiting for its moment, so the approval that guards running code has to guard
+writing it.
 """
 from __future__ import annotations
 
 import os
 
-# The optimization server's store, in the workspace it optimizes.
-PROXY_STORE_DIRNAME = "proxy_bench"
-
 # Directories protected wherever they sit in the workspace (a submodule has its own .git).
 _PROTECTED_DIRS = frozenset({".git", ".mimir", ".vscode"})
-# Files protected at their workspace-relative path.
-_PROTECTED_FILES = frozenset({os.path.join(PROXY_STORE_DIRNAME, "registry.json")})
 
 # What MIMIR's own git calls in a workspace repository pass first: no fsmonitor, no
 # hooks, whatever that repository's configuration says. A server commits and merges
@@ -34,7 +29,7 @@ def is_protected(root: str, path: str) -> bool:
     if rel == os.curdir or rel.startswith(os.pardir):
         return False
     parts = rel.split(os.sep)
-    return bool(_PROTECTED_DIRS.intersection(parts)) or rel in _PROTECTED_FILES
+    return bool(_PROTECTED_DIRS.intersection(parts))
 
 
 def boundary_tag(root: str, paths: list[str]) -> str:

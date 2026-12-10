@@ -6,8 +6,8 @@ describe("a notice", () => {
   it("says a call blocked by the mode, and why", () => {
     expect(noticeCard({ notice: "blocked", tool: "bash_run", mode: "plan", why: "exec" }))
       .toEqual({ title: "bash_run would run code, which plan mode does not allow", tone: "warn" });
-    expect(noticeCard({ notice: "blocked", tool: "proxy_eval", mode: "plan", why: "arg", arg: "op", value: "run" })!.title)
-      .toBe("proxy_eval with op=run is not available in plan mode");
+    expect(noticeCard({ notice: "blocked", tool: "bench_decide", mode: "plan", why: "arg", arg: "op", value: "run" })!.title)
+      .toBe("bench_decide with op=run is not available in plan mode");
   });
 
   it("lists what an interrupted turn left behind", () => {

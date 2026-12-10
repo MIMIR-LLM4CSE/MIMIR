@@ -526,7 +526,7 @@ describe("chatReducer", () => {
 
   it("shows what a blocking run is doing while it is still running", () => {
     const state = run([
-      { type: "tool_call", id: "c1", name: "proxy_eval", label: "Proxy eval: run", detail: "" },
+      { type: "tool_call", id: "c1", name: "bench_try", label: "Bench: try", detail: "" },
       { type: "tool_progress", id: "c1", phase: "building solver (1/2)", percent: 34 },
     ]);
     expect(state.liveToolCalls[0].phase).toBe("building solver (1/2)");
@@ -537,7 +537,7 @@ describe("chatReducer", () => {
     // Build ends, measurement begins. A bar left at the compiler's last number would
     // describe work that finished minutes ago.
     const state = run([
-      { type: "tool_call", id: "c1", name: "proxy_eval", label: "Proxy eval: run", detail: "" },
+      { type: "tool_call", id: "c1", name: "bench_try", label: "Bench: try", detail: "" },
       { type: "tool_progress", id: "c1", phase: "building solver", percent: 98 },
       { type: "tool_progress", id: "c1", phase: "case shock (1/3)" },
     ]);
@@ -549,9 +549,9 @@ describe("chatReducer", () => {
     // The run's own ending is the last thing the row should say, not whatever it was
     // caught doing a moment before.
     const state = run([
-      { type: "tool_call", id: "c1", name: "proxy_eval", label: "Proxy eval: run", detail: "" },
+      { type: "tool_call", id: "c1", name: "bench_try", label: "Bench: try", detail: "" },
       { type: "tool_progress", id: "c1", phase: "building solver", percent: 60 },
-      { type: "tool_result", id: "c1", name: "proxy_eval", ok: true, summary: "accepted", duration_ms: 12 },
+      { type: "tool_result", id: "c1", name: "bench_try", ok: true, summary: "accepted", duration_ms: 12 },
     ]);
     expect(state.liveToolCalls[0].phase).toBeUndefined();
     expect(state.liveToolCalls[0].percent).toBeUndefined();
@@ -561,8 +561,8 @@ describe("chatReducer", () => {
     // A tick can be in flight when the call answers. Reviving a finished row would
     // put a spinner's worth of state back on something with an outcome.
     const state = run([
-      { type: "tool_call", id: "c1", name: "proxy_eval", label: "Proxy eval: run", detail: "" },
-      { type: "tool_result", id: "c1", name: "proxy_eval", ok: true, summary: "accepted", duration_ms: 12 },
+      { type: "tool_call", id: "c1", name: "bench_try", label: "Bench: try", detail: "" },
+      { type: "tool_result", id: "c1", name: "bench_try", ok: true, summary: "accepted", duration_ms: 12 },
       { type: "tool_progress", id: "c1", phase: "building solver", percent: 60 },
     ]);
     expect(state.liveToolCalls[0].phase).toBeUndefined();
@@ -571,7 +571,7 @@ describe("chatReducer", () => {
 
   it("ignores progress for a row it has never heard of", () => {
     const state = run([
-      { type: "tool_call", id: "c1", name: "proxy_eval", label: "Proxy eval: run", detail: "" },
+      { type: "tool_call", id: "c1", name: "bench_try", label: "Bench: try", detail: "" },
       { type: "tool_progress", id: "nobody", phase: "building", percent: 10 },
     ]);
     expect(state.liveToolCalls[0].phase).toBeUndefined();
@@ -579,8 +579,8 @@ describe("chatReducer", () => {
 
   it("ties a settled row to the run that outlived it", () => {
     const state = run([
-      { type: "tool_call", id: "c1", name: "proxy_eval", label: "Proxy eval: run", detail: "" },
-      { type: "tool_result", id: "c1", name: "proxy_eval", ok: true, summary: "detached", duration_ms: 9 },
+      { type: "tool_call", id: "c1", name: "bench_try", label: "Bench: try", detail: "" },
+      { type: "tool_result", id: "c1", name: "bench_try", ok: true, summary: "detached", duration_ms: 9 },
       { type: "tool_backgrounded", id: "c1", job_key: "J1" },
     ]);
     expect(state.liveToolCalls[0].jobKey).toBe("J1");
@@ -590,8 +590,8 @@ describe("chatReducer", () => {
   it("keeps reporting a detached run through its job key", () => {
     // The row has settled by now, so the call id is no longer what finds it.
     const state = run([
-      { type: "tool_call", id: "c1", name: "proxy_eval", label: "Proxy eval: run", detail: "" },
-      { type: "tool_result", id: "c1", name: "proxy_eval", ok: true, summary: "detached", duration_ms: 9 },
+      { type: "tool_call", id: "c1", name: "bench_try", label: "Bench: try", detail: "" },
+      { type: "tool_result", id: "c1", name: "bench_try", ok: true, summary: "detached", duration_ms: 9 },
       { type: "tool_backgrounded", id: "c1", job_key: "J1" },
       { type: "job_progress", job_key: "J1", phase: "case shock (2/3)", percent: 66 },
     ]);
@@ -603,8 +603,8 @@ describe("chatReducer", () => {
     // An optimization run prints nothing to a terminal pane. Before the row carried
     // its own job key, its ending landed nowhere at all.
     const state = run([
-      { type: "tool_call", id: "c1", name: "proxy_eval", label: "Proxy eval: run", detail: "" },
-      { type: "tool_result", id: "c1", name: "proxy_eval", ok: true, summary: "detached", duration_ms: 9 },
+      { type: "tool_call", id: "c1", name: "bench_try", label: "Bench: try", detail: "" },
+      { type: "tool_result", id: "c1", name: "bench_try", ok: true, summary: "detached", duration_ms: 9 },
       { type: "tool_backgrounded", id: "c1", job_key: "J1" },
       { type: "job_progress", job_key: "J1", phase: "building", percent: 20 },
       { type: "job_complete", job_key: "J1", state: "done" },
@@ -697,7 +697,7 @@ describe("chatReducer", () => {
             kind: "tools",
             tools: [
               {
-                id: "c1", name: "proxy_eval", label: "Proxy eval: run",
+                id: "c1", name: "bench_try", label: "Bench: try",
                 detail: "", status: "background", startedAt: 0,
                 jobKey: "J1", phase: "building", percent: 40,
               },
@@ -802,7 +802,7 @@ describe("chatReducer", () => {
       type: "approval", id: "a1", tool, server: "x", args: { command: "make all" },
       risk: "high", scope: "once", kind,
     }), { type: "approval_response", id: "a1", choice: "n" }).messages.find((m) => m.kind === "text")?.text;
-    expect(deny("run_tests", "proxy")).toBe("✕ Blocked");
+    expect(deny("run_tests", "bench")).toBe("✕ Blocked");
     expect(deny("execute", "shell")).toBe("✕ Blocked: `make all`");
   });
 

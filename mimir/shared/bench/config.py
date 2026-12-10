@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..cluster.script import validate_mem, validate_target, validate_time
+from .build import MAX_TIMEOUT_S, check_cmd
 from .errors import BenchError
 from .metrics import VALID_OPT_OPERATORS
 from .workspace import Workspace, is_pattern
@@ -29,7 +30,6 @@ _KEY_LINE_RE = re.compile(r"\s*([A-Za-z0-9_-]+|\"[^\"]*\")\s*=")
 # What a harness marks its measured region with: refused in the code a bench edits.
 REGION_MARKERS = ("mimir_region", "mimir_bench_region", "MIMIR_REGION", "MIMIR_BENCH_REGION")
 # The spec fields [goal] may carry beside minimize/maximize, passed on as they are.
-SPEC_FIELDS = ("objectives", "constraints", "directives", "bound", "bound_basis")
 
 
 @dataclass(frozen=True)
@@ -94,7 +94,9 @@ class Budget:
 class Goal:
     metric: str
     direction: str  # "min" or "max"
-    spec: dict[str, Any] = field(default_factory=dict)
+    # The other objectives, each {"metric", "goal", "tolerance"?}: a trial better on the
+    # primary and worse on one past its tolerance is a tradeoff.
+    also: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -191,9 +193,12 @@ def _build(r: _Reader, data: dict) -> Build | None:
         if not _ENV_NAME_RE.fullmatch(k) or not isinstance(v, str):
             r.problem(f"build.env.{k}", "a variable name with a string value")
     timeout = r.get(raw, "build", "timeout_s", (int, float), 7200.0)
-    if timeout <= 0:
-        r.problem("build.timeout_s", "is a positive number of seconds")
-    return Build(cmd=r.get(raw, "build", "cmd", str, "", required=True), cwd=r.get(raw, "build", "cwd", str, "."),
+    if not 0 < timeout <= MAX_TIMEOUT_S:
+        r.problem("build.timeout_s", f"is a positive number of seconds, at most {MAX_TIMEOUT_S:.0f}")
+    cmd = r.get(raw, "build", "cmd", str, "", required=True)
+    if cmd and (bad := check_cmd(cmd)):
+        r.problem("build.cmd", bad)
+    return Build(cmd=cmd, cwd=r.get(raw, "build", "cwd", str, "."),
                  env=dict(env), timeout_s=float(timeout))
 
 
@@ -307,12 +312,19 @@ def _budget(r: _Reader, data: dict) -> Budget:
 
 def _goal(r: _Reader, data: dict) -> Goal:
     raw = r.get(data, "", "goal", dict, {}, required=True)
-    r.table(raw, "goal", ("minimize", "maximize", *SPEC_FIELDS))
+    r.table(raw, "goal", ("minimize", "maximize", "also"))
     lo, hi = r.get(raw, "goal", "minimize", str), r.get(raw, "goal", "maximize", str)
     if bool(lo) == bool(hi):
         r.problem("goal", "names one metric: minimize = \"time_s\" or maximize = \"<metric>\"")
-    return Goal(metric=lo or hi or "", direction="min" if lo else "max",
-                spec={k: raw[k] for k in SPEC_FIELDS if k in raw})
+    also = []
+    for i, o in enumerate(r.get(raw, "goal", "also", list, [])):
+        tol = o.get("tolerance", 0.0) if isinstance(o, dict) else None
+        if (not isinstance(o, dict) or set(o) - {"metric", "goal", "tolerance"} or not isinstance(o.get("metric"), str)
+                or o.get("goal", "min") not in ("min", "max") or not isinstance(tol, (int, float)) or tol < 0):
+            r.problem(f"goal.also.{i}", "is {metric = \"<name>\", goal = \"min\" | \"max\", tolerance = <share, 0.1 for 10 %>}")
+            continue
+        also.append({"metric": o["metric"], "goal": o.get("goal", "min"), "tolerance": float(tol)})
+    return Goal(metric=lo or hi or "", direction="min" if lo else "max", also=tuple(also))
 
 
 def parse(text: str, source: str = "bench.toml") -> BenchConfig:

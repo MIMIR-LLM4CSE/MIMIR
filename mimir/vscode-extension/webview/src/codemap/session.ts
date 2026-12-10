@@ -1,14 +1,14 @@
-// The optimisation session on the code map: its steps across the top, and what one step
+// A bench's trials on the code map: its steps across the top, and what one step
 // (or every kept step since the baseline) changed, as the map marks it. What each step
-// changed comes from the proxy's own snapshots; the map itself is today's code. One proxy's
-// session, or every proxy's at once: their steps in the order they settled, each value as a
-// multiple of its own proxy's baseline (lower is better), since their metrics differ.
+// changed comes from the bench's own snapshots; the map itself is today's code. One bench's
+// session, or every bench's at once: their steps in the order they settled, each value as a
+// multiple of its own bench's baseline (lower is better), since their metrics differ.
 
 import { askAttr, askOf, type Ask } from "./asks";
 import { axisTag, type Request } from "./request";
 import { basename, esc, signed } from "./format";
 import type { Forecast, MergeState } from "./merge";
-import type { ProxyMeta, Tree } from "./picker";
+import type { BenchMeta, Tree } from "./picker";
 
 export interface StepEdge { from: string; to: string; line: number; kind: string; via: string; sure: string; breaks: string }
 /** Where a run's time went, per workspace file, in fractions of the baseline's metric. */
@@ -51,8 +51,8 @@ export interface Step {
   near_miss?: number; regressed?: number;
   /** Why a kept run was retired: it no longer meets the constraints. */
   retired?: string;
-  /** The proxy it ran on, and (every proxy at once) that proxy's metric. */
-  proxy?: string; metric?: string;
+  /** The bench it ran on, and (every bench at once) that bench's metric. */
+  bench?: string; metric?: string;
   value: number | null; incumbent_value: number | null; delta: number | null;
   changed: string[]; added: StepEdge[]; removed: StepEdge[];
   profile?: Profile | null;
@@ -61,18 +61,18 @@ export interface Step {
   peak_rss_total_mb?: number | null; incumbent_peak_rss_total_mb?: number | null;
 }
 export interface Session {
-  proxy: string; metric: string; goal: string;
+  bench: string; metric: string; goal: string;
   baseline: { run_id: string; value: number | null; profile?: Profile | null; peak_rss_mb?: number | null };
   steps: Step[];
-  /** The proxies with a session, the one drawn when none is picked (it moved last), and
+  /** The benches with a session, the one drawn when none is picked (it moved last), and
    *  whether these are all of theirs. */
-  proxies?: string[]; latest?: string; combined?: boolean;
+  benches?: string[]; latest?: string; combined?: boolean;
   /** The R&D requests put from the map, with the runs that tried them. */
   requests?: Request[];
-  /** A line per proxy for the picker; the proxies ticked together and what merging them
+  /** A line per bench for the picker; the benches ticked together and what merging them
    *  promises; a merge session's state. */
-  proxies_meta?: ProxyMeta[]; selected?: string[]; forecast?: Forecast; merge?: MergeState;
-  /** The tree drawn, whether it is the workspace's, its proxy store, and the user's other
+  benches_meta?: BenchMeta[]; selected?: string[]; forecast?: Forecast; merge?: MergeState;
+  /** The tree drawn, whether it is the workspace's, the benches' store, and the other
    *  trees the map can move to. */
   root?: string; here?: boolean; store?: string; trees?: Tree[];
   /** What the map may ask the model (`asks`): a request, a merge, a profile. */
@@ -146,9 +146,9 @@ export interface Overlay {
   touchedNow: Set<string>;
   touched: Set<string>;
   steps: Step[];
-  /** The proxies with a session, the one drawn when none is picked (it moved last), and
+  /** The benches with a session, the one drawn when none is picked (it moved last), and
    *  whether these are all of theirs. */
-  proxies?: string[]; latest?: string; combined?: boolean;
+  benches?: string[]; latest?: string; combined?: boolean;
 }
 
 export const edgeKey = (e: { from: string; to: string; kind: string }) => `${e.from}|${e.to}|${e.kind}`;
@@ -188,11 +188,11 @@ function better(session: Session, d: number | null): boolean {
   return d !== null && (session.goal === "max" ? d > 0 : d < 0);
 }
 
-/** Each proxy's last kept value against its baseline, for every proxy at once. */
-function perProxy(session: Session): string {
+/** Each bench's last kept value against its baseline, for every bench at once. */
+function perBench(session: Session): string {
   const last = new Map<string, number>();
-  for (const s of session.steps) if (s.proxy && !last.has(s.proxy)) last.set(s.proxy, 1);
-  for (const s of session.steps) if (s.proxy && kept(s) && s.value !== null) last.set(s.proxy, s.value);
+  for (const s of session.steps) if (s.bench && !last.has(s.bench)) last.set(s.bench, 1);
+  for (const s of session.steps) if (s.bench && kept(s) && s.value !== null) last.set(s.bench, s.value);
   return [...last].map(([p, v]) => esc(p) + " <b>" + signed(v - 1) + "</b>").join(" · ");
 }
 
@@ -233,7 +233,7 @@ export function strip(session: Session, k: number, scope: Scope, width = 760): s
     + '<text class="tick" x="' + (L - 8) + '" y="' + f1(sy(v) + 3.5) + '" text-anchor="end">' + value(v) + "</text>").join("");
   const baseLine = base === null ? "" : '<line class="base-line" x1="' + L + '" x2="' + (W - R) + '" y1="' + f1(sy(base)) + '" y2="' + f1(sy(base)) + '"/>'
     + '<text class="base-label" x="' + (W - R) + '" y="' + f1(sy(base) - 4) + '" text-anchor="end">baseline</text>';
-  // Every proxy at once has no single best to follow: the dots alone.
+  // Every bench at once has no single best to follow: the dots alone.
   let line = "";
   if (!session.combined) {
     const pts = best.map((v, i) => (v === null ? null : [sx(i), sy(v)] as const)).filter((p): p is readonly [number, number] => !!p);
@@ -259,7 +259,7 @@ export function strip(session: Session, k: number, scope: Scope, width = 760): s
   const dots = dot(0, 0, base, "base", "Baseline · " + session.metric + " " + value(base))
     + session.steps.map((s, i) => dot(i + 1, s.n, s.value, kept(s) ? "kept" : "rej",
       "#" + s.n + " " + (kept(s) ? "kept" : notKept(s)) + " · "
-      + (session.combined && s.proxy ? s.proxy + " · " : "") + (s.delta === null ? "–" : signed(s.delta))
+      + (session.combined && s.bench ? s.bench + " · " : "") + (s.delta === null ? "–" : signed(s.delta))
       + " · " + (session.combined ? (s.metric ?? "") + " × baseline " : session.metric + " ") + value(s.value)
       + (s.axis ? " · " + s.axis : ""))).join("");
   const labels = showN ? ['<text class="xl" x="' + f1(sx(0)) + '" y="' + (H - 6) + '" text-anchor="middle">base</text>']
@@ -270,15 +270,15 @@ export function strip(session: Session, k: number, scope: Scope, width = 760): s
     + '" data-step="' + n_ + '" aria-current="' + (n_ === k) + '" title="' + esc(tip) + '">' + body + "</button>";
   const chips = chip(0, "base", "Baseline <b>" + value(base) + "</b>", session.metric + " " + value(base) + " · " + session.baseline.run_id)
     + session.steps.map((s) => chip(s.n, kept(s) ? "kept" : "rej",
-      "#" + s.n + tagOf(s) + (kept(s) ? "" : " ✕") + (session.combined && s.proxy ? " " + esc(s.proxy) : "")
+      "#" + s.n + tagOf(s) + (kept(s) ? "" : " ✕") + (session.combined && s.bench ? " " + esc(s.bench) : "")
       + " <b>" + (s.delta === null ? "–" : signed(s.delta)) + "</b>",
-      (s.axis || "(no axis given)") + " · " + s.changed.length + " files")).join("");
+      (s.axis || "(no note given)") + " · " + s.changed.length + " files")).join("");
   const keptCount = session.steps.filter(kept).length;
   const last = best[best.length - 1];
   const total = last !== null && base ? (last - base) / Math.abs(base) : null;
-  const since = session.combined ? perProxy(session) + " since their baselines"
+  const since = session.combined ? perBench(session) + " since their baselines"
     : esc(session.metric) + " <b>" + signed(total) + "</b> since baseline";
-  return '<div class="session-head"><div class="title">' + (session.combined ? "Every proxy" : "Optimisation session")
+  return '<div class="session-head"><div class="title">' + (session.combined ? "Every bench" : "Bench")
     + '</div><span class="sum">' + session.steps.length + " steps tried · <b>" + keptCount + "</b> kept · " + since + "</span>"
     + '<div class="seg push" role="group" aria-label="Which changes to show">'
     + '<button data-scope="step" aria-pressed="' + (scope === "step") + '">This step</button>'
@@ -288,9 +288,9 @@ export function strip(session: Session, k: number, scope: Scope, width = 760): s
 }
 
 /** The card of step *k* in the side pane, for when nothing on the map is selected. */
-/** Whether *s* is the last step of its session: of its own proxy, for every proxy at once. */
+/** Whether *s* is the last step of its session: of its own bench, for every bench at once. */
 function latest(session: Session, s: Step): boolean {
-  return !session.steps.some((x) => x.n > s.n && x.proxy === s.proxy);
+  return !session.steps.some((x) => x.n > s.n && x.bench === s.bench);
 }
 
 /** What a step's card says of its time: nothing when its own profile is drawn, since
@@ -305,7 +305,7 @@ function timeBlock(session: Session, s: Step, fileRow: Row): string {
   if (usable(p)) return "";
   if (latest(session, s)) {
     const profile = askOf(session.actions, "profile");
-    return profile ? '<button class="open"' + askAttr(profile, session.combined ? { proxy: s.proxy } : {})
+    return profile ? '<button class="open"' + askAttr(profile, { bench: s.bench ?? session.bench })
       + ' data-asked="Asked the agent to profile">Profile the code as it is now</button>' : "";
   }
   return note("Not profiled. Only the code as it is now can be profiled.");
@@ -498,8 +498,8 @@ export function stepCard(session: Session, k: number, fileRow: Row): string {
   const line = (l: string, v: string, cls = "") =>
     '<div class="line"><span>' + esc(l) + '</span><span class="' + cls + '">' + v + "</span></div>";
   return '<div class="section step"><div class="title">Step #' + s.n + "</div>"
-    + '<div class="path">' + esc(s.axis || "(no axis given)") + "</div>"
-    + (session.combined && s.proxy ? line("proxy", esc(s.proxy)) : "")
+    + '<div class="path">' + esc(s.axis || "(no note given)") + "</div>"
+    + (session.combined && s.bench ? line("bench", esc(s.bench)) : "")
     + line("verdict", kept(s) ? "✓ kept" : "✕ " + esc(notKept(s)), kept(s) ? "is-ok" : "is-danger")
     + line(session.combined ? (s.metric ?? "metric") + " × baseline" : session.metric,
       value(s.value) + " against " + value(s.incumbent_value)

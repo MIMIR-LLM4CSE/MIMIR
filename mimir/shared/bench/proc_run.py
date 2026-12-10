@@ -20,9 +20,6 @@ from typing import Any, Callable
 from .device_memory import vendor_of
 from .region import Regions
 
-# What a measured run leaves beside its output where no MIMIR process waits for it.
-REGION_FILE, PROCESSES_FILE = "region.json", "processes.json"
-
 # How long a process group gets to exit on SIGTERM before SIGKILL. Short: this runs
 # after a timeout the caller has already waited out.
 _GRACE_S = 2.0

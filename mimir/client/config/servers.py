@@ -31,7 +31,6 @@ SERVERS: dict[str, str] = {
     "todo": SERVER_BASE + "agent_state/server_todo.py",
     "mimir_api": SERVER_BASE + "agent_state/server_mimir_api.py",
     "symbolic_math": SERVER_BASE + "utilities/server_symbolic_math.py",
-    "proxy": SERVER_BASE + "proxy/server_proxy.py",
     "bench": SERVER_BASE + "bench/server_bench.py",
     "lab": SERVER_BASE + "lab/server_lab.py",
     "agent": SERVER_BASE + "agent_state/server_spawn_agent.py",
@@ -73,7 +72,6 @@ SERVER_DESCRIPTIONS: dict[str, str] = {
     "mimir_api": "MIMIR's own extension API: how to author a .mimir skill, server, "
                  "policy, hook or nudge.",
     "symbolic_math": "Symbolic math (SymPy): algebra, calculus, matrices (symbolic).",
-    "proxy": "Proxy/surrogate registry, benchmarks, runs, and optimization loop.",
     "bench": "Measure one piece of code and keep only the edits that make it better.",
     "lab": "Around a bench: where the time goes, requests, forks and their merge.",
     "agent": "Fan work out to fresh sub-agents: read-only exploration, or a separable sub-task.",

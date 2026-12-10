@@ -1,12 +1,12 @@
-"""What the code map asks the model, worded here: the prompts the server publishes and the
-states offer as actions (``{"id", "prompt", "args"}``). A frontend names the prompt and adds
-what the reader chose; the calls and skills it names stay this server's own."""
+"""What the code map asks the model, worded here: the prompts the lab server publishes and
+its state offers as actions (``{"id", "prompt", "args"}``). A frontend names the prompt
+and adds what the reader chose; the calls and skills it names stay the lab's own."""
 from __future__ import annotations
 
 import json
 from typing import Any
 
-# How a request's kind reads to the model, one per ``requests.KINDS``.
+# How a request's kind reads to the model, one per ``lab.KINDS``.
 KIND_WORDS = {"method": "numerical method", "algorithm": "algorithm", "external": "external code",
               "parallel": "parallelism / HPC", "layout": "data layout", "precision": "precision",
               "refactor": "architecture / refactor", "other": "other"}
@@ -15,11 +15,6 @@ KIND_WORDS = {"method": "numerical method", "algorithm": "algorithm", "external"
 def _js(value: Any) -> str:
     """*value* as the call writes it: compact JSON, its text as typed."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
-def offer(action_id: str, prompt: str, **args: Any) -> dict:
-    """An action asking the model through *prompt*, *args* fixed by the server."""
-    return {"id": action_id, "prompt": prompt, **({"args": args} if args else {})}
 
 
 def parsed(value: Any, default: Any) -> Any:
@@ -32,21 +27,19 @@ def parsed(value: Any, default: Any) -> Any:
         return value or default
 
 
-def profile_session(proxy: str = "") -> str:
-    """Profile the session's code as it is now, of *proxy* when several are drawn."""
-    named = f", proxy_name='{proxy}'" if proxy else ""
-    return ("Profile the optimisation session's code as it stands now with "
-            f"proxy_eval(op='profile'{named}, confirm=True), then tell me where its time goes.")
+def profile_bench(bench: str = "") -> str:
+    """Profile a bench's code as it stands now."""
+    which = f"name='{bench}'" if bench else "name=<the bench the map draws>"
+    return f"Profile the bench's code as it stands now with lab_profile({which}), then tell me where its time goes."
 
 
-def merge_proxies(proxies: Any) -> str:
-    """Merge the kept optimisations of *proxies* with git and measure the whole."""
-    names = [str(p) for p in parsed(proxies, [])]
+def merge_benches(benches: Any) -> str:
+    """Merge the kept edits of *benches* into the bench they were forked from, each measured."""
+    names = [str(b) for b in parsed(benches, [])]
     quoted = ", ".join(f"'{n}'" for n in names)
-    return ("Merge the kept optimisations of the proxies " + ", ".join(names) + " with git and measure the whole: "
-            f"proxy_merge(op='plan', proxies=[{quoted}]), then follow the proxy-merge skill. The merge runs "
-            "on a branch of its own in my workspace, which comes back to my branch once it is measured. Resolve the "
-            "trivial conflicts, ask me about a choice of method.")
+    return ("Merge the kept edits of the benches " + ", ".join(names) + " and measure them: "
+            f"lab_merge(op='plan', name=<the bench they were forked from>, benches=[{quoted}]), then follow the "
+            "lab-merge skill. Resolve the trivial conflicts, ask me about a choice of method.")
 
 
 def _share(value: Any) -> str:
@@ -67,7 +60,7 @@ def _where(t: dict) -> str:
 
 
 def open_request(token: str, mode: str, kind: str, targets: Any, idea: str, variants: Any = None,
-                 source: str = "", constraints: str = "", findings: Any = None) -> str:
+                 source: str = "", constraints: str = "", findings: Any = None, bench: str = "") -> str:
     """A request from the map's form: what to do, on what, and the call that records it
     first. A target may carry its ``share`` of the baseline's time; *findings* are what the
     map finds around a refactor's targets."""
@@ -89,26 +82,27 @@ def open_request(token: str, mode: str, kind: str, targets: Any, idea: str, vari
     if constraints:
         lines += ["", f"Constraints: {constraints}"]
     recorded = [{k: v for k, v in t.items() if k != "share"} for t in aimed]
-    args = ["op='open'", f"token={_js(token)}", f"mode={_js(mode)}", f"kind={_js(kind)}",
-            f"targets={_js(recorded)}", f"idea={_js(idea)}",
+    args = ["op='open'", f"name={_js(bench) if bench else '<the bench>'}", f"token={_js(token)}",
+            f"mode={_js(mode)}", f"kind={_js(kind)}", f"targets={_js(recorded)}", f"idea={_js(idea)}",
             *([f"variants={_js(tried)}"] if tried else []),
             *([f"source={_js(source)}"] if kind == "external" and source else []),
             *([f"constraints={_js(constraints)}"] if constraints else [])]
-    lines += ["", f"Record it first with proxy_request({', '.join(args)}), then follow the map-request skill."
+    lines += ["", f"Record it first with lab_map({', '.join(args)}), then follow the lab-map skill."
+              + ("" if bench else " With no bench for this code, set one up first (the bench skill).")
               + (" Study only: change no file." if mode == "study" else "")]
     return "\n".join(lines)
 
 
-def try_request(request_id: str) -> str:
+def try_request(bench: str, request_id: str) -> str:
     """Try a request the model studied, each variant from its start."""
-    return (f"Try request {request_id} as proposed, following the map-request skill: each variant from its start "
-            f"(proxy_eval(op='reset_to_request', request_id='{request_id}')), its runs tagged [{request_id}.k].")
+    return (f"Try request {request_id} on bench {bench} as proposed, following the lab-map skill: each variant from "
+            f"the best (bench_decide(name='{bench}', action='revert')), its trials' notes tagged [{request_id}.k].")
 
 
-def drop_request(request_id: str) -> str:
-    """Drop a request, leaving the code as the session's best."""
-    return (f"Drop request {request_id}: proxy_request(op='update', request_id='{request_id}', status='dropped', "
-            "summary='dropped from the code map'). Leave the code as the session's best.")
+def drop_request(bench: str, request_id: str) -> str:
+    """Drop a request, leaving the code as the bench's best."""
+    return (f"Drop request {request_id}: lab_map(op='update', name='{bench}', request='{request_id}', "
+            "status='dropped', summary='dropped from the code map'). Leave the code as the bench's best.")
 
 
-PROMPTS = (profile_session, merge_proxies, open_request, try_request, drop_request)
+PROMPTS = (profile_bench, merge_benches, open_request, try_request, drop_request)

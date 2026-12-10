@@ -17,7 +17,7 @@ from collections import Counter, defaultdict
 from typing import Callable, Iterable
 
 from . import build_files, layout
-from ..paths.protected import PROXY_STORE_DIRNAME
+from ..paths.work_root import PROXY_STORE_DIRNAME
 from . import c_reader, fortran_reader
 from .c_reader import read_c
 from .facts import Facts
@@ -34,8 +34,7 @@ _CYTHON = (".pyx", ".pxd", ".pxi")
 _SKIPPED_DIRS = frozenset({"node_modules", "__pycache__", "venv", "site-packages", "dist",
                            "build", "_build", "builds", "install"})
 _BUILD_DIR_RE = re.compile(r"^(build|cmake-build)[-_.]", re.I)
-# What the proxy server generates in its store. The harnesses beside them are code: the
-# profiles of the runs read them as the workspace's.
+# What a proxy store holds of its runs, left out; the harnesses beside them are code.
 _BENCH_DIR = PROXY_STORE_DIRNAME
 _BENCH_OUTPUT = frozenset({"runs", "opt_runs", "references", "suites", "history", "opt.git"})
 MAX_FILES = 20000

@@ -1,6 +1,6 @@
 """Around a bench's ratchet: where its time goes (``profile``), the requests the code map
-puts to the agent (``requests_*``), an axis worked in a sub-agent's copy (``fork``), the
-axes merged back (``merge_*``), and the map of it all. Records live in the bench's
+puts to the agent (``requests_*``), an axis worked in a sub-agent's copy (``fork``), and the
+axes merged back (``merge_*``); ``mapview`` draws it all. Records live in the bench's
 ``lab/`` directory; trials and verdicts stay ``campaign``'s, which this only reads and
 proposes (``next``)."""
 
@@ -22,6 +22,8 @@ KINDS = ("method", "algorithm", "external", "parallel", "layout", "precision", "
 STATUSES = ("open", "studying", "proposed", "trying", "done", "dropped")
 MERGE_OPS = ("plan", "start", "next", "resolved", "pause", "drop", "report")
 # A trial's note heads with "[R3]", or "[R3.2]" for a request's second variant.
+# What a target names: a file (a function in it), a module, a component.
+_TARGET_KEYS = ("file", "function", "module", "component")
 _TAG_RE = re.compile(r"^\s*\[R(\d+)(?:\.(\d+))?\]")
 _MARKERS = re.compile(r"^(<{7}|={7}|>{7})( |$)", re.M)
 
@@ -116,8 +118,10 @@ def request_of(note: str) -> tuple[str, int | None] | None:
 
 
 def request_open(store: BenchStore, name: str, *, mode: str, kind: str, idea: str,
-                 targets: list | None = None, variants: list[str] | None = None) -> dict:
-    """Record what to try on which code; the best's trial is where its variants start from."""
+                 targets: list | None = None, variants: list[str] | None = None, token: str = "",
+                 source: str = "", constraints: str = "") -> dict:
+    """Record what to try on which code; the best's trial is where its variants start from.
+    A *token* already recorded (the map's message asked twice) answers its request again."""
     if mode not in MODES:
         raise BenchError(f"mode is one of {', '.join(MODES)}")
     if kind not in KINDS:
@@ -127,18 +131,23 @@ def request_open(store: BenchStore, name: str, *, mode: str, kind: str, idea: st
     b = Bench.open(store, name)
     clean = []
     for t in targets or []:
-        if isinstance(t, dict) and isinstance(t.get("file"), str):
-            clean.append({k: t[k] for k in ("file", "symbol", "line") if k in t})
+        if isinstance(t, dict) and (t.get("all") or any(isinstance(t.get(k), str) for k in _TARGET_KEYS)):
+            clean.append({k: t[k] for k in (*_TARGET_KEYS, "symbol", "line", "all") if k in t})
         elif isinstance(t, str):
             clean.append({"file": t})
     with store.lock(name):
         rows = requests(b)
-        number = 1 + max((int(r["id"][1:]) for r in rows if re.fullmatch(r"R\d+", str(r.get("id")))), default=0)
-        row = {"id": f"R{number}", "at": _now(), "status": "open", "mode": mode, "kind": kind, "idea": idea.strip(),
-               "targets": clean, "variants": list(variants or []), "campaign": b.active(),
-               "from_trial": b.best().get("trial") if b.active() else None}
-        rows.append(row)
-        _save_requests(b, rows)
+        held = next((r for r in rows if token and r.get("token") == token), None)
+        if held is None:
+            number = 1 + max((int(r["id"][1:]) for r in rows if re.fullmatch(r"R\d+", str(r.get("id")))), default=0)
+            held = {"id": f"R{number}", "at": _now(), "status": "open", "mode": mode, "kind": kind,
+                    "idea": idea.strip(), "targets": clean, "variants": list(variants or []), "campaign": b.active(),
+                    "from_trial": b.best().get("trial") if b.active() else None,
+                    **{k: v for k, v in (("token", token), ("source", source.strip()),
+                                         ("constraints", constraints.strip())) if v}}
+            rows.append(held)
+            _save_requests(b, rows)
+        row = held
     tag = row["id"] if not row["variants"] else f"{row['id']}.1"
     nxt = (replies.proposal("bench_try", name=name, note=f"[{tag}] <the change>") if mode == "try"
            else replies.proposal("lab_map", op="update", name=name, request=row["id"], status="proposed",
@@ -416,28 +425,3 @@ def _conflict(b: Bench, state: dict) -> dict:
                            next=replies.proposal("lab_merge", op="resolved", name=b.name, resolution="<how>"),
                            why="both sides changed the same lines: a trivial overlap is resolved in the files; a "
                                "choice of method is the user's (ask, or lab_merge(op='pause', question=...))")
-
-
-# ── the map ──────────────────────────────────────────────────────────────────
-
-def map_state(store: BenchStore) -> dict:
-    """Every bench with its campaign's trials, its forks, its requests and its merge."""
-    out: list[dict] = []
-    for name in store.names():
-        try:
-            b = Bench.open(store, name)
-        except BenchError as exc:
-            out.append({"bench": name, "error": exc.cause})
-            continue
-        rows = b.ledger() if b.active() else []
-        out.append({"bench": name, "workspace": b.ws.root, "campaign": b.active() or None,
-                    "goal": {"metric": b.cfg.goal.metric, "direction": b.cfg.goal.direction},
-                    "best": b.best().get("trial") if b.active() else None,
-                    "trials": [{k: r.get(k) for k in ("trial", "verdict", "kind", "incumbent", "note", "at")}
-                               | {"value": (r.get("values") or {}).get(b.cfg.goal.metric),
-                                  "request": (request_of(r.get("note", "")) or (None,))[0]} for r in rows],
-                    "fork": forked_from(store, name) or None,
-                    "requests": requests(b),
-                    "merge": {k: v for k, v in (read_json(_merge_path(b), {}) or {}).items()
-                              if k in ("phase", "started", "question")} or None})
-    return {"benches": out}

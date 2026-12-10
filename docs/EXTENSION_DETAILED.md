@@ -540,7 +540,7 @@ summary (`chat_session.format_ledger_summary`, `/ledger` to expand).
 A drawer beside the session list, opened with the `⚗` button. Its sections are the
 states the servers publish (`mimir://<name>`, data of a versioned schema), drawn by
 `webview/src/views/`: one adapter per schema words and lays it out (`machine`, `cluster`,
-`architecture`, `bench`, `optimisation`), the drawer's order is decided there (`orderSections`),
+`architecture`, `bench`), the drawer's order is decided there (`orderSections`),
 and a schema it does not know is shown by its fields (`generic`), which is what lets a
 plugin server add a section with no change here. The sub-agent rung is not here: how far
 delegation may go is an agent setting, and it sits in the settings popover beside
@@ -604,7 +604,7 @@ machines. Which rows are open lives in `SciencePanel`, keyed on the servers' own
 the answer survives a refresh; native `<details>` would lose it, since the drawer
 re-renders on every `panel_report`.
 
-**A section may draw a curve.** A section answering a `chart` (the Bench and Optimisation sections)
+**A section may draw a curve.** A section answering a `chart` (the Bench section)
 gets `PanelCurve` at its head: the best value large, its change over the baseline as a
 pill (green when it goes the way the goal points, with the factor won), tried and kept;
 then every run in the order it settled — kept filled in the section's accent, not kept
@@ -615,16 +615,14 @@ went); otherwise the latest run is read out. The plot takes the drawer's width f
 `ResizeObserver`, so its marks stay round. The client passes `chart` through unread.
 
 **A section may offer a pick.** A section with a `choice` (`{label, value, options}`,
-`PanelChoice`) gets a selector at its head: the Optimisation section offers every proxy
-with a session, those living in the user's other trees too, named with their root, when
-there is a choice to make (`""` asks for a pick; no run moves it). The pick is the reader's: `usePanels` keeps it per
-section (`choosePanel`, in `localStorage` across reloads) and sends it with every
-`list_panel` as the state's read (`readsFor`: the Optimisation pick is
-`reads.optimisation.pick`); the client keeps the last reads for the reports it serves on
-its own. The state echoes the pick as `selected`, `""` when it is no longer a session. The
-Bench section likewise offers the workspace's benches when there are two or more
-(`reads.bench.pick`), and draws the followed one's trials, the baseline first, a trial
-running on a scheduler said as such.
+`PanelChoice`) gets a selector at its head: the Bench section offers the workspace's
+benches when there are two or more (`""` asks for a pick; no trial moves it). The pick is
+the reader's: `usePanels` keeps it per section (`choosePanel`, in `localStorage` across
+reloads) and sends it with every `list_panel` as the state's read (`readsFor`: the Bench
+pick is `reads.bench.pick`); the client keeps the last reads for the reports it serves on
+its own. The state echoes the bench it follows as `selected` (the pick, else the only
+bench, else the only one with an open campaign) and draws its trials, the baseline first,
+a trial running on a scheduler said as such.
 
 **A section may offer a view.** A section with `open: "code_map"` (the Architecture
 section) may also send a small `map` of it — components and the links between them —
@@ -653,16 +651,17 @@ the answer sets *mapped at* with the time, and an answer with no map (no agent c
 tests are folded away until **Tests** is pressed: they depend on everything, and their
 edges would bury the code's own architecture.
 
-When the workspace has an optimisation session, the tab opens with it across the top
-(`codemap/session.ts`): a chart drawn to the strip's width, with the metric's axis, the
-baseline dashed, the best value as the session went, and a dot per run (filled green when
-kept, hollow when ruled out, ringed when shown, its axis and metric in its tooltip); under
-it a chip per run with its change against the incumbent; and **This step / Since baseline**.
+When the workspace has a bench with trials, the tab opens with its campaign across the top
+(`codemap/session.ts`), from the lab's state `bench.map`: a chart drawn to the strip's
+width, with the metric's axis, the baseline dashed, the best value as the campaign went,
+and a dot per trial (filled green when kept, hollow when ruled out, ringed when shown, its
+note and metric in its tooltip); under it a chip per trial with its change against the
+incumbent; and **This step / Since baseline**.
 A dot or a chip shows that step. On the map, the files a step changed outline their
 modules in green (paler for earlier kept steps), a pill names the step and its delta,
 the dependencies it added are green and the ones it removed long grey dashes. The
 dependencies drawn are today's code; the marks are what the step's own snapshot changed.
-← → move through the steps. When the runs were profiled, each module carries a coral bar,
+← → move through the steps. When the trials were profiled (`lab_profile`), each module carries a coral bar,
 its share of the baseline's time from the profile of the step shown (else of the last
 kept step before it, else of the baseline, always named), hatched where a kept step saved
 time against the profile it improved on. When the profile kept its functions, the header's
@@ -678,7 +677,7 @@ theme, the Light one is fixed, and the choice is kept in the tab's state.
 
 **What the map asks.** The tab words no request to the agent. The steps' state offers
 prompts as actions, `{id, prompt, args}` (`codemap/asks.ts`): `request`, `profile` and
-`merge` at its top, `try` and `drop` on a request, `merge` on a forecast with its proxies.
+`merge` at its top, `try` and `drop` on a request, `merge` on a forecast with its benches.
 A button carries its offer (`askAttr`), the reader's args added under the ones the server
 fixed; the tab posts `prompt` to the host, which forwards `panel_prompt {name, args}` to
 the harness. The harness asks only a prompt a state offered, every fixed arg unchanged,
@@ -708,10 +707,11 @@ pane under the map), pulses it once and puts the cursor in its idea; the header'
 stays pressed while the whole code's analysis is open. The draft is kept in the tab's state. **Send to the agent** asks the state's `request`
 offer (and is disabled while there is none) with the draft as its args (`request.requestArgs`: each target with its share of the
 baseline's time, a refactor's findings): the server's message has the agent record it with
-`proxy_request(op='open', token=…)` and follow the map-request skill, every tool with its
-own approval. The tab writes nothing itself.
+`lab_map(op='open', token=…)` and follow the lab-map skill (with no bench for the code, the
+bench skill first), every tool with its own approval. The tab writes nothing itself.
 
-The requests come back with the session's steps (`session.requests`). A **Requests**
+The requests come back with the campaign's steps (`session.requests`), a trial belonging
+to one when its note heads with its tag (`[R3]`, `[R3.2]` for a variant). A **Requests**
 section heads the pane (those sent and not yet recorded marked *sent*, by their token);
 a request opens on its status and its variants side by side against the start, a row
 selecting its step. What the agent found is its answer in the chat, not a copy in the map:
@@ -723,69 +723,68 @@ agent's last answer in the turn the request's message opened, marking it a momen
 for one at work), the request's id fixed by the server. Each module a request targets carries an `R3` pill coloured by
 status, and the strip's chips name a step's request (`R3.2`).
 
-**The tab follows the session on its own.** A proxy tool that writes what the map draws
-says so (`state.announces`: a run settled, a background run's results read, a request
-recorded, a merge moved; a status poll while a run goes says nothing), as MCP's
+**The tab follows the bench on its own.** A bench or lab tool that writes what the map
+draws says so (`state.announces`: a trial settled, a profile taken, a request recorded, a
+merge moved; a status poll while a trial goes says nothing), as MCP's
 `notifications/resources/updated` naming the state. The harness passes the names on
 (`state_changed`), the chat's `usePanels` sends the host `code_map_stale` when the map's
 own states are among them (`codeMapStale`), and an open tab maps the code again with its
-own pick of proxy, as ⟳ does and saying so; an open drawer reads the states it draws again.
-A sub-agent's servers are its own: its run says nothing to this window (a detached one
-not even to its parent), so the open tab also watches `proxy_bench/`'s ledgers, profiles,
-frozen sessions (`history`) and `requests.json` (`BENCH_GLOB`), and the store it draws when
-that is outside the workspace (`STORE_FILES` under the answer's `store`), and calls `codeMapStale` when one is written. A burst of calls is one re-map (1.5 s), a tab out of sight waits until
-it is seen, and no event, no scan: nothing polls. The host answers a refresh without
-revealing the tab, so nothing takes the focus. An edit to the code outside a session
-step is not one of these: ⟳ maps it.
+own pick of bench, as ⟳ does and saying so; an open drawer reads the states it draws again.
+A sub-agent's servers are its own: its trial says nothing to this window (a detached one
+not even to its parent), so the open tab also watches the bench store it draws, under
+MIMIR's state and outside the workspace (`STORE_FILES` under the answer's `store`: the
+campaigns' ledgers, the lab's profiles, `requests.json` and `merge.json`), and calls
+`codeMapStale` when one is written. A burst of calls is one re-map (1.5 s), a tab out of
+sight waits until it is seen, and no event, no scan: nothing polls. The host answers a
+refresh without revealing the tab, so nothing takes the focus. An edit to the code outside
+a trial is not one of these: ⟳ maps it.
 
-With sessions on more than one proxy, a picker in the header chooses whose steps are
-drawn (`picker.ts`, the list's HTML and the `Picker` that holds the pick, the ticks and the answer's proxies): a list grouped as running, merges and frozen, each line with its
-branch, its runs, its gain so far and its badges (active, merge, why it was frozen),
-from the answer's `proxies_meta`; a merge's line, and the button while it is picked, say
-what it merges ("of pa + pb"). A click on a name draws that proxy alone, "Every
-proxy, together" draws them all, and two ticks or more draw the ticked ones together.
-The box on "Every proxy" ticks or unticks them all, the one on a group's title that
-group's (half-ticked when some are). The button keeps one width and sits last in the
-header, and the list keeps its scroll as it is rebuilt: a tick moves nothing under the
-cursor. Escape and a click outside close the list, the arrows move through it. The pick
-(`""`, a name, `*`, or the ticked names joined by commas) is kept in the tab's state and
-sent with its `refresh` (`proxy`, `combined` or `proxies`), which the host forwards on
-the `code_map` message; it never moves what the agent works on. **Merge** under the
-list, with two proxies ticked or more, asks the state's `merge` offer with the ticked
-proxies (`PickerHost.merge`): the server's message has the agent plan the merge with the
-proxy-merge skill, on a branch of its own in the workspace, which comes back to the
-user's branch once measured; what cannot be merged is the agent's to say.
+With more than one bench, a picker in the header chooses whose steps are drawn
+(`picker.ts`, the list's HTML and the `Picker` that holds the pick, the ticks and the
+answer's benches): a list grouped as running and merges, each line with its trials and its
+gain so far, from the answer's `benches_meta`; a merge's line, and the button while it is picked, say what it merges
+("of solver.a + solver.b"). A click on a name draws that bench alone, "Every bench,
+together" draws them all, and two ticks or more draw the ticked ones together. The box on
+"Every bench" ticks or unticks them all, the one on a group's title that group's
+(half-ticked when some are). The button keeps one width and sits last in the header, and
+the list keeps its scroll as it is rebuilt: a tick moves nothing under the cursor. Escape
+and a click outside close the list, the arrows move through it. The pick (`""`, a name,
+`*`, or the ticked names joined by commas) is kept in the tab's state and sent with its
+`refresh` (`bench`, `combined` or `benches`), which the host forwards on the `code_map`
+message; it never moves what the agent works on. **Merge** under the list, with two
+benches ticked or more, asks the state's `merge` offer with the ticked benches
+(`PickerHost.merge`): the server's message has the agent plan the merge with
+`lab_merge(op='plan')` and follow the lab-merge skill, each fork's kept edit put on the
+bench it was forked from and measured as a trial of its own; what cannot be merged is the
+agent's to say.
 
-**Other trees.** A proxy lives in its root, wherever that is (a copy on `$WORK`, another
-project). Under the proxies the picker lists the user's other trees the answer offers
-(`trees`: the workspace's, by name, and every one holding proxies, with their count); a
-click moves the map there (`Picker.leave`), its code and its proxies: the tree is kept in
-the tab's state with the pick and sent as `root` with every `refresh`, and the button
-names it beside the pick. An answer drawing another tree than the one asked for is asked
-again once, as a pick is; a tree that can no longer be mapped (`unmapped`) takes the tab
-back to the workspace's. The picker shows as soon as there is another tree, even with one
-proxy or none here.
-Above the strip, `merge.ts` draws a merge: each proxy's gain alone, the files two of them
+**Other trees.** A bench lives in its root, wherever that is (a sub-agent's copy, a copy on
+a shared filesystem, another project). Under the benches the picker lists the trees the
+answer offers (`trees`: the workspace's, by name, and every one holding benches, with
+their names); a click moves the map there (`Picker.leave`), its code and its benches: the
+tree is kept in the tab's state with the pick and sent as `root` with every `refresh`, and
+the button names it beside the pick. An answer drawing another tree than the one asked for
+is asked again once, as a pick is; a tree that can no longer be mapped (`unmapped`) takes
+the tab back to the workspace's. The picker shows as soon as there is another tree, even
+with one bench or none here.
+Above the strip, `merge.ts` draws a merge: each fork's gain alone, the files two of them
 share as arcs (a conflict dashed red until it is resolved, then green with its resolution
-in its tooltip), a link to the whole coloured by what the proxy's worst kernel did in it
-(better or worse than alone), and the whole: the total time of every case, measured
-against the copy untouched. While it runs, the summary says where it stands (the copy
-untouched being measured, merging n of m, the conflict it stopped on, the question it
-waits on); measured, which proxies lost gain and which were taken back out. For proxies
-ticked and not merged it draws the server's `forecast` the same way, unmeasured, with
-the conflicts to resolve and its own **Merge** for every proxy ticked. Its title names
-the proxies ("Merge of pa + pb"). A merge has no step until the whole is measured: until
-then the map outlines the files of the proxies merged so far, and fainter those still to
-merge (`mergeFiles` in `merge.ts`). Two proxies that ran at the same time in one tree (`together`) are named in the summary
-("ran together") and their arc's tooltip says why it matters. The legend names
-only what the graph draws. A merge frozen before merges were git's is read through
-`tab.merge_view` as done. The tab watches `merge.json` with the ledgers (`BENCH_GLOB`),
-so a conflict, its resolution or a pause in a sub-agent's merge shows at once. An answer
-that holds other steps than the pick (the drawer's **Open map** asks for the latest
-session's) is asked again once with the pick. Every proxy at once lays the steps out in
-the order they settled, each named with its proxy and valued as a multiple of its
-proxy's baseline: the strip draws the dots without a best-so-far line and sums up each
-proxy apart, and **Since baseline** marks every proxy's kept changes together.
+in its tooltip), and the whole: the bench's gain once every kept edit is measured. While
+it runs, the summary says where it stands (merging n of m, the conflict it stopped on, the
+question it waits on); measured, which forks lost gain in the merge and which were taken
+back out. For benches ticked and not merged it draws the server's `forecast` the same way,
+unmeasured, with the files they share and its own **Merge** for every bench ticked; a
+bench that kept nothing beyond its baseline is named as refused. Its title names the
+benches ("Merge of solver.a + solver.b"). A merge has no step until a trial measures it:
+until then the map outlines the files of the forks merged so far, and fainter those still
+to merge (`mergeFiles` in `merge.ts`). The legend names only what the graph draws. The tab
+watches `merge.json` with the ledgers (`STORE_FILES`), so a conflict, its resolution or a
+pause in a sub-agent's merge shows at once. An answer that holds other steps than the pick
+(the drawer's **Open map** asks for the latest bench's) is asked again once with the pick.
+Every bench at once lays the steps out in the order they settled, each named with its bench
+and valued as a multiple of its bench's baseline: the strip draws the dots without a
+best-so-far line and sums up each bench apart, and **Since baseline** marks every bench's
+kept changes together.
 
 A redraw (⟳, a re-map, a pick) keeps the page where it was scrolled, the map and the
 charts sideways and the pane's lists while their selection stays (`keepScroll`): the map
@@ -861,7 +860,7 @@ family gets one derived from its capabilities (`kind_for`), so a third-party ser
 still lands on a sensible glyph without the client knowing anything about it.
 
 The declared value is lower case — that is what the servers write, the wire carries and
-the icon table is keyed on — and the row writes it with a capital: `Bash`, `Proxy eval`.
+the icon table is keyed on — and the row writes it with a capital: `Bash`, `Code intel`.
 The first letter only, since a family is a phrase in sentence case and not a title, with
 `KIND_LABELS` holding the one brand whose capital is not its first letter (`GitHub`).
 

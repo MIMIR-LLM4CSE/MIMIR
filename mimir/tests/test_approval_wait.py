@@ -311,8 +311,8 @@ class CardSubjectTests(unittest.TestCase):
 
         w = _make_worker()
         agent = types.SimpleNamespace(
-            tool_owner={"proxy_judge": "proxy"},
-            tool_caps={"proxy_judge": ToolCaps(name="proxy_judge", arg_roles={"subject": ("run_id",)})},
+            tool_owner={"bench_decide": "bench"},
+            tool_caps={"bench_decide": ToolCaps(name="bench_decide", arg_roles={"subject": ("run_id",)})},
             approvals=types.SimpleNamespace(describe_risk=lambda tool: "",
                                             _approval_scope_label=lambda tool, server, args: ""))
         cards: list[dict] = []
@@ -322,5 +322,5 @@ class CardSubjectTests(unittest.TestCase):
             raise _Held
         w.human.await_response = _stop
         with self.assertRaises(_Held):
-            w.human.approve_tool(agent, "proxy_judge", {"run_id": "r3", "decision": "reject"})
+            w.human.approve_tool(agent, "bench_decide", {"run_id": "r3", "decision": "reject"})
         self.assertEqual(cards[0]["subject"], ["run_id"])

@@ -34,7 +34,7 @@ export interface Request {
   summary?: string; conclusion?: string; status: string;
   /** The conversation it was put in: its study and outcome are the agent's answers there. */
   session?: string;
-  proxy?: string; metric?: string; start_value?: number | null; steps: RequestStep[];
+  bench?: string; metric?: string; start_value?: number | null; steps: RequestStep[];
   /** What the server offers to ask of it: to try what a study proposed, to drop it. */
   actions?: Ask[];
 }

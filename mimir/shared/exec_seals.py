@@ -2,7 +2,7 @@
 
 A server writes one seal per sealed thing under the global state (``seals/<key>.json``):
 its owner, the paths, the files a run it records measures, and what the refusal says.
-What is sealed belongs to no conversation (a proxy under optimisation is anyone's), so
+What is sealed belongs to no conversation (a bench's run program is anyone's), so
 every session's execution gate and evidence read every seal, never the server.
 """
 from __future__ import annotations

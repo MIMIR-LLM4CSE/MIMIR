@@ -1,14 +1,14 @@
-// The proxy picker in the map's header: one line per proxy with a session (where it ran,
+// The bench picker in the map's header: one line per bench with a session (where it ran,
 // how many runs, its gain so far, what a merge merges), grouped as running, merges and
 // frozen; a click on a line shows one, ticks show several together (all of them, or a
 // group's, at once), and the ticked ones can be merged. Below them, the user's other trees
-// holding proxies: a click moves the map to one, its code and its proxies.
+// holding benches: a click moves the map to one, its code and its benches.
 
 import { esc, pct } from "./format";
 import type { Session } from "./session";
 
-/** One proxy as the server describes it for the picker. */
-export interface ProxyMeta {
+/** One bench as the server describes it for the picker. */
+export interface BenchMeta {
   name: string; branch: string; metric: string; goal: string; steps: number;
   /** 1 − best/baseline whatever the goal: 0.2 is a fifth better. */
   gain: number | null;
@@ -18,11 +18,11 @@ export interface ProxyMeta {
 }
 
 /** Another tree the map can move to, as the server lists it: the workspace's (*here*) or
- *  one where proxies live, with their names. */
-export interface Tree { root: string; here: boolean; proxies: string[] }
+ *  one where benches live, with their names. */
+export interface Tree { root: string; here: boolean; benches: string[] }
 
-/** Whose steps the map shows: "" the latest session's, a proxy's name, ALL for every
- *  proxy, or the ticked ones joined by commas. */
+/** Whose steps the map shows: "" the latest session's, a bench's name, ALL for every
+ *  bench, or the ticked ones joined by commas. */
 export const ALL = "*";
 
 /** A tree as the picker names it: its directory's name. */
@@ -30,21 +30,21 @@ export function treeName(root: string): string {
   return root.replace(/\/+$/, "").split("/").pop() || root;
 }
 
-/** The proxies a pick ticks together; none for one proxy or every proxy. */
+/** The benches a pick ticks together; none for one bench or every bench. */
 export function ticked(pick: string): string[] {
   return pick.includes(",") ? pick.split(",").filter(Boolean) : [];
 }
 
-/** What a merge proxy merges: "pa + pb". */
-export function mergeOf(m: ProxyMeta | undefined): string {
+/** What a merge bench merges: "pa + pb". */
+export function mergeOf(m: BenchMeta | undefined): string {
   return m?.merge && m.sources.length ? m.sources.join(" + ") : "";
 }
 
 /** What the picker's button says for *pick*: a merge says what it merges. */
-export function pickLabel(pick: string, latest: string, meta: ProxyMeta[] = []): string {
-  if (pick === ALL) return "Every proxy";
+export function pickLabel(pick: string, latest: string, meta: BenchMeta[] = []): string {
+  if (pick === ALL) return "Every bench";
   const t = ticked(pick);
-  if (t.length) return t.length > 3 ? t.length + " proxies" : t.join(" + ");
+  if (t.length) return t.length > 3 ? t.length + " benches" : t.join(" + ");
   const name = pick || latest || "latest session";
   const of = mergeOf(meta.find((m) => m.name === name));
   return of ? name + " · merge of " + of : name;
@@ -56,14 +56,14 @@ export function gainText(g: number | null): string {
   return g > 0 ? pct(g) + " better" : g < 0 ? pct(g) + " worse" : "even";
 }
 
-/** A checkbox that ticks every proxy of *names* at once: ticked when all are, half when some are. */
+/** A checkbox that ticks every bench of *names* at once: ticked when all are, half when some are. */
 function tickAll(names: string[], ticks: Set<string>, attr: string, label: string): string {
   const n = names.filter((x) => ticks.has(x)).length;
   return '<input type="checkbox" ' + attr + (n && n === names.length ? " checked" : "")
     + (n && n < names.length ? " data-some" : "") + ' aria-label="' + esc(label) + '">';
 }
 
-function row(m: ProxyMeta, pick: string, ticks: Set<string>, latest: string): string {
+function row(m: BenchMeta, pick: string, ticks: Set<string>, latest: string): string {
   const value = m.name === latest ? "" : m.name;
   const cur = pick === value;
   const badges = (m.merge ? '<span class="badge merge" title="Merges ' + esc(m.sources.join(", ")) + '">merge</span>' : "")
@@ -77,23 +77,23 @@ function row(m: ProxyMeta, pick: string, ticks: Set<string>, latest: string): st
     + badges
     + (mergeOf(m) ? '<span class="pick-src" title="Merges ' + esc(m.sources.join(", ")) + '">of ' + esc(mergeOf(m)) + "</span>" : "")
     + (m.branch ? '<span class="pick-branch" title="Branch">' + esc(m.branch) + "</span>" : "")
-    + '<span class="pick-steps">' + m.steps + (m.steps === 1 ? " run" : " runs") + "</span>"
+    + '<span class="pick-steps">' + m.steps + (m.steps === 1 ? " trial" : " trials") + "</span>"
     + '<span class="pick-gain' + (g === null ? "" : g > 0 ? " good" : g < 0 ? " bad" : "") + '" title="Best against its baseline, '
     + esc(m.metric) + '">' + esc(gainText(g) || "–") + "</span></div>";
 }
 
 /** A line of the other trees: a click moves the map there ("" for the workspace). */
 function treeRow(t: Tree): string {
-  const n = t.proxies.length;
+  const n = t.benches.length;
   return '<div class="pick-row">'
     + '<button class="pick-name" data-root="' + esc(t.here ? "" : t.root) + '" title="Map ' + esc(t.root)
-    + (n ? " and its proxies" : "") + '">' + esc(t.here ? "this workspace" : treeName(t.root)) + "</button>"
+    + (n ? " and its benches" : "") + '">' + esc(t.here ? "this workspace" : treeName(t.root)) + "</button>"
     + '<span class="pick-branch" title="' + esc(t.root) + '">' + esc(t.root) + "</span>"
-    + '<span class="pick-steps">' + (n ? n + (n === 1 ? " proxy" : " proxies") : "no proxy") + "</span></div>";
+    + '<span class="pick-steps">' + (n ? n + (n === 1 ? " bench" : " benches") : "no bench") + "</span></div>";
 }
 
 /** The picker's groups, in the order it lists them. */
-function groups(meta: ProxyMeta[]): [string, ProxyMeta[]][] {
+function groups(meta: BenchMeta[]): [string, BenchMeta[]][] {
   return [
     ["Running", meta.filter((m) => !m.frozen && !m.merge)],
     ["Merges", meta.filter((m) => !m.frozen && m.merge)],
@@ -104,26 +104,26 @@ function groups(meta: ProxyMeta[]): [string, ProxyMeta[]][] {
 /** The picker: its button and, when *open*, the list, whose Merge button takes the ticks:
  *  what cannot be merged is the agent's to say; then the other *trees* the map can move
  *  to from *root* ("" the workspace). */
-export function pickerHtml(meta: ProxyMeta[], pick: string, latest: string, open: boolean, ticks: Set<string>,
+export function pickerHtml(meta: BenchMeta[], pick: string, latest: string, open: boolean, ticks: Set<string>,
                            root = "", trees: Tree[] = []): string {
   const n = ticks.size;
   const list = groups(meta).filter(([, ms]) => ms.length).map(([title, ms]) =>
-    '<label class="pick-group">' + tickAll(ms.map((m) => m.name), ticks, 'data-tick-group="' + esc(title) + '"', "Tick every " + title.toLowerCase() + " proxy")
+    '<label class="pick-group">' + tickAll(ms.map((m) => m.name), ticks, 'data-tick-group="' + esc(title) + '"', "Tick every " + title.toLowerCase() + " bench")
     + esc(title) + "</label>" + ms.map((m) => row(m, pick, ticks, latest)).join("")).join("");
-  const label = (meta.length ? pickLabel(pick, latest, meta) : "no proxy") + (root ? " · " + treeName(root) : "");
+  const label = (meta.length ? pickLabel(pick, latest, meta) : "no bench") + (root ? " · " + treeName(root) : "");
   const several = meta.length > 1;
-  return '<button class="pick-btn" aria-haspopup="true" aria-expanded="' + open + '" title="Whose optimisation steps the map shows'
+  return '<button class="pick-btn" aria-haspopup="true" aria-expanded="' + open + '" title="Whose trials the map shows'
     + (root ? ", in " + esc(root) : "") + '">'
     + '<span class="pick-label" title="' + esc(label) + '">' + esc(label) + '</span><span class="caret">▾</span></button>'
-    + '<div class="pick-panel" role="group" aria-label="Proxies"' + (open ? "" : " hidden") + ">"
+    + '<div class="pick-panel" role="group" aria-label="Benches"' + (open ? "" : " hidden") + ">"
     + (several ? '<div class="pick-row pick-every' + (pick === ALL ? " is-cur" : "") + '">'
-      + tickAll(meta.map((m) => m.name), ticks, "data-tick-all", "Tick every proxy")
-      + '<button class="pick-name pick-all" data-pick="' + ALL + '">Every proxy, together'
+      + tickAll(meta.map((m) => m.name), ticks, "data-tick-all", "Tick every bench")
+      + '<button class="pick-name pick-all" data-pick="' + ALL + '">Every bench, together'
       + '<span class="hint">each against its own baseline; tick to merge them</span></button></div>' : "")
     + list
     + (several ? '<div class="pick-foot"><span class="hint">' + (ticks.size > 1 ? ticks.size + " ticked, drawn together" : "Tick two or more to draw them together")
       + '</span><button class="open" data-merge' + (n > 1 ? "" : " disabled")
-      + ' title="' + (n > 1 ? "Ask the agent to merge them with git in a copy of its own and measure the whole" : "Tick two proxies or more to merge them")
+      + ' title="' + (n > 1 ? "Ask the agent to merge their kept edits into the bench they were forked from, each one measured" : "Tick two benches or more to merge them")
       + '">Merge' + (n > 1 ? " " + n : "")
       + "</button></div>" : "")
     + (trees.length ? '<div class="pick-group">Other trees</div>' + trees.map(treeRow).join("") : "")
@@ -131,7 +131,7 @@ export function pickerHtml(meta: ProxyMeta[], pick: string, latest: string, open
 }
 
 /** What the picker reads of an answer. */
-export type Answer = Pick<Session, "proxy" | "latest" | "combined" | "selected" | "proxies" | "proxies_meta"
+export type Answer = Pick<Session, "bench" | "latest" | "combined" | "selected" | "benches" | "benches_meta"
   | "root" | "here" | "trees">;
 
 /** The tree an answer draws, written as the picker keeps it: "" for the workspace's. */
@@ -143,36 +143,36 @@ export function rootOf(s: Partial<Answer> | undefined): string {
 export function picked(s: Partial<Answer> | undefined): string {
   if (s?.selected && s.selected.length > 1) return s.selected.join(",");
   if (s?.combined) return ALL;
-  return !s?.proxy || s.proxy === s.latest ? "" : s.proxy;
+  return !s?.bench || s.bench === s.latest ? "" : s.bench;
 }
 
-/** *p* as the server can answer it, offering *proxies*: the latest proxy named is the
- *  empty pick, a proxy it no longer has is dropped. */
-export function reachable(p: string, proxies: string[], latest: string): string {
-  if (p === ALL) return proxies.length > 1 ? ALL : "";
+/** *p* as the server can answer it, offering *benches*: the latest bench named is the
+ *  empty pick, a bench it no longer has is dropped. */
+export function reachable(p: string, benches: string[], latest: string): string {
+  if (p === ALL) return benches.length > 1 ? ALL : "";
   const t = ticked(p);
   if (t.length) {
-    const there = t.filter((x) => proxies.includes(x));
-    return there.length > 1 ? there.join(",") : reachable(there[0] ?? "", proxies, latest);
+    const there = t.filter((x) => benches.includes(x));
+    return there.length > 1 ? there.join(",") : reachable(there[0] ?? "", benches, latest);
   }
-  return p && p !== latest && proxies.includes(p) ? p : "";
+  return p && p !== latest && benches.includes(p) ? p : "";
 }
 
 /** What the tab is told when the pick moves (to ask the server for it) or Merge is pressed. */
-export interface PickerHost { choose(): void; merge(proxies: string[]): void }
+export interface PickerHost { choose(): void; merge(benches: string[]): void }
 
 /** A tree and a pick in it, as one value to compare. */
 const at = (root: string, pick: string) => root + "\n" + pick;
 
 /** The picker in the map's header: the tree the map draws ("" the workspace), the pick,
- *  the proxies and other trees offered, the list open or not and the proxies ticked in it
+ *  the benches and other trees offered, the list open or not and the benches ticked in it
  *  (two or more are the pick). */
 export class Picker {
   private el: HTMLElement | null = null;
   private open = false;
   private ticks: Set<string>;
-  private proxies: string[] = [];
-  private meta: ProxyMeta[] = [];
+  private benches: string[] = [];
+  private meta: BenchMeta[] = [];
   private trees: Tree[] = [];
   private latest = "";
   /** The tree and pick last asked again for an answer that did not hold them, until one does. */
@@ -183,23 +183,23 @@ export class Picker {
   }
 
   /** What to ask the server for the pick's steps, in the tree drawn. */
-  query(): { proxies?: string[]; combined?: boolean; proxy?: string; root?: string } {
+  query(): { benches?: string[]; combined?: boolean; bench?: string; root?: string } {
     const t = ticked(this.pick);
     const where = this.root ? { root: this.root } : {};
-    return { ...where, ...(t.length ? { proxies: t } : this.pick === ALL ? { combined: true } : this.pick ? { proxy: this.pick } : {}) };
+    return { ...where, ...(t.length ? { benches: t } : this.pick === ALL ? { combined: true } : this.pick ? { bench: this.pick } : {}) };
   }
 
   /** Takes an answer: "again" when it holds another tree or other steps than the ones
    *  picked (the drawer opens the workspace's latest session) and they are to be asked
    *  again, once; "moved" when the pick follows what it holds. */
   answer(s: Partial<Answer> | undefined): "again" | "moved" | "same" {
-    this.proxies = s?.proxies ?? [];
-    this.meta = s?.proxies_meta ?? [];
+    this.benches = s?.benches ?? [];
+    this.meta = s?.benches_meta ?? [];
     this.trees = s?.trees ?? [];
     this.latest = s?.latest ?? "";
     const there = rootOf(s);
-    // The proxies an answer offers are its tree's: a pick is checked against them in that tree only.
-    const wanted = there === this.root ? reachable(this.pick, this.proxies, this.latest) : this.pick;
+    // The benches an answer offers are its tree's: a pick is checked against them in that tree only.
+    const wanted = there === this.root ? reachable(this.pick, this.benches, this.latest) : this.pick;
     const want = at(this.root, wanted), got = at(there, picked(s));
     // Once: an answer that still differs is what the server can give, and is drawn.
     if (want !== got && this.reasked !== want) { this.pick = wanted; this.reasked = want; return "again"; }
@@ -208,11 +208,11 @@ export class Picker {
     if (there !== this.root) this.ticks = new Set();
     this.root = there;
     this.pick = picked(s);
-    // The ticks follow the pick the answer holds (a single tick is that proxy alone), and
-    // only name proxies it still offers.
+    // The ticks follow the pick the answer holds (a single tick is that bench alone), and
+    // only name benches it still offers.
     if (ticked(got).length) this.ticks = new Set(ticked(got));
     else if (this.ticks.size > 1) this.ticks = new Set();
-    this.ticks = new Set([...this.ticks].filter((t) => this.proxies.includes(t)));
+    this.ticks = new Set([...this.ticks].filter((t) => this.benches.includes(t)));
     return moved ? "moved" : "same";
   }
 
@@ -238,7 +238,7 @@ export class Picker {
   render(): void {
     const el = this.el;
     if (!el) return;
-    el.hidden = this.proxies.length < 2 && !this.trees.length;
+    el.hidden = this.benches.length < 2 && !this.trees.length;
     if (el.hidden) { this.open = false; return; }
     // Rebuilt with each answer: the focus goes back to the control that had it.
     const had = document.activeElement instanceof HTMLElement && el.contains(document.activeElement) ? document.activeElement : null;
@@ -249,7 +249,7 @@ export class Picker {
       : had?.dataset.root !== undefined ? '[data-root="' + CSS.escape(had.dataset.root) + '"]' : had ? ".pick-btn" : "";
     // The list stays where it was scrolled: a tick must not move the line under the cursor.
     const top = el.querySelector(".pick-panel")?.scrollTop ?? 0;
-    el.innerHTML = pickerHtml(this.meta, reachable(this.pick, this.proxies, this.latest), this.latest, this.open, this.ticks,
+    el.innerHTML = pickerHtml(this.meta, reachable(this.pick, this.benches, this.latest), this.latest, this.open, this.ticks,
       this.root, this.trees);
     el.querySelectorAll<HTMLInputElement>("[data-some]").forEach((b) => { b.indeterminate = true; });
     const panel = el.querySelector(".pick-panel");
@@ -283,7 +283,7 @@ export class Picker {
     const tree = t.closest<HTMLElement>("[data-root]")
       ?? t.closest(".pick-row")?.querySelector<HTMLElement>("[data-root]");
     if (tree) { this.leave(tree.dataset.root ?? ""); this.host.choose(); return; }
-    // A proxy's line picks it wherever it is clicked, but on its tick.
+    // A bench's line picks it wherever it is clicked, but on its tick.
     const name = t.closest<HTMLElement>("[data-pick]")
       ?? (t.closest("input") ? null : t.closest(".pick-row")?.querySelector<HTMLElement>("[data-pick]"));
     if (name) { this.ticks = new Set(); this.choose(name.dataset.pick ?? "", true); return; }
@@ -302,7 +302,7 @@ export class Picker {
       : box.dataset.tickGroup !== undefined ? this.groupOf(box.dataset.tickGroup) : null;
     if (!names) return;
     for (const name of names) if (box.checked) this.ticks.add(name); else this.ticks.delete(name);
-    // Two or more are drawn together; one alone is that proxy's steps.
+    // Two or more are drawn together; one alone is that bench's steps.
     const t = [...this.ticks];
     if (t.length > 1) this.choose(t.join(","), false);
     else if (t.length === 1) this.choose(t[0] === this.latest ? "" : t[0], false);
@@ -312,7 +312,7 @@ export class Picker {
     this.render();
   }
 
-  /** The proxies of the group *title* lists. */
+  /** The benches of the group *title* lists. */
   private groupOf(title: string): string[] {
     return groups(this.meta).find(([t]) => t === title)?.[1].map((m) => m.name) ?? [];
   }

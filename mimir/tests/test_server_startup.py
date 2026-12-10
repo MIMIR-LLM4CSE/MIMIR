@@ -292,9 +292,9 @@ class DeadServerCallTests(unittest.TestCase):
         caps = {
             "read_file": ToolCaps(name="read_file", capabilities=frozenset({READ})),
             "edit_file": ToolCaps(name="edit_file", capabilities=frozenset({EDIT})),
-            "proxy_eval": ToolCaps(name="proxy_eval",
+            "bench_try": ToolCaps(name="bench_try",
                                    capabilities=frozenset({SENSITIVE, PLAN_BLOCKED})),
         }
         self.assertTrue(_safe_to_resend("read_file", {}, caps))
         self.assertFalse(_safe_to_resend("edit_file", {}, caps))
-        self.assertFalse(_safe_to_resend("proxy_eval", {}, caps))
+        self.assertFalse(_safe_to_resend("bench_try", {}, caps))

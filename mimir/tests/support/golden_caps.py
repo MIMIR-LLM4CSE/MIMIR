@@ -28,7 +28,6 @@ SENSITIVE_TOOLS = {
     "delete_file", "bash_run", "bash_job_stop", "http_post",
     "cluster_allocate", "cluster_submit", "cluster_cancel", "cluster_probe_node", "memory_delete",
     "memory_clear", "memory_add", "memory_update", "todo_delete_plan",
-    "proxy_manage", "proxy_exec", "proxy_eval", "proxy_cluster", "proxy_merge", "proxy_judge",
     "bench_setup", "bench_try", "bench_decide", "lab_profile", "lab_fork", "lab_merge",
     "env_pip_install", "env_pip_uninstall", "env_create", "env_delete",
 }
@@ -39,7 +38,6 @@ PLAN_BLOCKED_TOOLS = {
     "append_file", "bash_job_stop", "delete_file", "replace_in_file",
     "replace_all_in_file", "replace_lines", "write_file",
     "http_post", "memory_delete", "memory_clear",
-    "proxy_manage", "proxy_exec", "proxy_eval", "proxy_cluster", "proxy_merge", "proxy_judge",
     "bench_setup", "bench_try", "bench_decide", "lab_profile", "lab_fork", "lab_merge",
     "cluster_allocate", "cluster_submit", "cluster_cancel",
     "env_pip_install", "env_pip_uninstall", "env_create", "env_delete",
@@ -47,7 +45,6 @@ PLAN_BLOCKED_TOOLS = {
 
 NON_BATCH_TOOLS = {
     "bash_job_stop",
-    "proxy_manage", "proxy_exec", "proxy_eval", "proxy_cluster", "proxy_judge",
     "bench_setup", "bench_try", "bench_decide",
     "cluster_allocate", "cluster_submit", "cluster_cancel", "cluster_probe_node",
     "bash_run", "http_post", "memory_delete",
@@ -58,14 +55,14 @@ NON_BATCH_TOOLS = {
 # cluster_probe_node is not here: it runs no user code, so the "validate locally before
 # submitting" hold has nothing to wait for. It is still irreversible, hence approved.
 CLUSTER_SUBMIT_TOOLS = {
-    "cluster_allocate", "cluster_submit", "proxy_cluster",
+    "cluster_allocate", "cluster_submit",
 }
 
 # Launchers of long detached runs a client watcher can track to completion. The
 # status ops that report such a run as still in flight are deliberately NOT here:
 # re-arming a watcher reads a descriptor's shape, not a reader's capabilities.
 BACKGROUNDABLE_TOOLS = {
-    "bash_run", "proxy_eval", "proxy_exec", "proxy_cluster", "cluster_submit", "cluster_probe_node",
+    "bash_run", "cluster_submit", "cluster_probe_node",
     # A bench trial on a scheduler: the trial's own watcher, settled by bench_status.
     "bench_setup", "bench_try",
     # A sub-agent the caller detaches: same handle, same watcher, same resume.
@@ -74,10 +71,10 @@ BACKGROUNDABLE_TOOLS = {
 
 # Tools that publish a run channel while they block, so the user can move the run
 # they are waiting on to the background mid-flight. A strict subset of the above:
-# proxy_cluster and cluster_submit return the moment they have submitted, so there is
-# never a wait of theirs to divert.
+# cluster_submit returns the moment it has submitted, so there is never a wait of its
+# to divert.
 DIVERTIBLE_TOOLS = {
-    "bash_run", "proxy_eval", "proxy_exec",
+    "bash_run",
 }
 
 # Dual-use tools kept available in a read-only mode for read-only invocations only:
@@ -234,7 +231,7 @@ RISK_NOTE_TOOLS = {
     "bash_run", "bash_job_stop", "http_get", "http_post",
     "env_pip_install", "env_pip_uninstall", "env_create", "env_delete",
     "cluster_allocate", "cluster_submit", "cluster_cancel", "memory_delete",
-    "memory_clear", "todo_delete_plan", "proxy_cluster", "cluster_probe_node",
+    "memory_clear", "todo_delete_plan", "cluster_probe_node",
     "memory_add", "memory_update",
 }
 

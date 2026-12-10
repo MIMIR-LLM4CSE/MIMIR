@@ -1,6 +1,6 @@
 """The phases of a trial, run on this machine: the build, each case's draws, the check. Every
-command is argv run from the workspace (no shell), with the ``{case.*}``, ``{trial.*}`` and
-``{reference.outputs}`` it names filled in; its output goes to the trial's directory, and
+command is argv run from the workspace (no shell), with the ``{case.*}``, ``{trial.*}``,
+``{reference.outputs}``, ``{workspace}`` and ``{harness.dir}`` it names filled in; its output goes to the trial's directory, and
 what it measured comes back as data. A command that cannot start raises ``BenchError``."""
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import shlex
 import subprocess
 import time
 
-from . import build as build_mod, proc_run
+from . import build as build_mod, harness, proc_run
 from .config import BenchConfig, Case
 from .errors import BenchError, tail
 from .measure import run_time
@@ -42,8 +42,13 @@ def outputs_dir(base: str, case: str) -> str:
     return os.path.join(base, "outputs", case)
 
 
+def build_values(ws: Workspace) -> dict[str, str]:
+    """What the build's command may name: the workspace, and the region helpers' directory."""
+    return {"workspace": ws.root, "harness.dir": harness.HERE}
+
+
 def case_values(ws: Workspace, case: Case, trial_dir: str, reference_dir: str = "") -> dict[str, str]:
-    out = {"workspace": ws.root, "trial.dir": trial_dir, "trial.outputs": outputs_dir(trial_dir, case.name),
+    out = {**build_values(ws), "trial.dir": trial_dir, "trial.outputs": outputs_dir(trial_dir, case.name),
            "case.name": case.name, **{f"case.{k}": v for k, v in case.values.items()}}
     if reference_dir:
         out["reference.outputs"] = outputs_dir(reference_dir, case.name)
@@ -58,10 +63,10 @@ def build(ws: Workspace, cfg: BenchConfig, trial_dir: str) -> dict:
     """The build's record (``status`` ok, skipped, failed, timeout, invalid, launch_error)."""
     if cfg.build is None:
         return {"status": "skipped"}
-    entry = {"build_cmd": cfg.build.cmd, "build_cwd": "" if cfg.build.cwd == "." else cfg.build.cwd,
-             "build_env": cfg.build.env, "build_timeout_s": cfg.build.timeout_s}
     os.makedirs(trial_dir, exist_ok=True)
-    return build_mod.run_build(ws.root, entry, trial_dir, proxy=cfg.name)
+    return build_mod.run(ws.root, shlex.join(render(cfg.build.cmd, build_values(ws))), trial_dir,
+                         cwd=cfg.build.cwd, env=cfg.build.env,
+                         timeout_s=cfg.build.timeout_s, name=cfg.name)
 
 
 def _execute(argv: list[str], ws: Workspace, log: str, timeout: float, measured: bool):

@@ -28,7 +28,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   or on a scheduler's nodes: there the baseline and every trial are jobs, the verdict
   comes when the job ends, a job that holds fewer GPUs than asked stops at once with that
   reason, nothing but a shell runs on the node, and a `[budget]` (trials, node-hours) is
-  required. `proxy` stays as it was.
+  required. It replaces the proxy server (see *Removed*).
 - **A lab server around the bench.** `lab_profile` says where the time goes in the code
   as it stands, without measuring it. `lab_map` keeps the requests put to the agent, and a
   trial whose note starts with a request's tag (`[R3]`) belongs to it. `lab_fork` sets a
@@ -47,24 +47,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`lab_fork`), and the lead merges the forks with `lab_merge`. A new optimisation starts
   on a bench; `run-on-cluster` and `parallelize-kernel` say how. The scientific eval has a
   task kept by a bench, whose answer must give the gain the bench measured.
-- **A reference is sealed on the compute node.** `proxy_cluster(op='reference')` and
-  `op='benchmark_create'` run `proxy_exec`'s job on the node: the proxy is built there
-  and its output sealed with the node's numbers. That is the route when the host
-  running MIMIR has no GPU, or another CPU, than the nodes the session measures on.
-  The job is read like a local one: its status, its cancel and the resume when it ends.
-
 ### Changed
-- **One way to submit a batch job.** `cluster_submit`, the node probes, the proxy and the
-  bench submit through the same code, which checks the paths against what the nodes were
+- **One way to submit a batch job.** `cluster_submit`, the node probes and the bench
+  submit through the same code, which checks the paths against what the nodes were
   seen to reach and files the job where the client finds it.
-- **The proxy's measurement core is a library, `shared/bench/`.** The ratchet's decisions,
-  the spec and metric catalogue, the metrics, the build, the process runner and the
-  measured region move there unchanged, and the proxy server imports them; the library
-  adds what the `bench` and `lab` servers will stand on: a workspace that resolves its
-  paths once, a store outside the workspace (`MIMIR_BENCH_DIR`, else the project's state
-  directory) with its disk usage and a collection of unused blobs, snapshots stored as
-  content with a three-way merge, `bench.toml` read with every problem on its line, and
-  errors that always carry their cause. `tomli` is a new dependency on Python 3.10.
 - **MIMIR's calls to a remote scheduler share one ssh connection per host.** A tool
   reading a cluster behind `ssh` makes several round trips, each paying the whole
   handshake (seconds, to a login node behind a gateway). A connection is now
@@ -88,11 +74,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   by `mimir://machine` (`mimir.machine/1`). Then the code: `code_map_panel_report` is
   replaced by `mimir://architecture`, and the map tab reads `mimir://code_map` rather than
   calling the model's `code_map` tool; the `CODE_MAP` capability is gone. Then the
-  optimisation: `proxy_panel_report` and `proxy_code_map_steps` are replaced by
-  `mimir://optimisation` (the sessions to follow and the one followed: state, best,
-  machine, runs with the best after each, hottest file) and `mimir://optimisation.steps`
-  (what the map tab draws), and `CODE_MAP_STEPS` is gone: the proxy sends the model nine
-  tools. The reader's pick of proxy travels as the state's `pick`. Then the cluster:
+  benches: `mimir://bench` (each bench, its campaign and its curve, the one followed) and
+  `mimir://bench.map` (what the map tab draws), and `CODE_MAP_STEPS` is gone. The
+  reader's pick of bench travels as the state's `pick`. Then the cluster:
   `hpc_panel_report` is replaced by `mimir://cluster` (`mimir.cluster/1`: the user's jobs
   by state, each scheduler with its room, partitions and node kinds). What a state offers
   to do is an action (`forget`, a call the client runs only if offered; `probe`, a request
@@ -106,102 +90,59 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and its facts), which the thread draws as a quiet rule or a warning. They used to be
   terminal lines the extension dropped. The terminal keeps its sentences, and a
   sub-agent's activity shows the same notices.
-- **The code map's requests are worded by the proxy server.** Profile, Merge, a request
+- **The code map's requests are worded by the lab server.** Profile, Merge, a request
   from the form, Try it and Drop used to be messages the tab wrote, tool calls included.
-  The proxy server now publishes them as MCP prompts (`profile_session`,
-  `merge_proxies`, `open_request`, `try_request`, `drop_request`) and its map state offers
+  The lab server now publishes them as MCP prompts (`profile_bench`,
+  `merge_benches`, `open_request`, `try_request`, `drop_request`) and its map state offers
   them; the tab sends what the reader chose, the harness asks only what was offered, and
   the chat sends the server's text as before. A button the server does not offer is not
   drawn.
-- **A state says when it changed.** A proxy tool that settles a run, reads a background
-  run's results, records a request or moves a merge now tells the client which states it
+- **A state says when it changed.** A bench or lab tool that settles a trial, takes a
+  profile, records a request or moves a merge now tells the client which states it
   changed (MCP's `notifications/resources/updated`); the map tab maps the code again and
   an open drawer reads its sections again, the drawer no longer waiting for its next
   timer. The `CODE_MAP_MOVES` capability and its `map_moves_when` are gone: a server that
   declared them announces through `shared.state.announces` instead.
 - **An approval card says what the call is about as the tool says it.** A tool names
   the argument a person reads to judge it with the `subject` arg role
-  (`tool_caps(arg_roles={"subject": [...]})`), which the card carries; the proxy's gated
-  tools declare theirs, and the extension no longer lists their argument names. A
+  (`tool_caps(arg_roles={"subject": [...]})`), which the card carries; the bench's and
+  lab's gated tools declare theirs, and the extension no longer lists their argument names. A
   refused shell command is quoted by the call's declared family, no longer by a guess on
   the tool's name.
-- **The proxy store stays out of the project's commits.** Once MIMIR writes a project's
-  `proxy_bench/`, it adds it to the repository's own `.git/info/exclude`, which no commit
-  carries and every worktree reads (a sub-agent's copy included). The project's
-  `.gitignore` is left alone, and nothing is written when it already ignores the store.
-  A store git already tracks stays tracked: a merge still refuses it and says how to
-  untrack it.
-- **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
-  records the machine that sealed it (its config's `machine`), with a note when it is
-  a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)
-  bounded by an absolute threshold is no longer compared on another machine than the
-  reference's: the run is `incomparable` (`unjudged: reference machine`), the baseline
-  included, and the next step names the seal on the node or a bound `of_baseline`. A
-  local run says it before it is spent. References sealed before keep working as they did.
-- **The measurement is pinned with the baseline.** The harness, the suite's cases, how the
-  proxy is built and run, and the references compared to are pinned when the baseline is
-  measured. A run measured otherwise is refused before it is spent, saying what changed,
-  until it is put back or the session rebaselined; a gain can no longer come from a smaller
-  problem or an edited harness. Build options to optimise go in a file of `optimize_paths`.
-- **`proxy_runs` is part of `proxy_get`.** Its operations are `proxy_get`'s `runs`,
-  `run_status`, `logs`, `diff`, `compare` and `aggregate`: one reader for the registry and
-  the runs outside a session, `proxy_eval_status` for the session. A watcher left by a job
-  submitted before the update names `proxy_runs` and finds nothing: read the job with
-  `proxy_get(op='run_status')`.
-- **The build's placement is declared once, at registration.** `proxy_cluster` no longer
-  takes `build_partition`, `build_constraint`, `build_cpus_per_task`, `build_mem`,
-  `build_wall_time` and `build_gpus`, nor `background` (it always detached): the build job
-  takes the registration's `build_*` metadata, and no GPU. These fields are checked when registered,
-  since they become scheduler directives; a newline or a malformed resource is refused.
-- The proxy tools' descriptions are shorter (`root` in one line); the model reads about a
-  tenth less of them.
-- **Each rule of the optimisation loop is said in one place.** The `proxy-optimize` skill
-  keeps the principles and the contracts (the spec, fidelity as a constraint, the bound,
-  the harness and its measured region, the invariants of the loop, the verdicts and when
-  to stop), about a third of its former length; what each verdict asks for is in the
-  run's reply, how to read a profile in the profile's, and the compute nodes in
-  `run-on-cluster`. A run's reply says how to read `where_time_goes`
-  (`where_time_goes_read`: never the harness's share; on a GPU, idle first, then copies,
-  then the costliest kernel). An `incomparable` run on another machine asks for the
-  original to be restored before a rebaseline, so the gains are not folded into it.
+### Removed
+- **The proxy server, replaced by `bench` and `lab`.** Its nine tools (`proxy_get`,
+  `proxy_eval_status`, `proxy_manage`, `proxy_exec`, `proxy_eval`, `proxy_cluster`,
+  `proxy_judge`, `proxy_request`, `proxy_merge`), the `/proxy` command, the states
+  `mimir://optimisation` and `mimir://optimisation.steps`, the resources `run://` and
+  `proxy://`, the skills `proxy-optimize`, `proxy-merge` and `map-request`, and
+  `MIMIR_PROXY_BENCH_DIR` are gone. A project's `proxy_bench/` is left as it is:
+  `/bench import` (or `bench_status(what='import')`) says what each proxy becomes as a
+  bench, and `bench_setup(from_proxy=...)` sets it up, copies its sessions' records into
+  the bench's `lab/history` and measures its baseline; once the directory is deleted, the
+  line MIMIR added to the repository's `.git/info/exclude` goes at the next setup. A
+  bench keeps nothing in the project. The region helpers a harness marks its measured
+  region with are reached from a bench's commands as `{harness.dir}` rather than copied
+  into the project, the spec's secondary objectives are `[goal] also`, and Amdahl's
+  ceiling of an edit is a warning on the trial rather than a refusal before it. Compute
+  nodes no longer need a Python for an optimisation: a trial on a node is a shell script.
 
 ### Fixed
-- **An optimisation session opens in a workspace reached through a symbolic link.**
-  The tracked files were spelled through the link and the snapshot's tree resolved, so
-  git refused them as outside the repository ("Could not snapshot the baseline tree",
-  with no cause), and the copy fallback wrote its copies outside the store. Paths are
-  now compared once resolved; a path really outside the tree is refused by name, and a
-  snapshot or restore that fails says what git or the filesystem answered. A run whose
-  launch snapshot fails is refused instead of running with nothing to keep or restore.
-- **`proxy_manage` registration metadata takes `description` and refuses wrong types
-  by name.** A `description` inside `metadata` goes to the registration's description
-  instead of being refused as an unknown key, and a list given where a string is due
-  (`build_cmd` as argv, say) is refused with the field's name instead of crashing the
-  server.
 - **A node probe sent over `ssh` brings its result back when the node does not share
   the login node's home.** It wrote its files under `$HOME` as the node sees it and
   read them back under `$HOME` as the login node sees it, and its log path held a
   variable the scheduler does not expand. It now works in a directory of the node's own
   and hands its results back in its log, which the scheduler places where the job was
   submitted. The profile also says which Python ran it and what the others lacked.
-- **A proxy job finds a Python on the compute node from what it runs.** The job tried
-  a fixed list of interpreters and checked only the version, so on a node where none of
-  them was 3.10 or later it stopped at once ("no Python >= 3.10"), and one without numpy
-  ran with field comparisons failing quietly. It now tests each candidate for what the
-  job imports (numpy for a field output, and what the proxy declares), tries the site's
-  environment modules that provide a Python, and remembers the one that fits for the
-  next job on that kind of node. When none fits, the log lists each candidate and what
-  it lacked, and the run's status says so with what to declare. The proxy declares
-  `node_setup` (lines run first, a `module load`), `python_executable` and
-  `python_requires` in `proxy_manage`'s `metadata`; `python_executable` was read but
-  could not be set.
+- **A node probe finds a Python on the compute node.** It tried a fixed list of
+  interpreters, so on a node where none of them was 3.10 or later it stopped at once
+  ("no Python >= 3.10"). It now also tries the site's environment modules that provide a
+  Python, and when none fits, the log lists each candidate and what it lacked.
 - In plan mode, the reminder to write the plan came the turn after the first file read
   and said the exploration was "already done", just after another reminder had asked to
   read more. It waits now, and says to write the plan once what was read names the files
   and symbols the change touches.
-- A call naming an argument its tool does not take was run without it and answered `ok`:
-  `proxy_manage(op='update', python_executable=…)` reported success and set nothing. It
-  is refused now, with the arguments the tool takes. A refused or blocked call's notice
+- A call naming an argument its tool does not take was run without it and answered `ok`,
+  having done nothing of what that argument asked. It is refused now, with the arguments the tool takes. A refused or blocked call's notice
   also says what the call was (the command, the path), in the terminal and in VS Code.
 - A check-in held back while the agent worked was delivered as it stood when held: it
   left out the runs started meanwhile. It is read again from the live runs when it goes out.
@@ -228,10 +169,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   over, the shell included, so its sub-agents only explore. A delegation is no longer sent
   again when its server dies, because that would start a second sub-agent.
 - A tool parameter documented over several lines lost its description to the next line
-  when that line read `word: ...`: `proxy_eval`'s `requirements` took the end of `spec`'s.
+  when that line read `word: ...`: a parameter took the end of the one before it.
   The `Args:` reader now takes a line deeper than the entries for a continuation.
-- Every verdict's next step told the model to edit the harness (`proxy_source_path`), the
-  one file a session never changes; it names the `optimize_paths` files.
 - The chat's list of changed files named a file from the server's cwd, as written: a path
   through a link to the workspace (a `/home` linked to the shared file system) read
   `../../home/…`. The list, the edit diffs, the previews and the rewind name a file

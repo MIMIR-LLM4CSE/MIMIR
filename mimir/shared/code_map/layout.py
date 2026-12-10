@@ -6,7 +6,7 @@ import posixpath
 from collections import Counter, defaultdict
 
 from .build_files import Build
-from ..paths.protected import PROXY_STORE_DIRNAME
+from ..paths.work_root import PROXY_STORE_DIRNAME
 
 # A directory holding at least this share of the code is where the components start.
 _DOMINANT = 0.8

@@ -698,7 +698,7 @@ class VerdictGrammarTests(unittest.TestCase):
     """What a run may say about itself, in the shapes harnesses actually print.
 
     Every case here is taken verbatim from a recorded session. A grammar mirroring the
-    proxy's metrics parser rather than real output passes none of them.
+    bench's metrics parser rather than real output passes none of them.
     """
 
     def test_a_declared_failure_survives_a_trailing_parenthetical(self):
@@ -1006,7 +1006,7 @@ class ValidationTierTests(unittest.TestCase):
 
     def test_a_printed_invariant_earns_nothing(self):
         # A number in stdout is a string: unfalsifiable from out here, so it buys no
-        # tier. The proxy seals references server-side precisely because of this.
+        # tier. The bench keeps its references server-side precisely because of this.
         agent, ec = self._agent(), self._ctx({"foo.py"})
         self._run(agent, "pytest -q foo.py", ec,
                   stdout="l2_rel=3.2e-4\nconvergence_order=3.98\n1 passed")

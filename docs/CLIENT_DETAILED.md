@@ -73,8 +73,7 @@ an error — and each front-end renders it (`ui/cli/chat_commands.render_text`;
 | `/subagents explore\|build` | both | how far a sub-agent may go |
 | `/backend ollama\|vllm\|ray` | both | switch the LLM backend (process-wide) |
 | `/memory list\|clear\|delete <name>` | both | the memory store |
-| `/bench list\|status <name>\|usage\|end <name>` | both | each bench against its baseline, one bench, the disk the benches take, close a campaign |
-| `/proxy list\|clean <name>` | both | name the proxies; delete one's runs, state and snapshots, and say what was kept |
+| `/bench list\|status <name>\|usage\|end <name>\|import [path]` | both | each bench against its baseline, one bench, the disk the benches take, close a campaign, what each proxy of a `proxy_bench/` becomes as a bench (`bench_setup(from_proxy=...)` sets it up) |
 | `/modules [refresh\|<term>]` | both | module-catalogue status, rebuild, or search. Status never builds |
 | `/trust <tool>`, `/untrust <tool>` | CLI | session-wide trust for one tool |
 | `/servers`, `/skills`, `/nudges` | CLI | list or toggle, persisted in `preferences.json` (the webview has a panel) |
@@ -280,7 +279,7 @@ directory. `Checkpoints.of(session_id)` hands every writer in the process the sa
 
 A file past `CHECKPOINT_MAX_FILE_BYTES`, or a dirty file past
 `CHECKPOINT_SHELL_DIRTY_MAX_FILES`, is recorded as one whose original is not known.
-The global memory, the proxy server's own state and anything that left the machine are
+The global memory, the bench store and anything that left the machine are
 not covered.
 
 **The plan** (`Checkpoints.plan`). Going back to message *k* needs, per file, the content
@@ -466,8 +465,8 @@ query with the referenced content prepended.
 
 - Two attach kinds: **MCP resources** (read-only, URI-addressed data a server exposes —
   `@memory://all`, or the `@memory` shorthand; the registry is populated at connect time,
-  resource templates included: `@run://bench/r7`, or `@run:bench/r7`, is an instance of
-  the proxy's `run://{proxy}/{run_id}` and is read from it, `template_match` reading each
+  resource templates included: `@trial://solver/7`, or `@trial:solver/7`, is an instance of
+  the bench's `trial://{name}/{number}` and is read from it, `template_match` reading each
   `{part}` as one path segment)
   and **workspace files** (`@src/foo.py`, or a slice `@src/foo.py:10-20`, read locally — no
   server needed).
@@ -859,10 +858,10 @@ frontend words and lays them out; this end never reshapes them.
 
 `Panel.code_map()` serves the map tab: it reads the state
 `mimir://code_map` (`read_state`, below) and returns its data as the map, for the
-`code_map` message; the state `mimir://optimisation.steps` is read at the same time,
-with the message's `proxy`, `combined` and `proxies` as `proxy_name`, `combined` and
-`proxies`, and its data rides along as `session`. A message
-naming another tree (`root`, a proxy living elsewhere) passes it to both; a map that tree
+`code_map` message; the lab's state `mimir://bench.map` is read at the same time,
+with the message's `bench`, `combined` and `benches` as `bench_name`, `combined` and
+`benches`, and its data rides along as `session`. A message
+naming another tree (`root`, a sub-agent's copy) passes it to both; a map that tree
 cannot give answers `{"unmapped": root}`, which the tab reads as the tree gone, apart from
 no map at all.
 
@@ -1172,9 +1171,7 @@ dispatch and `observe()` after (the rewind's originals, then `report()`), both o
 thread: git and file reads stay off the event loop. The repository after the command is read
 once, and the rewind and the report share it. The trigger is `bash_command_is_readonly` being **false**,
 never the classified kind. Detection is a git delta, or a bounded scan outside a repo —
-never a parse of the command, which is the guess the module exists to avoid. The proxy
-store (`proxy_bench/`) is left out: every measure writes there, and it is the
-optimization server's record, not the command's effect. See
+never a parse of the command, which is the guess the module exists to avoid. See
 [POLICY.md](POLICY.md#what-a-shell-command-changed).
 
 ### `validation.py`
@@ -1414,8 +1411,8 @@ anyway.
 
 **A check-in says only what is new.** A scheduled point whose bulletin matches the last
 one sent, clock and log excepted (`_checkin_fingerprint`, ignoring `_CHECKIN_VOLATILE`), is
-skipped. And the schedule is not the only trigger: the status ops of running bash, Slurm
-and proxy jobs carry `log_tail`, the run's last five lines, which the watcher scans on each
+skipped. And the schedule is not the only trigger: the status ops of running bash and
+Slurm jobs carry `log_tail`, the run's last five lines, which the watcher scans on each
 poll (`jobs.poll.log_alerts`) for a non-finite value, an overflow, a traceback, a fatal
 signal or running out of memory. A category not yet seen on that job triggers a check-in
 at once; each is reported once per job.
@@ -1711,8 +1708,8 @@ state — so a parent would announce a healthy build as lost on its first poll. 
 takes that directory and admits it when it is inside the reading session's own state
 directory, which grants exactly this session's runs and its children's.
 
-**Some runs name their own watcher.** A proxy run that submits to Slurm is a job of this
-workspace and that server's state machine both, so it is filed among the Slurm descriptors
+**Some runs name their own watcher.** A bench trial that runs on a scheduler's nodes is a
+job of this workspace and that server's state machine both, so it is filed among the Slurm descriptors
 — otherwise every reader asking "is anything watching this id" says no, and the remedy they
 offer puts a second watcher on it. But the watcher put back here has to be *its* watcher:
 re-armed with the stock `cluster_job_status` poll instead, the run would be held twice under

@@ -11,7 +11,7 @@ const TOOL_KINDS = [
   "bash", "shell", "job", "verdict",
   "eval", "symbolic", "string", "date",
   "cluster", "env", "modules",
-  "proxy", "proxy eval", "bench", "lab",
+  "bench", "lab",
   "memory", "plan", "todo", "skill", "agent", "ask",
   "web", "github", "system",
   "tool",
@@ -56,8 +56,8 @@ describe("iconForKind", () => {
 
   it("capitalises the first letter only, not every word", () => {
     // A family is a phrase in sentence case, not a title: `text-transform: capitalize`
-    // would render this one "Proxy Eval".
-    expect(labelForKind("proxy eval")).toBe("Proxy eval");
+    // would render this one "Code Intel".
+    expect(labelForKind("code intel")).toBe("Code intel");
   });
 
   it("keeps the inner capital of a brand the general rule would flatten", () => {

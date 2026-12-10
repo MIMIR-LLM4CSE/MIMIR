@@ -1,7 +1,6 @@
 """Where a run's time goes, by workspace file, function and line: the profilers' outputs
 read back, each sample given to the deepest workspace frame of its stack, the profiler that
-fits chosen (or why none does), the view the agent asks for, and the runner profiling after
-the verdict without touching it."""
+fits chosen (or why none does), and the view the agent asks for."""
 
 import json
 import os
@@ -14,16 +13,9 @@ import time
 import unittest
 from unittest import mock
 
-from mimir.servers.proxy._lib import procs
 from mimir.shared.bench import profiling
 from mimir.shared.bench.profiling import Frame, asm, cpu, frames, gpu, memory
 from mimir.shared.bench.profiling import describe as T
-from mimir.servers.proxy import server_proxy
-from mimir.shared.bench import proc_run
-from mimir.servers.proxy._ops import eval_runs
-from mimir.tests.support.proxy import _TmpStorageTest, _eval
-from mimir.servers.proxy._lib.ratchet_store import load_best
-from mimir.shared.atomic import read_json
 
 _PYSPY = """\
 0x7f (libc.so.6);<module> (main.py:3);heavy (pkg/work.py:5);0x7e (libm.so.6) 3
@@ -959,203 +951,6 @@ class RealProfileTests(unittest.TestCase):
             prof = profiling.profile(["./solver"], self.root, self.root, self.files)
         self.assertEqual(prof["unavailable"], "perf is blocked here")
         self.assertEqual(profiling.top(prof), {"unavailable": "perf is blocked here"})
-
-
-class RunnerProfilesTests(_TmpStorageTest):
-    """The baseline and kept runs are profiled after their verdict; a ruled-out run only
-    when asked; the measurement never sees it."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        exe = self.exe = os.path.join(self.root, "fast.py")
-        with open(exe, "w") as fh:
-            fh.write(textwrap.dedent("""\
-                import os, sys
-                import numpy as np
-                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-                import tracked
-                out = sys.argv[1] if sys.argv[1].endswith('.npz') else sys.argv[1] + '.npz'
-                total = tracked.work()
-                np.savez(out, field=np.ones(4))
-                print('PROXY_METRICS_BEGIN')
-                print('time_s=0.01')
-                print(f'output_file={out}')
-                print('PROXY_METRICS_END')
-                """))
-        server_proxy.proxy_manage(op="register", name="fast", executable_path=exe,
-                                  run_cmd_template=f"{sys.executable} {{executable}} {{output_file}}",
-                                  output_format="npz", confirm=True)
-        server_proxy.proxy_manage(op="suite_define", name="fastb",
-                                  cases=[{"case_id": "a", "proxy_name": "fast"}], confirm=True)
-        tracked = os.path.join(self.root, "tracked.py")
-        with open(tracked, "w") as fh:
-            fh.write("TUNABLE = 1\n\n\ndef work():\n    return sum(i * i for i in range(200000))\n")
-        res = _eval(op="init", proxy_name="fast", benchmark_name="fastb", proxy_source_path=exe,
-                    optimize_paths=[tracked], primary_metric="time_s",
-                    requirements=[{"metric": "time_s", "operator": "lt", "threshold": 100.0}], confirm=True)
-        self.assertEqual(res.get("status"), "ok")
-        # The profiled command runs Python: cProfile is always there, py-spy is not.
-        real_which = shutil.which
-        patcher = mock.patch.object(cpu.shutil, "which",
-                                    side_effect=lambda t: None if t == "py-spy" else real_which(t))
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def _run(self, profile: bool = False) -> str:
-        cfg, error, run_dir = eval_runs.prepare_run(self.st, "fast", "", profile)
-        self.assertIsNone(error)
-        procs.update_opt_active_link(self.st, "fast", run_dir)
-        from mimir.servers.proxy import _proxy_runner
-        with mock.patch.object(sys, "argv", ["_proxy_runner", "--run-dir", run_dir, *self.st.argv()]):
-            _proxy_runner.main()
-        return run_dir
-
-    def test_the_baseline_is_profiled_and_a_ruled_out_run_is_not(self) -> None:
-        base = self._run()
-        prof = read_json(profiling.profile_path(base))
-        self.assertEqual(prof["tool"], "cprofile")
-        self.assertIn("tracked.py", prof["files"])
-        # The same time again is no improvement: rejected, so not profiled.
-        second = self._run()
-        self.assertIsNone(read_json(profiling.profile_path(second)))
-        third = self._run(profile=True)
-        self.assertIsNotNone(read_json(profiling.profile_path(third)))
-
-    def _configure(self, **fields) -> None:
-        cfg = self.st.load_opt_config("fast")
-        self.st.save_opt_config({**cfg, **fields})
-
-    def test_a_baseline_that_fails_its_requirements_is_profiled(self) -> None:
-        self._configure(requirements=[{"metric": "time_s", "operator": "lt", "threshold": 1e-9}])
-        base = self._run()
-        self.assertEqual(self.st.load_opt_config("fast")["baseline_run_id"], os.path.basename(base))
-        self.assertIsNotNone(read_json(profiling.profile_path(base)))
-
-    def test_a_run_that_measured_nothing_is_no_baseline(self) -> None:
-        self._configure(primary_metric="no_such_metric")
-        self._run()
-        cfg = self.st.load_opt_config("fast")
-        self.assertFalse(cfg["baseline_run_id"])
-        self.assertIsNone(load_best(self.st, "fast"))
-        self.assertEqual(cfg["stall"], 0)
-        # The gate stays closed: an edit still has nothing to be compared to.
-        with open(cfg["optimize_paths"][0], "a") as fh:
-            fh.write("EDITED = 1\n")
-        _cfg, error, _dir = eval_runs.prepare_run(self.st, "fast", "", False)
-        self.assertIn("No baseline run on record", (error or {}).get("error", ""))
-
-    def test_a_run_level_time_sets_the_noise_floor(self) -> None:
-        self._configure(primary_metric="total_time_s")
-        base = self._run()
-        results = read_json(os.path.join(base, "metrics.json"))["results"]
-        self.assertTrue(all(isinstance(r["metrics"]["primary_spread"], float) for r in results))
-        self.assertIsInstance(self.st.load_opt_config("fast")["noise_floor"], float)
-
-    def test_results_say_where_the_time_goes(self) -> None:
-        self._run()
-        res = server_proxy.proxy_eval_status(op="results", proxy_name="fast")
-        self.assertEqual(res["verdict"], "accept")
-        self.assertIn("tracked.py", res["where_time_goes"]["files"])
-
-    def test_profiling_the_current_tree_files_it_with_the_run_that_measured_it(self) -> None:
-        base = self._run()
-        os.remove(profiling.profile_path(base))
-        from mimir.servers.proxy import _proxy_runner
-
-        real_run = proc_run.run
-
-        def in_process(argv, **kwargs):
-            # The runner in this process, where the test's storage is; anything else runs.
-            if "--run-dir" not in argv:
-                return real_run(argv, **kwargs)
-            with mock.patch.object(sys, "argv", ["_proxy_runner", *argv[argv.index("--run-dir"):]]):
-                _proxy_runner.main()
-        with mock.patch.object(proc_run, "run", side_effect=in_process):
-            res = _eval(op="profile", proxy_name="fast", confirm=True)
-        self.assertEqual(res["status"], "ok")
-        self.assertEqual(res["profiled"], os.path.basename(base))
-        self.assertIn("tracked.py", res["where_time_goes"]["files"])
-        self.assertIsNotNone(read_json(profiling.profile_path(base)))
-
-    def test_a_deeper_view_of_a_profiled_tree_runs_nothing(self) -> None:
-        base = self._run()
-        with mock.patch.object(proc_run, "run", side_effect=AssertionError("ran")):
-            res = _eval(op="profile", proxy_name="fast", level="function", focus="tracked.py", confirm=True)
-        self.assertEqual(res["status"], "ok")
-        self.assertEqual(res["from_profile_of"], os.path.basename(base))
-        self.assertTrue(res["where_time_goes"]["functions"])
-        self.assertTrue(all(k.startswith("tracked.py::") for k in res["where_time_goes"]["functions"]))
-
-    def test_a_memory_profile_joins_the_run_s_and_is_read_again_without_a_run(self) -> None:
-        base = self._run()
-        from mimir.servers.proxy import _proxy_runner
-
-        def in_process(argv, **kwargs):
-            with mock.patch.object(sys, "argv", ["_proxy_runner", *argv[argv.index("--run-dir"):]]):
-                _proxy_runner.main()
-        found = {"tool": "massif", "peak_mb": 12.0, "files": {"fast.py": 1.0},
-                 "functions": {}, "lines": {"fast.py:4": 1.0}, "outside": {}}
-        with mock.patch.object(proc_run, "run", side_effect=in_process), \
-             mock.patch.object(memory, "profile", return_value=found):
-            res = _eval(op="profile", proxy_name="fast", level="memory", confirm=True)
-        self.assertEqual(res["where_time_goes"]["files"], {"fast.py": 1.0})
-        self.assertEqual(read_json(profiling.profile_path(base))["memory"], found)
-        with mock.patch.object(proc_run, "run", side_effect=AssertionError("ran")):
-            again = _eval(op="profile", proxy_name="fast", level="memory", focus="fast.py", confirm=True)
-        self.assertEqual(again["where_time_goes"]["lines"], {"fast.py:4": 1.0})
-
-    def test_a_list_of_levels_gives_one_view_each_and_keeps_every_section(self) -> None:
-        base = self._run()
-        from mimir.servers.proxy import _proxy_runner
-        runs = []
-        real_run = proc_run.run
-
-        def in_process(argv, **kwargs):
-            if "--run-dir" not in argv:
-                return real_run(argv, **kwargs)
-            run_dir = argv[argv.index("--run-dir") + 1]
-            runs.append(read_json(os.path.join(run_dir, "config.json"))["profile_level"])
-            with mock.patch.object(sys, "argv", ["_proxy_runner", *argv[argv.index("--run-dir"):]]):
-                _proxy_runner.main()
-        found = {"tool": "massif", "peak_mb": 12.0, "files": {"fast.py": 1.0}, "functions": {}, "lines": {}, "outside": {}}
-        with mock.patch.object(proc_run, "run", side_effect=in_process), \
-             mock.patch.object(memory, "profile", return_value=found), \
-             mock.patch.object(cpu, "counters", return_value={"tool": "perf stat", "ipc": 0.7}):
-            res = _eval(op="profile", proxy_name="fast", level=["memory", "function", "counters"], confirm=True)
-            self.assertEqual(res["status"], "ok")
-            # The function view is read from the run's profile; the others take a run each.
-            self.assertEqual(runs, ["counters", "memory"])
-            views = res["where_time_goes"]
-            self.assertEqual(list(views), ["function", "counters", "memory"])
-            self.assertEqual(views["memory"]["peak_mb"], 12.0)
-            self.assertEqual(views["counters"]["ipc"], 0.7)
-            # cProfile keeps no lines: a line view takes a sampled run, which keeps the sections.
-            res = _eval(op="profile", proxy_name="fast", level=["line"], confirm=True)
-        self.assertIn("unavailable", res["where_time_goes"])
-        kept = read_json(profiling.profile_path(base))
-        self.assertEqual((kept["memory"], kept["counters"]["ipc"]), (found, 0.7))
-        self.assertIn("tracked.py", kept["files"])
-
-    def test_an_unknown_level_in_the_list_is_named(self) -> None:
-        self._run()
-        res = _eval(op="profile", proxy_name="fast", level=["file", "heap"], confirm=True)
-        self.assertEqual(res["status"], "error")
-        self.assertIn("heap", res["error"])
-
-    def test_counters_join_the_profile_the_run_has(self) -> None:
-        base = self._run()
-        from mimir.servers.proxy import _proxy_runner
-
-        def in_process(argv, **kwargs):
-            with mock.patch.object(sys, "argv", ["_proxy_runner", *argv[argv.index("--run-dir"):]]):
-                _proxy_runner.main()
-        with mock.patch.object(proc_run, "run", side_effect=in_process), \
-             mock.patch.object(cpu, "counters", return_value={"tool": "perf stat", "ipc": 0.7}):
-            res = _eval(op="profile", proxy_name="fast", level="counters", confirm=True)
-        self.assertEqual(res["where_time_goes"], {"tool": "perf stat", "ipc": 0.7})
-        kept = read_json(profiling.profile_path(base))
-        self.assertEqual(kept["counters"], {"tool": "perf stat", "ipc": 0.7})
-        self.assertIn("tracked.py", kept["files"])
 
 
 if __name__ == "__main__":

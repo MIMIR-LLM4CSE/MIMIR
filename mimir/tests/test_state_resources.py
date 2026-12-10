@@ -152,26 +152,22 @@ class TestTheCode:
             assert found == {"schema": f"mimir.{name}/1", "unmapped": gone}
 
 
-class TestTheOptimisation:
-    def test_its_state_and_its_steps_are_resources_and_no_longer_tools(self):
-        from mimir.servers.proxy import server_proxy as proxy
-        tools = {t.name for t in asyncio.run(proxy.mcp.list_tools())}
-        assert not tools & {"proxy_panel_report", "proxy_code_map_steps"}
-        listed = {str(r.uri): r.meta for r in asyncio.run(proxy.mcp.list_resources())}
-        assert listed["mimir://optimisation"] == {"schema": "mimir.optimisation/1"}
-        assert listed["mimir://optimisation.steps"] == {"schema": "mimir.optimisation.steps/1"}
+class TestTheBench:
+    def test_its_state_and_the_map_s_are_resources(self):
+        from mimir.servers.bench import server_bench
+        from mimir.servers.lab import server_lab
+        listed = {str(r.uri): r.meta for r in asyncio.run(server_bench.mcp.list_resources())}
+        assert listed["mimir://bench"] == {"schema": "mimir.bench/1"}
+        listed = {str(r.uri): r.meta for r in asyncio.run(server_lab.mcp.list_resources())}
+        assert listed["mimir://bench.map"] == {"schema": "mimir.bench.map/1"}
 
-    def test_a_store_s_sessions_are_read_as_data(self, tmp_path):
-        from mimir.servers.proxy import server_proxy as proxy
-        from mimir.servers.proxy._lib.store import Store
-        from mimir.shared.atomic import write_json
-        st = Store.at(str(tmp_path))
-        for name in ("a", "b"):
-            write_json(st.opt_config_file(name), {"proxy_name": name, "benchmark_name": "bench"})
-        found = asyncio.run(_read(proxy.mcp, state.uri("optimisation", root=str(tmp_path), pick="b")))
-        assert found["schema"] == "mimir.optimisation/1"
-        assert [x["name"] for x in found["sessions"] if x["here"]] == ["a", "b"]
-        assert (found["selected"], found["session"]["name"], found["session"]["benchmark"]) == ("b", "b", "bench")
+    def test_a_workspace_without_a_bench_is_read_as_data(self, tmp_path, monkeypatch):
+        from mimir.servers.lab import server_lab
+        monkeypatch.setenv("MIMIR_BENCH_DIR", str(tmp_path))
+        found = asyncio.run(_read(server_lab.mcp, state.uri("bench.map", root=str(tmp_path))))
+        assert found["schema"] == "mimir.bench.map/1"
+        # No bench: what the map may still ask (a request from its form), nothing more.
+        assert [a["prompt"] for a in found["actions"]] == ["open_request"]
         assert_neutral(found)
 
 
@@ -210,29 +206,27 @@ class TestTheHarnessCarriesIt:
             "mimir://machine": {"name": "machine", "session": "platform", "state": "mimir.machine/1"},
             "mimir://machine/{args}": {"name": "machine", "session": "platform",
                                        "state": "mimir.machine/1", "template": True},
-            "mimir://optimisation": {"name": "optimisation", "session": "proxy",
-                                     "state": "mimir.optimisation/1"},
-            "proxy://{name}": {"name": "session", "session": "proxy", "template": True},
+            "mimir://bench": {"name": "bench", "session": "bench", "state": "mimir.bench/1"},
+            "bench://{name}": {"name": "bench", "session": "bench", "template": True},
         }
         return fake_agent(resources=resources, sessions=sessions)
 
     def test_every_state_is_read_once_and_passed_on_as_it_came(self):
         platform = _Session({"schema": "mimir.machine/1", "host": "h"})
-        proxy = _Session({"schema": "mimir.optimisation/1", "sessions": []})
-        found = _states(self._agent(platform=platform, proxy=proxy))
-        assert platform.asked == ["mimir://machine"] and proxy.asked == ["mimir://optimisation"]
+        bench = _Session({"schema": "mimir.bench/1", "benches": []})
+        found = _states(self._agent(platform=platform, bench=bench))
+        assert platform.asked == ["mimir://machine"] and bench.asked == ["mimir://bench"]
         assert sorted(found, key=lambda e: e["name"]) == [
+            {"uri": "mimir://bench", "name": "bench", "schema": "mimir.bench/1",
+             "data": {"schema": "mimir.bench/1", "benches": []}},
             {"uri": "mimir://machine", "name": "machine", "schema": "mimir.machine/1",
-             "data": {"schema": "mimir.machine/1", "host": "h"}},
-            {"uri": "mimir://optimisation", "name": "optimisation", "schema": "mimir.optimisation/1",
-             "data": {"schema": "mimir.optimisation/1", "sessions": []}}]
+             "data": {"schema": "mimir.machine/1", "host": "h"}}]
 
     def test_the_frontends_args_and_a_refresh_go_into_the_uri(self):
-        platform, proxy = _Session({}), _Session({})
-        _states(self._agent(platform=platform, proxy=proxy), force=True,
-                reads={"optimisation": {"pick": "tiny@/scratch/p"}})
+        platform, bench = _Session({}), _Session({})
+        _states(self._agent(platform=platform, bench=bench), force=True, reads={"bench": {"pick": "kern"}})
         assert platform.asked == [state.uri("machine", refresh=True)]
-        assert proxy.asked == [state.uri("optimisation", pick="tiny@/scratch/p", refresh=True)]
+        assert bench.asked == [state.uri("bench", pick="kern", refresh=True)]
 
     def test_the_servers_are_all_asked_before_any_of_them_answers(self):
         """Together, not in turn: each state is another process's, and the slow one waits on
@@ -249,7 +243,7 @@ class TestTheHarnessCarriesIt:
                 return await super().read_resource(uri)
 
         worker = AgentWorker("test-model", start=False)
-        worker._agent = self._agent(platform=Held({}), proxy=Held({}))
+        worker._agent = self._agent(platform=Held({}), bench=Held({}))
         worker._loop = loop
         future = worker.panel.state()
         while len(started) < 2:
@@ -260,17 +254,17 @@ class TestTheHarnessCarriesIt:
         assert len(future.result(timeout=5)) == 2
 
     def test_a_server_that_cannot_answer_costs_its_own_state(self):
-        found = _states(self._agent(platform=_Session(boom=True), proxy=_Session({"a": 1})))
-        assert [e["name"] for e in found] == ["optimisation"]
+        found = _states(self._agent(platform=_Session(boom=True), bench=_Session({"a": 1})))
+        assert [e["name"] for e in found] == ["bench"]
 
     def test_a_state_the_frontend_draws_elsewhere_is_not_read_for_the_drawer(self):
-        platform, proxy = _Session({}), _Session({})
-        found = _states(self._agent(platform=platform, proxy=proxy), skip=["optimisation"])
-        assert [e["name"] for e in found] == ["machine"] and proxy.asked == []
+        platform, bench = _Session({}), _Session({})
+        found = _states(self._agent(platform=platform, bench=bench), skip=["bench"])
+        assert [e["name"] for e in found] == ["machine"] and bench.asked == []
 
     def test_a_message_cannot_attach_a_state(self):
         from mimir.client.context.resource_context import attachable
-        assert list(attachable(self._agent().resources)) == ["proxy://{name}"]
+        assert list(attachable(self._agent().resources)) == ["bench://{name}"]
 
     def test_registration_marks_a_state_by_its_schema(self):
         from mimir.client.integration.server_manager import register_resources

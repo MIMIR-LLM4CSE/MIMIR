@@ -75,10 +75,10 @@ class SearchServerReadRootsTests(unittest.TestCase):
                     os.environ["MIMIR_EXTRA_FILE_ROOTS"] = old
 
     def test_write_server_stays_strict(self) -> None:
-        # server_files._safe must NOT admit the proxy cache (writes stay in-workspace).
+        # server_files._safe admits nothing outside the workspace (writes stay in it).
         from mimir.servers.workspace import server_files as sf
         with self.assertRaises(ValueError):
-            sf._safe(os.path.expanduser("~/.cache/proxy_bench/x.log"))
+            sf._safe(os.path.expanduser("~/.cache/elsewhere/x.log"))
 
 
 if __name__ == "__main__":

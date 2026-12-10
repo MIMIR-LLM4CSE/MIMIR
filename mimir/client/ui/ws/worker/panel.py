@@ -19,7 +19,7 @@ from ..runtime import (
 logger = logging.getLogger(__name__)
 
 # The state the map tab draws its steps from, which offers what it asks the model.
-STEPS = "optimisation.steps"
+STEPS = "bench.map"
 
 
 class Panel:
@@ -73,7 +73,7 @@ class Panel:
         """Every state the servers publish (``shared.state``) but those *skip* names, as a
         future of a list of ``{uri, name, schema, data}``, carried unread.
 
-        *reads* are the frontend's args per state name (which proxy, which tree); *force*
+        *reads* are the frontend's args per state name (which bench, which tree); *force*
         adds ``refresh``, for a user's ⟳. One that cannot answer costs its own entry.
         """
         agent, loop = self._agent(), self._loop()
@@ -94,9 +94,9 @@ class Panel:
 
     def code_map(self, steps_args: dict | None = None, root: str = "") -> Any:
         """The code map of *root* (else the workspace), the state ``code_map``, and the
-        steps of the proxies living there, the state ``optimisation.steps``, as a future of
+        steps of the benches measuring it, the state ``bench.map``, as a future of
         ``{"map": …, "session": …}``; ``{}`` while there is no agent or no map. *steps_args*
-        (which proxy's steps) are passed through unread.
+        (which bench's steps) are passed through unread.
         """
         agent, loop = self._agent(), self._loop()
         if agent is None or loop is None:

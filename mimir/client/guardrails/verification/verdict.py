@@ -43,7 +43,7 @@ def _runs_addressed(runs: dict[str, Any], scope: str) -> dict[str, Any]:
     if matched:
         return matched
     # Either containment: the ledger key drops flags and pipes, so a precise scope
-    # (`proxy_eval(op='run') OMP=64`) contains the key rather than the reverse.
+    # (`make run OMP=64`) contains the key rather than the reverse.
     return {
         key: run for key, run in runs.items()
         if key.lower() in needle or (

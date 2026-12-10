@@ -97,13 +97,13 @@ def under_autofs(path: str, table: list[dict] | None = None) -> str:
 # ── what the nodes see ────────────────────────────────────────────────────────
 
 def paths_to_probe() -> list[str]:
-    """What a job may need to reach from the node: the workspace, its proxy store, MIMIR
+    """What a job may need to reach from the node: the workspace, its bench store, MIMIR
     itself, the state directory, and every candidate root."""
     from ..launcher import PACKAGE_PARENT
-    from ..paths.state import state_dir
-    from ..paths.work_root import current_store_dir, workspace_root
+    from ..paths.state import bench_dir, state_dir
+    from ..paths.work_root import workspace_root
     workspace = workspace_root()
-    store = current_store_dir()
+    store = bench_dir()
     out: list[str] = []
     for p in [workspace, store, PACKAGE_PARENT, state_dir(), *(c["path"] for c in candidates())]:
         p = os.path.abspath(p)
@@ -194,8 +194,8 @@ def paths_seen(host_name: str, partition: str = "") -> dict[str, dict[str, str]]
 
 
 _REMEDY = ("The work is still possible: copy the project where the nodes see it ($WORK, "
-           "$SCRATCH or the site's names for them) and work in the copy; a proxy defined "
-           "there (root=<the copy> on every proxy tool) runs there from this session. "
+           "$SCRATCH or the site's names for them) and work in the copy; a bench set up "
+           "there runs there from this session. "
            "load_skill('run-on-cluster') says how, under \"When the compute nodes do not "
            "see the workspace\".")
 

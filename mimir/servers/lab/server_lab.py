@@ -12,11 +12,12 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 from ...shared import state
-from ...shared.bench import lab, replies
+from ...shared.bench import lab, mapview, replies
 from ...shared.bench.errors import BenchError
 from ...shared.bench.store import BenchStore
 from ...shared.capabilities import CODE_EXEC, PLAN_BLOCKED, RECOVERABLE, tool_caps
 from ...shared.paths.work_root import workspace_root
+from . import asks
 
 mcp = FastMCP("LabServer", debug=False, log_level="ERROR")
 
@@ -39,8 +40,9 @@ async def _answer(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
 Name = Annotated[str, Field(description="The bench's name.")]
 
 
-@mcp.tool(**tool_caps(kind="lab", caps=[PLAN_BLOCKED, CODE_EXEC], reversibility=RECOVERABLE,
+@mcp.tool(**tool_caps(skill="bench", kind="lab", caps=[PLAN_BLOCKED, CODE_EXEC], reversibility=RECOVERABLE,
                       label="Lab profile: {level}", timeout_secs=3600))
+@state.announces(mcp, STATE)
 async def lab_profile(
     name: Name,
     level: Annotated[str | list[str], Field(description="file, function, line, counters, kernel, memory, asm or "
@@ -53,7 +55,7 @@ async def lab_profile(
     return await _answer(lab.profile, _store(), name, level, focus, tool)
 
 
-@mcp.tool(**tool_caps(kind="lab", label="Lab map: {op}", readonly_when={"arg": "op", "values": ["list", "get"]}))
+@mcp.tool(**tool_caps(skill="lab-map", kind="lab", label="Lab map: {op}", readonly_when={"arg": "op", "values": ["list", "get"]}))
 @state.announces(mcp, STATE, when={"op": ["open", "update"]})
 async def lab_map(
     op: Annotated[str, Field(description=f"One of {', '.join(_MAP_OPS)}.")],
@@ -64,6 +66,9 @@ async def lab_map(
     idea: Annotated[str, Field(description="open: what to try, in the user's words.")] = "",
     targets: Annotated[list | None, Field(description="open: files, or {file, symbol, line}.")] = None,
     variants: Annotated[list[str] | None, Field(description="open: the variants to try, each its own trial.")] = None,
+    token: Annotated[str, Field(description="open: the token of the code map's message, recorded once.")] = "",
+    source: Annotated[str, Field(description="open: the external code an external request brings in.")] = "",
+    constraints: Annotated[str, Field(description="open: what the change must keep.")] = "",
     status: Annotated[str, Field(description=f"update: one of {', '.join(lab.STATUSES)}.")] = "",
     summary: Annotated[str, Field(description="update: what was found or done.")] = "",
     conclusion: Annotated[str, Field(description="update: what it means for the code.")] = "",
@@ -78,7 +83,8 @@ async def lab_map(
         return await _answer(lab.request_view, _store(), name, request)
     if op == "open":
         return await _answer(lab.request_open, _store(), name, mode=mode, kind=kind, idea=idea,
-                             targets=targets, variants=variants)
+                             targets=targets, variants=variants, token=token, source=source,
+                             constraints=constraints)
     return await _answer(lab.request_update, _store(), name, request, status=status, summary=summary,
                          conclusion=conclusion)
 
@@ -95,7 +101,7 @@ async def lab_fork(
     return await _answer(lab.fork, _store(), name, axis, copy_root or workspace_root())
 
 
-@mcp.tool(**tool_caps(kind="lab", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, label="Lab merge: {op}",
+@mcp.tool(**tool_caps(skill="lab-merge", kind="lab", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, label="Lab merge: {op}",
                       readonly_when={"arg": "op", "values": ["plan", "report"]}))
 @state.announces(mcp, STATE, when={"op": ["start", "next", "resolved", "pause", "drop"]})
 async def lab_merge(
@@ -113,10 +119,19 @@ async def lab_merge(
 
 
 @state.publish(mcp, STATE, "mimir.bench.map/1",
-               "Every bench with its campaign's trials, its forks, its requests and its merge.")
+               "The benches as the code map draws them: per trial its note, verdict, value beside the best's, "
+               "the files it changed and the dependencies those changes add or drop; the picker's lines, the "
+               "requests with their trials, a merge or what merging forks promises, the trees holding benches. "
+               "bench_name=<one>, combined=1 for every bench of the tree, benches=<two or more>; root=<tree>.")
 def map_state(args: dict) -> dict:
-    """The benches as the code map draws them (``mimir.bench.map/1``)."""
-    return lab.map_state(_store())
+    """The benches' steps for the map (``mimir.bench.map/1``, ``mapview.answer``)."""
+    return mapview.answer(_store(), str(args.get("bench_name") or ""), state.flag(args, "combined"),
+                          state.many(args, "benches"), str(args.get("root") or ""))
+
+
+# What the map tab asks the model, offered as actions by bench.map.
+for _ask in asks.PROMPTS:
+    mcp.prompt()(_ask)
 
 
 if __name__ == "__main__":

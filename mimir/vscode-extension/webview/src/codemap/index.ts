@@ -44,7 +44,7 @@ function tierColours(tiers: number[]): Map<number, string> {
 
 let map: CodeMap | null = null;
 let sel: Selection = null;
-// The optimisation session, when the workspace has one: the step shown, and whether the
+// A bench's trials, when the workspace has one: the step shown, and whether the
 // map marks that step's changes alone or every kept step's since the baseline.
 let session: Session | null = null;
 let step = 0;
@@ -62,9 +62,9 @@ let cols = 5, boxW = BW;
 // is asked of the server.
 const picker = new Picker(vscode.getState()?.pick ?? "", {
   choose: () => { remember(); remap(); },
-  merge: (proxies) => {
+  merge: (benches) => {
     const merge = askOf(offers, "merge");
-    if (merge) vscode.postMessage(asked(merge, { proxies }));
+    if (merge) vscode.postMessage(asked(merge, { benches }));
   },
 }, vscode.getState()?.root ?? "");
 
@@ -84,7 +84,7 @@ function ask(): void {
   vscode.postMessage({ type: "refresh", ...picker.query() });
 }
 
-// A mapping asked for (⟳, the proxy picker, a step settled): under way, done (and when), or
+// A mapping asked for (⟳, the bench picker, a step settled): under way, done (and when), or
 // failed and why. The map drawn again can look exactly the same, so the header says it.
 let mapping: "idle" | "busy" | "failed" = "idle";
 let mappedAt: Date | null = null;
@@ -100,7 +100,7 @@ const STALE_SETTLE_MS = 1500;
 let staleTimer: ReturnType<typeof setTimeout> | undefined;
 let staleWhileHidden = false;
 
-/** Map the code again (⟳, the proxy picker, or the server saying something moved),
+/** Map the code again (⟳, the bench picker, or the server saying something moved),
  *  saying so until the answer is in. */
 function remap(): void {
   awaitMap();
@@ -136,7 +136,7 @@ function renderStatus(flash = false): void {
   button.toggleAttribute("disabled", busy);
   button.setAttribute("aria-busy", String(busy));
   button.title = busy ? "Mapping the code…"
-    : "Scan the workspace again: its files, the dependencies between them, the optimisation steps (no model call)";
+    : "Scan the workspace again: its files, the dependencies between them, the benches' trials (no model call)";
   // Toggled, not rewritten: a redraw right after must not cut the flash short.
   status.classList.toggle("is-warn", mapping === "failed");
   status.textContent = busy ? "· mapping the code…"
@@ -149,7 +149,7 @@ function renderStatus(flash = false): void {
   }
 }
 
-// A merge session's state, or what merging the ticked proxies promises.
+// A merge session's state, or what merging the ticked benches promises.
 let mergeState: MergeState | null = null;
 let forecast: Forecast | null = null;
 
@@ -684,7 +684,9 @@ function sendDraft(v: View): void {
     const total = modulesOf(v, x).reduce((n, m) => n + moduleTime(v, m, t.files), 0);
     return total || null;
   };
-  vscode.postMessage(asked(open, requestArgs(draft, share, findings(v, draft.targets))));
+  // The bench the map draws, when it draws one: the request is recorded on it.
+  const bench = session && !session.combined ? session.bench : "";
+  vscode.postMessage(asked(open, { ...requestArgs(draft, share, findings(v, draft.targets)), ...(bench ? { bench } : {}) }));
   sent.push({ token: draft.token, idea: draft.idea.trim(), mode: draft.mode, targets: draft.targets });
   draft = null;
   remember();
@@ -833,7 +835,7 @@ function fnsLegend(fns: NonNullable<TimeView["functions"]>): string {
 }
 
 function mergeLegend(): string {
-  return "<span>green outline: the files of the proxies merged so far; faint: of those still to merge</span>";
+  return "<span>green outline: the files of the benches merged so far; faint: of those still to merge</span>";
 }
 
 function stepLegend(): string {
@@ -866,7 +868,7 @@ let view: View | null = null;
 let raw: CodeMap | null = null;
 
 /** What the map marks: the step shown, else, for a merge with no step settled yet, the
- *  files of the proxies merged so far (and, fainter, of those to come). */
+ *  files of the benches merged so far (and, fainter, of those to come). */
 function marks(): Overlay | null {
   if (session && step) return overlay(session, step, scope);
   if (!session && mergeState) {
@@ -953,11 +955,11 @@ function mount(): void {
       <div class="seg" role="group" aria-label="Theme">
         <button data-skin="mimir">MIMIR</button><button data-skin="light">Light</button>
       </div>
-      <button class="icon" id="reload" title="Scan the workspace again: its files, the dependencies between them, the optimisation steps (no model call)" aria-label="Map the code again">⟳</button>
-      <div class="picker" id="proxy" hidden></div>
+      <button class="icon" id="reload" title="Scan the workspace again: its files, the dependencies between them, the benches' trials (no model call)" aria-label="Map the code again">⟳</button>
+      <div class="picker" id="bench" hidden></div>
       <div class="ribbon" aria-hidden="true"></div>
     </header>
-    <section class="session" id="session" aria-label="Optimisation session" hidden></section>
+    <section class="session" id="session" aria-label="Bench" hidden></section>
     <div class="tab"><div class="tab-map"><div class="lmap" id="map"></div><div class="legend" id="legend"></div></div>
       <div class="tab-side" id="side"></div></div>`;
   document.querySelectorAll<HTMLButtonElement>("button[data-skin]").forEach((b) => b.addEventListener("click", () => {
@@ -966,7 +968,7 @@ function mount(): void {
     render();
   }));
   document.getElementById("reload")!.addEventListener("click", remap);
-  picker.mount(document.getElementById("proxy")!);
+  picker.mount(document.getElementById("bench")!);
   document.getElementById("side")!.addEventListener("click", onSideClick);
   document.getElementById("analyse")!.addEventListener("click", () => {
     // Pressed again while open: back to the form already written, not a blank one.
@@ -1015,7 +1017,7 @@ function mount(): void {
   });
   window.addEventListener("keydown", (e) => {
     // Typing in the request form moves nothing on the map.
-    if ((e.target as Element | null)?.closest?.("input, textarea, select, #proxy")) return;
+    if ((e.target as Element | null)?.closest?.("input, textarea, select, #bench")) return;
     if (e.key === "Escape" && sel) { sel = null; render(); }
     else if (session && e.key === "ArrowRight" && step < session.steps.length) { step++; render(); }
     else if (session && e.key === "ArrowLeft" && step > 0) { step--; render(); }
@@ -1049,7 +1051,7 @@ function mount(): void {
     if (took === "again") { ask(); return; }
     if (took === "moved") remember();
     // A new answer opens on the session's latest step; one that adds no step, of the same
-    // proxy in the same tree, keeps the one shown.
+    // bench in the same tree, keeps the one shown.
     const steps = msg.session?.steps?.length ?? 0;
     if (!session || steps !== session.steps.length || picked(session) !== picked(msg.session)
         || rootOf(session) !== rootOf(msg.session)) step = steps;

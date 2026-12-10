@@ -1,12 +1,10 @@
 """Building blocks of the batch scripts MIMIR submits.
 
-Shared because two servers write batch scripts — ``hpc/server_hpc`` for arbitrary
-commands and node probes, ``proxy`` for benchmark and optimisation runs — and the
-resource request is the part that must not drift between them: a flag one of them
+Shared because the hpc tools (commands and node probes) and the bench's trials on a
+scheduler request resources, and the request must not drift between them: a flag one
 learns (a node constraint, ``--exclusive`` for a clean timing) is a flag both need.
 """
 
-import hashlib
 import os
 import re
 import shlex
@@ -121,34 +119,18 @@ def sbatch_header(
     return lines
 
 
-# A Python module name, dotted or not: what a job may require its interpreter to import.
-_MODULE_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
-
-# The line a job prints when no interpreter on its node fits, read back by the status of
-# the run (``node_python_report``); the candidates tried follow it, indented.
-NODE_PYTHON_MISSING = "[mimir] no Python on this node fits the job"
-# EX_CONFIG: the node's configuration, not the work, stopped the job.
-NODE_PYTHON_EXIT = 78
-
 # The environment modules that provide a Python, by the names sites give them.
 _PYTHON_MODULES = "python|anaconda|miniconda|miniforge|mambaforge|conda|intelpython"
 # How many of them a job tries before it reports: each costs a module load.
 _MODULES_TRIED = 12
 
-# Run by every candidate: says its version and what it lacks, exits 0 when it fits.
+# Run by every candidate: says its version, exits 0 when it fits.
 # Python 2 must read it too, to say that it is too old.
 _PROBE = """import sys
-m = []
-for n in {requires!r}:
-    try:
-        __import__(n)
-    except Exception:
-        m.append(n)
 v = sys.version_info
 old = v < (3, 10)
-sys.stdout.write("%d.%d%s%s" % (v[0], v[1], " (needs >= 3.10)" if old else "",
-                 (" lacks " + ", ".join(m)) if m else ""))
-sys.exit(1 if old or m else 0)
+sys.stdout.write("%d.%d%s" % (v[0], v[1], " (needs >= 3.10)" if old else ""))
+sys.exit(1 if old else 0)
 """
 
 _FUNCTIONS = r"""_MIMIR_PY=""; _MIMIR_PY_TRIED=""; _mimir_mods=""; _mimir_seen=""
@@ -181,60 +163,16 @@ _mimir_module() {
 """
 
 
-def check_module_names(names, field: str = "python_requires") -> str | None:
-    """Why *names* cannot be what a job imports, or None: a list of module names."""
-    if not isinstance(names, list):
-        return f"{field} is a list of module names, such as ['numpy', 'scipy.sparse']."
-    for name in names:
-        if not isinstance(name, str) or not _MODULE_NAME_RE.fullmatch(name):
-            return f"{field}: {name!r} is not a module name."
-    return None
-
-
-def check_setup_lines(lines, field: str = "node_setup") -> str | None:
-    """Why *lines* cannot run before a job's work, or None: shell lines, one command each,
-    none of them a comment (a ``#SBATCH``/``#BSUB`` line would place the job)."""
-    if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
-        return f"{field} is a list of shell lines, such as ['module load <a python>']."
-    for line in lines:
-        if any(c in line for c in "\n\r\0"):
-            return f"{field}: one command per line, without a line break: {line!r}."
-        if line.lstrip().startswith("#"):
-            return f"{field}: {line!r} is a comment; a scheduler would read it as a directive."
-    return None
-
-
-def node_python_lines(var: str = "_MIMIR_PY", explicit: str | list[str] = "", *,
-                      requires: tuple[str, ...] | list[str] = (),
-                      setup: tuple[str, ...] | list[str] = (), cache_dir: str = "") -> list[str]:
-    """Shell lines setting ``$var`` to an interpreter on the node that runs what the job
-    runs: Python >= 3.10 importing *requires*. ``$_MIMIR_PY_TRIED`` keeps why the others
-    did not; ``node_python_refusal`` ends a job left without one. The order and the cache
-    are in ``docs/SERVERS_DETAILED.md`` ("Which Python a job runs on the node")."""
-    requires = sorted(set(requires))
-    probe = _PROBE.format(requires=requires)
-    key = hashlib.sha256(" ".join(requires).encode()).hexdigest()[:12]
+def node_python_lines() -> list[str]:
+    """Shell lines setting ``$_MIMIR_PY`` to a Python >= 3.10 on the node: MIMIR's launcher,
+    its portable venv, this interpreter, the versioned names on PATH, then the site's
+    modules that provide one. ``$_MIMIR_PY_TRIED`` keeps why the others did not fit."""
     launcher = '"${MIMIR_STATE_HOME:-$HOME/.mimir}/bin/python"'
     portable = (shlex.quote(os.path.join(PACKAGE_PARENT, ".venv-")) +
                 "\"$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)\"/bin/python")
-    lines = [*setup, f"_mimir_probe={shlex.quote(probe)}", *_FUNCTIONS.splitlines()]
-    for given in ([explicit] if isinstance(explicit, str) else explicit):
-        if given:
-            lines.append('[ -n "$_MIMIR_PY" ] || _mimir_fits '
-                         f'{shlex.quote("python_executable " + given)} {shlex.quote(given)} report')
-    if cache_dir:
-        cache = (shlex.quote(cache_dir) + '/"$(uname -s)-$(uname -m)-' + key + '.env"')
-        lines += [
-            f"_mimir_cache={cache}",
-            'if [ -z "$_MIMIR_PY" ] && [ -r "$_mimir_cache" ]; then',
-            "  _mimir_cmods=$(sed -n 's/^modules=//p' \"$_mimir_cache\")",
-            "  _mimir_cpy=$(sed -n 's/^python=//p' \"$_mimir_cache\")",
-            '  if [ -n "$_mimir_cmods" ]; then _mimir_module "$_mimir_cmods"; '
-            'else _mimir_fits cached "$_mimir_cpy" report; fi',
-            "fi",
-        ]
-    lines += [
-        f'[ -n "$_MIMIR_PY" ] || for _c in {launcher} {portable} {shlex.quote(sys.executable)} '
+    return [
+        f"_mimir_probe={shlex.quote(_PROBE)}", *_FUNCTIONS.splitlines(),
+        f'for _c in {launcher} {portable} {shlex.quote(sys.executable)} '
         "python3.14 python3.13 python3.12 python3.11 python3.10 python3; do",
         '  _mimir_fits "$_c" "$_c" && break',
         "done",
@@ -248,43 +186,6 @@ def node_python_lines(var: str = "_MIMIR_PY", explicit: str | list[str] = "", *,
         '    _mimir_module "$_m" && break',
         "  done",
         "fi",
+        '[ -z "$_MIMIR_PY" ] || echo "[mimir] Python on this node: $_MIMIR_PY'
+        '${_mimir_mods:+ (module load $_mimir_mods)}" >&2',
     ]
-    if cache_dir:
-        lines += [
-            'if [ -n "$_MIMIR_PY" ] && mkdir -p "${_mimir_cache%/*}" 2>/dev/null; then',
-            "  printf 'modules=%s\\npython=%s\\n' \"$_mimir_mods\" \"$_MIMIR_PY\" "
-            '> "$_mimir_cache.$$" && mv -f "$_mimir_cache.$$" "$_mimir_cache"',
-            "fi",
-        ]
-    lines.append('[ -z "$_MIMIR_PY" ] || echo "[mimir] Python on this node: $_MIMIR_PY'
-                 '${_mimir_mods:+ (module load $_mimir_mods)}" >&2')
-    if var != "_MIMIR_PY":
-        lines.append(f'{var}="$_MIMIR_PY"')
-    return lines
-
-
-def node_python_refusal(requires, hint: str, var: str = "_MIMIR_PY") -> list[str]:
-    """Shell lines ending the job when ``$var`` is empty: what it needed, every candidate
-    tried and why it did not fit, then *hint*, in the log; exit ``NODE_PYTHON_EXIT``."""
-    needs = ", ".join(["Python >= 3.10", *sorted(set(requires))])
-    return [
-        f'[ -n "${var}" ] || {{ {{ echo {shlex.quote(f"{NODE_PYTHON_MISSING} ({needs}). Tried:")}; '
-        '{ [ -n "$_MIMIR_PY_TRIED" ] && printf \'%s\\n\' "${_MIMIR_PY_TRIED#?}"; } '
-        '|| echo "  no candidate found"; '
-        f'echo {shlex.quote("[mimir] " + hint)}; }} >&2; exit {NODE_PYTHON_EXIT}; }}',
-    ]
-
-
-def node_python_report(log_text: str) -> dict | None:
-    """``{"needs", "tried"}`` from a job log that says no interpreter fitted, else None."""
-    lines = log_text.splitlines()
-    for i, line in enumerate(lines):
-        if line.startswith(NODE_PYTHON_MISSING):
-            needs = line[len(NODE_PYTHON_MISSING):].strip(" .:").removeprefix("(")
-            tried = []
-            for after in lines[i + 1:]:
-                if not after.startswith("  "):
-                    break
-                tried.append(after.strip())
-            return {"needs": needs.split("). Tried")[0], "tried": tried}
-    return None

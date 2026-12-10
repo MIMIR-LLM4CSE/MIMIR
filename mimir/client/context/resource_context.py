@@ -33,8 +33,8 @@ _SEGMENT = r"[^/{}\s]*[A-Za-z0-9_\-]"
 
 
 def template_match(uri: str, registry: dict[str, dict[str, Any]]) -> str | None:
-    """The registered template *uri* is an instance of (``run://{proxy}/{run_id}`` for
-    ``run://bench/r7``), or None. Each ``{part}`` stands for one path segment."""
+    """The registered template *uri* is an instance of (``trial://{name}/{number}`` for
+    ``trial://kern/7``), or None. Each ``{part}`` stands for one path segment."""
     for template, info in registry.items():
         if not info.get("template"):
             continue

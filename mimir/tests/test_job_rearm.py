@@ -106,13 +106,12 @@ class _ScanCase(unittest.TestCase):
         return job_dir
 
     @staticmethod
-    def _proxy_watcher(run_name: str = "run-0001") -> dict:
-        """The handle a proxy run's own server watches it with, as it records it."""
-        return {"server": "proxy", "run_dir": f"/w/proxy_bench/runs/{run_name}",
-                "job_key": run_name, "kind": "proxy-eval",
-                "status_op": {"tool": "proxy_eval_status",
-                              "args": {"proxy_name": "solver"}},
-                "summary_op": {"tool": "proxy_eval_report", "args": {}}}
+    def _bench_watcher(run_name: str = "run-0001") -> dict:
+        """The handle a bench trial's own server watches it with, as it records it."""
+        return {"server": "bench", "run_dir": f"/s/bench/kern/trials/{run_name}",
+                "job_key": run_name, "kind": "bench-trial",
+                "status_op": {"tool": "bench_status",
+                              "args": {"name": "kern", "what": "trial"}}}
 
     @staticmethod
     def _dead_pid() -> int:
@@ -646,18 +645,18 @@ if __name__ == "__main__":
 
 
 class ARunWatchedByItsOwnServerTests(_ScanCase):
-    """A proxy run is filed among the Slurm descriptors and re-armed with its own server's
+    """A bench trial is filed among the Slurm descriptors and re-armed with its own server's
     watcher, under one key.
     """
 
     def test_the_scan_re_arms_the_watcher_the_run_recorded(self):
         self._slurm_job("s1", "20260101T000000Z-aaaa", "9001",
-                        watcher=self._proxy_watcher())
+                        watcher=self._bench_watcher())
         job, = scan_session("s1")
         self.assertTrue(job.live)
         self.assertEqual(job.job_key, "run-0001")
-        self.assertEqual(job.descriptor()["server"], "proxy")
-        self.assertEqual(job.status_op()["tool"], "proxy_eval_status")
+        self.assertEqual(job.descriptor()["server"], "bench")
+        self.assertEqual(job.status_op()["tool"], "bench_status")
 
     def test_an_ordinary_submission_still_gets_the_stock_poll(self):
         self._slurm_job("s1", "20260101T000000Z-bbbb", "9002")
@@ -669,11 +668,11 @@ class ARunWatchedByItsOwnServerTests(_ScanCase):
     def test_its_end_is_still_settled_by_the_slurm_record(self):
         """Liveness comes from the descriptor, not from the watcher that owns it."""
         self._slurm_job("s1", "20260101T000000Z-cccc", "9003", state="done",
-                        watcher=self._proxy_watcher("run-0003"))
+                        watcher=self._bench_watcher("run-0003"))
         job, = scan_session("s1")
         self.assertFalse(job.live)
         self.assertEqual(job.state, "done")
-        self.assertEqual(job.descriptor()["server"], "proxy")
+        self.assertEqual(job.descriptor()["server"], "bench")
 
     def test_the_live_watcher_and_a_late_scan_settle_the_same_run(self):
         """The wake must not be delivered twice because two writers spelled it apart.
@@ -683,13 +682,13 @@ class ARunWatchedByItsOwnServerTests(_ScanCase):
         has to read that marker, or it announces a result the conversation already saw.
         """
         self._slurm_job("s1", "20260101T000000Z-dddd", "9004", state="done",
-                        watcher=self._proxy_watcher("run-0004"))
-        jobs_on_disk.mark_job_reported("s1", "run-0004", "proxy")
+                        watcher=self._bench_watcher("run-0004"))
+        jobs_on_disk.mark_job_reported("s1", "run-0004", "bench")
         job, = scan_session("s1", include_reported=True)
         self.assertTrue(jobs_on_disk.was_reported(job))
 
     def test_a_bench_trial_is_settled_where_its_job_is_filed(self):
-        """A trial on a scheduler is keyed by its own watcher, like a proxy run."""
+        """A trial on a scheduler is keyed by its own watcher."""
         watcher = {"server": "bench", "job_key": "bench-kern-c1-3", "kind": "bench-trial",
                    "status_op": {"tool": "bench_status", "args": {"name": "kern", "what": "trial", "trial": 3}}}
         job_dir = self._slurm_job("s1", "20260101T000000Z-eeee", "9005", state="done", watcher=watcher)
@@ -698,9 +697,9 @@ class ARunWatchedByItsOwnServerTests(_ScanCase):
         job, = scan_session("s1", include_reported=True)
         self.assertEqual(job.status_op()["tool"], "bench_status")
 
-    def test_a_local_proxy_run_keeps_its_own_tree(self):
+    def test_a_local_trial_keeps_its_own_tree(self):
         """One that submitted nothing has no descriptor, and its marker stays put."""
         self._job("s1", "run-local")
-        jobs_on_disk.mark_job_reported("s1", "run-local", "proxy")
+        jobs_on_disk.mark_job_reported("s1", "run-local", "bench")
         self.assertTrue(os.path.exists(os.path.join(
             self._tmp.name, "sessions", "s1", "jobs", "run-local", "reported")))

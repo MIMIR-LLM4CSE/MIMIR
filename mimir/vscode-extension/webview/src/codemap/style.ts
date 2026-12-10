@@ -340,9 +340,9 @@ button:active:not([disabled]) { transform: scale(.97); }
 .bound.memory { background: var(--warn); } .bound.compute { background: var(--time); } .bound.latency { background: var(--e-cycle); }
 .section.time .cap:first-of-type { margin-top: 4px; }
 
-/* The proxy picker: a pill that drops a floating panel. */
+/* The bench picker: a pill that drops a floating panel. */
 .picker { position: relative; }
-/* One width whatever it names: the list hung under it does not move as proxies are ticked. */
+/* One width whatever it names: the list hung under it does not move as benches are ticked. */
 .pick-btn { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; width: 260px; font: 12px var(--font); padding: 4px 10px 4px 12px;
   border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-1); color: var(--fg); cursor: pointer; }
 .pick-btn:hover { background: var(--hover); }
@@ -377,7 +377,7 @@ button:active:not([disabled]) { transform: scale(.97); }
 .pick-foot { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--border-soft); margin-top: 6px; padding: 8px 14px 4px; }
 .pick-foot .open { margin: 0 0 0 auto; }
 
-/* A merge: its proxies, the code they share, the whole they make. */
+/* A merge: its benches, the code they share, the whole they make. */
 .merge { display: grid; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border-soft); }
 .merge .title::before { background: var(--c-violet); }
 .mgraph .box { fill: var(--surface-1); stroke: var(--border); }

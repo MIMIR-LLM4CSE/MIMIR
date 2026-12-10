@@ -3,7 +3,7 @@ the server so the harness's own work counts for nothing. The run writes ``begin`
 ``end`` lines to the FIFO ``MIMIR_REGION`` names and waits for a byte on ``<path>.ack``;
 the server reads each process's resident set and restarts its peak (``clear_refs``) at
 ``begin``, reads the peak at ``end``. Regions nest (each MPI rank may mark); in turn,
-their times add. Helpers for Python, C, C++ and Fortran: ``servers/proxy/region``.
+their times add. Helpers for Python, C, C++ and Fortran: ``shared/bench/harness``.
 """
 from __future__ import annotations
 

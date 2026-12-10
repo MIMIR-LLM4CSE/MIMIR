@@ -1,9 +1,9 @@
 """A copy of the repository for a sub-agent's own axis: a git worktree on a branch of
 its own, committed and handed back when the child ends, and swept when abandoned.
 
-The repository is the workspace's, or the one holding a tree the caller names (a proxy
+The repository is the workspace's, or the one holding a tree the caller names (code
 living elsewhere). A copy's descriptor says where its child works (``subdir``, the tree's
-place in the repository) and which proxy store it shares (``store``, the tree's).
+place in the repository); its benches are the workspace's, in the same store.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from ....shared.paths.state import ensure_private_dir, scratch_home, site_scratc
 from ....shared.cluster import shared_roots
 from ....shared.cluster.site import LOCAL_NAME
 from ....shared.git_project import PUT_UNDER_GIT, git
-from ....shared.paths.work_root import current_store_dir, store_dir_of, workspace_root
+from ....shared.paths.work_root import workspace_root
 
 
 def _copies_root() -> tuple[str, bool]:
@@ -349,10 +349,7 @@ def create_worktree(child_key: str, session: str = "", root: str = "") -> tuple[
     subdir = os.path.relpath(os.path.realpath(tree), os.path.realpath(repo))
     descriptor = {"repo": repo, "branch": branch, "path": path,
                   "base": base if based else "",
-                  "subdir": "" if subdir == os.curdir else subdir,
-                  # The tree's proxy store, shared with the caller: its references and
-                  # suites are keyed by their own names, a fork's session by the fork's.
-                  "store": store_dir_of(tree) if root else current_store_dir()}
+                  "subdir": "" if subdir == os.curdir else subdir}
     # Written before the copy is handed over, so no sweep can ever find it unowned: the
     # card that says the same thing lands a moment later, in the child's own thread.
     write_marker(marker_path(repo, child_key),
@@ -365,7 +362,7 @@ def finish_worktree(wt: dict, task: str, succeeded: bool) -> dict:
     path, branch, repo = wt["path"], wt["branch"], wt["repo"]
     base = wt.get("base", "")
     report = {"branch": branch, "path": path, "repo": repo, "base": base,
-              "subdir": wt.get("subdir", ""), "store": wt.get("store", ""),
+              "subdir": wt.get("subdir", ""),
               "files_changed": [], "diffstat": "", "kept": True}
 
     if not succeeded:
@@ -392,7 +389,7 @@ def finish_worktree(wt: dict, task: str, succeeded: bool) -> dict:
             f"refuses to check that branch out anywhere else while the copy holds it, "
             f"so bring the work over with merge or cherry-pick, not checkout. Compare the "
             f"axes and merge the one you keep yourself; axes measured on a bench's forks "
-            f"are merged and measured together with lab_merge (on proxies, proxy_merge), "
+            f"are merged and measured together with lab_merge, "
             f"unasked, once two or more are back.")
         return report
 
@@ -446,7 +443,7 @@ def _marked(child_key: str) -> dict:
                 marker = json.load(fh)
         except (OSError, json.JSONDecodeError):
             continue
-        return {k: v for k, v in marker.items() if k in ("repo", "branch", "path", "base", "subdir", "store")}
+        return {k: v for k, v in marker.items() if k in ("repo", "branch", "path", "base", "subdir")}
     return {}
 
 
@@ -509,7 +506,7 @@ def continue_worktree(previous: str, child_key: str,
             return _refuse(branch, "could not check out "
                            f"{branch}: {out.splitlines()[-1] if out else 'git failed'}")
     descriptor = {"repo": repo, "branch": branch, "path": path, "base": ws.get("base") or "",
-                  "subdir": ws.get("subdir") or "", "store": ws.get("store") or current_store_dir()}
+                  "subdir": ws.get("subdir") or ""}
     write_marker(marker_path(repo, os.path.basename(path)),
                  {**descriptor, "session": session, "pid": os.getpid()})
     # The older card says who took its copy over, so the panel and a later reader do

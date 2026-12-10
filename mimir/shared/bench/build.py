@@ -1,120 +1,57 @@
-"""Building a registered proxy before it is measured, once per evaluation run.
-
-A compiled proxy's edited sources are not the program that runs, so the server runs
-``build_cmd`` (argv, never a shell line) before any case; a failed build ends the run
-without a verdict. Incrementality is the project's own build system's: see
-docs/SERVERS_DETAILED.md, "proxy".
+"""Building the code before a trial measures it: ``[build]``'s command run as argv, never
+a shell line, from its directory as spelled, its output appended to the trial's
+``build.log``. Incrementality is the project's own build system's.
 """
 
 from __future__ import annotations
 
-import json
 import os
-import re
 import shlex
 import shutil
 import subprocess
 import time
 
 from . import proc_run
-from .build_files import build_log_path, report_path
 
-# Long enough for a real project's first build, bounded so a wedged build cannot
-# hold a run for the whole 24 h measurement budget. Half an hour was not: a GPU
-# project's full rebuild after one touched header reached 50% of its targets in
-# exactly that, so the default cut off every clean build it was meant to cover and
-# reported it as a failure. A build is incremental, so the cost of a generous
-# ceiling is a wedged build noticed later, not work redone.
-_DEFAULT_TIMEOUT_S = 7200.0
-_MAX_TIMEOUT_S = 6 * 3600.0
+# A build is incremental, so a generous bound costs a wedged build noticed later, not
+# work redone; past this, a wedged build would hold the whole measurement.
+MAX_TIMEOUT_S = 6 * 3600.0
 
-# Tokens that only mean anything to a shell. Passing them to execvp() would hand
-# ``make`` a literal "&&" argument and fail three minutes later with a message
-# about a missing target, so they are refused up front with the remedy named.
+# Tokens that only mean anything to a shell: given to execvp(), ``make`` would get a
+# literal "&&" and fail later on a missing target, so they are refused up front.
 _SHELL_METACHARS = ("&&", "||", ";", "|", "<", ">", "`", "$(", "&")
 
-SHELL_HINT = (
-    "build_cmd is run as argv, not through a shell. Use 'make -C <dir> <target>', "
-    "or put the sequence in a wrapper script and name the script here."
-)
+SHELL_HINT = "build.cmd runs as argv, not through a shell: name a wrapper script for a sequence."
 
-_ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-
-# The variables that decide whether a build is incremental, recorded in the log
-# whatever their origin. A ccache miss and a swapped compiler both look exactly like
-# "it rebuilt everything again", and neither left any trace to read afterwards.
+# The variables that decide whether a build is incremental, recorded in the log whatever
+# their origin: a ccache miss and a swapped compiler both read as "it rebuilt everything".
 _ENV_OF_INTEREST = ("CC", "CXX", "FC", "F77", "CCACHE_DIR", "CMAKE_PREFIX_PATH", "HOME")
 
 
-def spec(entry: dict) -> dict | None:
-    """Return the build spec of a registry *entry*, or None when it declares none."""
-    cmd = (entry.get("build_cmd") or "").strip()
-    if not cmd:
-        return None
-    timeout = entry.get("build_timeout_s") or 0
-    try:
-        timeout = float(timeout)
-    except (TypeError, ValueError):
-        timeout = 0.0
-    if timeout <= 0:
-        timeout = _DEFAULT_TIMEOUT_S
-    return {
-        "cmd":       cmd,
-        "cwd":       (entry.get("build_cwd") or "").strip(),
-        "timeout_s": min(timeout, _MAX_TIMEOUT_S),
-        "env":       _declared_env(entry),
-    }
-
-
-def _declared_env(entry: dict) -> dict[str, str]:
-    """The variables this registration pins for its build (the rest is the server's environment)."""
-    raw = entry.get("build_env") or {}
-    if not isinstance(raw, dict):
-        return {}
-    return {str(k): str(v) for k, v in raw.items()}
-
-
-def check_env(env: dict | None) -> str | None:
-    """Return why *env* cannot be a process environment, or None when it can."""
-    if not env:
-        return None
-    if not isinstance(env, dict):
-        return "build_env must be a mapping of variable name to value."
-    for key in env:
-        if not _ENV_NAME_RE.fullmatch(str(key)):
-            return (f"Invalid build_env variable name {key!r}. Use names like "
-                    f"'CCACHE_DIR', 'CC', 'PATH'.")
-        if "\0" in str(env[key]):
-            return f"build_env[{key!r}] contains a NUL byte."
-    return None
+def log_path(trial_dir: str) -> str:
+    return os.path.join(trial_dir, "build.log")
 
 
 def check_cmd(cmd: str) -> str | None:
-    """Return why *cmd* cannot be run as argv, or None when it can."""
-    if not cmd.strip():
-        return None
+    """Why *cmd* cannot be run as argv, or None when it can."""
     for meta in _SHELL_METACHARS:
         if meta in cmd:
-            return f"build_cmd contains the shell operator {meta!r}. {SHELL_HINT}"
+            return f"holds the shell operator {meta!r}. {SHELL_HINT}"
     try:
         argv = shlex.split(cmd)
     except ValueError as exc:
-        return f"build_cmd could not be parsed ({exc}). {SHELL_HINT}"
-    if not argv:
-        return f"build_cmd is empty after parsing. {SHELL_HINT}"
-    return None
+        return f"cannot be parsed ({exc}). {SHELL_HINT}"
+    return None if argv else "is empty"
 
 
-def _resolve_cwd(raw: str, root: str) -> tuple[str, str | None]:
-    """``(cwd, error)``: the build directory as declared, against the proxy's *root* as
-    spelled (``Store.root``), symlinks intact: CMake compares against the logical path
-    it was configured with."""
-    if not raw:
+def resolve_cwd(raw: str, root: str) -> tuple[str, str | None]:
+    """``(cwd, error)``: the build directory against *root* as spelled, symlinks intact:
+    CMake compares against the logical path it was configured with."""
+    if not raw or raw == ".":
         return root, None
-    path = raw if os.path.isabs(raw) else os.path.join(root, raw)
-    path = os.path.normpath(os.path.abspath(path))
+    path = os.path.normpath(os.path.abspath(raw if os.path.isabs(raw) else os.path.join(root, raw)))
     if not os.path.isdir(path):
-        return root, f"build_cwd is not a directory: {raw}"
+        return root, f"build.cwd is not a directory: {raw}"
     return path, None
 
 
@@ -129,7 +66,7 @@ def _env_log_lines(declared: dict, toolchain: dict) -> str:
     """The environment header of a build log entry; empty when there is nothing to say."""
     lines = []
     if declared:
-        lines.append("    env (pinned by the registration): "
+        lines.append("    env (pinned by [build] env): "
                      + " ".join(f"{k}={v}" for k, v in sorted(declared.items())))
     named = " ".join(f"{k}={v}" for k, v in sorted(toolchain.items())
                      if k != "ccache" and v)
@@ -140,122 +77,37 @@ def _env_log_lines(declared: dict, toolchain: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _record(proxy: str, status: str, **extra) -> dict:
-    rec = {"proxy": proxy, "status": status}
-    rec.update(extra)
-    return rec
-
-
-def run_build(root: str, entry: dict, run_dir: str, proxy: str = "") -> dict:
-    """Build one registered proxy, from *root* (its tree, as spelled), appending its output
-    to ``<run_dir>/build.log``.
-
-    Never raises: every failure mode comes back as a record whose ``status`` says
-    which one. ``skipped`` means the registration declares no build.
-    """
-    sp = spec(entry)
-    if sp is None:
-        return _record(proxy, "skipped", duration_s=0.0)
-
-    bad = check_cmd(sp["cmd"])
-    if bad:
-        return _record(proxy, "invalid", cmd=sp["cmd"], error=bad, duration_s=0.0)
-
-    cwd, cwd_err = _resolve_cwd(sp["cwd"], root)
-    if cwd_err:
-        return _record(proxy, "invalid", cmd=sp["cmd"], error=cwd_err, duration_s=0.0)
-
-    bad_env = check_env(sp["env"])
-    if bad_env:
-        return _record(proxy, "invalid", cmd=sp["cmd"], error=bad_env, duration_s=0.0)
-
-    argv = shlex.split(sp["cmd"])
-    log_path = build_log_path(run_dir)
+def run(root: str, cmd: str, trial_dir: str, *, cwd: str = "", env: dict[str, str] | None = None,
+        timeout_s: float = MAX_TIMEOUT_S, name: str = "") -> dict:
+    """Run the build from *root*, appending its output to ``build.log`` in *trial_dir*. Never
+    raises: ``status`` is ok, failed, timeout, invalid or launch_error, with ``duration_s``."""
+    declared = dict(env or {})
+    bad = check_cmd(cmd)
+    where, cwd_err = resolve_cwd(cwd, root)
+    if bad or cwd_err:
+        return {"status": "invalid", "cmd": cmd, "error": cwd_err or f"build.cmd {bad}", "duration_s": 0.0}
+    argv = shlex.split(cmd)
+    log = log_path(trial_dir)
     started = time.monotonic()
-    # PWD carries the declared spelling of the build directory (the child's getcwd() comes
-    # back resolved); otherwise it would name the server's directory.
-    env = {**os.environ, "PWD": cwd, **sp["env"]}
-    toolchain = _toolchain_facts(env)
-    base = _record(proxy, "ok", cmd=sp["cmd"], argv=argv, cwd=cwd, log=log_path,
-                   env_declared=sp["env"], toolchain=toolchain)
-
+    # PWD carries the declared spelling (the child's getcwd() comes back resolved).
+    full = {**os.environ, "PWD": where, **declared}
+    toolchain = _toolchain_facts(full)
+    rec: dict = {"status": "ok", "cmd": cmd, "argv": argv, "cwd": where, "log": log,
+                 "env_declared": declared, "toolchain": toolchain}
     try:
-        with open(log_path, "a") as fh:
-            fh.write(f"\n=== build {proxy or '?'}: {sp['cmd']} (cwd={cwd}) ===\n")
-            fh.write(_env_log_lines(sp["env"], toolchain))
+        with open(log, "a") as fh:
+            fh.write(f"\n=== build {name or '?'}: {cmd} (cwd={where}) ===\n")
+            fh.write(_env_log_lines(declared, toolchain))
             fh.flush()
-            proc = proc_run.run(argv, cwd=cwd, stdout=fh,
-                                stderr=subprocess.STDOUT,
-                                timeout=sp["timeout_s"], env=env)
+            proc = proc_run.run(argv, cwd=where, stdout=fh, stderr=subprocess.STDOUT,
+                                timeout=min(timeout_s, MAX_TIMEOUT_S), env=full)
     except subprocess.TimeoutExpired:
-        base.update(status="timeout", returncode=None,
-                    error=f"build timed out after {sp['timeout_s']:.0f}s",
-                    duration_s=round(time.monotonic() - started, 2))
-        return base
-    except (FileNotFoundError, PermissionError, OSError) as exc:
-        base.update(status="launch_error", returncode=None,
-                    error=f"could not launch build: {exc}",
-                    duration_s=round(time.monotonic() - started, 2))
-        return base
-
-    base["duration_s"] = round(time.monotonic() - started, 2)
-    base["returncode"] = proc.returncode
-    if proc.returncode != 0:
-        base["status"] = "failed"
-        base["error"] = f"build exited {proc.returncode}"
-    return base
-
-
-def builds_for(reg: dict, suite: dict, proxy_name: str,
-               fallback_entry: dict) -> list[tuple[str, dict]]:
-    """The registry entries a run of *suite* must build, in first-use order.
-
-    The entry a case resolves to is computed exactly as the runner computes it,
-    so what gets built is what gets measured. Two proxies sharing one build
-    command and directory are built once: the key is the work, not the name.
-    """
-    out: list[tuple[str, dict]] = []
-    seen: set[tuple[str, str]] = set()
-    for case in (suite.get("cases") or []):
-        case_proxy = case.get("proxy_name", proxy_name)
-        entry = reg.get(case_proxy, fallback_entry)
-        sp = spec(entry)
-        if sp is None:
-            continue
-        key = (sp["cmd"], sp["cwd"])
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append((case_proxy, entry))
-    return out
-
-
-def write_report(run_dir: str, records: list[dict]) -> dict:
-    """Persist the run's build records; returns the payload written."""
-    status = "ok"
-    for rec in records:
-        if rec.get("status") not in ("ok", "skipped"):
-            status = rec["status"]
-            break
-    payload = {
-        "status":            status,
-        "builds":            records,
-        "total_duration_s":  round(sum(r.get("duration_s") or 0.0
-                                       for r in records), 2),
-    }
-    try:
-        with open(report_path(run_dir), "w") as fh:
-            json.dump(payload, fh, indent=2)
-    except OSError:
-        pass
-    return payload
-
-
-def failure_summary(report: dict) -> str:
-    """One line naming which proxy's build failed and how."""
-    for rec in report.get("builds") or []:
-        if rec.get("status") not in ("ok", "skipped"):
-            proxy = rec.get("proxy") or "?"
-            detail = rec.get("error") or rec.get("status")
-            return f"Build failed for proxy '{proxy}': {detail}"
-    return f"Build failed ({report.get('status')})."
+        rec.update(status="timeout", returncode=None, error=f"build timed out after {min(timeout_s, MAX_TIMEOUT_S):.0f}s")
+    except OSError as exc:
+        rec.update(status="launch_error", returncode=None, error=f"could not launch build: {exc}")
+    else:
+        rec["returncode"] = proc.returncode
+        if proc.returncode != 0:
+            rec.update(status="failed", error=f"build exited {proc.returncode}")
+    rec["duration_s"] = round(time.monotonic() - started, 2)
+    return rec

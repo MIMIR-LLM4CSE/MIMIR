@@ -190,7 +190,7 @@ class JoinedSkillTests(unittest.TestCase):
     _OK = json.dumps({"status": "ok", "verdict": "baseline"})
 
     def _agent(self, *, enabled=True, invocable=True):
-        skills = {"proxy-optimize": {"content": "METHOD BODY", "description": "d",
+        skills = {"bench": {"content": "METHOD BODY", "description": "d",
                                      "model_invocable": invocable}}
         return types.SimpleNamespace(
             tool_caps=build_declared_registry(), skills=skills,
@@ -199,7 +199,7 @@ class JoinedSkillTests(unittest.TestCase):
                 if enabled and m["model_invocable"]],
         )
 
-    def _join(self, agent, ctx, call_id="c1", result=None, name="proxy_eval"):
+    def _join(self, agent, ctx, call_id="c1", result=None, name="bench_try"):
         from mimir.client.query_engine import dispatch as dispatch_module
         return dispatch_module._join_skill(agent, name, call_id, result or self._OK, ctx)
 
@@ -207,9 +207,9 @@ class JoinedSkillTests(unittest.TestCase):
         ctx = build_execution_context()
         out = self._join(self._agent(), ctx)
         self.assertTrue(out.startswith(self._OK))
-        self.assertIn("SKILL CONTEXT (SUBORDINATE): proxy-optimize", out)
+        self.assertIn("SKILL CONTEXT (SUBORDINATE): bench", out)
         self.assertTrue(out.endswith("METHOD BODY"))
-        self.assertEqual(ctx.bookkeeping.skills_loaded, {"proxy-optimize": "c1"})
+        self.assertEqual(ctx.bookkeeping.skills_loaded, {"bench": "c1"})
         self.assertEqual(ctx.bookkeeping.pinned_call_ids, {"c1"})
 
     def test_it_is_joined_once(self):
@@ -225,11 +225,11 @@ class JoinedSkillTests(unittest.TestCase):
         self.assertEqual(ctx.bookkeeping.skills_loaded, {})
 
     def test_a_skill_already_loaded_is_not_joined(self):
-        ctx = build_execution_context(skills_loaded={"proxy-optimize": "s1"})
+        ctx = build_execution_context(skills_loaded={"bench": "s1"})
         self.assertEqual(self._join(self._agent(), ctx), self._OK)
 
     def test_a_skill_the_user_invoked_is_not_joined(self):
-        ctx = build_execution_context(skills_loaded={"proxy-optimize": ""})
+        ctx = build_execution_context(skills_loaded={"bench": ""})
         self.assertEqual(self._join(self._agent(), ctx), self._OK)
 
     def test_a_skill_switched_off_or_the_users_alone_is_not_joined(self):

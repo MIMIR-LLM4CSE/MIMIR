@@ -331,7 +331,7 @@ class HumanBridge:
         server_name = agent.tool_owner.get(tool_name, "unknown")
         risk = agent.approvals.describe_risk(tool_name)
         scope_label = agent.approvals._approval_scope_label(tool_name, server_name, arguments)
-        # Canonical human label ("Proxy exec: run") so the card header matches the
+        # Canonical human label ("Bench: try") so the card header matches the
         # tool-activity row instead of showing a bare op name; None when the tool
         # declares no template, and the client falls back to server·tool.
         label = label_for(

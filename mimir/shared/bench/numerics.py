@@ -1,4 +1,4 @@
-"""The numerical invariants the proxy treats as reserved metric names.
+"""The numerical invariants a bench treats as reserved metric names.
 
 Values a run prints under them are discarded, so code cannot satisfy its own
 acceptance constraints. The client does not read this module.

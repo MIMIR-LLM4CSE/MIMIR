@@ -183,15 +183,15 @@ class RejectedVerdictTests(unittest.TestCase):
         ec = build_execution_context()
         record_run(ec, "gcc -O3 -shared kernel.c", completed=True, call_id="c1")
         record_run(ec, "pytest -q tests/", completed=True, call_id="c2")
-        record_run(ec, "proxy_eval", completed=True, call_id="c3")
+        record_run(ec, "bench_try", completed=True, call_id="c3")
         return ec
 
     def test_a_rejection_settles_only_the_run_it_names(self) -> None:
         ec = self._ctx()
         settled = apply_verdict(
-            "rejected", "0.0642 vs the incumbent's 0.0556 — slower", "proxy_eval", ec)
-        self.assertEqual([r["command"] for r in settled], ["proxy_eval"])
-        self.assertEqual(ec.execution.runs["proxy_eval"]["verdict"], "rejected")
+            "rejected", "0.0642 vs the incumbent's 0.0556 — slower", "bench_try", ec)
+        self.assertEqual([r["command"] for r in settled], ["bench_try"])
+        self.assertEqual(ec.execution.runs["bench_try"]["verdict"], "rejected")
         # The runs it said nothing about are untouched, and still owe a reading.
         self.assertEqual(ec.execution.runs["gcc kernel.c"]["verdict"], "")
         self.assertEqual(ec.execution.runs["pytest tests/"]["verdict"], "")
@@ -200,20 +200,20 @@ class RejectedVerdictTests(unittest.TestCase):
         """The point of the word. A search rejects most of what it tries."""
         ec = self._ctx()
         for _ in range(VALIDATION_RETRY_BUDGET + 2):
-            record_run(ec, "proxy_eval", completed=True, call_id="c3")
-            apply_verdict("rejected", "slower than the incumbent", "proxy_eval", ec)
-        self.assertEqual(ec.execution.runs["proxy_eval"]["failures"], 0)
+            record_run(ec, "bench_try", completed=True, call_id="c3")
+            apply_verdict("rejected", "slower than the incumbent", "bench_try", ec)
+        self.assertEqual(ec.execution.runs["bench_try"]["failures"], 0)
 
     def test_a_fail_on_the_same_run_still_charges(self) -> None:
         """`rejected` is a new word, not a softening of the existing one."""
         ec = self._ctx()
-        apply_verdict("fail", "segfault in the fused kernel", "proxy_eval", ec)
-        self.assertEqual(ec.execution.runs["proxy_eval"]["failures"], 1)
+        apply_verdict("fail", "segfault in the fused kernel", "bench_try", ec)
+        self.assertEqual(ec.execution.runs["bench_try"]["failures"], 1)
 
     def test_an_unscoped_rejection_takes_the_most_recent_run(self) -> None:
         ec = self._ctx()
         settled = apply_verdict("rejected", "no improvement", "", ec)
-        self.assertEqual([r["command"] for r in settled], ["proxy_eval"])
+        self.assertEqual([r["command"] for r in settled], ["bench_try"])
 
 
 class UnreachableNamedRunTests(unittest.TestCase):
@@ -224,10 +224,10 @@ class UnreachableNamedRunTests(unittest.TestCase):
     The pass was about the last one; it landed on the first.
     """
 
-    _FIRST = ('ssh login1 "cd /w && chmod +x proxy_bench/build_harness.sh && '
-              'bash proxy_bench/build_harness.sh 2>&1 | tail -30"')
-    _LAST = ('ssh login1 "bash /w/proxy_bench/build_harness.sh 2>&1 | tail -3; '
-             'ldd /w/proxy_bench/bin/harness | grep -Ei cuda"')
+    _FIRST = ('ssh login1 "cd /w && chmod +x bench/build_harness.sh && '
+              'bash bench/build_harness.sh 2>&1 | tail -30"')
+    _LAST = ('ssh login1 "bash /w/bench/build_harness.sh 2>&1 | tail -3; '
+             'ldd /w/bench/bin/harness | grep -Ei cuda"')
 
     def _ctx(self):
         ec = build_execution_context()
@@ -275,15 +275,15 @@ class VerdictScopeResolutionTests(unittest.TestCase):
     def _ctx(self):
         ec = build_execution_context()
         record_run(ec, "gcc -O3 -shared kernel.c", completed=True, call_id="c1")
-        record_run(ec, "proxy_eval", completed=True, call_id="c2")
+        record_run(ec, "bench_try", completed=True, call_id="c2")
         return ec
 
     def test_a_scope_longer_than_the_key_still_matches_it(self) -> None:
         ec = self._ctx()
-        # Exactly what the session wrote, after VERDICT_DUE told it run="proxy_eval".
+        # Exactly what the session wrote, after VERDICT_DUE told it run="bench_try".
         settled = apply_verdict(
-            "fail", "the run crashed", "proxy_eval(op='run') OMP=64", ec)
-        self.assertEqual([r["command"] for r in settled], ["proxy_eval"])
+            "fail", "the run crashed", "bench_try(note='fused') OMP=64", ec)
+        self.assertEqual([r["command"] for r in settled], ["bench_try"])
         self.assertEqual(ec.execution.runs["gcc kernel.c"]["verdict"], "")
         self.assertEqual(ec.execution.runs["gcc kernel.c"]["failures"], 0)
 
@@ -308,7 +308,7 @@ class VerdictScopeResolutionTests(unittest.TestCase):
         self.assertEqual(len(scoped), 1, events)
         self.assertEqual(scoped[0]["scope"], "make -j8")
         # names what it could have said
-        self.assertTrue(any("proxy_eval" in run for run in scoped[0]["outstanding"]))
+        self.assertTrue(any("bench_try" in run for run in scoped[0]["outstanding"]))
 
 
 class VerdictToolTests(unittest.TestCase):

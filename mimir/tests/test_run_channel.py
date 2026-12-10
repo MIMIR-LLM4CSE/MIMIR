@@ -17,7 +17,7 @@ from mimir.shared import run_channel as channel
 _KEY = "20260101T120000Z-ab12"
 # Every case runs against both real channels: the properties below are about the
 # mechanism, and a channel that only ever held one tool would not prove it.
-_CHANNELS = ("bash_run", "proxy_eval")
+_CHANNELS = ("bash_run", "bench_try")
 
 
 class _ChannelFixture(unittest.TestCase):
@@ -117,7 +117,7 @@ class DivertSeamTests(_ChannelFixture):
 class ChannelIsolationTests(_ChannelFixture):
     """One tool's channel must be invisible to another's.
 
-    The whole point of keying by tool: sharing one channel has a click on a proxy row
+    The whole point of keying by tool: sharing one channel has a click on a bench row
     write into the shell's channel and detach whatever the shell happens to be running.
     """
 

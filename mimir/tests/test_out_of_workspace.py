@@ -7,7 +7,9 @@ import asyncio
 import json
 import os
 import tempfile
+import shutil
 import unittest
+from unittest import mock
 
 from mimir.client.tools.capabilities import ToolCaps, CODE_EXEC, READ, EDIT
 from mimir.client.guardrails.policy import approval as approval_mod
@@ -167,13 +169,25 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
         """A job log the agent itself produced is read without asking.
 
         The state dir is the one trusted root, which is where everything the agent
-        produces lives: the proxy store sits in the workspace, and both kinds of job
-        directory under the state dir, per session. Nothing of MIMIR's is in ``~/.cache``.
+        produces lives: the bench store and both kinds of job directory, per session. Nothing of MIMIR's is in ``~/.cache``.
         """
         agent = self._agent(cap=READ)
         log = os.path.join(self._tmp.name, "sessions", "s1", "jobs", "k", "job.log")
         out = asyncio.run(gates.check_out_of_workspace_access(
             agent, "read_file_lines", {"path": log}, {}))
+        self.assertIsNone(out)
+        self.assertEqual(agent.prompts, [])
+
+    def test_a_bench_store_moved_elsewhere_is_read_without_asking(self) -> None:
+        """``MIMIR_BENCH_DIR`` moves the benches out of the state dir; a trial's log there is
+        the agent's own record, read as the state dir is."""
+        store = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, store, True)
+        with mock.patch.dict(os.environ, {"MIMIR_BENCH_DIR": store}):
+            agent = self._agent(cap=READ)
+            log = os.path.join(store, "solver", "campaigns", "c1", "trials", "1", "run.log")
+            out = asyncio.run(gates.check_out_of_workspace_access(
+                agent, "read_file_lines", {"path": log}, {}))
         self.assertIsNone(out)
         self.assertEqual(agent.prompts, [])
 
@@ -682,7 +696,7 @@ class ProtectedWorkspacePathTests(_TmpStateDir):
     def test_writing_a_plugin_or_git_config_is_asked_even_in_auto(self) -> None:
         for mode in ("manual", "auto"):
             for rel in (".mimir/plugins/x.py", ".git/config", ".vscode/tasks.json",
-                        "proxy_bench/registry.json", "sub/.git/hooks/pre-commit"):
+                        "sub/.git/hooks/pre-commit"):
                 with self.subTest(mode=mode, rel=rel):
                     agent = self._writer(mode=mode)
                     out = asyncio.run(gates.check_out_of_workspace_access(

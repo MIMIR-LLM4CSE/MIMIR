@@ -27,7 +27,7 @@ SEARCH_ROOT = os.environ.get(
 
 def _extra_read_roots() -> list[str]:
     """Trusted read roots outside the workspace, plus ``MIMIR_EXTRA_FILE_ROOTS``."""
-    roots = trusted_read_roots()   # fixed caches + central state dir (shared source of truth)
+    roots = trusted_read_roots()   # the state dir and the bench store (shared source of truth)
     extra = os.environ.get("MIMIR_EXTRA_FILE_ROOTS", "")
     roots.extend(p for p in extra.split(os.pathsep) if p.strip())
     # Out-of-workspace paths the user approved this session (read/write/run).

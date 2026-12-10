@@ -590,7 +590,7 @@ async def register_resources(*, agent: ConnectorAgent, name: str, session: Any) 
             **_state_mark(resource),
         }
         n_resources += 1
-    # Templates name a family of resources (``run://{proxy}/{run_id}``): a mention of one
+    # Templates name a family of resources (``trial://{name}/{number}``): a mention of one
     # of its instances is read from this server.
     try:
         templates = (await session.list_resource_templates()).resourceTemplates

@@ -73,11 +73,11 @@ class CallSessionToolTests(unittest.TestCase):
         session = _FakeSession("{}")
         worker = _worker_stub(session, self.loop)
 
-        payload = self._run(worker, "proxy_get", {"op": "proxies"})
+        payload = self._run(worker, "bench_status", {})
 
         self.assertEqual(session.calls, [])
         self.assertEqual(payload["status"], "error")
-        self.assertIn("proxy_get", payload["error"])
+        self.assertIn("bench_status", payload["error"])
 
     def test_a_failing_call_becomes_an_error_payload(self) -> None:
         session = _FakeSession("not json")
@@ -92,38 +92,6 @@ class CallSessionToolTests(unittest.TestCase):
         fut = AgentWorker.call_session_tool(worker, "memory_list_all", {})
         self.assertEqual(fut.result()["status"], "error")
 
-
-class ProxyListTests(unittest.TestCase):
-    """`/proxy clean` needs a name; listing them must not require asking the model."""
-
-    def test_both_surfaces_offer_it(self) -> None:
-        from mimir.client.ui.cli.chat_commands import CLI_COMMANDS
-        from mimir.client.ui.ws.connection.commands import WS_COMMANDS
-        for registry in (CLI_COMMANDS, WS_COMMANDS):
-            self.assertIsNotNone(registry.find("/proxy list"))
-
-    def test_it_lists_through_the_registry_tool(self) -> None:
-        from mimir.tests.support.commands import cli
-        session = _FakeSession('{"status": "ok", "proxies": [{"name": "wave2d"}]}')
-        agent = fake_agent(tool_owner={"proxy_get": "proxy"},
-                                      sessions={"proxy": session}, turn=TurnState())
-        self.assertIn("wave2d", cli("/proxy list", agent))
-        self.assertEqual(session.calls, [("proxy_get", {"op": "proxies"})])
-
-    def test_the_dropdown_advertises_it(self) -> None:
-        with open(os.path.join(_ROOT, "vscode-extension", "webview", "src", "components",
-                               "slashUtils.ts"), encoding="utf-8") as fh:
-            src = fh.read()
-        block = src.split("SESSION_COMMANDS", 1)[1].split("];", 1)[0]
-        proxy = next(line for line in block.splitlines() if 'name: "proxy"' in line)
-        self.assertIn("list", proxy)
-
-    def test_the_usage_line_names_both_subcommands(self) -> None:
-        # A usage line that omits one is how a working command stays undiscovered.
-        from mimir.tests.support.commands import cli
-        usage = cli("/proxy", object())
-        self.assertIn("/proxy list", usage)
-        self.assertIn("/proxy clean <name>", usage)
 
 class BenchCommandTests(unittest.TestCase):
     """`/bench` reads the benches through the bench tools, never through the model."""
@@ -149,10 +117,19 @@ class BenchCommandTests(unittest.TestCase):
         self.assertIn("37.5 %", cli("/bench end kern", agent))
         self.assertEqual(session.calls, [("bench_decide", {"name": "kern", "action": "end"})])
 
+    def test_import_lists_what_each_proxy_becomes(self) -> None:
+        from mimir.tests.support.commands import cli
+        session = _FakeSession('{"status": "ok", "store": "/w/proxy_bench", "bytes": 1048576, "proxies": '
+                               '[{"proxy": "wave", "bench": "wave", "session_runs": 2, "untranslated": ["x"]}]}')
+        agent = fake_agent(tool_owner={"bench_status": "bench"}, sessions={"bench": session}, turn=TurnState())
+        out = cli("/bench import /w", agent)
+        self.assertIn("bench wave, 2 runs kept in lab/history; to complete: x", out)
+        self.assertEqual(session.calls, [("bench_status", {"what": "import", "path": "/w"})])
+
     def test_the_usage_line_names_every_subcommand(self) -> None:
         from mimir.tests.support.commands import cli
         usage = cli("/bench", object())
-        for sub in ("/bench list", "/bench status <name>", "/bench usage", "/bench end <name>"):
+        for sub in ("/bench list", "/bench status <name>", "/bench usage", "/bench end <name>", "/bench import [path]"):
             self.assertIn(sub, usage)
 
 

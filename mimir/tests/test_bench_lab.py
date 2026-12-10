@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 from mimir.shared import exec_seals
-from mimir.shared.bench import campaign, lab
+from mimir.shared.bench import campaign, lab, mapview
 from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.store import BenchStore
 
@@ -183,17 +183,44 @@ class MergeTests(_Lab):
 
 
 class MapTests(_Lab):
-    def test_the_map_holds_every_bench_its_trials_forks_and_requests(self) -> None:
-        lab.request_open(self.store, "kern", mode="study", kind="layout", idea="look at the loop order")
+    def test_the_map_draws_a_bench_s_trials_its_requests_and_its_forks_tree(self) -> None:
+        lab.request_open(self.store, "kern", mode="study", kind="layout", idea="look at the loop order", token="t1")
+        again = lab.request_open(self.store, "kern", mode="study", kind="layout", idea="look", token="t1")
+        self.assertEqual(again["request"]["id"], "R1")
         _kernel(self.real, a="0.5")
         campaign.try_trial(self.store, "kern", "[R1] reorder")
+        _kernel(self.real, a="0.9")
+        campaign.try_trial(self.store, "kern", "worse")
         child = self.fork("cost b", a="0.5", b="0.5")
-        found = {b["bench"]: b for b in lab.map_state(self.store)["benches"]}
-        self.assertEqual(set(found), {"kern", child})
-        self.assertEqual(found["kern"]["trials"][1]["request"], "R1")
-        self.assertEqual(found["kern"]["requests"][0]["mode"], "study")
-        self.assertEqual(found[child]["fork"]["parent"], "kern")
-        self.assertIsNone(found["kern"]["merge"])
+        found = mapview.answer(self.store, root=self.real)
+        self.assertEqual((found["bench"], found["benches"], found["here"]), ("kern", ["kern"], False))
+        self.assertEqual(found["baseline"]["value"], 2.0)
+        one, two = found["steps"]
+        self.assertEqual((one["run_id"], one["axis"], one["verdict"], one["changed"]), ("1", "[R1] reorder", "accept",
+                                                                                         ["src/kernel.txt"]))
+        self.assertEqual((two["incumbent_run_id"], two["verdict"]), ("1", "reject"))
+        self.assertAlmostEqual(two["delta"], 0.4 / 1.5)
+        request = found["requests"][0]
+        self.assertEqual((request["id"], request["status"], request["start_value"]), ("R1", "trying", 2.0))
+        self.assertEqual([s["run_id"] for s in request["steps"]], ["1"])
+        self.assertEqual([a["id"] for a in request["actions"]], ["drop"])
+        self.assertEqual([t["benches"] for t in found["trees"] if t["benches"]], [[child]])
+        self.assertEqual([a["id"] for a in found["actions"]], ["request", "profile"])
+        fork = mapview.answer(self.store, root=found["trees"][0]["root"])
+        self.assertEqual(fork["benches_meta"][0]["fork_of"], "kern")
+
+    def test_a_merge_and_what_merging_promises(self) -> None:
+        a = self.fork("cost a", a="0.2")
+        b = self.fork("cost b", b="0.3")
+        copy = campaign.Bench.open(self.store, a).ws.root
+        promised = mapview.forecast(self.store, [a, b])
+        self.assertEqual([s["bench"] for s in promised["sources"]], [a, b])
+        self.assertEqual(promised["pairs"][0]["shared"], ["src/kernel.txt"])
+        step = lab.merge(self.store, "start", "kern", [a, b])
+        drawn = mapview.answer(self.store, "kern", root=self.real)["merge"]
+        self.assertEqual((drawn["phase"], [m["bench"] for m in drawn["merged"]]), ("measure", [a]))
+        self.assertTrue(copy)
+        self.assertEqual(step["next"]["tool"], "bench_try")
 
 
 class ProfileTests(_Lab):
@@ -218,7 +245,7 @@ class ProfileTests(_Lab):
 
 class ServerTests(_Lab):
     def test_the_tools_answer_through_the_server(self) -> None:
-        from mimir.servers.lab import server_lab
+        from mimir.servers.lab import asks, server_lab
         with mock.patch("mimir.servers.lab.server_lab.BenchStore.at", return_value=self.store):
             opened = asyncio.run(server_lab.lab_map(op="open", name="kern", idea="tile the loop"))
             self.assertEqual(opened["request"]["id"], "R1")
@@ -229,7 +256,10 @@ class ServerTests(_Lab):
             missing = asyncio.run(server_lab.lab_merge(op="next", name="kern"))
             self.assertEqual(missing["status"], "error")
             self.assertIn("lab_merge", missing["hint"])
-            self.assertEqual(server_lab.map_state({})["benches"][0]["bench"], "kern")
+            self.assertEqual(server_lab.map_state({"root": self.real})["benches"], ["kern"])
+            self.assertIn("lab_map(op='open', name=\"kern\"", asks.open_request(
+                token="t", mode="try", kind="layout", targets='[{"file": "src/kernel.txt", "share": 0.4}]',
+                idea="tile", bench="kern"))
 
 
 if __name__ == "__main__":

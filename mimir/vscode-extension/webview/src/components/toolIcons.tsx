@@ -34,8 +34,8 @@ export const KIND_ICONS: Record<string, ReactNode> = {
   eval: "🧮", symbolic: "📐", string: "🔤", date: "📅",
   // cluster & environment
   cluster: "🛰️", env: "📦", modules: "🧩",
-  // the proxy harness, and the bench
-  proxy: "🧪", "proxy eval": "⚡", bench: "📏", lab: "🔬",
+  // the bench, and the lab around it
+  bench: "📏", lab: "🔬",
   // agent state
   memory: "🧠", plan: "🗺️", todo: "📋", skill: "📘", agent: "🤝", ask: "❓",
   // outside the workspace
@@ -57,8 +57,8 @@ const KIND_LABELS: Record<string, string> = {
  *
  *  The declared value stays lower case — that is what the servers write, what the wire
  *  carries and what the icon table is keyed on — and this is the presentation of it.
- *  First letter only: a family is a phrase in sentence case, so "proxy eval" becomes
- *  "Proxy eval" and not the "Proxy Eval" that `text-transform: capitalize` would give. */
+ *  First letter only: a family written as a phrase stays in sentence case, not the
+ *  title case `text-transform: capitalize` would give. */
 export function labelForKind(kind: string): string {
   return KIND_LABELS[kind] ?? kind.charAt(0).toUpperCase() + kind.slice(1);
 }

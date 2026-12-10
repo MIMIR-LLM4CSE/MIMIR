@@ -132,10 +132,9 @@ async def run_sub_agent(
     agent.server_env = {"MIMIR_SESSION_ID": session} if session else {}
     if worktree:
         # Its own root: the servers it starts read the copy, and the client-side gates
-        # judge "inside the workspace" against it too. The proxy store is the copied
-        # tree's (``worktree.create_worktree``).
+        # judge "inside the workspace" against it too.
         agent.workspace_root = work_tree(worktree)
-        agent.server_env.update(work_root_env(agent.workspace_root, worktree["store"]))
+        agent.server_env.update(work_root_env(agent.workspace_root))
     # Its journal, kept as a conversation's is (``session/journal``): the task, every
     # event of its run, its answer. What audits a conversation reads a child too.
     journal = TranscriptLog()

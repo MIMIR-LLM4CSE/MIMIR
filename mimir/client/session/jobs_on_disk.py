@@ -40,7 +40,7 @@ class DetachedJob:
 
     session_id: str
     job_key: str
-    kind: str                     # "shell" | "batch" | "proxy" | "bench"
+    kind: str                     # "shell" | "batch" | "bench"
     live: bool                    # still going, as far as this machine can tell
     exit_code: int | None         # what it recorded, when it recorded one
     command: str = ""
@@ -50,8 +50,8 @@ class DetachedJob:
     # a bare key reads as "no such job", i.e. ``unknown``, i.e. terminal. A run read
     # through the wrong session would be announced as lost while it is still going.
     run_dir: str = ""
-    # The handle of a run whose own server watches it — a proxy run is a batch job of
-    # this workspace and that server's state machine both. Re-arming it with the stock
+    # The handle of a run whose own server watches it — a bench trial on a scheduler is a
+    # batch job of this workspace and that server's state machine both. Re-arming it with the stock
     # poll instead would put a second watcher on it under a different key, which no
     # dedup catches and which wakes the conversation twice for one result.
     watcher: dict | None = None
@@ -233,7 +233,7 @@ def _job_dir(session_id: str, job_key: str, kind: str = "shell") -> str:
     if kind == "batch":
         return _batch_job_dir(session_id, job_key)
     if kind in _SELF_WATCHED:
-        # A proxy run or a bench trial is filed among the batch descriptors when it submitted a job, and
+        # A bench trial is filed among the batch descriptors when it submitted a job, and
         # nowhere but its own tree when it ran locally. Resolved rather than assumed, so
         # a marker written by the live watcher and one written by a late scan of the
         # same run land in the same directory — otherwise the run is announced twice.
@@ -244,7 +244,7 @@ def _job_dir(session_id: str, job_key: str, kind: str = "shell") -> str:
 
 
 # The servers that watch their own runs, each run filed under its watcher's key.
-_SELF_WATCHED = ("proxy", "bench")
+_SELF_WATCHED = ("bench",)
 
 
 def _kind_of(server: str | None) -> str:

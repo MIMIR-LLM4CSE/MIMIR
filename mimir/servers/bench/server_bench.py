@@ -55,7 +55,7 @@ async def _answer(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
 Name = Annotated[str, Field(description="The bench's name: letters, digits, '.', '_' or '-'.")]
 
 
-@mcp.tool(**tool_caps(kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
+@mcp.tool(**tool_caps(skill="bench", kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
                       non_batch=True, label="Bench setup: {name}", timeout_secs=_TRIAL_TIMEOUT_S))
 @state.announces(mcp, STATE)
 async def bench_setup(
@@ -65,15 +65,18 @@ async def bench_setup(
     from_file: Annotated[str, Field(description="A bench.toml to read instead of fields, relative to the workspace.")] = "",
     from_step: Annotated[str, Field(description=f"Where to resume: {', '.join(campaign.STEPS)}.")] = "config",
     root: Annotated[str, Field(description="The directory the code lives in; empty: this workspace.")] = "",
+    from_proxy: Annotated[str, Field(description="A proxy store (proxy_bench/, or its tree): the proxy named "
+                                                 "`name` drafted as the bench, its sessions' records kept in "
+                                                 "lab/history.")] = "",
 ) -> dict:
     """Make a bench and measure its baseline in one call: writes bench.toml, runs the doctor,
     builds, runs every case, keeps the outputs as the reference, checks them and opens a
     campaign. A failed step names itself; fix it and call again with from_step."""
     return await _answer(campaign.setup, _store(), root, name, fields=fields, from_file=from_file,
-                         from_step=from_step)
+                         from_step=from_step, from_proxy=from_proxy)
 
 
-@mcp.tool(**tool_caps(kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
+@mcp.tool(**tool_caps(skill="bench", kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
                       non_batch=True, label="Bench try: {note}", run_outcome=_RUN_OUTCOME,
                       timeout_secs=_TRIAL_TIMEOUT_S))
 @state.announces(mcp, STATE)
@@ -88,7 +91,7 @@ async def bench_try(
     return await _answer(campaign.try_trial, _store(), name, note)
 
 
-@mcp.tool(**tool_caps(kind="bench", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, non_batch=True,
+@mcp.tool(**tool_caps(skill="bench", kind="bench", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, non_batch=True,
                       label="Bench decide: {action}"))
 @state.announces(mcp, STATE)
 async def bench_decide(
@@ -103,17 +106,19 @@ async def bench_decide(
     return await _answer(campaign.decide, _store(), name, action, trial, reason)
 
 
-@mcp.tool(**tool_caps(kind="bench", label="Bench status: {what}", run_outcome=_RUN_OUTCOME))
+@mcp.tool(**tool_caps(skill="bench", kind="bench", label="Bench status: {what}", run_outcome=_RUN_OUTCOME))
 async def bench_status(
     name: Annotated[str, Field(description="The bench; empty: every bench of this workspace.")] = "",
     what: Annotated[str, Field(description=f"One of {', '.join(campaign.VIEWS)}.")] = "overview",
     trial: Annotated[int | None, Field(description="The trial trial, diff, log and metrics read; default the one "
                                                    "running (trial), else the best.")] = None,
+    path: Annotated[str, Field(description="import: a proxy store (proxy_bench/, or its tree); empty: this "
+                                           "workspace's.")] = "",
 ) -> dict:
     """Read a bench back: its overview, the trial running (settled once its job ends), the
     trials, a trial's diff, logs or metrics, its configuration, the disk it takes, the
-    doctor, or the manual (what='help')."""
-    return await _answer(campaign.status, _store(), name, what, trial)
+    doctor, what a proxy store becomes as benches (what='import'), or the manual."""
+    return await _answer(campaign.status, _store(), name, what, trial, path)
 
 
 @state.publish(mcp, STATE, "mimir.bench/1",

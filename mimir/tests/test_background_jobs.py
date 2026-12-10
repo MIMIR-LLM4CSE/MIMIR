@@ -23,87 +23,12 @@ from mimir.client.query_engine.jobs.background import (
     maybe_register_background_job,
     maybe_rewatch_background_jobs,
 )
-from mimir.tests.support.proxy import _TmpStorageTest, pin_local_scheduler, server_proxy
 from mimir.tests.support.state import pin_state_dir
 from mimir.client.core.turn_state import TurnState
 from mimir.tests.support.agents import fake_agent
 from mimir.shared import jobs as shared_jobs
 
 
-def _eval(*args, **kwargs):
-    """Call the now-async ``proxy_eval`` from a synchronous test.
-
-    ``op='run'`` awaits the run it launches, so the tool is a coroutine function.
-    """
-    return asyncio.run(server_proxy.proxy_eval(*args, **kwargs))
-
-
-# ── 1. Server: the launch op emits a background_job descriptor on demand ────────
-
-class BackgroundDescriptorTests(_TmpStorageTest):
-    def _init_session(self) -> str:
-        import sys
-        exe = os.path.join(self.root, "fast.py")
-        with open(exe, "w") as fh:
-            fh.write(
-                "import sys\n"
-                "import numpy as np\n"
-                "out = sys.argv[1]\n"
-                "if not out.endswith('.npz'):\n"
-                "    out += '.npz'\n"
-                "np.savez(out, field=np.ones(4))\n"
-                "print('PROXY_METRICS_BEGIN')\nprint('time_s=0.01')\n"
-                "print(f'output_file={out}')\nprint('PROXY_METRICS_END')\n"
-            )
-        server_proxy.proxy_manage(
-            op="register", name="fast", executable_path=exe,
-            run_cmd_template=f"{sys.executable} {{executable}} {{output_file}}",
-            output_format="npz", confirm=True,
-        )
-        server_proxy.proxy_manage(
-            op="suite_define", name="fastb",
-            cases=[{"case_id": "a", "proxy_name": "fast"}], confirm=True,
-        )
-        _eval(
-            op="init", proxy_name="fast", benchmark_name="fastb",
-            proxy_source_path=exe, optimize_paths=[self._tracked()], primary_metric="time_s",
-            requirements=[{"metric": "time_s", "operator": "lt", "threshold": 100.0}],
-            confirm=True,
-        )
-        return exe
-
-    def test_background_true_attaches_descriptor(self) -> None:
-        self._init_session()
-        res = _eval(op="run", proxy_name="fast",
-                                      background=True, confirm=True)
-        self.assertEqual(res.get("status"), "ok")
-        job = res.get("background_job")
-        self.assertIsInstance(job, dict)
-        self.assertEqual(job["server"], "proxy")
-        self.assertEqual(job["job_key"], os.path.basename(res["run_dir"]))
-        self.assertEqual(job["status_op"]["tool"], "proxy_eval_status")
-        self.assertEqual(job["summary_op"]["args"]["op"], "results")
-        # Stop the detached run so it doesn't linger.
-        _eval(op="stop", proxy_name="fast", confirm=True)
-
-    def test_successive_runs_get_distinct_job_keys(self) -> None:
-        self._init_session()
-        first = _eval(op="run", proxy_name="fast", background=True, confirm=True)
-        _eval(op="stop", proxy_name="fast", confirm=True)
-        second = _eval(op="run", proxy_name="fast", background=True, confirm=True)
-        _eval(op="stop", proxy_name="fast", confirm=True)
-        key1 = first["background_job"]["job_key"]
-        key2 = second["background_job"]["job_key"]
-        self.assertEqual(key1, os.path.basename(first["run_dir"]))
-        self.assertEqual(key2, os.path.basename(second["run_dir"]))
-        self.assertNotEqual(key1, key2)
-
-    def test_background_false_has_no_descriptor(self) -> None:
-        self._init_session()
-        res = _eval(op="run", proxy_name="fast", confirm=True)
-        self.assertEqual(res.get("status"), "ok")
-        self.assertNotIn("background_job", res)
-        _eval(op="stop", proxy_name="fast", confirm=True)
 
 
 # ── 2. Client: dispatch detects the descriptor and registers a watcher ─────────
@@ -113,7 +38,7 @@ class _FakeAgent(FakeAgent):
         super().__init__()
         self.turn = TurnState()
         caps = frozenset({BACKGROUNDABLE}) if cap else frozenset()
-        self.tool_caps = {"proxy_eval": ToolCaps(name="proxy_eval", capabilities=caps)}
+        self.tool_caps = {"bench_try": ToolCaps(name="bench_try", capabilities=caps)}
         self.registered: list[dict] = []
         # What the front-end hook does: True registers, False declines, an Exception
         # instance is raised. The last two are the paths the field failure took.
@@ -130,14 +55,14 @@ class _FakeAgent(FakeAgent):
 
 class RegisterBackgroundJobTests(unittest.TestCase):
     _RESULT = json.dumps({
-        "status": "ok", "run_dir": "/x", "proxy_name": "fast",
-        "background_job": {"server": "proxy", "job_key": "fast",
-                           "status_op": {"tool": "proxy_eval_status", "args": {}}},
+        "status": "ok", "run_dir": "/x", "name": "fast",
+        "background_job": {"server": "bench", "job_key": "fast",
+                           "status_op": {"tool": "bench_status", "args": {}}},
     })
 
     def test_registers_and_augments_when_hook_present(self) -> None:
         agent = _FakeAgent(cap=True, with_hook=True)
-        out, registered = maybe_register_background_job("proxy_eval", self._RESULT, agent)
+        out, registered = maybe_register_background_job("bench_try", self._RESULT, agent)
         self.assertEqual(len(agent.registered), 1)
         self.assertTrue(registered)
         self.assertIn("background job", out)
@@ -146,13 +71,13 @@ class RegisterBackgroundJobTests(unittest.TestCase):
     def test_no_hook_leaves_result_unchanged(self) -> None:
         # CLI path: no register_background_job hook → normal poll contract kept.
         agent = _FakeAgent(cap=True, with_hook=False)
-        out, registered = maybe_register_background_job("proxy_eval", self._RESULT, agent)
+        out, registered = maybe_register_background_job("bench_try", self._RESULT, agent)
         self.assertEqual(out, self._RESULT)
         self.assertFalse(registered)
 
     def test_without_capability_is_noop(self) -> None:
         agent = _FakeAgent(cap=False, with_hook=True)
-        out, registered = maybe_register_background_job("proxy_eval", self._RESULT, agent)
+        out, registered = maybe_register_background_job("bench_try", self._RESULT, agent)
         self.assertEqual(out, self._RESULT)
         self.assertFalse(registered)
         self.assertEqual(agent.registered, [])
@@ -160,14 +85,14 @@ class RegisterBackgroundJobTests(unittest.TestCase):
     def test_no_descriptor_is_noop(self) -> None:
         agent = _FakeAgent(cap=True, with_hook=True)
         plain = json.dumps({"status": "ok", "note": "no job here"})
-        out, registered = maybe_register_background_job("proxy_eval", plain, agent)
+        out, registered = maybe_register_background_job("bench_try", plain, agent)
         self.assertEqual(out, plain)
         self.assertFalse(registered)
         self.assertEqual(agent.registered, [])
 
     def test_malformed_result_is_noop(self) -> None:
         agent = _FakeAgent(cap=True, with_hook=True)
-        out, registered = maybe_register_background_job("proxy_eval", "not json", agent)
+        out, registered = maybe_register_background_job("bench_try", "not json", agent)
         self.assertEqual(out, "not json")
         self.assertFalse(registered)
 
@@ -178,7 +103,7 @@ class RegisterBackgroundJobTests(unittest.TestCase):
         agent = _FakeAgent(cap=True, with_hook=True, outcome=False)
         with self.assertLogs("mimir.client.query_engine.jobs.background", "WARNING") as log:
             out, registered = maybe_register_background_job(
-                "proxy_eval", self._RESULT, agent)
+                "bench_try", self._RESULT, agent)
         self.assertFalse(registered)
         # The note is the promise of a resume. A declined registration must not carry
         # it: that is exactly what let the model end its turn on a wake that never came.
@@ -189,7 +114,7 @@ class RegisterBackgroundJobTests(unittest.TestCase):
         agent = _FakeAgent(cap=True, with_hook=True, outcome=RuntimeError("no loop"))
         with self.assertLogs("mimir.client.query_engine.jobs.background", "WARNING") as log:
             out, registered = maybe_register_background_job(
-                "proxy_eval", self._RESULT, agent)
+                "bench_try", self._RESULT, agent)
         self.assertFalse(registered)
         self.assertEqual(out, self._RESULT)
         self.assertIn("raised", "\n".join(log.output))
@@ -201,8 +126,8 @@ class RegisterBackgroundJobTests(unittest.TestCase):
         from mimir.client.query_engine.jobs.background import detect_background_job
         agent = _FakeAgent(cap=True, with_hook=True)
         annotated = self._RESULT + "\n\nAUTO_VALIDATION\nlooks fine"
-        self.assertIsNotNone(detect_background_job("proxy_eval", annotated, agent))
-        out, registered = maybe_register_background_job("proxy_eval", annotated, agent)
+        self.assertIsNotNone(detect_background_job("bench_try", annotated, agent))
+        out, registered = maybe_register_background_job("bench_try", annotated, agent)
         self.assertTrue(registered)
         self.assertIn("[background]", out)
 
@@ -446,10 +371,10 @@ class WatchJobTests(unittest.TestCase):
 
     def _descriptor(self) -> dict:
         return {
-            "server": "proxy", "job_key": "fast", "kind": "proxy-optimization",
-            "status_op":  {"tool": "proxy_eval_status", "args": {"proxy_name": "fast"}},
-            "summary_op": {"tool": "proxy_eval_status",
-                           "args": {"op": "results", "proxy_name": "fast"}},
+            "server": "bench", "job_key": "fast", "kind": "bench-trial",
+            "status_op":  {"tool": "bench_status", "args": {"name": "fast"}},
+            "summary_op": {"tool": "bench_status",
+                           "args": {"op": "results", "name": "fast"}},
         }
 
     def _run(self, worker, descriptor, session_id=None):
@@ -502,8 +427,8 @@ class WatchJobTests(unittest.TestCase):
         self._run(worker, self._descriptor(), session_id="sess-A")
         ev = worker.out_q.get_nowait()
         self.assertEqual(ev["session_id"], "sess-A")
-        self.assertEqual(ev["status_op"]["tool"], "proxy_eval_status")
-        self.assertEqual(ev["kind"], "proxy-optimization")
+        self.assertEqual(ev["status_op"]["tool"], "bench_status")
+        self.assertEqual(ev["kind"], "bench-trial")
 
     def test_probes_are_not_recorded_as_steps_the_model_took(self) -> None:
         agent = _ScriptedAgent(states=["running", "done"], summary={"verdict": "accept"})
@@ -994,77 +919,6 @@ class BlockingWaitGuardTests(unittest.TestCase):
         self.assertFalse(self._waits(agent, "sleep 60", name="bash_job"))
 
 
-# ── 3b. proxy_cluster(op='eval') attaches the descriptor ──────────────────────────
-
-class ProxySlurmBackgroundTests(_TmpStorageTest):
-    def setUp(self) -> None:
-        super().setUp()
-        # These mock the submission itself, but the choice of scheduler happens before
-        # it: with none reachable there is nothing to submit to and the op refuses.
-        pin_local_scheduler(self)
-
-    def _init_session(self) -> None:
-        import sys
-        exe = os.path.join(self.root, "fast.py")
-        with open(exe, "w") as fh:
-            fh.write("print('PROXY_METRICS_BEGIN')\nprint('time_s=0.01')\n"
-                     "print('PROXY_METRICS_END')\n")
-        server_proxy.proxy_manage(
-            op="register", name="fast", executable_path=exe,
-            run_cmd_template=f"{sys.executable} {{executable}} {{output_file}}",
-            output_format="npz", confirm=True,
-        )
-        server_proxy.proxy_manage(
-            op="suite_define", name="fastb",
-            cases=[{"case_id": "a", "proxy_name": "fast"}], confirm=True,
-        )
-        _eval(
-            op="init", proxy_name="fast", benchmark_name="fastb",
-            proxy_source_path=exe, optimize_paths=[self._tracked()], primary_metric="time_s",
-            requirements=[{"metric": "time_s", "operator": "lt", "threshold": 100.0}],
-            confirm=True,
-        )
-
-    def test_eval_attaches_descriptor(self) -> None:
-        """A submission returns while the job is queued, so it is always watched."""
-        from unittest import mock
-        from mimir.tests.support.proxy import batch as batch_ops
-        self._init_session()
-        with mock.patch.object(batch_ops, "submit_batch", return_value=(4242, None)):
-            res = server_proxy.proxy_cluster(op="eval", partition="cpu",
-                                           proxy_name="fast", confirm=True)
-        self.assertEqual(res.get("status"), "ok")
-        job = res.get("background_job")
-        self.assertIsInstance(job, dict)
-        self.assertEqual(job["server"], "proxy")
-        self.assertEqual(job["job_key"], os.path.basename(res["run_dir"]))
-        self.assertEqual(job["status_op"]["tool"], "proxy_eval_status")
-
-    def test_submitted_run_attaches_descriptor(self) -> None:
-        """proxy_cluster(op='run') hands over a handle a watcher can poll.
-
-        Its status op must report a single run's ``state`` at the top level — the one
-        shape the watcher tests for a terminal value.
-        """
-        from unittest import mock
-        from mimir.tests.support.proxy import batch as batch_ops
-        self._init_session()
-        with mock.patch.object(batch_ops, "submit_batch", return_value=(4244, None)):
-            res = server_proxy.proxy_cluster(op="run", partition="cpu",
-                                           proxy_name="fast", confirm=True)
-        self.assertEqual(res.get("status"), "ok")
-        job = res.get("background_job")
-        self.assertIsInstance(job, dict)
-        self.assertEqual(job["server"], "proxy")
-        self.assertEqual(job["job_key"], os.path.basename(res["run_dir"]))
-        self.assertEqual(job["status_op"]["tool"], "proxy_get")
-        status = server_proxy.proxy_get(**job["status_op"]["args"])
-        self.assertEqual(status.get("status"), "ok")
-        self.assertIn(status.get("state"),
-                      ("pending", "running", "done", "crashed", "unknown"))
-        # The summary op must answer too — it is what the wake relays.
-        self.assertEqual(server_proxy.proxy_get(
-            **job["summary_op"]["args"]).get("status"), "ok")
 
 
 # ── 3a. CLI efficient-await: poll in-turn (no model calls), append the summary ──
@@ -1086,8 +940,8 @@ class AwaitBackgroundJobTests(unittest.TestCase):
         return asyncio.run(_drive())
 
     def _descriptor(self) -> dict:
-        return {"status_op":  {"tool": "proxy_eval_status", "args": {}},
-                "summary_op": {"tool": "proxy_eval_status", "args": {"op": "results"}}}
+        return {"status_op":  {"tool": "bench_status", "args": {}},
+                "summary_op": {"tool": "bench_status", "args": {"op": "results"}}}
 
     def test_awaits_then_folds_in_summary(self) -> None:
         agent = _ScriptedAgent(states=["running", "running", "done"],
@@ -1172,9 +1026,9 @@ class WakeTextTests(unittest.TestCase):
         self.assertIn("blocked_by_mode", out)
         self.assertIn("gpu", out)
 
-    def test_a_shell_job_is_not_told_to_review_proxy_results(self) -> None:
+    def test_a_shell_job_is_not_told_to_review_a_bench(self) -> None:
         # The bug this whole family exists to prevent: a two-hour compile finishing and
-        # the wake telling the model to read proxy results and continue an optimization
+        # the wake telling the model to read a bench's results and continue an optimization
         # loop that does not exist. The client does not know what kind of job ran, so
         # it may not name an op of its own — it passes the job's own record through.
         out = self._wake({
@@ -1184,7 +1038,7 @@ class WakeTextTests(unittest.TestCase):
             "summary": {"state": "done", "exit_code": 0,
                         "log_tail": "[100%] Built target sem-solver"},
         })
-        self.assertNotIn("proxy_eval_status", out)
+        self.assertNotIn("bench_status", out)
         self.assertNotIn("optimization loop", out)
         self.assertNotIn("sacct", out)
         self.assertIn("finished", out)
@@ -1225,17 +1079,17 @@ class WakeTextTests(unittest.TestCase):
         self.assertIn("crashed", out)
         self.assertIn("CMake Error", out)
         self.assertNotIn("sacct", out)
-        self.assertNotIn("proxy_eval_status", out)
+        self.assertNotIn("bench_status", out)
 
     def test_a_server_authored_next_step_is_relayed_verbatim(self) -> None:
         # An instruction that came from something which knows the job is the one thing
-        # worth repeating — the proxy writes one, so a proxy run still reads as before.
-        out = self._wake({"job_key": "wave1d", "kind": "proxy-optimization",
+        # worth repeating — a bench's trial writes one.
+        out = self._wake({"job_key": "wave1d", "kind": "bench-trial",
                           "state": "done",
                           "summary": {"verdict": "accept",
-                                      "next_step": "proxy_eval_status(op='results')"}})
+                                      "next_step": "bench_status(what='trial')"}})
         self.assertIn("verdict=accept", out)
-        self.assertIn("proxy_eval_status(op='results')", out)
+        self.assertIn("bench_status(what='trial')", out)
 
     def test_a_job_with_no_summary_points_at_its_own_status_op(self) -> None:
         # cluster_submit declares no summary_op. The descriptor's own status tool is

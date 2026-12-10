@@ -7,7 +7,7 @@ const step = (n: number, verdict: string, profile: Session["steps"][number]["pro
 });
 
 const session: Session = {
-  proxy: "solver", metric: "time_s", goal: "min",
+  bench: "solver", metric: "time_s", goal: "min",
   baseline: {
     run_id: "r0", value: 10,
     profile: { tool: "py-spy", files: { "a.cu": 0.5 }, gpu: { tool: "nsys", files: { "a.cu": 0.6 }, busy: 0.6 } },
@@ -145,45 +145,45 @@ describe("memory in a step's card", () => {
   });
 });
 
-describe("every proxy at once", () => {
+describe("every bench at once", () => {
   const all: Session = {
-    proxy: "solver, mesh", metric: "vs baseline", goal: "min", combined: true,
+    bench: "solver, mesh", metric: "vs baseline", goal: "min", combined: true,
     baseline: { run_id: "", value: 1, profile: null },
     actions: [{ id: "profile", prompt: "profile_session" }],
     steps: [
-      { ...step(1, "accept", null), proxy: "solver", metric: "time_s", value: 0.8, incumbent_value: 1, delta: -0.2 },
-      { ...step(2, "accept", null), proxy: "mesh", metric: "gflops", value: 0.5, incumbent_value: 1, delta: -0.5 },
-      { ...step(3, "reject", null), proxy: "solver", metric: "time_s", value: 0.9, incumbent_value: 0.8, delta: 0.125 },
+      { ...step(1, "accept", null), bench: "solver", metric: "time_s", value: 0.8, incumbent_value: 1, delta: -0.2 },
+      { ...step(2, "accept", null), bench: "mesh", metric: "gflops", value: 0.5, incumbent_value: 1, delta: -0.5 },
+      { ...step(3, "reject", null), bench: "solver", metric: "time_s", value: 0.9, incumbent_value: 0.8, delta: 0.125 },
     ],
   };
 
-  it("sums up each proxy against its own baseline, and draws no single best line", () => {
+  it("sums up each bench against its own baseline, and draws no single best line", () => {
     const html = strip(all, 3, "step");
     expect(html).toContain("solver <b>−20%</b> · mesh <b>−50%</b> since their baselines");
     expect(html).not.toContain('class="best"');
     expect(html).toContain("mesh · −50%");
   });
 
-  it("names a step's proxy and its metric, and profiles the proxy it ran on", () => {
+  it("names a step's bench and its metric, and profiles the bench it ran on", () => {
     const card = stepCard(all, 2, (f, r) => f + " " + r);
-    expect(card).toContain("<span>proxy</span>");
+    expect(card).toContain("<span>bench</span>");
     expect(card).toContain("gflops × baseline");
-    expect(card).toContain("&quot;args&quot;:{&quot;proxy&quot;:&quot;mesh&quot;}");
+    expect(card).toContain("&quot;args&quot;:{&quot;bench&quot;:&quot;mesh&quot;}");
   });
 
   it("offers no profile the server does not offer", () => {
     expect(stepCard({ ...all, actions: [] }, 3, (f, r) => f + " " + r)).not.toContain("Profile");
   });
 
-  it("offers a profile on each proxy's latest step only", () => {
+  it("offers a profile on each bench's latest step only", () => {
     expect(stepCard(all, 1, (f, r) => f + " " + r)).not.toContain("data-ask");
-    expect(stepCard(all, 3, (f, r) => f + " " + r)).toContain("&quot;proxy&quot;:&quot;solver&quot;");
+    expect(stepCard(all, 3, (f, r) => f + " " + r)).toContain("&quot;bench&quot;:&quot;solver&quot;");
   });
 });
 
 describe("the session's chart", () => {
   const run: Session = {
-    proxy: "solver", metric: "time_s", goal: "min",
+    bench: "solver", metric: "time_s", goal: "min",
     baseline: { run_id: "r0", value: 10, profile: null },
     steps: [
       { ...step(1, "accept", null), value: 8, incumbent_value: 10, delta: -0.2 },

@@ -623,7 +623,7 @@ class OpeningAConversationCostsNothingTests(_PoolCase):
         self.assertEqual(sess.ws.sent[-1], {"type": "prompt_text", "text": "worded open_request"})
 
     async def test_a_map_ask_does_not_hold_the_read_loop(self) -> None:
-        """The map is built beside the read loop: picking another proxy while one map is
+        """The map is built beside the read loop: picking another bench while one map is
         on its way is read at once, and each answer goes out as it lands."""
         import asyncio
         import concurrent.futures
@@ -639,17 +639,17 @@ class OpeningAConversationCostsNothingTests(_PoolCase):
             return fut
         worker.panel = types.SimpleNamespace(code_map=_code_map)
         sess = bare_session(pool, active="s1")
-        await asyncio.wait_for(sess.panel.on_code_map({"type": "code_map", "proxy": "pa"}), 0.2)
-        await asyncio.wait_for(sess.panel.on_code_map({"type": "code_map", "proxy": "pb"}), 0.2)
+        await asyncio.wait_for(sess.panel.on_code_map({"type": "code_map", "bench": "pa"}), 0.2)
+        await asyncio.wait_for(sess.panel.on_code_map({"type": "code_map", "bench": "pb"}), 0.2)
         await asyncio.sleep(0)
         self.assertEqual(len(pending), 2)
-        pending[1].set_result({"map": {"files": []}, "session": {"proxy": "pb"}})
-        pending[0].set_result({"map": {"files": []}, "session": {"proxy": "pa"}})
+        pending[1].set_result({"map": {"files": []}, "session": {"bench": "pb"}})
+        pending[0].set_result({"map": {"files": []}, "session": {"bench": "pa"}})
         for _ in range(20):
             if len([m for m in sess.ws.sent if m.get("type") == "code_map"]) == 2:
                 break
             await asyncio.sleep(0.01)
-        maps = [m["session"]["proxy"] for m in sess.ws.sent if m.get("type") == "code_map"]
+        maps = [m["session"]["bench"] for m in sess.ws.sent if m.get("type") == "code_map"]
         self.assertEqual(maps, ["pb", "pa"])
 
     async def test_returning_to_a_conversation_reuses_its_agent(self) -> None:

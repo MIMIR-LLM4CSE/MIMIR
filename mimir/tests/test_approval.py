@@ -386,10 +386,10 @@ class GrantTests(unittest.TestCase):
 
     def test_a_child_is_handed_the_scopes_of_the_tools_it_may_be_granted(self) -> None:
         manager = _manager()
-        manager.approved_scopes.update({"proxy:proxy_eval", "bash:bash_run:make",
+        manager.approved_scopes.update({"bench:bench_try", "bash:bash_run:make",
                                         "*:grep_files", "web:fetch_url:example.org"})
-        self.assertEqual(manager.scopes_for({"proxy_eval", "bash_run", "grep_files"}),
-                         ["*:grep_files", "bash:bash_run:make", "proxy:proxy_eval"])
+        self.assertEqual(manager.scopes_for({"bench_try", "bash_run", "grep_files"}),
+                         ["*:grep_files", "bash:bash_run:make", "bench:bench_try"])
         self.assertEqual(manager.scopes_for(set()), [])
 
     def _unattended_gate(self, granted: bool):

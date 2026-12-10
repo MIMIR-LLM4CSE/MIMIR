@@ -204,13 +204,12 @@ is documented in [`SETUP.md`](docs/SETUP.md).
 │  │ system            │     │ env               │                             │
 │  └───────────────────┘     └───────────────────┘                             │
 │                                                                             │
-│  proxy/                                                                     │
-│  ┌───────────────────────────────────────────┐                               │
-│  │ proxy  (11 tools: registry,               │                               │
-│  │  refs, runs, suites, eval loop, Slurm,    │                               │
-│  │  requests, merge, panel and map reports)  │                               │
-│  │  _ops/ (op bodies) + _lib/ (helpers)      │                               │
-│  └───────────────────────────────────────────┘                               │
+│  bench/                    lab/                                              │
+│  ┌───────────────────┐     ┌───────────────────┐                             │
+│  │ bench (setup,     │     │ lab (profile,     │                             │
+│  │  try, decide,     │     │  map, fork,       │                             │
+│  │  status)          │     │  merge)           │                             │
+│  └───────────────────┘     └───────────────────┘                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -302,7 +301,8 @@ The client registers 20 servers by default; the authoritative registry lives in
 | `mimir_api` | MIMIR's own extension API: the capability vocabulary, the drop-in paths this workspace resolves, and the shipped template per extension type — read from the running build, not remembered |
 | `interaction` | `ask_user_question` — pause mid-run to ask a structured clarifying question (five minutes to answer, then it closes and the agent goes with the option it recommended) |
 | `agent` | `spawn_agent` — fan work out to a fresh agent: `role="explore"` (read-only recon, answers with a cited conclusion) or `role="task"` (full toolkit) |
-| `proxy` | Proxy registration, references, runs, benchmark suites, and the iterative eval loop, whose runs are measured for time and peak memory, the baseline and kept runs profiled by source file, function and line and their GPU kernels traced, with allocation and bandwidth profiles on request (7 op-dispatched tools) |
+| `bench` | A bench measures one piece of code and keeps only what makes it better: `bench_setup` writes `bench.toml` and measures the baseline in one call, `bench_try` builds, runs, checks the outputs against the reference and judges the edit against the best (here or as jobs on a scheduler's nodes), `bench_decide` reverts, keeps, rebaselines or ends, `bench_status` reads it all (4 tools) |
+| `lab` | Around a bench's ratchet: `lab_profile` says where the time goes (by source file, function and line, GPU kernels, allocations and bandwidth on request), `lab_map` keeps the requests put to the agent, `lab_fork` sets a bench up again in a sub-agent's copy and `lab_merge` brings the forks' kept edits back one measured trial at a time (4 tools) |
 
 Most tools return structured payloads (`status`, `result`, `error`, `hint`, `stdout`,
 `stderr`), carry rich docstrings, and provide recovery hints on failure — this improves tool
@@ -336,8 +336,8 @@ Sandboxing and hardening highlights:
   What that approval does *not* buy you is any constraint on the program once started
   (`python`/`make`/`gcc` run with the account's full privileges): see
   [the scope note](docs/SERVERS_DETAILED.md#scope-of-the-sandbox-read-this-before-trusting-confined).
-  `proxy` keeps all state
-  outside the workspace sandbox and run as detached subprocesses or Slurm jobs.
+  `bench` keeps all its state under MIMIR's state directory, never in the workspace,
+  and runs its trials as detached subprocesses or scheduler jobs.
 
 The authoritative definition of policy, completion gating, and workflow-state rules is in
 [`POLICY.md`](docs/POLICY.md).
@@ -415,9 +415,6 @@ the directory) followed by the methodology body. Built-in skills:
 | `bench` | Make code faster on a bench: the baseline in one call, then keep only the trials that beat the best and still give the right answer |
 | `lab-merge` | Merge the kept edits of a bench's forks, one measured trial each, and say which gains held |
 | `lab-map` | Record a request on a bench, study or try it with each variant tagged in its trial's note, and close it |
-| `proxy-optimize` | Optimize a registered proxy through the eval loop's accept/reject ratchet |
-| `map-request` | Study or try an R&D request from the code map, each variant measured from the same start |
-| `proxy-merge` | Merge proxies optimised in parallel in a copy of its own, and measure the whole against the gains alone |
 | `explore-repo` | Map unfamiliar code, and stop once the files and symbols are named |
 | `mimir-api` | Author a `.mimir` extension — skill, tool server, policy, hook, nudge — from MIMIR's own API |
 

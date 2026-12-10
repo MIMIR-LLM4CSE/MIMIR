@@ -13,7 +13,7 @@ from ..cluster import site, submit
 from ..cluster.commands import TIMEOUT_READ, TIMEOUT_SUBMIT, run_argv
 from .config import BenchConfig
 from .errors import BenchError
-from .runner import case_values, cases_of, check_row, draw_row, read_text, render
+from .runner import build_values, case_values, cases_of, check_row, draw_row, read_text, render
 from .workspace import Workspace
 
 NODE_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "node", "trial.sh")
@@ -45,7 +45,7 @@ def plan(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, dr
     if build and cfg.build is not None:
         lines += [_line("env", k, shlex.quote(v)) for k, v in cfg.build.env.items()]
         lines.append(_line("build", "-", 0, ws.path(cfg.build.cwd), int(cfg.build.timeout_s),
-                           shlex.join(shlex.split(cfg.build.cmd))))
+                           shlex.join(render(cfg.build.cmd, build_values(ws)))))
     if not run:
         return lines
     for case in cases_of(cfg):

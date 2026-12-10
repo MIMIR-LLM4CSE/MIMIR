@@ -182,7 +182,7 @@ readers:
 
 ## The servers
 
-`mimir/servers/` is a package: each domain (`workspace`, `agent_state`, `hpc`, `proxy`,
+`mimir/servers/` is a package: each domain (`workspace`, `agent_state`, `hpc`, `bench`,
 …) imports `mimir.shared` and its siblings by package. A bundled server runs as a module
 through `servers/_launch.py` (`shared/launcher.launch_argv`), which keeps the user's
 workspace off `sys.path`; a server of `.mimir/servers/` still starts by its path.

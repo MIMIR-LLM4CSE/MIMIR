@@ -55,7 +55,7 @@ class AdvertisedCommandsExistTests(unittest.TestCase):
     def test_the_housekeeping_commands_are_on_both_surfaces(self) -> None:
         # A command added to one surface and not the other is a command that works in
         # one window and not the next.
-        for name in ("memory", "bench", "proxy", "modules"):
+        for name in ("memory", "bench", "modules"):
             self.assertIn(name, _advertised())
             self.assertIsNotNone(CLI_COMMANDS.find(f"/{name}"), f"/{name} is missing from the CLI")
             self.assertIsNotNone(WS_COMMANDS.find(f"/{name}"), f"/{name} is missing from the socket")
@@ -177,13 +177,13 @@ class CommandAnswersAreRenderedTests(unittest.TestCase):
 
     def test_only_listings_and_erasures_are_cards(self) -> None:
         listing = {"status": "ok", "memory": [{"name": "a", "scope": "workspace"}],
-                   "proxies": [], "cleared": 2, "removed": []}
+                   "benches": [], "cleared": 2, "removed": []}
         cards = sorted(
             result.label for text in ("/memory list", "/memory clear", "/memory delete a",
-                                      "/proxy list", "/proxy clean p", "/backend ray")
+                                      "/bench list", "/backend ray")
             if (result := _run_patched(text, listing)).card)
-        self.assertEqual(cards, ["/backend", "/memory clear", "/memory delete",
-                                 "/memory list", "/proxy clean", "/proxy list"])
+        self.assertEqual(cards, ["/backend", "/bench list", "/memory clear", "/memory delete",
+                                 "/memory list"])
 
     def test_an_invalid_value_is_an_error_not_a_change(self) -> None:
         host = _Host()

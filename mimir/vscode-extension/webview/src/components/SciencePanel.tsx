@@ -13,7 +13,7 @@ const PANEL_POLL_MS = 10000;
 const SECTION_ACCENT: Record<string, string> = {
   machine: "var(--mimir-cyan)",
   cluster: "var(--mimir-blue)",
-  optimisation: "var(--mimir-coral)",
+  bench: "var(--mimir-coral)",
   architecture: "var(--mimir-violet)",
 };
 const FALLBACK_ACCENT = "var(--mimir-violet)";
@@ -52,7 +52,7 @@ interface Props {
 
 /**
  * What is specific to scientific computing, in one drawer: the host, the clusters it
- * reaches, the optimisation in progress, each section filled by the server that owns
+ * reaches, the benches measuring its code, each section filled by the server that owns
  * it, asked by capability.
  *
  * Runs in flight appear as badges on the machines they run on. Which rows are open

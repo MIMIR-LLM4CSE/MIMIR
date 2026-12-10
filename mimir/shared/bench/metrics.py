@@ -4,7 +4,6 @@ invariants, the ``time_s`` guard, field I/O and error norms, the requirements en
 
 from __future__ import annotations
 
-import math
 import os
 import re
 
@@ -12,6 +11,7 @@ from .numerics import RESERVED_METRICS
 
 # ── metrics-block parsing ─────────────────────────────────────────────────────
 
+# The markers a program prints around its metrics (the name predates the bench).
 _METRICS_BEGIN = "PROXY_METRICS_BEGIN"
 _METRICS_END   = "PROXY_METRICS_END"
 # Words only: 0 and 1 are values in a numerics tool, never booleans.
@@ -77,40 +77,11 @@ def parse_metrics_block(stdout: str) -> dict:
 # ── reserved server-side invariants ───────────────────────────────────────────
 
 def strip_reserved_metrics(metrics: dict) -> list[str]:
-    """Drop reserved keys the proxy tried to emit; return what was dropped."""
+    """Drop reserved keys the program tried to print; return what was dropped."""
     forged = sorted(RESERVED_METRICS.intersection(metrics))
     for key in forged:
         metrics.pop(key, None)
     return forged
-
-
-def normalize_time_metrics(metrics: dict, wall_s: float, region: dict | None = None) -> None:
-    """Record the measured wall time and ``time_s``, the ratchet's default objective: the
-    time the server measured over the harness's regions when it marked any (what the
-    harness reported then moves to ``time_s_ignored``), else the harness's own report
-    when it is possible, else the wall time. A forged timer must not count.
-    """
-    metrics["wall_time_s"] = wall_s
-    reported = metrics.get("time_s")
-    if region and region.get("count"):
-        metrics["region_time_s"] = round(float(region["time_s"]), 6)
-        metrics["regions"] = int(region["count"])
-        if isinstance(reported, (int, float)) and not isinstance(reported, bool):
-            metrics["time_s_ignored"] = float(reported)
-        metrics["time_s"] = metrics["region_time_s"]
-        for key, kb in (("region_peak_rss_mb", "peak_kb"), ("region_peak_rss_total_mb", "peak_total_kb"),
-                        ("region_extra_mb", "extra_kb")):
-            if region.get(kb) is not None:
-                metrics[key] = round(max(int(region[kb]), 0) / 1024, 1)
-        if region.get("device_peak_mb") is not None:
-            metrics["region_peak_device_mb"] = float(region["device_peak_mb"])
-        return
-    if isinstance(reported, (int, float)) and not isinstance(reported, bool):
-        # 2% + 50 ms slack for timer granularity; wall time always includes startup.
-        if 0 < reported <= wall_s * 1.02 + 0.05:
-            return
-        metrics["time_s_ignored"] = float(reported)
-    metrics["time_s"] = wall_s
 
 
 # ── field I/O ─────────────────────────────────────────────────────────────────
@@ -197,39 +168,6 @@ def finite_check(field) -> bool:
     return bool(np.all(np.isfinite(arr)))
 
 
-def conservation_discrepancy(run_metrics: dict, ref_metrics: dict, key: str) -> float | None:
-    """Relative discrepancy of a conserved scalar *key* between run and reference.
-
-    ``|run[key] - ref[key]| / |ref[key]|`` (falls back to absolute error when the
-    reference value is zero).  Returns ``None`` when either value is missing or
-    non-numeric — the caller decides how to treat an uncomputable invariant.
-    """
-    try:
-        rv = float(run_metrics[key])
-        fv = float((ref_metrics or {})[key])
-    except (KeyError, TypeError, ValueError):
-        return None
-    denom = abs(fv)
-    return abs(rv - fv) / denom if denom > 0 else abs(rv - fv)
-
-
-def observed_convergence_order(pairs: list[tuple[float, float]]) -> float | None:
-    """The slope of a log-log fit of ``(h, error)`` pairs, or None with fewer than two usable pairs."""
-    try:
-        import numpy as np
-    except ImportError:
-        return None
-    pts = [(h, e) for (h, e) in pairs
-           if h is not None and e is not None and h > 0 and e > 0
-           and math.isfinite(h) and math.isfinite(e)]
-    if len(pts) < 2:
-        return None
-    logs_h = np.log([h for h, _ in pts])
-    logs_e = np.log([e for _, e in pts])
-    slope, _intercept = np.polyfit(logs_h, logs_e, 1)
-    return float(slope)
-
-
 # ── requirements engine ───────────────────────────────────────────────────────
 
 VALID_OPT_OPERATORS = {"lt", "gt", "lte", "gte", "eq"}
@@ -257,10 +195,9 @@ def evaluate_requirements(metrics: dict, requirements: list[dict]) -> dict:
                 "met":       False,
                 "note":      (
                     (
-                        "metric not found — computed server-side and requires a "
-                        "sealed reference (proxy_exec op='benchmark_create') "
-                        "and/or a registry conserved_metric; values printed by "
-                        "the proxy for this metric are ignored"
+                        "metric not found: the bench computes it itself (the field "
+                        "norms and finite, from .npy/.npz outputs against the "
+                        "reference's), and ignores a value the program prints for it"
                         if metric in RESERVED_METRICS else
                         "metric not found in results"
                     ) if actual_raw is None else

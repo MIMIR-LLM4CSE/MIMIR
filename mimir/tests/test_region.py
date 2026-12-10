@@ -11,18 +11,11 @@ import textwrap
 import unittest
 from unittest import mock
 
-from mimir.servers.proxy import region as helpers
-from mimir.servers.proxy._lib import execute, measure
+from mimir.shared.bench import harness as helpers
 from mimir.shared.bench import profiling
-from mimir.shared.bench import metrics, proc_run
+from mimir.shared.bench import proc_run
 from mimir.shared.bench.profiling import Frame, callgrind, cpu, describe, frames
 from mimir.shared.bench.profiling.target import split
-from mimir.servers.proxy import server_proxy
-from mimir.servers.proxy._ops import _eval_ratchet, eval_observe, eval_runs
-from mimir.servers.proxy._lib import procs
-from mimir.servers.proxy._lib.store import Store
-from mimir.shared.atomic import read_json
-from mimir.tests.support.proxy import _TmpStorageTest, _eval
 
 # 200 MB of inputs made outside the region, 50 MB allocated inside it.
 _PY = """\
@@ -146,61 +139,6 @@ class RegionTests(_Tmp):
         self.assertEqual(r["count"], 3)
         self.assertAlmostEqual(r["time_s"], 0.3, delta=0.1)
 
-    def test_a_batch_run_leaves_its_region_for_the_post_run_step(self) -> None:
-        h = self._write("h.py", _PY)
-        run_dir = os.path.join(self.dir, "run")
-        os.makedirs(run_dir)
-        with mock.patch.object(measure, "scheduler_memory", return_value=None):
-            self.assertEqual(measure.main([run_dir, sys.executable, h, helpers.HERE]), 0)
-        with open(os.path.join(run_dir, "stdout.log"), "w"):
-            pass
-        settled = execute._settle_metrics("", 1.0, 0, region=__import__("json").load(
-            open(os.path.join(run_dir, proc_run.REGION_FILE))))
-        self.assertEqual(settled["regions"], 1)
-        self.assertAlmostEqual(settled["region_extra_mb"], 50, delta=8)
-        self.assertTrue(os.path.isfile(os.path.join(run_dir, proc_run.PROCESSES_FILE)))
-
-    def test_the_helpers_are_installed_beside_a_harness(self) -> None:
-        placed = helpers.install(self.dir, ("python", "c", "fortran"))
-        self.assertEqual(sorted(map(os.path.basename, placed)),
-                         ["mimir_region.f90", "mimir_region.h", "mimir_region.py"])
-
-
-class ObjectiveTests(unittest.TestCase):
-    """time_s is the region's when there is one; nothing changes when there is none."""
-
-    def test_the_region_s_time_is_time_s_and_a_report_is_set_aside(self) -> None:
-        m = {"time_s": 0.001}
-        metrics.normalize_time_metrics(m, 2.0, {"time_s": 0.4, "count": 2, "peak_kb": 2048,
-                                                "peak_total_kb": 4096, "extra_kb": 1024})
-        self.assertEqual((m["time_s"], m["region_time_s"], m["time_s_ignored"], m["regions"]), (0.4, 0.4, 0.001, 2))
-        self.assertEqual((m["region_peak_rss_mb"], m["region_peak_rss_total_mb"], m["region_extra_mb"]), (2.0, 4.0, 1.0))
-
-    def test_without_a_region_nothing_changes(self) -> None:
-        m = {"time_s": 0.5}
-        metrics.normalize_time_metrics(m, 2.0, None)
-        self.assertEqual(m, {"time_s": 0.5, "wall_time_s": 2.0})
-
-    def test_a_harness_cannot_forge_the_region_s_figures(self) -> None:
-        m = execute._settle_metrics("PROXY_METRICS_BEGIN\nregion_time_s=0.0\nregion_extra_mb=0\nPROXY_METRICS_END\n",
-                                    1.0, 0)
-        self.assertEqual(m["reserved_metrics_ignored"], ["region_extra_mb", "region_time_s"])
-        self.assertNotIn("region_time_s", m)
-
-    def test_a_measured_time_raises_no_doubt_and_memory_is_the_region_s(self) -> None:
-        best = {"wall_value": 1.0, "region_peak_rss_mb": 100, "peak_rss_mb": 1000}
-        self.assertIsNone(_eval_ratchet._timing_warning("accept", "time_s", best, 2.0, measured=True))
-        self.assertIsNotNone(_eval_ratchet._timing_warning("accept", "time_s", best, 2.0))
-        warned = _eval_ratchet._memory_warning("accept", "time_s", best,
-                                               {"region_peak_rss_mb": 200, "peak_rss_mb": 1100})
-        self.assertIn("region_peak_rss_mb", warned)
-
-    def test_results_say_when_the_harness_is_counted(self) -> None:
-        unmarked = {"results": [{"metrics": {"time_s": 1.0}}]}
-        marked = {"results": [{"metrics": {"time_s": 1.0, "regions": 1}}]}
-        self.assertIn("mimir_region", eval_observe.harness_counted(unmarked))
-        self.assertEqual(eval_observe.harness_counted(marked), "")
-
 
 def _resolver(code=("src",), harness=("bench",)):
     root = "/ws"
@@ -239,16 +177,6 @@ class HarnessApartTests(unittest.TestCase):
         # A harness named inside the code's directory is the harness still.
         role = frames.roles("/ws", ["/ws/src"], ["/ws/src/bench.py"])
         self.assertEqual((role("src/bench.py"), role("src/k.py")), ("harness", "code"))
-
-    def test_the_runner_s_harness_is_its_file_and_its_own_folder(self) -> None:
-        from mimir.servers.proxy import _proxy_runner
-        cfg = {"optimize_paths": ["/ws/src/k.py"], "proxy_source_path": "/ws/proxy_bench/harnesses/h.py"}
-        with mock.patch.object(Store, "load_opt_config", return_value=cfg):
-            self.assertEqual(_proxy_runner._roles(Store("/ws", "/ws/proxy_bench"), "p", "/ws"),
-                             (["/ws/src/k.py"], ["/ws/proxy_bench/harnesses/h.py", "/ws/proxy_bench/harnesses"]))
-        cfg = {"optimize_paths": ["/ws/k.py"], "proxy_source_path": "/ws/h.py"}
-        with mock.patch.object(Store, "load_opt_config", return_value=cfg):
-            self.assertEqual(_proxy_runner._roles(Store("/ws", "/ws/proxy_bench"), "p", "/ws"), (["/ws/k.py"], ["/ws/h.py"]))
 
 
 class TargetTests(_Tmp):
@@ -490,9 +418,6 @@ class GpuTests(_Tmp):
             time.sleep(0.3)
             r._mark("end", 1.0)
         self.assertEqual((r.summary()["device_peak_mb"], r.summary()["device_scope"]), (900.0, "process"))
-        m = {}
-        metrics.normalize_time_metrics(m, 2.0, r.summary())
-        self.assertEqual(m["region_peak_device_mb"], 900.0)
 
     def _fake_nsys(self, captures: bool) -> None:
         """An nsys whose report holds _NSYS_KERN; under --capture-range, only when the run
@@ -548,64 +473,6 @@ class GpuTests(_Tmp):
         self.assertNotIn("window", out)
         with open(os.path.join(self.dir, "nsys.calls")) as fh:
             self.assertEqual(fh.read().split(), ["whole", "False"])
-
-
-class SessionTests(_TmpStorageTest):
-    """Through the runner: the objective is the region's time, the profile the code's."""
-
-    def test_a_marked_harness_through_a_session(self) -> None:
-        helpers.install(os.path.join(self.root, "bench"))
-        exe = os.path.join(self.root, "bench", "h.py")
-        with open(exe, "w") as fh:
-            fh.write(textwrap.dedent("""                import os, sys, time
-                import numpy as np
-                here = os.path.dirname(os.path.abspath(__file__))
-                sys.path[:0] = [here, os.path.dirname(here)]
-                from mimir_region import region
-                import tracked
-                junk = sum(i * i for i in range(600000))          # the harness's own work
-                with region():
-                    total = tracked.work()
-                out = sys.argv[1] if sys.argv[1].endswith('.npz') else sys.argv[1] + '.npz'
-                np.savez(out, field=np.ones(4))
-                print('PROXY_METRICS_BEGIN')
-                print('time_s=9.0')
-                print(f'output_file={out}')
-                print('PROXY_METRICS_END')
-                """))
-        tracked = os.path.join(self.root, "tracked.py")
-        with open(tracked, "w") as fh:
-            fh.write("def work():\n    return sum(i * i for i in range(300000))\n")
-        server_proxy.proxy_manage(op="register", name="m", executable_path=exe,
-                                  run_cmd_template=f"{sys.executable} {{executable}} {{output_file}}",
-                                  output_format="npz", confirm=True)
-        server_proxy.proxy_manage(op="suite_define", name="mb", cases=[{"case_id": "a", "proxy_name": "m"}],
-                                  confirm=True)
-        # One draw a case: this is about what is measured, and a 25 ms region on a loaded
-        # machine can spread past what a baseline may.
-        res = _eval(op="init", proxy_name="m", benchmark_name="mb", proxy_source_path=exe,
-                    optimize_paths=[tracked], primary_metric="time_s", repeat=1,
-                    requirements=[{"metric": "time_s", "operator": "lt", "threshold": 100.0}], confirm=True)
-        self.assertEqual(res.get("status"), "ok", res)
-        real_which = shutil.which
-        with mock.patch.object(cpu.shutil, "which", side_effect=lambda t: None if t == "py-spy" else real_which(t)):
-            cfg, error, run_dir = eval_runs.prepare_run(self.st, "m", "", False)
-            self.assertIsNone(error)
-            procs.update_opt_active_link(self.st, "m", run_dir)
-            from mimir.servers.proxy import _proxy_runner
-            with mock.patch.object(sys, "argv", ["_proxy_runner", "--run-dir", run_dir, *self.st.argv()]):
-                _proxy_runner.main()
-        case = read_json(os.path.join(run_dir, "metrics.json"))["results"][0]["metrics"]
-        self.assertEqual(case["regions"], 1)
-        self.assertEqual(case["time_s"], case["region_time_s"])
-        self.assertEqual(case["time_s_ignored"], 9.0)
-        self.assertLess(case["region_time_s"], case["wall_time_s"])
-        prof = read_json(profiling.profile_path(run_dir))
-        self.assertEqual(prof["tool"], "cprofile")
-        self.assertIn("tracked.py", prof["files"])
-        self.assertNotIn("bench/h.py", prof["files"])
-        # Twice tracked's work; a fixed share would depend on how long NumPy takes to import.
-        self.assertGreater(prof["harness"], prof["files"]["tracked.py"])
 
 
 if __name__ == "__main__":

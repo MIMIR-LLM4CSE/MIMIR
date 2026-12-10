@@ -96,7 +96,7 @@ Gates run in this fixed order. The first one that objects stops the call.
 | 2 | secret path | names the server's registry, which holds its connection token | blocks | blocks | blocks |
 | 3 | pack `pre_mutation` | application rules, before the built-ins | blocks | blocks | blocks |
 | 4 | cluster-submit | holds a cluster job while a file written this session fails the built-in check | blocks | blocks | blocks |
-| 5 | sealed-exec | forbids running directly a file a server sealed (the proxy under optimisation) | blocks | blocks | blocks |
+| 5 | sealed-exec | forbids running directly a file a server sealed (the program a bench campaign measures) | blocks | blocks | blocks |
 | 6 | write policy | read-before-overwrite, delete evidence, anti-thrashing | blocks | blocks | blocks |
 | 7 | pack `pre_approval` | application rules, just before the prompt | blocks | blocks | blocks |
 | 8 | out-of-workspace | any path outside the workspace root | **asks** | **asks** | granted |
@@ -123,7 +123,7 @@ without it. The parent gets the list back in `blocked_by_mode`.
 
 It also starts with the parent's **"always"** grants for the tools it may be granted
 (`_meta` key `mimir/approved_scopes`, `ApprovalManager.scopes_for`): the same person gave
-them, so a child working an axis does not ask again for `proxy_eval`, and one that cannot
+them, so a child working an axis does not ask again for `bench_try`, and one that cannot
 ask is not refused it. A grant a child is given stays with that child.
 
 ### What each session mode changes
@@ -191,7 +191,7 @@ flowchart TD
     D -- yes --> X
     D -- ok --> F{"Launching a costly cluster job<br/>before checking locally?"}
     F -- yes --> X
-    F -- ok --> P{"Running the proxy<br/>behind its own harness?"}
+    F -- ok --> P{"Running a bench's program<br/>behind its back?"}
     P -- yes --> X
     P -- ok --> G{"A file that keeps<br/>failing its check?"}
     G -- yes --> X
@@ -549,8 +549,8 @@ A copy of the project made where the compute nodes see it (the `run-on-cluster` 
 is made with the shell, under the same gates as any command that writes outside the
 workspace; the work comes back as a branch pushed to the original repository, whose
 working tree is never written. The session's workspace stays where it was opened: the
-gates above judge "inside the workspace" against it, and a proxy in the copy is reached
-through its `root`.
+gates above judge "inside the workspace" against it, and a bench in the copy is reached
+through the `root` it was set up with.
 
 ---
 
@@ -817,7 +817,7 @@ Matching is a case-insensitive substring, tried **both ways round**, against the
    so it is usually *shorter* than anything the model would write.
 
 The second direction was added after a session in which every scope matched nothing: told
-`run="proxy_eval"`, the model wrote the more informative `proxy_eval(op='run') OMP=64`, so
+`run="bench_try"`, the model wrote the more informative `bench_try(name='solver') OMP=64`, so
 the key sat inside the scope rather than the other way round. **The more exactly the model
 named its run, the wider the damage** — thirteen runs were wrongly failed.
 
@@ -898,9 +898,9 @@ tier is raised monotonically and retracted whenever `validated_files` is, since 
 about one revision.
 
 `measured` has a single route: a server that ran the file itself and *records* which file
-it ran. Attribution is what normally keeps a run off the check axis, and a proxy
-optimisation session is the one place where it is not a guess, because the session config
-names a single source. It is demanded nowhere, and it still says nothing about the
+it ran. Attribution is what normally keeps a run off the check axis, and a bench
+campaign is the one place where it is not a guess, because its `code.paths` name the files
+its trials measure. It is demanded nowhere, and it still says nothing about the
 *result* — only that the file was exercised and measured.
 
 The tier is **report-only**: it gates nothing, blocks nothing, fires no nudge. Every tier
@@ -988,39 +988,37 @@ by declaring the capability.
 
 ## Sealed-execution guard
 
-A server may seal files for a conversation: they run only through its own tools. The
-proxy server seals the proxy under optimisation, its source and its executable: during
-a session it improves only by editing the source and going through
-`proxy_eval(op='run')`, and a direct `python proxy.py` would bypass reference sealing,
-the numerical invariants and the ratchet, and let a hand-run be reported as a win.
+A server may seal files: they run only through its own tools. The bench server seals the
+program a campaign's run command names: while the campaign is open, the code improves only
+by editing it and going through `bench_try`, and a direct `./solver` would bypass the
+reference, the checks and the ratchet, and let a hand-run be reported as a win.
 
 The seal is a file the server writes, `<global state>/seals/<key>.json`
-(`shared/exec_seals`; the proxy's key is its store and its name): the paths, the files its
-runs measure, and the refusal and hint the client returns. A proxy belongs to no
-conversation, so neither does its seal: it holds while the proxy's optimisation is open,
-in every session, and whichever calls `end` lifts it. The client knows no domain:
+(`shared/exec_seals`; a bench's key is its workspace and its name): the paths, the files its
+trials measure (its `code.paths`), and the refusal and hint the client returns. A bench
+belongs to no conversation, so neither does its seal: it holds while its campaign is open,
+in every session, and whichever ends it lifts it. The client knows no domain:
 `gates.check_sealed_exec` runs right after the cluster-submit guard and reads every seal; the
-evidence reads the measured files (a run the server records raises them to `measured`,
+evidence reads the measured files (a trial the server records raises them to `measured`,
 and the report names one edited and never measured).
 
 - Scoped by the **`command_prefix` scope** — the tools taking a raw shell command — not by
   `CODE_EXEC`, which also marks tools executing through structured arguments. Reading
-  those as shell would take the bare `proxy_name` for a program in command position and
+  those as shell would take a bench's bare name for a program in command position and
   block the sanctioned route. A tool with no such scope abstains without touching disk.
-- With an optimisation open, the guard blocks only when a string argument *executes* the
-  proxy **in command position**. The command is parsed the same way `bash_classify`
-  segments it. Read-only inspection (`cat`/`grep`/`ls proxy.py`) never matches: the proxy
-  is an argument there, not the executed program.
+- With a campaign open, the guard blocks only when a string argument *executes* the
+  sealed program **in command position**. The command is parsed the same way
+  `bash_classify` segments it. Read-only inspection (`cat`/`grep`/`ls solver`) never
+  matches: the program is an argument there, not the executed one.
 - Blocking returns the seal's own refusal and hint, which name the route
-  (`proxy_eval(op='run')`) and how to lift it.
-- The proxy server rewrites its seal whenever the store changes what it covers (the
-  session's start, its configuration, the registered executable); `proxy_eval(op='end')`
-  removes it and lifts the guard. `reset`/`reset_to_best` are mid-loop reverts and do
-  not end it.
+  (`bench_try(name=...)`) and how to lift it.
+- The bench server writes its seal when a campaign opens (the baseline measured), and
+  `bench_decide(action='end')` removes it and lifts the guard. `revert` and `keep` are
+  moves within the campaign and do not end it.
 
 A hard anti-bypass block, so **never** enforcement-tiered, capability-driven, and
 **fail-open** on any internal error — an unreadable seal or a parse failure yields "no
-opinion", never a wedged pipeline. Residual gap: pasting the proxy's body inline into a fresh script is not
+opinion", never a wedged pipeline. Residual gap: pasting the program's body inline into a fresh script is not
 detected; the server-side reserved-metrics guard still prevents forging a result.
 
 ---
@@ -1057,7 +1055,8 @@ previewable write cannot slip past it.
 **every path a shell command names**. It resolves each to a realpath and drops:
 
 - paths under the workspace root;
-- **reads** under the trusted read roots (proxy/HPC caches, the state dir), defined once in
+- **reads** under the trusted read roots (the state dir, and the bench store when
+  `MIMIR_BENCH_DIR` moves it elsewhere), defined once in
   `shared/paths/trusted_read_roots.py` and mirrored client-side so gate and servers
   cannot drift. They *did* drift once, in the one direction nothing tested: the servers
   admitted the state dir, the gate prompted for it, and the agent could not read back its
@@ -1073,12 +1072,12 @@ result is one fetch away from whoever would drive the agent with it.
 One kind of path **inside** the workspace is kept instead, for a call that writes: a path
 whose contents run later (`mimir/shared/paths/protected.py`). `.mimir` holds the plugins and
 servers MIMIR loads at its next start, `.git` the configuration and hooks git runs (its
-fsmonitor setting fires on a plain `git status`), `.vscode` what the editor applies, and
-the registry under `proxy_bench` the command `proxy_exec` runs. Writing there is running code,
+fsmonitor setting fires on a plain `git status`), and `.vscode` what the editor
+applies. Writing there is running code,
 deferred, so it gets the same card, tagged `runs code later`, and asks in `auto` as leaving
 the workspace does. A file tool that writes, or a shell command that is not read-only,
 counts as writing; reading those files asks nothing. MIMIR's own git calls in a workspace
-repository (a sub-agent's commit, a proxy merge) pass `protected_paths.GIT_INERT`,
+repository (a sub-agent's commit, a bench reading what changed outside its code) pass `protected_paths.GIT_INERT`,
 so a `.git/config` that slipped through still runs no hook and no fsmonitor.
 
 Behaviour:

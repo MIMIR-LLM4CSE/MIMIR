@@ -3,8 +3,6 @@
 ``launch_argv(module, *args)`` is the argv after the interpreter. Starting by module
 through the launcher keeps the current directory (the user's workspace) off
 ``sys.path`` and gives the module its package, so its relative imports resolve.
-*parent* is the directory holding the ``mimir`` package to run: the installation, or
-a copy staged for the compute nodes (``cluster.node_runtime``).
 """
 from __future__ import annotations
 
@@ -15,5 +13,5 @@ _PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGE_PARENT = os.path.dirname(_PACKAGE_DIR)
 
 
-def launch_argv(module: str, *args: str, parent: str = PACKAGE_PARENT) -> list[str]:
-    return [os.path.join(parent, "mimir", "servers", "_launch.py"), module, *args]
+def launch_argv(module: str, *args: str) -> list[str]:
+    return [os.path.join(PACKAGE_PARENT, "mimir", "servers", "_launch.py"), module, *args]

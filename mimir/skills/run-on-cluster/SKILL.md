@@ -156,15 +156,12 @@ still possible — never report it as impossible. It moves to where the nodes se
    ```
 
    A workspace below the repository's top is the same path below the clone's: that is
-   the copy. Leave `proxy_bench/` behind: its runs and baselines were measured elsewhere, on paths
-   that are not the copy's. A project not under git: ask the user before putting it
-   under git; else copy its files (`rsync -a --exclude proxy_bench`), and the work goes
-   back as the files changed.
+   the copy. A project not under git: ask the user before putting it under git; else
+   copy its files (`rsync -a`), and the work goes back as the files changed.
 3. **The work there.**
-   - An optimisation runs from this session: define the proxy in the copy with
-     `root='<the copy>'` on every proxy tool — register, suite, `init`, then each run,
-     locally or with `proxy_cluster`. It lives in the copy's own `proxy_bench/`, and a
-     session opened there later finds it as its own.
+   - An optimisation runs from this session: set the bench up in the copy with
+     `bench_setup(root='<the copy>', ...)`. Its trials measure the copy's files, and
+     its store stays under MIMIR's state, beside this workspace's benches.
    - Other work in the copy (editing, building, any job) is a new MIMIR session's,
      opened there: ask the user. Write it a `MIMIR.md` at the copy's top — it reads it
      at start — saying what the copy is (the original, the branch, how the work goes
@@ -198,47 +195,6 @@ nothing, since no reference or best judges a hand-submitted run.
 - The answer says `state: running`: **end your turn**, the verdict comes when the job
   ends. A job holding fewer GPUs than asked stops at once with that reason in its log.
 - Inside an allocation, MIMIR already runs on the node: a `local` target measures there.
-
-## When the work belongs to a registered proxy
-
-A proxy under measurement does not go through `cluster_submit`. `proxy_cluster` submits it
-instead, and the difference is not convenience — it is whether the result counts.
-
-- `proxy_cluster(op='eval', partition=..., confirm=True)` for an optimization-session run:
-  it submits the ratchet's own run, so the sealed references, the numerical invariants
-  and the accept/reject margin apply to what comes back. A hand-submitted run of the
-  same code measures the same seconds and establishes nothing, because nothing compared
-  it to the baseline or checked it against the reference.
-- `proxy_cluster(op='reference', ...)` or `op='benchmark_create'` to seal a reference on
-  the node the session measures on: an error to a reference holds the machine that
-  sealed it, so one sealed on the login node does not compare to a node's run.
-- `proxy_cluster(op='run', proxy_name=..., ...)` for a single run outside a session, and
-  `op='suite'` for one job per case×sweep point of a benchmark suite — aggregate that
-  one yourself with `proxy_get(op='report', ...)`, since it submits many jobs.
-- Say where the **build** goes, separately from the run, once at registration:
-  `proxy_manage(op='update', metadata={'build_partition': ..., 'build_constraint': ...,
-  'build_cpus_per_task': ...})` sends the compile to a partition of its own and chains the
-  two jobs. This is where the GPU-allocation waste above actually bites.
-- `constraint=` and `nodelist=` pin the hardware: two runs of a ratchet on two node types
-  are not a comparison, and the ratchet does not compare them (`incomparable`). Pick the
-  node kind before the baseline — the one the user named or the code calls for, from
-  `cluster_node_profile(partition=...)` — and keep it: the session is pinned to the
-  baseline's machine. A baseline measured on the login node describes the login node; to
-  move a session to the nodes, `proxy_eval(op='reset')`, `proxy_eval(op='rebaseline')`,
-  then run there.
-- Inside an allocation MIMIR already runs on the node: `proxy_eval(op='run')` is the node
-  run, and `proxy_exec(op='reference')` seals there.
-- Validate locally with `proxy_exec` before submitting. A batch job that fails on a
-  missing module consumed its allocation to tell you that.
-
-Every `proxy_cluster` op returns while the job is still queued and is watched from there:
-**end your turn**, and you are resumed with the results.
-
-While an optimization session is active, running the proxy directly through the shell is
-blocked outright — that route bypasses the ratchet, so it cannot produce a valid result.
-Submitting it as a batch job is the same bypass, and that one no guard catches: it is
-yours not to do. `proxy_eval(op='end', confirm=True)` when the proxy is genuinely no
-longer the subject.
 
 ## Scale up, do not start at the top
 

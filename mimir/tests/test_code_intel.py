@@ -326,7 +326,7 @@ if __name__ == "__main__":
 
 
 class CodeMapRootTest(unittest.TestCase):
-    """The map of another tree (a proxy's living elsewhere), each tree keeping its own."""
+    """The map of another tree (code living elsewhere), each tree keeping its own."""
 
     def test_another_tree_is_mapped_and_each_keeps_its_map(self):
         from unittest import mock

@@ -1,8 +1,6 @@
-"""Where benches live and what each holds on disk. ``bench_dir()`` is ``MIMIR_BENCH_DIR``, else
-the project's state directory's ``bench/`` (``MIMIR_STATE_DIR``, else ``MIMIR_STATE_HOME``'s
-or ``~/.mimir``'s directory for the workspace), never the workspace. One directory per bench,
-an index of them, a lock each, the space each part takes, and the collection of blobs that no
-manifest names any more."""
+"""What each bench holds on disk, under ``paths.state.bench_dir()`` (never the workspace):
+one directory per bench, an index of them, a lock each, the space each part takes, and the
+collection of blobs that no manifest names any more."""
 
 from __future__ import annotations
 
@@ -16,23 +14,12 @@ from datetime import datetime, timezone
 
 from .. import locks
 from ..atomic import read_json, write_json
-from ..paths.state import workspace_id
-from ..paths.work_root import workspace_root
+from ..paths.state import bench_dir
 from .errors import BenchError
 
 _NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 MANIFEST = "manifest.json"
 CONFIG = "bench.toml"
-
-
-def bench_dir(root: str = "") -> str:
-    """The directory benches live in, for the workspace *root* (default: this one)."""
-    if env := os.environ.get("MIMIR_BENCH_DIR"):
-        return os.path.abspath(os.path.expanduser(env))
-    if env := os.environ.get("MIMIR_STATE_DIR"):
-        return os.path.join(os.path.abspath(env), "bench")
-    home = os.environ.get("MIMIR_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".mimir")
-    return os.path.join(os.path.abspath(home), workspace_id(root or workspace_root()), "bench")
 
 
 def name_problem(label: str, value: str) -> str | None:

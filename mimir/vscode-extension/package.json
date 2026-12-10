@@ -436,7 +436,7 @@
             },
             "default": {},
             "scope": "machine",
-            "markdownDescription": "Extra environment variables for the server, for anything without a setting of its own, e.g. `{\"MIMIR_PROXY_BENCH_DIR\": \"/scratch/bench\"}`. They go last and win over the settings above. User settings only: a workspace cannot set them.",
+            "markdownDescription": "Extra environment variables for the server, for anything without a setting of its own, e.g. `{\"MIMIR_BENCH_DIR\": \"/scratch/bench\"}`. They go last and win over the settings above. User settings only: a workspace cannot set them.",
             "order": 1
           }
         }

@@ -53,7 +53,7 @@ export function usePanels(send: (msg: ClientMessage) => void,
     (call: PanelGroupCall) => send({ type: "panel_call", tool: call.tool, args: call.args }),
     [send],
   );
-  // What the reader pinned each section to (which proxy), sent with every ask and kept
+  // What the reader pinned each section to (which bench), sent with every ask and kept
   // across reloads. A ref, so the asks keep their identity: the drawer's timers are
   // keyed on them.
   const panelChoices = useRef<Record<string, string>>(readStoredRecord<string>(CHOICES_KEY));

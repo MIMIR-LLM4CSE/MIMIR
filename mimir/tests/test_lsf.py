@@ -1,19 +1,15 @@
-"""LSF beside Slurm: the #BSUB header, bjobs/bhist read into run words, the registry's kind,
-and the proxy's split eval submitted, read and cancelled through fake bsub/bjobs/bkill.
-"""
+"""LSF beside Slurm: the #BSUB header, bjobs/bhist read into run words, the registry's kind."""
 
 import os
 import tempfile
 import unittest
 from unittest import mock
 
-from mimir.servers.proxy._lib import measure
 from mimir.servers.workspace import bash_batch_jobs
 from mimir.shared.cluster import schedulers as schedulers
 from mimir.shared.cluster import site as cluster_site
 from mimir.shared.cluster.schedulers import LSF, SLURM, bsub_header, lsf_minutes
-from mimir.tests.support.proxy import _TmpStorageTest, _script, procs, server_proxy
-from mimir.tests.support.scheduler import local_scheduler, submit_through_path
+from mimir.tests.support.scheduler import local_scheduler
 
 
 def _lines(answers: dict[str, list[str]]):
@@ -129,72 +125,6 @@ class LsfRegistryTests(unittest.TestCase):
         self.assertEqual(cluster_site.hosts(), [""])
         self.assertIs(cluster_site.scheduler_for(""), LSF)
         self.assertEqual(cluster_site.resolve_host("local"), ("", ""))
-
-
-class LsfPeakMemoryTests(unittest.TestCase):
-    def test_bjobs_max_mem_in_kilobytes(self) -> None:
-        self.assertEqual(measure.lsf_mem_kb("1.5 Gbytes"), int(1.5 * 1024**2))
-        self.assertEqual(measure.lsf_mem_kb("345 Mbytes"), 345 * 1024)
-        self.assertIsNone(measure.lsf_mem_kb("-"))
-
-    def test_an_lsf_job_asks_bjobs(self) -> None:
-        with mock.patch.object(measure, "lsf_max_mem", return_value=(2048, None)) as asked:
-            self.assertEqual(measure.scheduler_memory({"LSB_JOBID": "8"}), (2048, None))
-        asked.assert_called_once_with("8")
-        self.assertIsNone(measure.scheduler_memory({}))
-
-
-class ProxyOnLsfTests(_TmpStorageTest):
-    """An eval split into build and run, on a local LSF of fakes: builtins only, on a bare PATH."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        bin_dir = os.path.join(self.root, "bin")
-        self.scripts = os.path.join(self.root, "scripts")
-        os.makedirs(bin_dir)
-        os.makedirs(self.scripts)
-        counter = os.path.join(self.root, "counter")
-        self.killed = os.path.join(self.root, "killed")
-        _script(os.path.join(bin_dir, "bsub"),
-                f"n=500\nif [ -f {counter} ]; then read n < {counter}; fi\nn=$((n+1))\n"
-                f"echo $n > {counter}\n"
-                f'while IFS= read -r line; do echo "$line"; done > {self.scripts}/$n\n'
-                'echo "Job <$n> is submitted to queue <normal>."\n')
-        _script(os.path.join(bin_dir, "bjobs"), 'echo "RUN|16*c07|normal"\n')
-        _script(os.path.join(bin_dir, "bkill"), f'echo "$1" >> {self.killed}\n'
-                                                'echo "Job <$1> is being terminated"\n')
-        saved = os.environ["PATH"]
-        self.addCleanup(os.environ.__setitem__, "PATH", saved)
-        os.environ["PATH"] = bin_dir
-        local_scheduler(self, "lsf")
-        submit_through_path(self)
-
-    def _submitted(self) -> list[str]:
-        return [open(os.path.join(self.scripts, n)).read()
-                for n in sorted(os.listdir(self.scripts), key=int)]
-
-    def test_a_split_eval_is_two_chained_lsf_jobs_read_and_cancelled_through_lsf(self) -> None:
-        self._session(metadata={"build_cmd": "make all", "build_partition": "compile"})
-        res = server_proxy.proxy_cluster(proxy_name="tiny", op="eval", partition="gpu", constraint="a100",
-                                       confirm=True)
-        self.assertEqual(res.get("status"), "ok", msg=res)
-        self.assertEqual((res["build_job_id"], res["slurm_job_id"]), (501, 502))
-
-        build_script, run_script = self._submitted()
-        self.assertIn("#BSUB -q compile", build_script)
-        self.assertNotIn("#SBATCH", build_script + run_script)
-        self.assertIn("#BSUB -q gpu", run_script)
-        self.assertIn('#BSUB -R "select[a100]"', run_script)
-        self.assertIn('#BSUB -w "done(501)"', run_script)
-        self.assertIn("#BSUB -ti", run_script)
-
-        state = procs.run_state(res["run_dir"])
-        self.assertEqual(state["state"], "running")
-
-        cancelled = procs.cancel_run(res["run_dir"])
-        self.assertEqual(cancelled.get("cancelled"), "lsf", msg=cancelled)
-        with open(self.killed) as fh:
-            self.assertEqual(fh.read().split(), ["501", "502"])
 
 
 if __name__ == "__main__":

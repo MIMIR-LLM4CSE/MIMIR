@@ -29,9 +29,7 @@ COPY_BRIEF = (
     "it measured. If this task works an axis of a bench, fork it here first — "
     "lab_fork(name=<the bench>, axis=<your axis>) sets it up again for THIS copy — then "
     "measure the copy's start with the bench_setup call it proposes and work the axis "
-    "with bench_try; your caller merges what you kept. An axis of a proxy's optimisation "
-    "session forks likewise with proxy_manage(op='fork', name=<the session>, "
-    "axis=<your axis>, confirm=True), references and suite shared."
+    "with bench_try; your caller merges what you kept."
 )
 
 # In place of COPY_BRIEF for a child that takes over another's copy: the copy does not
@@ -46,8 +44,7 @@ CONTINUE_BRIEF = (
     "copies at the same time and nothing you do touches their files. When you finish, "
     "your changes are committed to {branch} for you, so leave the work in the files and "
     "say in your answer what you changed and what it measured, its part included. If "
-    "it forked a bench here (lab_fork) or an optimisation session (proxy_manage(op='fork')), "
-    "that fork is yours to go on with.\n\nIts task was:\n{task}\n\nWhat it handed back:\n{answer}"
+    "it forked a bench here (lab_fork), that fork is yours to go on with.\n\nIts task was:\n{task}\n\nWhat it handed back:\n{answer}"
 )
 
 # Added for a child that may submit to the cluster. Its jobs run from its copy, so it

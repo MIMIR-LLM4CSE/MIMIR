@@ -589,7 +589,7 @@ def cluster_submit(
     the kind of node it is for (``constraint``/``nodelist``) with ``exclusive=True``:
     a neighbour's job on the same node is measured along with the code. The job's
     output lands in ``log`` and is not recorded as a measurement: a timing meant to
-    count goes through ``srun``/``blaunch`` in the shell or through ``proxy_cluster``.
+    count goes through ``srun``/``blaunch`` in the shell or through a bench (``bench_try``).
 
     Args:
         command: The shell command line to run inside the batch job.
@@ -758,7 +758,7 @@ def cluster_node_profile(partition: str = "", node: str = "",
     says so; probe one with the node-probe tool. When MIMIR runs inside an allocation,
     the node it runs on is profiled on the spot.
 
-    `paths_seen` is what the probes found of the workspace, the proxy store, MIMIR and
+    `paths_seen` is what the probes found of the workspace, the bench store, MIMIR and
     the usual shared directories, by partition: rw, ro, or no (the nodes lack it).
 
     `matches_this_host` says whether a node differs from the host MIMIR runs on in

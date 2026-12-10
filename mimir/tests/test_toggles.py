@@ -44,10 +44,10 @@ class PreferencesPersistenceTests(unittest.TestCase):
             orig = paths.STATE_DIR
             paths.STATE_DIR = d
             try:
-                preferences.save_disabled({"strings", "datetime"}, {"proxy-optimize"}, {"authz_reminder"})
+                preferences.save_disabled({"strings", "datetime"}, {"bench"}, {"authz_reminder"})
                 servers, skills, nudges = preferences.load_disabled()
                 self.assertEqual(servers, {"strings", "datetime"})
-                self.assertEqual(skills, {"proxy-optimize"})
+                self.assertEqual(skills, {"bench"})
                 self.assertEqual(nudges, {"authz_reminder"})
                 self.assertTrue((Path(d) / "preferences.json").is_file())
             finally:

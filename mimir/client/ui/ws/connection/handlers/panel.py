@@ -52,7 +52,7 @@ class PanelHandlers(Handlers):
         self._offered: set[str] = set()
         # The prompts each state last offered, by its name: the only ones `panel_prompt` asks.
         self._prompts: dict[str, list[dict]] = {}
-        # The frontend's args per state (which proxy, which tree), as it last sent them.
+        # The frontend's args per state (which bench, which tree), as it last sent them.
         self._reads: dict[str, dict] = {}
         # The states the frontend draws elsewhere than in the drawer (the whole code map).
         self._skip: list[str] = []
@@ -111,18 +111,18 @@ class PanelHandlers(Handlers):
 
     async def on_code_map(self, msg: dict) -> None:
         """Serve the code map the servers answer, for the editor's map tab: of the tree the
-        tab moved to (``root``, else the workspace), the steps of the proxy it picked
-        (``proxy``), of those it ticked together (``proxies``), or of every proxy
+        tab moved to (``root``, else the workspace), the steps of the bench it picked
+        (``bench``), of those it ticked together (``benches``), or of every bench
         (``combined``)."""
         root = msg["root"] if isinstance(msg.get("root"), str) else ""
         steps_args: dict = {}
-        if isinstance(msg.get("proxy"), str) and msg["proxy"]:
-            steps_args["proxy_name"] = msg["proxy"]
+        if isinstance(msg.get("bench"), str) and msg["bench"]:
+            steps_args["bench_name"] = msg["bench"]
         if msg.get("combined"):
             steps_args["combined"] = True
-        picked = msg.get("proxies")
+        picked = msg.get("benches")
         if isinstance(picked, list) and all(isinstance(p, str) for p in picked) and len(picked) > 1:
-            steps_args["proxies"] = picked
+            steps_args["benches"] = picked
         # Served beside the read loop, not in it: the editor's next message (another pick,
         # a stop) is read while the map is built. Answers that cross are the tab's to
         # sort out: one that does not hold its pick is asked again.

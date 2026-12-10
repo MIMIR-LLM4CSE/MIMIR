@@ -22,17 +22,14 @@ DOCS = sorted(p for p in [*REPO.glob("*.md"), *REPO.glob("docs/**/*.md")]
     REPO / "mimir" / "vscode-extension" / "README.md"]
 
 # Not repository files: what MIMIR writes at run time (state, run directories, the
-# proxy store), what the user owns, and the names examples invent.
+# bench store, a proxy store left to import), what the user owns, and the names examples invent.
 NOT_IN_THE_REPOSITORY = frozenset({
     # written at run time
-    "best.json", "build.json", "current.json", "embeddings.json", "machine.json",
-    "merge.json", "meta.json", "metrics.json", "phase.json", "preferences.json", "probe.json",
-    "processes.json", "ratchet.json", "region.json", "registry.json", "requests.json", "runs.json",
-    "manifest.json", "blobs/", "lab/", "campaign.json", "trial.json", "logs/", "outputs/", "results/", "fork.json", "profiles/",
-    "subagent.json",
-    "tree_at_launch.json",
-    "watcher.json", "todo_list.md", "postrun.py", "MEMORY.md", "PLANS.md", "seals/proxy.json",
-    ".mimir-runtime/", "harnesses/", "plans/", "proxy_bench/", "references/", "scaffolds/", "subagents/",
+    "best.json", "embeddings.json", "machine.json", "merge.json", "meta.json", "preferences.json",
+    "probe.json", "requests.json", "runs.json", "manifest.json", "blobs/", "lab/", "campaign.json",
+    "trial.json", "logs/", "outputs/", "results/", "fork.json", "profiles/", "subagent.json",
+    "watcher.json", "todo_list.md", "MEMORY.md", "PLANS.md", "plans/", "proxy_bench/", "subagents/",
+    "current.json",
     # the user's
     ".vscode/settings.json",
     # examples
