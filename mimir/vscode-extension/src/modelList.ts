@@ -110,6 +110,18 @@ export function refusedAccess(err: unknown): boolean {
   return err instanceof HttpStatusError && (err.status === 401 || err.status === 403);
 }
 
+/** An endpoint that answered with something that is not JSON, e.g. a sign-in page. */
+export class UnreadableError extends Error {
+  constructor(url: string) {
+    super(`unreadable response from ${url}`);
+  }
+}
+
+/** Whether *err* is an answer from the endpoint, rather than a failure to reach it. */
+export function endpointAnswered(err: unknown): boolean {
+  return err instanceof HttpStatusError || err instanceof UnreadableError;
+}
+
 export interface FetchModelsOptions {
   verifySsl?: boolean;
   timeoutMs?: number;
@@ -142,7 +154,7 @@ export async function fetchModels(
   try {
     return parseModels(backend, JSON.parse(res.body));
   } catch {
-    throw new Error(`unreadable response from ${url.href}`);
+    throw new UnreadableError(url.href);
   }
 }
 

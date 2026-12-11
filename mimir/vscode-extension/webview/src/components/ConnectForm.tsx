@@ -54,6 +54,9 @@ function keyHint(state: KeyState | null, typed: boolean, envName: string): React
       ? <><code>${envName}</code> is not accepted here: type this address's key.</>
       : <>Using <code>${envName}</code>. Type a key to use another.</>;
   }
+  if (state.status === "unclear") {
+    return <>If this address needs a key, type it here. Left blank, connecting uses <code>${envName}</code> when it is set.</>;
+  }
   return null;
 }
 
@@ -244,7 +247,7 @@ export const ConnectForm: React.FC<Props> = ({
           <label className="connect-label">Model</label>
           <div className="connect-field-hint">
             {modelsProbed
-              ? "This address answered but named no model — connecting will let the server pick."
+              ? "This address answered but named no model."
               : slow
                 ? "Still asking this address what it serves — a slow network or a server "
                   + "that is still starting can take up to 30 seconds."

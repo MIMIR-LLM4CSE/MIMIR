@@ -20,16 +20,20 @@ let url: string;
 /** The key the endpoint accepts, "" when it asks for none; and what each request sent. */
 let accepts: string;
 let sent: string[];
+/** What the endpoint answers a request without its key. */
+let turnAway: { status: number; body: string };
 
 beforeEach(async () => {
   accepts = "right";
   sent = [];
+  turnAway = { status: 401, body: "{}" };
   logged.length = 0;
   vi.stubEnv("VLLM_API_KEY", "");
   server = http.createServer((req, res) => {
     sent.push(req.headers.authorization ?? "");
-    res.statusCode = !accepts || req.headers.authorization === `Bearer ${accepts}` ? 200 : 401;
-    res.end(JSON.stringify({ data: [{ id: "m" }] }));
+    const open = !accepts || req.headers.authorization === `Bearer ${accepts}`;
+    res.statusCode = open ? 200 : turnAway.status;
+    res.end(open ? JSON.stringify({ data: [{ id: "m" }] }) : turnAway.body);
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -86,6 +90,28 @@ describe("the key an endpoint asks for", () => {
     vi.stubEnv("VLLM_API_KEY", "EMPTY");
     expect(await probed()).toMatchObject({ key: { status: "required" } });
     expect(sent).toEqual([""]);
+  });
+
+  it.each([
+    ["an empty list", 200, '{"data": []}'],
+    ["an error under a 200", 200, '{"error": "no key"}'],
+    ["a sign-in page", 200, "<html></html>"],
+    ["a redirect", 302, ""],
+    ["a 404", 404, ""],
+  ])("may be what %s hides: the field opens, and a key fills the list", async (_what, status, body) => {
+    vi.stubEnv("VLLM_API_KEY", "right");
+    turnAway = { status, body };
+    expect(await probed()).toMatchObject({ models: [], key: { status: "unclear" } });
+    // The environment's key goes only to an endpoint that asked for one.
+    expect(sent).toEqual([""]);
+    expect(await probed("", "old")).toMatchObject({ key: { status: "unclear", from: "saved" } });
+    expect(await probed("right")).toMatchObject({ models: ["m"], key: { status: "accepted", from: "typed" } });
+    expect((await probed("", "", "ollama")).key).toBeUndefined();
+  });
+
+  it("is not mentioned when nothing answers", async () => {
+    await new Promise((done) => server.close(done));
+    expect((await probed()).key).toBeUndefined();
   });
 
   it("is never asked of Ollama, which has none", async () => {

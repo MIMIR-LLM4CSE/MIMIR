@@ -89,12 +89,15 @@ any server exists:
 ### The API key of an endpoint
 
 `ModelProbe.list` finds out whether a vLLM or Ray Serve address needs a key by asking it for
-its models: a 401 or 403 is a key missing, or the one sent refused. The form opens its **API
-key** field on that answer. Both the form and the startup reconnect go through it, with the
-key typed, else the one given for this address before (`EndpointKeys.recall`), else the
-backend's variable (`API_KEY_ENV` in `shared/apiKey.ts`), which names no address and is
-therefore sent only once a request without a key has been refused. A gateway that leaves
-`/v1/models` open and guards the chat alone is not detected: export the variable there.
+its models: a 401 or 403 is a key missing, or the one sent refused. Any other answer without
+a model list (an empty one, another status, a page that is not JSON) is `unclear`: some
+gateways turn a request away without naming the key. The form opens its **API key** field on
+all of these, and not when nothing answered. Both the form and the startup reconnect go
+through it, with the key typed, else the one given for this address before
+(`EndpointKeys.recall`), else the backend's variable (`API_KEY_ENV` in `shared/apiKey.ts`),
+which names no address and is therefore sent only once a request without a key has been
+refused. A gateway that lists its models to anyone and guards the chat alone is not
+detected: export the variable there.
 
 `EndpointKeys` gives a key back only for the backend and address it was given for, and the form
 clears the field when either changes, so a key never follows the user to another host. The

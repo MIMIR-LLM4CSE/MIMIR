@@ -523,7 +523,8 @@ Open the MIMIR panel, and in the Connect form:
 1. **Backend** — vLLM, Ray Serve, Ollama, or Anthropic (Claude).
 2. **Address** — where that server is running, e.g. `http://10.0.0.4:8000`. The
    model dropdown fills itself from it; the ⟳ button re-reads it. When a vLLM or Ray
-   Serve address requires an API key, a field opens under it for the key.
+   Serve address requires an API key, or answers without a model list, a field opens
+   under it for the key.
 3. **Model** — one of the models the endpoint reports. For Anthropic, an API key
    field replaces the address.
 4. **Remember this address** (optional) — tick it and the next VS Code window

@@ -143,7 +143,8 @@ def _no_model_message() -> str:
             f"reachable from here, then connect again."
         )
     return (
-        f"The {backend} endpoint at {base_url} answered but serves no model. "
+        f"The {backend} endpoint at {base_url} answered but serves no model. If it needs "
+        f"an API key, type it in the connect form, or set {backend_obj.endpoint.key_env}. "
         f"{advice}"
     )
 

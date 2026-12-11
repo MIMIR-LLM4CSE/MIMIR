@@ -69,6 +69,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Where the scheduler states no allocation at all, the job goes on, and its log and the
   bench's answer say it is not verified. A `gpu_note` says when a request and its
   partition disagree, and that the GPUs of a node profile are the node's.
+- **The connect form asks for an API key when a vLLM or Ray Serve address needs one.** A
+  401 or 403 from the address opens an **API key** field under it, and the model list
+  fills once the key is accepted; a key refused is said to be. Any other answer without a
+  model list (an empty one, a 404, a sign-in page) opens it too, since some gateways turn
+  a request away without saying why. **Remember this address** remembers its key too, in
+  VS Code's secret storage, and the next window reconnects with it; unticking it and
+  connecting forgets both. A key is sent to the address it was given for and no other.
+  Without one typed or kept, an exported `VLLM_API_KEY` or `RAY_API_KEY` is tried once
+  the address has refused: the form used to report that refusal although the server would
+  have connected.
+
 ### Changed
 - The agent is told to write in your language throughout, to answer a message you send
   while it works before its next call, and to say a departure from a plan you approved
@@ -527,14 +538,6 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`@run:<proxy>/<run id>` and `@proxy:<name>` attach a run or a session.** A server's
   resource templates are read at connection, and a mention of one of their instances is
   read from that server.
-- **The connect form asks for an API key when a vLLM or Ray Serve address needs one.** A
-  401 or 403 from the address opens an **API key** field under it, and the model list
-  fills once the key is accepted; a key refused is said to be. **Remember this address**
-  remembers its key too, in VS Code's secret storage, and the next window reconnects with
-  it; unticking it and connecting forgets both. A key is sent to the address it was given
-  for and no other. Without one typed or kept, an exported `VLLM_API_KEY` or `RAY_API_KEY`
-  is tried once the address has refused: the form used to report that refusal although
-  the server would have connected.
 - **The connect form lists the Claude models your key may use**, from the Models API
   (the key typed, else `ANTHROPIC_API_KEY`); the list in settings is the fallback, and
   its default now names the current models.

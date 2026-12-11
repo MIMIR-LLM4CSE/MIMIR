@@ -56,15 +56,16 @@ class AnnouncedUrlAnswersTests(unittest.IsolatedAsyncioTestCase):
 class NoModelMessageTests(unittest.TestCase):
     """An endpoint that refuses access is up: the message speaks of the key, not the network."""
 
-    def _message(self, status: int) -> str:
+    def _message(self, status: int, body: bytes = b"") -> str:
         import http.server
         import threading
 
         class _Endpoint(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 self.send_response(status)
-                self.send_header("Content-Length", "0")
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
+                self.wfile.write(body)
 
             def log_message(self, *_args):
                 pass
@@ -86,6 +87,11 @@ class NoModelMessageTests(unittest.TestCase):
             self.assertIn("VLLM_API_KEY", message)
             self.assertNotIn("did not answer", message)
             self.assertNotIn("sk-wrong", message)
+
+    def test_an_empty_list_may_hide_a_missing_key(self):
+        message = self._message(200, b'{"data": []}')
+        self.assertIn("serves no model", message)
+        self.assertIn("VLLM_API_KEY", message)
 
     def test_another_failure_does_not(self):
         self.assertNotIn("API key", self._message(503))

@@ -20,6 +20,14 @@ describe("the key field of an addressed endpoint", () => {
       .toContain("<code>$RAY_API_KEY</code>");
   });
 
+  it("opens on an answer without a model list, whether or not it came with an error", () => {
+    for (const modelsError of [null, "A server answers, but it has no model list."]) {
+      const form = render({ keyState: { status: "unclear" }, modelsProbed: true, modelsError });
+      expect(form).toContain('type="password"');
+      expect(form).toContain("If this address needs a key");
+    }
+  });
+
   it("offers to remember the key when there is one to remember", () => {
     expect(render({ keyState: { status: "accepted", from: "saved" } })).toContain("address and its key");
     expect(render({ keyState: { status: "accepted", from: "env" } })).not.toContain("and its key");

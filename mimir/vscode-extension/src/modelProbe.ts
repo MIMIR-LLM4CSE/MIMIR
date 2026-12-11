@@ -8,7 +8,7 @@ import * as vscode from "vscode";
 import type { EndpointKeys } from "./endpointKeys";
 import { ADDRESSED_BACKENDS } from "./endpoints";
 import {
-  ANTHROPIC_API, explainFetchError, fetchAnthropicModels, fetchModels, refusedAccess,
+  ANTHROPIC_API, endpointAnswered, explainFetchError, fetchAnthropicModels, fetchModels, refusedAccess,
   type DiscoverableBackend,
 } from "./modelList";
 import { configuredServerEnv } from "./serverEnv";
@@ -47,12 +47,15 @@ export class ModelProbe {
    */
   async list(backend: string, baseUrl: string, typed = ""): Promise<Listing> {
     const verifySsl = vscode.workspace.getConfiguration("mimir").get<boolean>("vllmVerifySsl", true);
+    const takesKey = backend in API_KEY_ENV;
     const ask = async (apiKey: string, from?: KeyState["from"]): Promise<Listing> => {
       try {
         const models = await fetchModels(backend as DiscoverableBackend, baseUrl, { verifySsl, apiKey });
+        if (takesKey && models.length === 0) return { models, key: { status: "unclear", from } };
         return { models, key: from && { status: "accepted", from } };
       } catch (failure) {
-        if (!refusedAccess(failure) || !(backend in API_KEY_ENV)) return { models: [], failure };
+        if (!takesKey || !endpointAnswered(failure)) return { models: [], failure };
+        if (!refusedAccess(failure)) return { models: [], failure, key: { status: "unclear", from } };
         return { models: [], failure, key: from ? { status: "refused", from } : { status: "required" } };
       }
     };
