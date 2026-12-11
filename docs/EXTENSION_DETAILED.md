@@ -33,7 +33,7 @@ reconnect and holds the others:
 | `workspaceFiles.ts`, `fileIndex.ts` | the "@" autocomplete's file list and its ranking |
 | `notifications.ts` | native notifications while the chat is not in front of the user; `showToast`, which every MIMIR notification goes through, hides them after `mimir.notifications.duration` |
 | `editors.ts`, `patch.ts`, `planPreview.ts` | opening files, diffs and patches; the plan panel |
-| `endpoints.ts` | the endpoint remembered for unattended reconnects |
+| `endpoints.ts`, `endpointKeys.ts` | the endpoint remembered for unattended reconnects, and its API key |
 
 After changing any file under `webview/src/` run:
 ```bash
@@ -79,24 +79,43 @@ any server exists:
 |---|---|---|
 | `get_config` | webview → host | Send the connect form its starting values |
 | `config` | host → webview | Those values: `backend`, `vllmBaseUrl`, `rayBaseUrl`, `ollamaBaseUrl`, `anthropicModels`, `remembered` |
-| `fetch_models` | webview → host | `{backend, baseUrl}` — read the model list from that endpoint |
-| `models` | host → webview | `{backend, models, error?}` — the result, or why it failed |
-| `connect` | webview → host | `{model, backend, baseUrl, anthropicApiKey?, remember?}` — start the WS server and attach |
+| `fetch_models` | webview → host | `{backend, baseUrl, apiKey?}` — read the model list from that endpoint |
+| `models` | host → webview | `{backend, models, error?, key?}` — the result, or why it failed; `key` is what the endpoint said of an API key (`KeyState`), never the key |
+| `connect` | webview → host | `{model, backend, baseUrl, apiKey?, remember?}` — start the WS server and attach; without `remember`, what is remembered is left alone |
 | `auto_connect` | host → webview | `{backend, baseUrl, model}` — the host reconnected on its own; show "connecting" |
 | `file_search` | webview → host | `{query}` — the workspace files matching what has been typed after an "@" |
 | `file_results` | host → webview | `{query, files}` — the ranked workspace-relative paths, with the query they answer |
+
+### The API key of an endpoint
+
+`ModelProbe.list` finds out whether a vLLM or Ray Serve address needs a key by asking it for
+its models: a 401 or 403 is a key missing, or the one sent refused. The form opens its **API
+key** field on that answer. Both the form and the startup reconnect go through it, with the
+key typed, else the one given for this address before (`EndpointKeys.recall`), else the
+backend's variable (`API_KEY_ENV` in `shared/apiKey.ts`), which names no address and is
+therefore sent only once a request without a key has been refused. A gateway that leaves
+`/v1/models` open and guards the chat alone is not detected: export the variable there.
+
+`EndpointKeys` gives a key back only for the backend and address it was given for, and the form
+clears the field when either changes, so a key never follows the user to another host. The
+key last connected with is held in memory for Reconnect; a remembered one is the secret
+`mimir.rememberedEndpointKey` (`vscode.SecretStorage`, on the user's own machine under
+Remote-SSH). The webview is told a key's state, never a stored key. The server receives it
+in its environment, never on its command line or in the output channel.
 
 ### Remembering an address
 
 The connect form's **Remember this address** checkbox is what makes MIMIR come back on
 its own. Ticked, `connect` carries `remember: true` and the host stores
 `{backend, baseUrl, model}` under `mimir.rememberedEndpoint` in `globalState` — an
-address and a model name, never the Claude API key, which is why the checkbox is hidden
-for the Anthropic backend. Unticking it and connecting forgets the stored one.
+address and a model name. The endpoint's API key, when it has one, goes to VS Code's secret
+storage instead (see below). The Claude API key is never stored, which is why the checkbox
+is hidden for the Anthropic backend. Unticking it and connecting forgets the stored address
+and its key.
 
 The extension activates on `onStartupFinished` and probes that entry there, once per
-window, with the same `/v1/models` (or `/api/tags`) request the form makes, on a 3 s
-timeout. Only a reply starts the server; an address that doesn't answer — laptop off the
+window, with the same `/v1/models` (or `/api/tags`) request the form makes, key and 30 s
+timeout included. Only a reply starts the server; an address that doesn't answer — laptop off the
 VPN, compute node released — leaves the user on the connect form, pre-filled with the
 remembered values and nothing spawned. This is the one path that connects without a
 click, and it stays deliberate: no probe, no server.

@@ -98,6 +98,25 @@ export function parseModels(backend: DiscoverableBackend, body: unknown): string
   return [...new Set(names)];
 }
 
+/** An endpoint that answered with something other than the list. */
+export class HttpStatusError extends Error {
+  constructor(readonly status: number, url: string) {
+    super(`HTTP ${status} from ${url}`);
+  }
+}
+
+/** Whether the endpoint turned the request away for want of a key it accepts. */
+export function refusedAccess(err: unknown): boolean {
+  return err instanceof HttpStatusError && (err.status === 401 || err.status === 403);
+}
+
+export interface FetchModelsOptions {
+  verifySsl?: boolean;
+  timeoutMs?: number;
+  /** Sent as a Bearer token; "" sends none. */
+  apiKey?: string;
+}
+
 /**
  * GET the model list from *baseUrl*, through `directGet` (no proxy, see directHttp).
  *
@@ -107,8 +126,7 @@ export function parseModels(backend: DiscoverableBackend, body: unknown): string
 export async function fetchModels(
   backend: DiscoverableBackend,
   baseUrl: string,
-  verifySsl = true,
-  timeoutMs = 30000,
+  { verifySsl = true, timeoutMs = 30000, apiKey = "" }: FetchModelsOptions = {},
 ): Promise<string[]> {
   let url: URL;
   try {
@@ -116,9 +134,10 @@ export async function fetchModels(
   } catch {
     throw new Error(`invalid URL: ${baseUrl}`);
   }
-  const res = await directGet(url, { verifySsl, timeoutMs });
+  const headers: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+  const res = await directGet(url, { verifySsl, timeoutMs, headers });
   if (res.status < 200 || res.status >= 300) {
-    throw new Error(`HTTP ${res.status} from ${url.href}`);
+    throw new HttpStatusError(res.status, url.href);
   }
   try {
     return parseModels(backend, JSON.parse(res.body));
@@ -145,9 +164,9 @@ const CERT_CODES = new Set([
  * The raw error ("connect ECONNREFUSED 10.0.0.1:8000") says what the socket saw,
  * not what it means or what to try. Each case here names what happened in plain
  * words, then the likely fix. The raw text still goes to the output channel, for
- * whoever needs the code.
+ * whoever needs the code. *keySent*: the request carried an API key.
  */
-export function explainFetchError(err: unknown, baseUrl: string): string {
+export function explainFetchError(err: unknown, baseUrl: string, keySent = false): string {
   const e = err as { code?: string; message?: string } | null;
   const code = e?.code ?? "";
   const msg = e?.message ?? String(err);
@@ -186,7 +205,9 @@ export function explainFetchError(err: unknown, baseUrl: string): string {
   }
   const status = /^HTTP (\d+)/.exec(msg)?.[1];
   if (status === "401" || status === "403") {
-    return `The server at ${host} refused access (HTTP ${status}). It needs an API key.`;
+    return keySent
+      ? `The server at ${host} refused this API key (HTTP ${status}).`
+      : `The server at ${host} needs an API key (HTTP ${status}).`;
   }
   if (status === "404") {
     return `A server answers at ${host}, but it has no model list at this address. `

@@ -17,7 +17,7 @@ import sys
 from typing import Any, Callable
 
 from ....config import DEFAULT_MODEL
-from ....llm.openai_compat import OpenAICompatBackend
+from ....llm.openai_compat import ACCESS_REFUSED, OpenAICompatBackend
 from ..process import registry as server_registry
 from ..runtime import CTX_DEFAULT_FULL, ORIGINAL_STDOUT, ensure_router_installed, get_backend
 from ..pool.pool import AgentPool
@@ -129,6 +129,13 @@ def _no_model_message() -> str:
     except Exception as exc:  # config resolution itself failed
         return f"{advice} (could not resolve the endpoint address: {exc})"
     backend = os.environ.get("LLM_BACKEND", "vllm")
+    if reason.startswith(ACCESS_REFUSED):
+        key_env = backend_obj.endpoint.key_env
+        return (
+            f"The {backend} endpoint at {base_url} refused access ({reason}): it needs an "
+            f"API key, or does not accept the one given. Type it in the connect form, or "
+            f"set {key_env}."
+        )
     if reason:
         return (
             f"The {backend} endpoint at {base_url} did not answer, so the served "

@@ -3,6 +3,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ConnectionState, RememberedEndpoint, RunningServer } from "../types";
+import type { KeyState } from "../../../src/shared/apiKey";
 import type { ServerHandlers } from "../state/serverMessages";
 import { DEFAULT_BACKEND, DEFAULT_OLLAMA_URL, DEFAULT_OPENAI_URL } from "../../../src/shared/defaults";
 
@@ -36,6 +37,10 @@ export function useEndpoint(host: () => Host) {
   const [modelsBackend, setModelsBackend] = useState("");
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [modelsProbed, setModelsProbed] = useState(false);
+  // What the endpoint said of an API key, and the address it spoke for: asking the same
+  // address again keeps it, so the key field does not blink while a key is typed.
+  const [keyState, setKeyState] = useState<KeyState | null>(null);
+  const probedRef = useRef("");
   // The last connect's arguments (ours or the host's auto-connect), for Reconnect.
   const lastConnectArgsRef = useRef<ConnectArgs | null>(null);
 
@@ -75,11 +80,15 @@ export function useEndpoint(host: () => Host) {
     setModelsError(null);
     setModelsProbed(false);
     if (be === "anthropic") setEndpointModels([]);
+    const address = `${be}|${baseUrl}`;
+    if (probedRef.current !== address) setKeyState(null);
+    probedRef.current = address;
     host().fetchModels(be, baseUrl, apiKey);
   }, [host]);
 
   /** Rejoin the server this workspace has: an ordinary connect, which the host turns
-   *  into an attach. The arguments are placeholders a running server does not read. */
+   *  into an attach. The arguments are placeholders a running server does not read,
+   *  and what is remembered is left alone. */
   const reattach = useCallback(() => {
     connecting();
     const args = lastConnectArgsRef.current;
@@ -89,7 +98,7 @@ export function useEndpoint(host: () => Host) {
     }
     const baseUrl =
       backend === "ray" ? rayBaseUrl : backend === "ollama" ? ollamaBaseUrl : vllmBaseUrl;
-    host().connect(runningServer?.model ?? "", backend, baseUrl, "", false);
+    host().connect(runningServer?.model ?? "", backend, baseUrl, undefined, undefined);
   }, [host, connecting, runningServer, backend, vllmBaseUrl, rayBaseUrl, ollamaBaseUrl]);
 
   const reconnect = useCallback(() => {
@@ -140,6 +149,7 @@ export function useEndpoint(host: () => Host) {
       setEndpointModels(msg.models);
       setModelsBackend(msg.backend ?? "");
       setModelsError(msg.error ?? null);
+      setKeyState(msg.key ?? null);
       setModelsProbed(true);
     },
     // The connected server's own answer about its endpoint, which wins over the probe.
@@ -157,6 +167,7 @@ export function useEndpoint(host: () => Host) {
   return {
     connection, agentReady, model, anthropicModels, backend, vllmBaseUrl, rayBaseUrl,
     ollamaBaseUrl, remembered, runningServer, endpointModels, modelsBackend, modelsError, modelsProbed,
+    keyState,
     connectFormKey, hasLastConnect: () => lastConnectArgsRef.current !== null,
     connect, fetchModels, reattach, reconnect, cancelConnect, lose, reset,
     on,

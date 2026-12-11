@@ -78,7 +78,7 @@ describe("spawning the server", () => {
   it("starts it in its own session, writing to a file, and returns its address", async () => {
     const server = new LocalServer("/ext");
     const outcome = await server.spawn(
-      { model: "m", backend: "vllm", baseUrl: "http://node:8000/v1", anthropicApiKey: "", silent: true },
+      { model: "m", backend: "vllm", baseUrl: "http://node:8000/v1", apiKey: "", silent: true },
       () => {},
     );
     expect(outcome).toEqual({ kind: "listening", url: "ws://127.0.0.1:5555" });
@@ -105,7 +105,7 @@ describe("spawning the server", () => {
     disk.denied = true;
     try {
       const outcome = await new LocalServer("/ext").spawn(
-        { model: "m", backend: "vllm", baseUrl: "http://node:8000/v1", anthropicApiKey: "", silent: true },
+        { model: "m", backend: "vllm", baseUrl: "http://node:8000/v1", apiKey: "", silent: true },
         () => {},
       );
       expect(outcome).toEqual({ kind: "gave_up" });
@@ -119,7 +119,7 @@ describe("spawning the server", () => {
 
   it("writes every start to the one server channel", async () => {
     const server = new LocalServer("/ext");
-    const request = { model: "m", backend: "ollama", baseUrl: "http://node:11434", anthropicApiKey: "", silent: true };
+    const request = { model: "m", backend: "ollama", baseUrl: "http://node:11434", apiKey: "", silent: true };
     await server.spawn(request, () => {});
     await server.spawn(request, () => {});
     expect(channels.filter((name) => name === "MIMIR Server")).toHaveLength(1);
@@ -128,12 +128,40 @@ describe("spawning the server", () => {
   it("keeps the Claude key out of the command line", async () => {
     spawned.length = 0;
     await new LocalServer("/ext").spawn(
-      { model: "claude", backend: "anthropic", baseUrl: "", anthropicApiKey: "sk-secret", silent: true },
+      { model: "claude", backend: "anthropic", baseUrl: "", apiKey: "sk-secret", silent: true },
       () => {},
     );
     const { args, options } = spawned[0];
     expect(args.join(" ")).not.toContain("sk-secret");
     expect((options.env as Record<string, string>).ANTHROPIC_API_KEY).toBe("sk-secret");
+  });
+
+  it("gives an endpoint's key to its backend's variable alone, and shows it nowhere", async () => {
+    for (const [backend, name, other] of [
+      ["vllm", "VLLM_API_KEY", "RAY_API_KEY"], ["ray", "RAY_API_KEY", "VLLM_API_KEY"],
+    ]) {
+      spawned.length = 0;
+      lines.length = 0;
+      await new LocalServer("/ext").spawn(
+        { model: "m", backend, baseUrl: "http://node:8000", apiKey: "sk-secret", silent: true }, () => {});
+      const { args, options } = spawned[0];
+      const env = options.env as NodeJS.ProcessEnv;
+      expect(env[name]).toBe("sk-secret");
+      expect(env[other]).not.toBe("sk-secret");
+      expect(args.join(" ") + lines.join(" ")).not.toContain("sk-secret");
+    }
+  });
+
+  it("leaves an exported key alone when the connect carries none", async () => {
+    spawned.length = 0;
+    vi.stubEnv("VLLM_API_KEY", "exported");
+    try {
+      await new LocalServer("/ext").spawn(
+        { model: "m", backend: "vllm", baseUrl: "http://node:8000", apiKey: "", silent: true }, () => {});
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect((spawned[0].options.env as NodeJS.ProcessEnv).VLLM_API_KEY).toBe("exported");
   });
 
   it("passes a model name and an endpoint as words, never as shell", async () => {
@@ -143,7 +171,7 @@ describe("spawning the server", () => {
     const model = "x; touch /tmp/pwned #";
     const baseUrl = "http://127.0.0.1:8000/v1$(id)";
     await new LocalServer("/ext").spawn(
-      { model, backend: "vllm", baseUrl, anthropicApiKey: "", silent: true }, () => {});
+      { model, backend: "vllm", baseUrl, apiKey: "", silent: true }, () => {});
     const { command, args } = spawned[0];
     expect(command).not.toBe("bash");
     expect(args[args.indexOf("--model") + 1]).toBe(model);
@@ -157,7 +185,7 @@ describe("spawning the server", () => {
     try {
       let exited = false;
       void new LocalServer("/ext").spawn(
-        { model: "m", backend: "vllm", baseUrl: "http://node:8000/v1", anthropicApiKey: "", silent: true },
+        { model: "m", backend: "vllm", baseUrl: "http://node:8000/v1", apiKey: "", silent: true },
         () => { exited = true; },
       );
       children[children.length - 1].emit("exit", 1);
@@ -171,7 +199,7 @@ describe("spawning the server", () => {
 
   it("says nothing more of an exit once the server has listened", async () => {
     await new LocalServer("/ext").spawn(
-      { model: "m", backend: "vllm", baseUrl: "http://node:8000/v1", anthropicApiKey: "", silent: true },
+      { model: "m", backend: "vllm", baseUrl: "http://node:8000/v1", apiKey: "", silent: true },
       () => {},
     );
     lines.length = 0;

@@ -1,5 +1,5 @@
 // The connect form, seeded from what the endpoint hook knows: the settings' defaults,
-// the remembered address and the models the endpoint reported.
+// the remembered address, the models the endpoint reported and whether it wants a key.
 
 import React from "react";
 import type { useEndpoint } from "../hooks/useEndpoint";
@@ -17,6 +17,7 @@ export const EndpointForm: React.FC<{ endpoint: ReturnType<typeof useEndpoint> }
     modelsBackend={endpoint.modelsBackend}
     modelsError={endpoint.modelsError}
     modelsProbed={endpoint.modelsProbed}
+    keyState={endpoint.keyState}
     remembered={endpoint.remembered}
     onFetchModels={endpoint.fetchModels}
     onConnect={endpoint.connect}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import type { RememberedEndpoint } from "../types";
+import { API_KEY_ENV, type KeyState } from "../../../src/shared/apiKey";
 import { DEFAULT_BACKEND, DEFAULT_OLLAMA_URL, DEFAULT_OPENAI_URL } from "../../../src/shared/defaults";
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
   modelsError?: string | null;
   /** Whether the endpoint has answered the model-list question yet. */
   modelsProbed?: boolean;
+  /** What the endpoint said of an API key: the key field opens once it says anything. */
+  keyState?: KeyState | null;
   /** Endpoint the host remembers — seeds the address, model and the checkbox. */
   remembered?: RememberedEndpoint | null;
   /** The backend *models* was read from. */
@@ -25,7 +28,7 @@ interface Props {
     model: string,
     backend: string,
     baseUrl: string,
-    anthropicApiKey?: string,
+    apiKey?: string,
     remember?: boolean,
   ) => void;
 }
@@ -35,6 +38,23 @@ function defaultUrl(backend: string, vllm: string, ray: string, ollama: string):
   if (backend === "ollama") return ollama;
   if (backend === "ray") return ray;
   return vllm;
+}
+
+/** The line under the key field of an addressed endpoint, when there is something to add. */
+function keyHint(state: KeyState | null, typed: boolean, envName: string): React.ReactNode {
+  if (typed || !state) return null;
+  const refused = state.status === "refused";
+  if (state.from === "saved") {
+    return refused
+      ? "The key kept for this address is no longer accepted: type the new one."
+      : "Using the key kept for this address. Type another to replace it.";
+  }
+  if (state.from === "env") {
+    return refused
+      ? <><code>${envName}</code> is not accepted here: type this address's key.</>
+      : <>Using <code>${envName}</code>. Type a key to use another.</>;
+  }
+  return null;
 }
 
 export const ConnectForm: React.FC<Props> = ({
@@ -47,14 +67,15 @@ export const ConnectForm: React.FC<Props> = ({
   modelsBackend = "",
   modelsError = null,
   modelsProbed = false,
+  keyState = null,
   remembered = null,
   onFetchModels,
   onConnect,
 }) => {
   const [backend, setBackend] = useState(initBackend);
   const [url, setUrl] = useState(defaultUrl(initBackend, vllmBaseUrl, rayBaseUrl, ollamaBaseUrl));
-  // Claude API key — kept in webview state only; forwarded on connect and never
-  // persisted. Left blank means "use whatever ANTHROPIC_API_KEY the host exports".
+  // The key typed for this backend and address, kept in webview state only. Blank means
+  // the one the host has: remembered for the address, or exported in its environment.
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("");
   // Ticked means: store this address so the next VS Code window reconnects to it
@@ -71,8 +92,18 @@ export const ConnectForm: React.FC<Props> = ({
   const handleBackendChange = (next: string) => {
     setBackend(next);
     setModel("");
+    setApiKey("");
     if (next !== "anthropic") setUrl(defaultUrl(next, vllmBaseUrl, rayBaseUrl, ollamaBaseUrl));
   };
+
+  // A key belongs to the address it was typed for: it is not sent to the next one.
+  const handleUrlChange = (next: string) => {
+    setUrl(next);
+    setApiKey("");
+  };
+  const keyField = !anthropic && (keyState !== null || apiKey !== "");
+  const hint = keyHint(keyState, apiKey !== "", API_KEY_ENV[backend]);
+  const keyKept = keyField && (apiKey !== "" || keyState?.from === "saved");
 
   // Ask the endpoint what it serves, debounced so typing an address doesn't fire
   // a request per keystroke. The ⟳ button below bypasses the wait.
@@ -80,7 +111,7 @@ export const ConnectForm: React.FC<Props> = ({
   urlRef.current = url;
   useEffect(() => {
     const t = setTimeout(
-      () => onFetchModels(backend, anthropic ? "" : urlRef.current, anthropic ? apiKey : undefined),
+      () => onFetchModels(backend, anthropic ? "" : urlRef.current, apiKey || undefined),
       600,
     );
     return () => clearTimeout(t);
@@ -152,12 +183,12 @@ export const ConnectForm: React.FC<Props> = ({
               spellCheck={false}
               placeholder={defaultUrl(backend, vllmBaseUrl, rayBaseUrl, ollamaBaseUrl)}
               value={url}
-              onChange={e => setUrl(e.target.value)}
+              onChange={e => handleUrlChange(e.target.value)}
             />
             <button
               className="connect-refresh"
               title="Reload the model list from this address"
-              onClick={() => onFetchModels(backend, url)}
+              onClick={() => onFetchModels(backend, url, apiKey || undefined)}
             >
               ⟳
             </button>
@@ -167,6 +198,20 @@ export const ConnectForm: React.FC<Props> = ({
               {modelsError}
             </div>
           )}
+        </div>
+      )}
+
+      {keyField && (
+        <div className="connect-field">
+          <label className="connect-label">API key</label>
+          <input
+            className="connect-input"
+            type="password"
+            autoComplete="off"
+            value={apiKey}
+            onChange={e => setApiKey(e.target.value)}
+          />
+          {hint && <div className="connect-field-hint">{hint}</div>}
         </div>
       )}
 
@@ -215,14 +260,18 @@ export const ConnectForm: React.FC<Props> = ({
             checked={remember}
             onChange={e => setRemember(e.target.checked)}
           />
-          <span>Remember this address and reconnect on startup</span>
+          <span>
+            {keyKept
+              ? "Remember this address and its key, and reconnect on startup"
+              : "Remember this address and reconnect on startup"}
+          </span>
         </label>
       )}
 
       <button
         className="connect-btn connect-btn-primary"
         onClick={() =>
-          onConnect(model, backend, url, anthropic ? apiKey : undefined, !anthropic && remember)
+          onConnect(model, backend, url, apiKey || undefined, !anthropic && remember)
         }
       >
         Connect

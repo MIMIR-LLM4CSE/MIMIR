@@ -55,9 +55,13 @@ The model dropdown fills itself from the address, and ⟳ reads it again. When t
 address does not answer, the form says why in plain words (no server on that port,
 untrusted certificate, wrong scheme, name not found…) and what to try.
 
+When a vLLM or Ray Serve address requires an API key, an **API key** field opens under it.
+Without one typed, an exported `VLLM_API_KEY` or `RAY_API_KEY` is used.
+
 Tick **Remember this address** and the next window reconnects on its own at startup.
 It checks that the address answers first; if not, you land on the form, pre-filled.
-An API key is never stored.
+The address's API key is remembered with it, in VS Code's secret storage; untick the box
+and connect to forget both. A Claude key is never stored.
 
 Press **Connect**. The extension starts the MIMIR server itself, one per window on a
 free port, so several windows run side by side. No `.vscode/settings.json` is needed.

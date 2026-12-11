@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as http from "http";
 import type { AddressInfo } from "net";
-import { explainFetchError, fetchModels, modelsUrl, parseAnthropicModels, parseModels } from "./modelList";
+import { explainFetchError, fetchModels, HttpStatusError, modelsUrl, parseAnthropicModels, parseModels } from "./modelList";
 
 describe("modelsUrl", () => {
   it("builds the OpenAI models path for vLLM", () => {
@@ -73,7 +73,7 @@ describe("fetchModels always settles", () => {
     // deadline exists to prevent.
     const { url, close } = await serving(() => { /* deliberately no response */ });
     try {
-      await expect(fetchModels("vllm", url, true, 150)).rejects.toThrow(/timed out/);
+      await expect(fetchModels("vllm", url, { timeoutMs: 150 })).rejects.toThrow(/timed out/);
     } finally {
       await close();
     }
@@ -84,7 +84,7 @@ describe("fetchModels always settles", () => {
     try {
       // Connected and silent is the endpoint's fault; never getting a socket would
       // be the route's or the proxy's. The message has to tell those apart.
-      await expect(fetchModels("vllm", url, true, 150)).rejects.toThrow(/waiting for a response/);
+      await expect(fetchModels("vllm", url, { timeoutMs: 150 })).rejects.toThrow(/waiting for a response/);
     } finally {
       await close();
     }
@@ -96,7 +96,22 @@ describe("fetchModels always settles", () => {
       res.end(JSON.stringify({ object: "list", data: [{ id: "a" }, { id: "b" }] }));
     });
     try {
-      await expect(fetchModels("vllm", url, true, 2000)).resolves.toEqual(["a", "b"]);
+      await expect(fetchModels("vllm", url, { timeoutMs: 2000 })).resolves.toEqual(["a", "b"]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("sends the key as a Bearer token, and none when there is none", async () => {
+    const seen: (string | undefined)[] = [];
+    const { url, close } = await serving((req, res) => {
+      seen.push(req.headers.authorization);
+      res.end(JSON.stringify({ data: [] }));
+    });
+    try {
+      await fetchModels("vllm", url, { apiKey: "k" });
+      await fetchModels("vllm", url);
+      expect(seen).toEqual(["Bearer k", undefined]);
     } finally {
       await close();
     }
@@ -105,7 +120,7 @@ describe("fetchModels always settles", () => {
   it("reports a refusal rather than waiting out the deadline", async () => {
     const { url, close } = await serving(() => {});
     await close();  // nothing is listening on that port any more
-    await expect(fetchModels("vllm", url, true, 2000)).rejects.toThrow(/ECONNREFUSED/);
+    await expect(fetchModels("vllm", url, { timeoutMs: 2000 })).rejects.toThrow(/ECONNREFUSED/);
   });
 });
 
@@ -123,6 +138,12 @@ describe("explainFetchError", () => {
     const text = explainFetchError(sys("SELF_SIGNED_CERT_IN_CHAIN", "self-signed certificate in certificate chain"), "https://h:443");
     expect(text).toMatch(/certificate is not trusted/);
     expect(text).toMatch(/Vllm Verify Ssl/);
+  });
+
+  it("tells a missing key from a refused one", () => {
+    const err = new HttpStatusError(401, `${base}/v1/models`);
+    expect(explainFetchError(err, base)).toMatch(/needs an API key/);
+    expect(explainFetchError(err, base, true)).toMatch(/refused this API key/);
   });
 
   it("reads a timeout, a 404 and a bad address", () => {

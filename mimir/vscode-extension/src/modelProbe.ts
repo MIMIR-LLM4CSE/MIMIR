@@ -5,10 +5,21 @@
  * the served model itself).
  */
 import * as vscode from "vscode";
+import type { EndpointKeys } from "./endpointKeys";
 import { ADDRESSED_BACKENDS } from "./endpoints";
 import {
-  ANTHROPIC_API, explainFetchError, fetchAnthropicModels, fetchModels, type DiscoverableBackend,
+  ANTHROPIC_API, explainFetchError, fetchAnthropicModels, fetchModels, refusedAccess,
+  type DiscoverableBackend,
 } from "./modelList";
+import { configuredServerEnv } from "./serverEnv";
+import { API_KEY_ENV, type KeyState } from "./shared/apiKey";
+
+/** What an endpoint answered: its models, or why not, and what it said of a key. */
+export interface Listing {
+  models: string[];
+  key?: KeyState;
+  failure?: unknown;
+}
 
 export class ModelProbe {
   /**
@@ -24,10 +35,39 @@ export class ModelProbe {
    */
   private log: vscode.OutputChannel | undefined;
 
-  constructor(private readonly post: (message: Record<string, unknown>) => void) {}
+  constructor(
+    private readonly post: (message: Record<string, unknown>) => void,
+    private readonly keys: Pick<EndpointKeys, "recall">,
+  ) {}
 
-  /** Ask *baseUrl* for its models and post them (or why not) to the webview. Claude's
-   *  are asked with *apiKey*, else the host's ANTHROPIC_API_KEY; without either the form
+  /**
+   * Ask the endpoint at *baseUrl* what it serves, with the key *typed*, else the one given
+   * for this address before. The key of the environment names no address, so it is sent
+   * only once the endpoint has refused a request without one.
+   */
+  async list(backend: string, baseUrl: string, typed = ""): Promise<Listing> {
+    const verifySsl = vscode.workspace.getConfiguration("mimir").get<boolean>("vllmVerifySsl", true);
+    const ask = async (apiKey: string, from?: KeyState["from"]): Promise<Listing> => {
+      try {
+        const models = await fetchModels(backend as DiscoverableBackend, baseUrl, { verifySsl, apiKey });
+        return { models, key: from && { status: "accepted", from } };
+      } catch (failure) {
+        if (!refusedAccess(failure) || !(backend in API_KEY_ENV)) return { models: [], failure };
+        return { models: [], failure, key: from ? { status: "refused", from } : { status: "required" } };
+      }
+    };
+    if (typed) return ask(typed, "typed");
+    const saved = await this.keys.recall(backend, baseUrl);
+    if (saved) return ask(saved, "saved");
+    const open = await ask("");
+    if (open.key?.status !== "required") return open;
+    const exported = (configuredServerEnv()[API_KEY_ENV[backend]] ?? "").trim();
+    // "EMPTY" is how the server spells "no key".
+    return exported && exported !== "EMPTY" ? ask(exported, "env") : open;
+  }
+
+  /** Ask *baseUrl* for its models (see `list`) and post them, or why not, to the webview.
+   *  Claude's are asked with *apiKey*, else the host's ANTHROPIC_API_KEY; without either the form
    *  keeps the list from settings. */
   async probe(backend: string, baseUrl: string, apiKey = ""): Promise<void> {
     if (backend === "anthropic") {
@@ -37,28 +77,21 @@ export class ModelProbe {
     if (!ADDRESSED_BACKENDS.includes(backend)) {
       return;
     }
-    const verifySsl = vscode.workspace.getConfiguration("mimir").get<boolean>("vllmVerifySsl", true);
     const seq = ++this.seq;
-    const current = () => seq === this.seq;
-    try {
-      const models = await fetchModels(backend as DiscoverableBackend, baseUrl, verifySsl);
-      this.channel().appendLine(
-        `Model list from ${baseUrl}: ${models.length ? models.join(", ") : "(none named)"}`,
-      );
-      if (!current()) return;
-      this.post({ type: "models", backend, models });
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      // Also to the output channel: the panel shows one line under the address,
-      // which the user may have moved past by the time they come looking for why
-      // the list was empty.
-      this.channel().appendLine(`Model list from ${baseUrl} failed: ${reason}`);
-      if (!current()) return;
-      // The panel gets the plain-words version; the raw reason stays in the log.
-      this.post({
-        type: "models", backend, models: [], error: explainFetchError(err, baseUrl),
-      });
-    }
+    const { models, key, failure } = await this.list(backend, baseUrl, apiKey.trim());
+    // Also to the output channel: the panel shows one line under the address, which the
+    // user may have moved past by the time they come looking for why the list was empty.
+    this.channel().appendLine(failure === undefined
+      ? `Model list from ${baseUrl}: ${models.length ? models.join(", ") : "(none named)"}`
+      : `Model list from ${baseUrl} failed: ${failure instanceof Error ? failure.message : String(failure)}`);
+    if (seq !== this.seq) return;
+    // The panel gets the plain-words version; the raw reason stays in the log.
+    this.post({
+      type: "models", backend, models, key,
+      ...(failure === undefined
+        ? {}
+        : { error: explainFetchError(failure, baseUrl, key?.status === "refused") }),
+    });
   }
 
   private async probeAnthropic(apiKey: string): Promise<void> {

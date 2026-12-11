@@ -220,6 +220,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `../../home/…`. The list, the edit diffs, the previews and the rewind name a file
   relative to the session's work root, links resolved, and an outside file by its
   absolute path; keeping or reverting one file takes that name back.
+- Rejoining the server a workspace already has forgot the remembered address when nothing
+  had been connected in that window before.
+- A server started on an endpoint that refuses its API key said the endpoint did not
+  answer. It says access was refused, and which variable holds the key.
 
 ## [1.30.0] — 2026-12-07
 
@@ -519,6 +523,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`@run:<proxy>/<run id>` and `@proxy:<name>` attach a run or a session.** A server's
   resource templates are read at connection, and a mention of one of their instances is
   read from that server.
+- **The connect form asks for an API key when a vLLM or Ray Serve address needs one.** A
+  401 or 403 from the address opens an **API key** field under it, and the model list
+  fills once the key is accepted; a key refused is said to be. **Remember this address**
+  remembers its key too, in VS Code's secret storage, and the next window reconnects with
+  it; unticking it and connecting forgets both. A key is sent to the address it was given
+  for and no other. Without one typed or kept, an exported `VLLM_API_KEY` or `RAY_API_KEY`
+  is tried once the address has refused: the form used to report that refusal although
+  the server would have connected.
 - **The connect form lists the Claude models your key may use**, from the Models API
   (the key typed, else `ANTHROPIC_API_KEY`); the list in settings is the fallback, and
   its default now names the current models.

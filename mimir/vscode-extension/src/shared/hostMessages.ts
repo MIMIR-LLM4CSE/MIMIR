@@ -11,7 +11,9 @@ export type HostMessage =
   | { type: "get_config" }
   | { type: "fetch_models"; backend?: string; baseUrl?: string; apiKey?: string }
   | { type: "connect"; model?: string; backend?: string; baseUrl?: string;
-      anthropicApiKey?: string; remember?: boolean }
+      apiKey?: string;
+      /** Whether to remember the endpoint; absent leaves what is remembered alone. */
+      remember?: boolean }
   | { type: "ws_send"; payload: string }
   | { type: "show_code_map"; map: unknown; session?: unknown; focus?: string }
   | { type: "open_code_map" }

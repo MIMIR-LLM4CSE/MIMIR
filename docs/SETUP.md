@@ -198,7 +198,8 @@ export VLLM_API_KEY=EMPTY      # leave as EMPTY unless your endpoint requires au
 ```
 
 The address is used exactly as given. If the endpoint is on the same machine,
-`http://127.0.0.1:8000` is fine.
+`http://127.0.0.1:8000` is fine. In VS Code, an endpoint started with `--api-key` needs no
+variable: the Connect form asks for the key when the address requires one.
 
 > **HTTPS behind a private CA.** Internal routes often carry a certificate the
 > system trust store doesn't know. Certificate verification is on by default: an
@@ -521,7 +522,8 @@ Open the MIMIR panel, and in the Connect form:
 
 1. **Backend** — vLLM, Ray Serve, Ollama, or Anthropic (Claude).
 2. **Address** — where that server is running, e.g. `http://10.0.0.4:8000`. The
-   model dropdown fills itself from it; the ⟳ button re-reads it.
+   model dropdown fills itself from it; the ⟳ button re-reads it. When a vLLM or Ray
+   Serve address requires an API key, a field opens under it for the key.
 3. **Model** — one of the models the endpoint reports. For Anthropic, an API key
    field replaces the address.
 4. **Remember this address** (optional) — tick it and the next VS Code window
@@ -529,8 +531,9 @@ Open the MIMIR panel, and in the Connect form:
    panel is open: the extension probes the address first and only connects when
    it answers, so an endpoint that is down just leaves you on this form,
    pre-filled. Untick and connect again to forget it.
-   The address and model are stored; an Anthropic key never is, which is why the
-   box only appears for the backends you give an address for.
+   The address and model are stored, and the address's API key, when it has one, in
+   VS Code's secret storage. An Anthropic key never is, which is why the box only
+   appears for the backends you give an address for.
 5. **Connect** — the extension starts the WS server locally and attaches to it.
 
 That is the whole configuration: a working setup needs **no `.vscode/settings.json`**.
@@ -594,7 +597,8 @@ install an extension, or open your home to the agent. The state directory
 | Advanced | `mimir.server.env` | any variable, as `{"NAME": "value"}`; wins over the settings above. User settings only, never a workspace |
 
 API keys have no setting, so they never sit in plain text in your VS Code settings: the
-Claude key goes through the Connect form, the others through your environment.
+Claude key and the key of a vLLM or Ray Serve address go through the Connect form, or
+through your environment like the others.
 
 **Which Python runs the server.** The extension starts it with `bash -c`, which is
 neither a login nor an interactive shell: it sources no `.bashrc`, no `.bash_profile`,

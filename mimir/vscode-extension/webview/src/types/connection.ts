@@ -1,6 +1,7 @@
 // Reaching the server: the endpoint, its models, the server this workspace already has, and
 // leaving it running without this window.
 
+import type { KeyState } from "../../../src/shared/apiKey";
 import type { ApprovalMode, TemperatureState, ThinkingProfile } from "./settings";
 
 export interface ReadyMessage {
@@ -44,7 +45,7 @@ export interface RunningServer {
   detached: boolean;
 }
 
-/** Address (never a key) the extension host reconnects to unattended. */
+/** Address the extension host reconnects to unattended. Its key stays with the host. */
 export interface RememberedEndpoint {
   backend: string;
   baseUrl: string;
@@ -65,6 +66,8 @@ export interface ModelsMessage {
   backend: string;
   models: string[];
   error?: string;
+  /** What the endpoint said of an API key; absent when none is involved. */
+  key?: KeyState;
 }
 
 /**

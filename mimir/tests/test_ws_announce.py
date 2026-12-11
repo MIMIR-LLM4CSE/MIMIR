@@ -53,6 +53,44 @@ class AnnouncedUrlAnswersTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(await asyncio.wait_for(ws.recv(), 5), "hi")
 
 
+class NoModelMessageTests(unittest.TestCase):
+    """An endpoint that refuses access is up: the message speaks of the key, not the network."""
+
+    def _message(self, status: int) -> str:
+        import http.server
+        import threading
+
+        class _Endpoint(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(status)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_args):
+                pass
+
+        with http.server.HTTPServer(("127.0.0.1", 0), _Endpoint) as endpoint:
+            thread = threading.Thread(target=endpoint.handle_request)
+            thread.start()
+            with mock.patch.dict(os.environ, {
+                    "LLM_BACKEND": "vllm", "VLLM_API_KEY": "sk-wrong",
+                    "VLLM_BASE_URL": f"http://127.0.0.1:{endpoint.server_port}"}):
+                message = serving._no_model_message()
+            thread.join()
+        return message
+
+    def test_a_refusal_names_the_key(self):
+        for status in (401, 403):
+            message = self._message(status)
+            self.assertIn(f"HTTP {status}", message)
+            self.assertIn("VLLM_API_KEY", message)
+            self.assertNotIn("did not answer", message)
+            self.assertNotIn("sk-wrong", message)
+
+    def test_another_failure_does_not(self):
+        self.assertNotIn("API key", self._message(503))
+
+
 class LivenessProbeTests(unittest.IsolatedAsyncioTestCase):
     """The server answers the registry's probe with its pid, and logs nothing for it."""
 
