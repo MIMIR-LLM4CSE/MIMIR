@@ -8,6 +8,7 @@ from typing import Callable, Iterable
 from urllib.parse import urlparse
 
 from ....shared.shell.syntax import ShellParseError, parse_segments
+from ....shared.shell.vocabulary import signals_unnamed_processes
 from ...protocol import human_pause
 from ...config.settings import APPROVAL_MODES
 from ...tools.capabilities import (
@@ -58,7 +59,8 @@ _PYTHON = re.compile(r"^python[0-9.]*$")
 
 def _exact_command(command: str) -> str:
     """*command* itself, as its own scope, when its first two words would not say what it
-    runs: several commands chained, or an inline program. Else ""."""
+    runs: several commands chained, an inline program, or processes stopped by a pattern.
+    Else ""."""
     try:
         segments = [seg.argv for seg in parse_segments(command)]
     except ShellParseError:
@@ -70,6 +72,8 @@ def _exact_command(command: str) -> str:
     argv = segments[0] if segments else []
     if argv and os.path.basename(argv[0]) in _INLINE_PROGRAM and any(
             a in ("-c", "-e") for a in argv[1:3]):
+        return " ".join(command.split())
+    if signals_unnamed_processes(argv):
         return " ".join(command.split())
     return ""
 

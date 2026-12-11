@@ -5,6 +5,7 @@ import importlib.util
 import io
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -1800,6 +1801,8 @@ class BashServerTests(unittest.TestCase):
             "wc -l /etc/passwd",
             "gcc -I$CUDA_HOME/include /tmp/x.c -o a.out",
             "ls && cat /etc/passwd",
+            "git config --global user.name x",
+            "env A=1 git config --global user.name x",
         ]
         for cmd in corpus:
             payload = bash_validation.validate_command(cmd, cwd)
@@ -1823,6 +1826,53 @@ class BashServerTests(unittest.TestCase):
                 offered.update(segment_path_operands(argv, cursor))
             self.assertIn(refused, offered,
                           f"{cmd!r}: guard refuses {refused} but the gate never offers it")
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_git_config_writes_the_file_named(self) -> None:
+        # Against git itself: the file named is the one it changes, and none when it reads.
+        from mimir.shared.shell.operands import git_config_written
+
+        commands = [
+            "git config user.name x", "git config --local user.name x",
+            "git config --global user.name x", "git config --global --add user.name x",
+            "git config --type bool --global core.bare false",
+            "git config --global --unset user.name", "git config --unset user.name",
+            "git -C inner config user.name x", "git config -f own.cfg user.name x",
+            "git config --file=own.cfg user.name x",
+            "git config user.name", "git config --get user.name", "git config -l",
+            "git config --global user.name", "git config --global --get user.name x",
+            "git status",
+        ]
+        for command in commands:
+            with self.subTest(command), tempfile.TemporaryDirectory() as tmp:
+                tmp = os.path.realpath(tmp)
+                home, repo = os.path.join(tmp, "home"), os.path.join(tmp, "repo")
+                below = os.path.join(repo, "below")
+                os.makedirs(below)
+                os.makedirs(home)
+                env = {**os.environ, "HOME": home, "GIT_CONFIG_NOSYSTEM": "1"}
+                for name in ("XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_DIR"):
+                    env.pop(name, None)
+                for where in (repo, os.path.join(below, "inner")):
+                    subprocess.run(["git", "init", "-q", where], env=env, check=True)
+                files = [os.path.join(home, ".gitconfig"), os.path.join(repo, ".git", "config"),
+                         os.path.join(below, "inner", ".git", "config"),
+                         os.path.join(below, "own.cfg")]
+                for path in files:
+                    with open(path, "a", encoding="utf-8") as fh:
+                        fh.write("[user]\n\tname = before\n")
+
+                def read() -> dict[str, str]:
+                    return {p: open(p, encoding="utf-8").read() for p in files}
+
+                before = read()
+                argv = command.split()
+                with mock.patch.dict(os.environ, env, clear=True):
+                    named = git_config_written(argv, below)
+                subprocess.run(argv, cwd=below, env=env, capture_output=True, check=False)
+                after = read()
+                changed = [p for p in files if after[p] != before[p]]
+                self.assertEqual([named] if named else [], changed)
 
     def test_tex_toolchain_is_classified_as_a_build(self) -> None:
         # It runs, like anything else; what matters is that it is not read-only, so

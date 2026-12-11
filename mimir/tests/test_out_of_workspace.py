@@ -595,6 +595,51 @@ class ApprovalModeTests(_TmpStateDir):
         self.assertIsNotNone(out.violation)
         self.assertEqual(agent.tool_approvals, [])
 
+    def test_auto_asks_about_the_file_a_git_config_writes(self) -> None:
+        home = os.path.realpath(os.path.join(self._tmp.name, "home"))
+        os.makedirs(home)
+        for command, held in {
+            "git config --global user.email a@b.c": True,
+            "env A=1 git config --global --unset user.email": True,
+            "git config core.hooksPath hooks": True,
+            "git config --global --get user.email": False,
+            "git config user.email": False,
+            "git status": False,
+        }.items():
+            with self.subTest(command), mock.patch.dict(os.environ, {"HOME": home}):
+                agent = self._agent("auto")
+                self._evaluate(agent, command)
+                self.assertEqual(agent.prompt_calls, int(held))
+                if "--global" in command and held:
+                    self.assertIn(os.path.join(home, ".gitconfig"), agent.prompts)
+
+    def test_auto_asks_before_stopping_processes_by_pattern(self) -> None:
+        for command, held in {
+            "pkill -f solver": True,
+            "make; killall a.out": True,
+            "timeout 5 pkill solver": True,
+            "pgrep -f solver | xargs -r kill -9": True,
+            "kill -9 -1": True,
+            "kill -- -1": True,
+            "kill -1 4242": False,
+            "kill -9 4242": False,
+            "pgrep -f pkill": False,
+        }.items():
+            with self.subTest(command):
+                agent = self._agent("auto")
+                self._evaluate(agent, command)
+                self.assertEqual(agent.tool_approvals, ["run_shell"] if held else [])
+                everything = self._agent("auto_all")
+                self.assertIsNone(self._evaluate(everything, command).violation)
+                self.assertEqual(everything.tool_approvals, [])
+
+    def test_a_child_with_nobody_to_ask_is_told_which_mode_it_takes(self) -> None:
+        agent = self._agent("auto")
+        agent.approvals.unattended = True
+        out = self._evaluate(agent, "pkill -f solver")
+        self.assertEqual(json.loads(out.violation)["needs_mode"], "auto_all")
+        self.assertEqual(agent.tool_approvals, [])
+
 
 class UnattendedModeTests(_TmpStateDir):
     """A sub-agent has no one to ask: its mode decides, and nothing prompts.

@@ -364,6 +364,13 @@ class GrantTests(unittest.TestCase):
         # Another module is another family.
         self.assertFalse(manager.granted("bash_run", "bash", {"command": "python3 -m pip install x"}))
 
+    def test_always_on_a_pattern_covers_that_pattern_alone(self) -> None:
+        manager = _manager()
+        one = {"command": "pkill -f solver"}
+        manager.approved_scopes.add(manager._approval_scope("bash_run", "bash", one))
+        self.assertTrue(manager.granted("bash_run", "bash", one))
+        self.assertFalse(manager.granted("bash_run", "bash", {"command": "pkill -f python"}))
+
     def test_the_policy_gate_reads_the_grant_without_asking(self) -> None:
         from unittest import mock
         from mimir.client.guardrails.policy import engine
@@ -380,7 +387,7 @@ class GrantTests(unittest.TestCase):
         policy_call = mock.MagicMock(agent=agent, tool_name="bash_run", arguments=call,
                                      oow_targets=[], execution_context=None)
         with mock.patch.object(engine, "is_readonly_invocation", return_value=False), \
-             mock.patch.object(engine, "links_then_continues", return_value=False):
+             mock.patch.object(engine, "asks_in_auto", return_value=False):
             self.assertIsNone(asyncio.run(engine._approval_gate(policy_call)))
         self.assertEqual(asked, [])
 
@@ -407,7 +414,7 @@ class GrantTests(unittest.TestCase):
         policy_call = mock.MagicMock(agent=agent, tool_name="bash_run", arguments=call,
                                      oow_targets=[], execution_context=None)
         with mock.patch.object(engine, "is_readonly_invocation", return_value=False), \
-             mock.patch.object(engine, "links_then_continues", return_value=False), \
+             mock.patch.object(engine, "asks_in_auto", return_value=False), \
              mock.patch.object(engine, "mode_denied_payload", return_value="denied"):
             return asyncio.run(engine._approval_gate(policy_call)), agent
 

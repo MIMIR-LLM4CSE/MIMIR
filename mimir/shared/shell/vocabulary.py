@@ -282,6 +282,20 @@ def unwrap_argv(argv: list[str]) -> tuple[list[str], list[str]]:
     return current, wrappers
 
 
+# They signal every process of the user a pattern matches, this session's and others'.
+_SIGNAL_BY_NAME_COMMANDS = frozenset({"pkill", "killall"})
+
+
+def signals_unnamed_processes(argv: list[str]) -> bool:
+    """Whether *argv* stops processes it does not name by id: those a pattern matches
+    (``pkill``, ``… | xargs kill``) or all the user's (``kill -9 -1``)."""
+    inner, wrappers = unwrap_argv(argv)
+    head = os.path.basename(inner[0]) if inner else ""
+    if head in _SIGNAL_BY_NAME_COMMANDS:
+        return True
+    # A first '-1' is the signal's number; after it, it is the pid that means all.
+    return head == "kill" and ("xargs" in wrappers or "-1" in inner[2:])
+
 
 def denied_command(argv0: str) -> str | None:
     """The denylisted name *argv0* resolves to, or None.

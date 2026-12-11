@@ -7,7 +7,12 @@ both. Whether a path is allowed is the caller's decision.
 import fnmatch
 import os
 
-from .vocabulary import PATH_INSENSITIVE_COMMANDS, is_path_like_command
+from .vocabulary import (
+    GIT_VALUE_FLAGS,
+    PATH_INSENSITIVE_COMMANDS,
+    is_path_like_command,
+    unwrap_argv,
+)
 
 
 def _may_match_parent(part: str) -> bool:
@@ -176,12 +181,91 @@ def expansion_operands(argv: list[str]) -> list[str]:
     return [t for t in path_operand_tokens(argv) if "$" in t or "`" in t]
 
 
-def segment_path_operands(argv: list[str], cwd: str) -> list[str]:
-    """Resolved paths one command's arguments name, relative to *cwd*.
+# ``git config``: the flags and subcommands that only read, those that write whatever
+# follows them, and the flags that take the next word.
+_CONFIG_READS = frozenset({"--get", "--get-all", "--get-regexp", "--get-urlmatch",
+                           "--get-color", "--get-colorbool", "-l", "--list"})
+_CONFIG_WRITES = frozenset({"--add", "--replace-all", "--unset", "--unset-all",
+                            "--rename-section", "--remove-section", "-e", "--edit"})
+_CONFIG_VERBS = {"get": False, "list": False, "set": True, "unset": True, "edit": True,
+                 "rename-section": True, "remove-section": True}
+_CONFIG_VALUE_FLAGS = frozenset({"--type", "--default", "--comment", "--value", "--url",
+                                 "--blob"})
 
-    Empty for a command that takes no file operand, so a caller can walk every
-    segment of a chain uniformly. Tokens carrying an expansion are excluded — see
-    :func:`expansion_operands`, which the server rejects on separately.
+
+def _repository_config(cwd: str) -> str:
+    """The configuration of the repository *cwd* is in, ``cwd/.git/config`` outside one."""
+    at = cwd
+    while not os.path.exists(os.path.join(at, ".git")):
+        parent = os.path.dirname(at)
+        if parent == at:
+            at = cwd
+            break
+        at = parent
+    return os.path.join(at, ".git", "config")
+
+
+def _user_config() -> str:
+    """The file ``git config --global`` writes."""
+    home = os.path.expanduser("~/.gitconfig")
+    xdg = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                       "git", "config")
+    return os.environ.get("GIT_CONFIG_GLOBAL") or (
+        xdg if os.path.exists(xdg) and not os.path.exists(home) else home)
+
+
+def git_config_written(argv: list[str], cwd: str) -> str | None:
+    """The file a ``git config`` call writes, None for one that reads or another command.
+
+    No argument names it: ``--global`` is the user's own file, which every repository of
+    theirs reads, and without a scope it is the repository's ``.git/config``.
+    """
+    argv, _ = unwrap_argv(argv)
+    if not argv or os.path.basename(argv[0]) != "git":
+        return None
+    i = 1
+    while i < len(argv) and argv[i].startswith("-"):
+        if argv[i] == "-C" and i + 1 < len(argv):
+            cwd = normalize_path_arg(argv[i + 1], cwd) or cwd
+        i += 2 if argv[i] in GIT_VALUE_FLAGS else 1
+    if argv[i:i + 1] != ["config"]:
+        return None
+
+    flags: set[str] = set()
+    words: list[str] = []
+    file = None
+    args = iter(argv[i + 1:])
+    for arg in args:
+        if arg in ("-f", "--file"):
+            file = next(args, None)
+        elif arg.startswith("--file="):
+            file = arg.split("=", 1)[1]
+        elif arg in _CONFIG_VALUE_FLAGS:
+            next(args, None)
+        elif arg.startswith("-"):
+            flags.add(arg)
+        else:
+            words.append(arg)
+    if flags & _CONFIG_READS:
+        return None
+    # A name alone is read; a name and a value set it.
+    writes = _CONFIG_VERBS.get(words[0], len(words) > 1) if words else False
+    if not (writes or flags & _CONFIG_WRITES):
+        return None
+    if file is not None:
+        return normalize_path_arg(file, cwd)
+    if "--global" in flags:
+        return os.path.realpath(_user_config())
+    if "--system" in flags:
+        return "/etc/gitconfig"
+    return os.path.realpath(_repository_config(cwd))
+
+
+def segment_path_operands(argv: list[str], cwd: str) -> list[str]:
+    """Resolved paths one command names, relative to *cwd*, and what its ``git config`` writes.
+
+    Empty for a command that takes no file operand. Tokens carrying an expansion are left
+    to :func:`expansion_operands`, which the server rejects on separately.
     """
     if not argv or not takes_path_operands(argv[0]):
         return []
@@ -192,6 +276,9 @@ def segment_path_operands(argv: list[str], cwd: str) -> list[str]:
         resolved = normalize_path_arg(arg, cwd)
         if resolved is not None and resolved not in out:
             out.append(resolved)
+    written = git_config_written(argv, cwd)
+    if written is not None and written not in out:
+        out.append(written)
     return out
 
 

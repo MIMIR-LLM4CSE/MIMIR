@@ -100,7 +100,7 @@ Gates run in this fixed order. The first one that objects stops the call.
 | 6 | write policy | read-before-overwrite, delete evidence, anti-thrashing | blocks | blocks | blocks |
 | 7 | pack `pre_approval` | application rules, just before the prompt | blocks | blocks | blocks |
 | 8 | out-of-workspace | any path outside the workspace root | **asks** | **asks** | granted |
-| 9 | sensitive approval | anything not `reversible` | **asks** | granted | granted |
+| 9 | sensitive approval | anything not `reversible` | **asks** | granted, but [what it cannot read](#sensitive-tool-approval) | granted |
 
 The command spells the last mode `all` (`/approvals manual|auto|all`); the stored value is
 `auto_all`.
@@ -1121,6 +1121,11 @@ read. The gate still parses *around* a bare `$VAR`, since a command mixing
 `gcc -I$CUDA_HOME/include` with a genuine outside operand must reach the user. Command
 substitution stays opaque on both sides, because it runs code.
 
+`git config` writes a file no argument names, so the extraction names it
+(`operands.git_config_written`): `~/.gitconfig` with `--global`, which every repository of
+the user reads, and the repository's own `.git/config` without a scope, held as any write
+where code runs later. One that only reads (`--get`, a name alone) names nothing.
+
 `cd` deserves a word, because it is the one target that is not itself an access. Moving the
 shell is side-effect-free, so a `cd` **inside** the workspace never reaches this gate.
 Stepping **outside** changes what every later relative path resolves to, so the destination
@@ -1359,12 +1364,17 @@ netloc), `basename`, `packages` (sorted set), `lang_target`, `value` (the argume
 for a choice among a few: a memory's scope). An argless or kindless spec is
 dropped, and a tool without one keeps the coarse `server:tool` scope. A shell command
 whose first two words do not say what it runs is its own scope: a chain (`pytest -q &&
-curl … | sh`) or an inline program (`python3 -c "…"`), so *always* on it covers that
-command alone, and `python3 -m X` is X's family (`python3 -m pytest`, three words), not
-every module's. In `auto`, a command that makes a link and goes on (`ln -s … && cat …`)
-is still asked: its paths were checked before the link existed
-(`gates.links_then_continues`). This lets the user
-grant "always for *this* command family" without re-approving every unrelated call.
+curl … | sh`), an inline program (`python3 -c "…"`) or a pattern of processes to stop
+(`pkill -f …`), so *always* on it covers that command alone, and `python3 -m X` is X's
+family (`python3 -m pytest`, three words), not every module's. This lets the user grant
+"always for *this* command family" without re-approving every unrelated call.
+
+**What `auto` still asks** (`gates.asks_in_auto`): a command whose reach cannot be read off
+it. One that makes a link and goes on (`ln -s … && cat …`), its paths checked before the
+link existed; and one that stops processes without naming them (`pkill`, `killall`,
+`… | xargs kill`, `kill -9 -1`), which may be another session's or the user's own. `kill`
+with a process id is not asked. `auto_all` asks neither, and a sub-agent nobody can answer
+for is refused with `auto_all` as the mode it takes.
 The grant is read by the policy gate itself (`ApprovalManager.granted`), before any card,
 so it holds whichever front-end gave it.
 

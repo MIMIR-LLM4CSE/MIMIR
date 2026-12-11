@@ -9,11 +9,11 @@ from .asking import ask_person
 from .write import UNCONFIRMED_PATH, check_write_policy
 from ...context import ensure_execution_context, is_known_to_exist
 from .gates import (
+    asks_in_auto,
     mode_denied_payload,
     check_cluster_submit,
     check_out_of_workspace_access,
     check_secret_paths,
-    links_then_continues,
     check_sealed_exec,
     check_skill_pull,
     out_of_workspace_targets,
@@ -179,14 +179,19 @@ async def _approval_gate(call: _PolicyCall) -> PolicyEvaluation | None:
             or is_readonly_invocation(call.tool_name, call.arguments, agent.tool_caps)):
         return None
     owner = agent.tool_owner.get(call.tool_name, "unknown")
-    if (approvals.unattended and not approvals.auto_tools()
+    # ``auto`` answers for the user but on a call whose reach cannot be read off it;
+    # ``auto_all`` answers for those too.
+    auto = approvals.auto_paths() or (
+        approvals.auto_tools() and not asks_in_auto(agent, call.tool_name, call.arguments))
+    if (approvals.unattended and not auto
             and not approvals.granted(call.tool_name, owner, call.arguments)):
         # No one can answer a card here (a sub-agent), and no "always" the user gave
         # covers it: refuse without asking. First, so a repeat reads as the mode's
         # refusal too — no user was ever asked.
         call.record_denial(MODE_DENIED_NOTE)
         return call.refuse(
-            mode_denied_payload(agent, call.tool_name, call.arguments, "auto"), "approval")
+            mode_denied_payload(agent, call.tool_name, call.arguments,
+                                "auto_all" if approvals.auto_tools() else "auto"), "approval")
     scope = agent.approval_scope(call.tool_name, call.arguments)
     if call.execution_context is not None and approval_is_settled(call.execution_context, scope):
         # Already refused twice on this scope: refuse it ourselves rather than putting
@@ -196,11 +201,9 @@ async def _approval_gate(call: _PolicyCall) -> PolicyEvaluation | None:
     elif approvals.granted(call.tool_name, owner, call.arguments):
         # An "always" given earlier in the session covers it, whichever front-end gave it.
         approved, note = True, "approved for this session"
-    elif approvals.auto_tools() and not links_then_continues(agent, call.tool_name,
-                                                             call.arguments):
+    elif auto:
         # Auto mode: the user has taken the decision for the session. Deliberately
-        # *after* the settled check — a refusal already given stands. A command that
-        # links and goes on is still asked: its paths were checked before the link.
+        # *after* the settled check — a refusal already given stands.
         approved, note = True, "auto-approved (auto mode)"
     else:
         approved, note = await ask_person(agent, agent.request_tool_approval,

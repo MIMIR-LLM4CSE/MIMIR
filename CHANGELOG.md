@@ -70,6 +70,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bench's answer say it is not verified. A `gpu_note` says when a request and its
   partition disagree, and that the GPUs of a node profile are the node's.
 ### Changed
+- **In `auto`, changing git's configuration and stopping processes by pattern are asked
+  about.** `git config --global` writes a file every repository of yours reads, and a
+  repository's own `.git/config` can name a program git runs: both get the card that
+  leaving the workspace gets. `pkill`, `killall`, `… | xargs kill` and `kill -9 -1` reach
+  processes the agent did not start, and "always" on one covers that exact command.
+  Reading a setting and `kill` with a process id ask nothing more than before.
 - **One way to submit a batch job.** `cluster_submit`, the node probes and the bench
   submit through the same code, which checks the paths against what the nodes were
   seen to reach and files the job where the client finds it.
