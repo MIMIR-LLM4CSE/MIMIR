@@ -18,8 +18,9 @@ CONCLUSIVE_EVENTS = frozenset({"answer", "error"})
 DURABLE_EVENTS = frozenset({"job_complete", "job_checkin"})
 
 # Recorded, never delivered live: ``assistant_text`` aggregates a streamed prose block a
-# live client already has as deltas. It is what a replay shows of the prose.
-REPLAY_ONLY_EVENTS = frozenset({"assistant_text"})
+# live client already has as deltas, and is what a replay shows of the prose;
+# ``card_answered`` is what the person answered to a card, which their window already knows.
+REPLAY_ONLY_EVENTS = frozenset({"assistant_text", "card_answered"})
 
 # What a finished turn carries on its ``answer`` event for the session layer, and only
 # for it: the turn's history (``_full`` from ``_turn_start``), the length of the history

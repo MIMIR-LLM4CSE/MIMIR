@@ -166,6 +166,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   interpreters, so on a node where none of them was 3.10 or later it stopped at once
   ("no Python >= 3.10"). It now also tries the site's environment modules that provide a
   Python, and when none fits, the log lists each candidate and what it lacked.
+- **The transcript records what you answered to a card**: the option chosen or the text
+  written, for a question, a plan or an approval. It only said that the tool had run.
 - **A turn that ends to wait for a run is no longer sent back to its checklist.** The
   agent was told to end its turn while a job was watched, then told its checklist had open
   steps, twice, and its answer was reported as incomplete. The open steps are looked at

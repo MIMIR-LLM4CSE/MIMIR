@@ -121,7 +121,8 @@ class TwoCardsAtOnceTests(unittest.TestCase):
         w.human.resolve_approval("y", None, "c1")
         time.sleep(0.1)
         # The first is answered and gone; the next one takes its place.
-        self.assertEqual([ev["id"] for ev in list(w.out_q.queue)], ["c1", "c2"])
+        self.assertEqual([(ev["type"], ev["id"]) for ev in list(w.out_q.queue)],
+                         [("approval", "c1"), ("card_answered", "c1"), ("approval", "c2")])
         self.assertEqual((w.human._pending_prompt or {}).get("id"), "c2")
 
     def test_an_answer_to_a_card_that_is_gone_settles_nothing(self) -> None:
@@ -228,6 +229,45 @@ class ExpiryIsNotRefusalTests(unittest.TestCase):
         w = _make_worker()
         w.agent.turn.cancel_flag.set()
         self.assertEqual(w.human.ask(w.agent, [{"question": "which?"}]), {"answers": []})
+
+
+class AnswerIsRecordedTests(unittest.TestCase):
+    """What the person answered goes in the transcript: the tool's row only says it ran."""
+
+    def _record(self, w, answer) -> dict:
+        out: list = []
+        t = threading.Thread(
+            target=lambda: out.append(w.human.ask(w.agent, [{"question": "Which DB?"}])),
+            daemon=True)
+        t.start()
+        card = w.out_q.get(timeout=2.0)
+        answer(card["id"])
+        t.join(timeout=2.0)
+        return w.out_q.get_nowait()
+
+    def test_a_question_s_answer_names_its_card_and_what_was_chosen(self) -> None:
+        w = _make_worker()
+        w.session_id = "s1"
+        answers = [{"selected": ["Postgres"], "otherText": "with replicas"}]
+        record = self._record(w, lambda card: w.human.resolve_question(answers, card))
+        self.assertEqual((record["type"], record["kind"], record["session_id"]),
+                         ("card_answered", "user_question", "s1"))
+        self.assertEqual(record["answers"], answers)
+
+    def test_an_approval_records_the_choice(self) -> None:
+        w = _make_worker()
+        w.human.emit_prompt(_card("c1"))
+        w.human.resolve_approval("a", None, "c1")
+        w.human.await_response("c1")
+        self.assertEqual(
+            {k: v for k, v in list(w.out_q.queue)[-1].items() if k != "session_id"},
+            {"type": "card_answered", "id": "c1", "kind": "approval", "choice": "a"})
+
+    def test_it_is_kept_for_the_record_and_not_sent_live(self) -> None:
+        from mimir.client.protocol.events import REPLAY_ONLY_EVENTS
+        from mimir.client.session.journal import _SKIPPED_TYPES
+        self.assertIn("card_answered", REPLAY_ONLY_EVENTS)
+        self.assertNotIn("card_answered", _SKIPPED_TYPES)
 
 
 class ExpiryClosesTheCardTests(unittest.TestCase):

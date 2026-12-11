@@ -1527,7 +1527,9 @@ had every delta, and sending the aggregate as well would print the paragraph twi
 pump journals it and does not fan it out. A replay feeds it to the webview's reducer as a
 `token`, which is what makes a turn read back after an absence lay out the way it would have
 been watched — the same draft-and-boundary logic decides where the block sits relative to the
-cards that followed. Reasoning is still not kept: it is the one thing a replay deliberately
+cards that followed. `card_answered` is replay-only too: what the person answered to a card
+(an approval's `choice`, a question's or a plan's `answers`), with the card's `id`, so the
+transcript says what was decided and not only that the tool ran. Reasoning is still not kept: it is the one thing a replay deliberately
 sacrifices, and the one the aggregate is not worth paying for.
 
 **Who writes a finished turn down: the pool, always.** There is one copy of a conversation
