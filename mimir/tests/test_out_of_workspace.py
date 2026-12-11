@@ -596,12 +596,27 @@ class ApprovalModeTests(_TmpStateDir):
         self.assertEqual(agent.tool_approvals, [])
 
     def test_auto_asks_about_no_command_inside_the_workspace(self) -> None:
-        for command in ("pkill -f solver", "git config --global user.name x",
+        for command in ("pkill -f solver", "git config user.name x",
                         "ln -s build/out latest && cat latest", "rm -rf build"):
             with self.subTest(command):
                 agent = self._agent("auto")
                 self.assertIsNone(self._evaluate(agent, command).violation)
                 self.assertEqual((agent.tool_approvals, agent.prompt_calls), ([], 0))
+
+
+    def test_auto_asks_about_the_git_configuration_every_repository_reads(self) -> None:
+        home = os.path.realpath(tempfile.mkdtemp(dir=self._tmp.name))
+        with mock.patch.dict(os.environ, {"HOME": home}):
+            for var in ("GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME"):
+                os.environ.pop(var, None)
+            agent = self._agent("auto")
+            self._evaluate(agent, "git config --global user.name x")
+            self.assertEqual(agent.prompts, [os.path.join(home, ".gitconfig")])
+            for mode, command in (("auto", "git config --global --get user.name"),
+                                  ("auto_all", "git config --global user.name x")):
+                agent = self._agent(mode)
+                self.assertIsNone(self._evaluate(agent, command).violation)
+                self.assertEqual(agent.prompt_calls, 0)
 
 
 class UnattendedModeTests(_TmpStateDir):

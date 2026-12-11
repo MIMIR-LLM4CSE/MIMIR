@@ -1125,6 +1125,10 @@ read. The gate still parses *around* a bare `$VAR`, since a command mixing
 `gcc -I$CUDA_HOME/include` with a genuine outside operand must reach the user. Command
 substitution stays opaque on both sides, because it runs code.
 
+`git config --global` and `--system` write a file no argument names, outside any workspace,
+so the extraction names it (`operands.shared_git_config_written`) and it asks like any
+other. One that only reads (`--get`, a name alone) names nothing.
+
 `cd` deserves a word, because it is the one target that is not itself an access. Moving the
 shell is side-effect-free, so a `cd` **inside** the workspace never reaches this gate.
 Stepping **outside** changes what every later relative path resolves to, so the destination

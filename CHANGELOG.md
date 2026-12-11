@@ -77,7 +77,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the reminder no longer calls one failure "repeated" nor assumes the change is missing.
 - **`auto` asks about nothing inside the workspace, `auto_all` about nothing at all.** A
   command that made a link and went on, and a write under `.git/`, `.mimir/` or
-  `.vscode/`, were still asked about in `auto`. Leaving the workspace asks as before.
+  `.vscode/`, were still asked about in `auto`. Leaving the workspace asks as before, and
+  `git config --global` or `--system`, which writes a file outside it, now counts as that.
 - "Always" on `pkill` or `killall` covers that exact command, not every one of them.
 - **One way to submit a batch job.** `cluster_submit`, the node probes and the bench
   submit through the same code, which checks the paths against what the nodes were
