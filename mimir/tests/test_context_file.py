@@ -229,7 +229,10 @@ class DefaultBaseShapeTests(unittest.TestCase):
         # same prompt from either side, and both sets are carriers of their own — how
         # far a delegated run may go, and which scheduler a submission names. Base sat
         # at 16488.
-        self.assertLess(len(cb._DEFAULT_BASE_SYSTEM_CONTENT), 16800)
+        # Raised 16800 -> 17100 for three rules no tool or nudge carries: the user's
+        # language, a message typed mid-turn answered before the next call, and a
+        # departure from an approved plan said before it is made. Base sat at 16596.
+        self.assertLess(len(cb._DEFAULT_BASE_SYSTEM_CONTENT), 17100)
 
     def test_env_resolution_cascade_lives_in_the_nudges_not_the_prompt(self) -> None:
         # The 5-step cascade is covered by env_resolution/env_cleanup nudges, which
@@ -339,7 +342,9 @@ class CoreNudgeCoverageTests(unittest.TestCase):
         # Raised 12500 -> 13100 with the base, for the two lines of work meeting: the
         # share of those rules that lands in sections core carries. Moved with the base
         # so the two ceilings keep one story. Core sat at 12793.
-        self.assertLess(len(cb._CORE_SYSTEM_CONTENT), 13100)
+        # Raised 13100 -> 13300 with the base: the last two of those rules are core.
+        # Core sat at 12901.
+        self.assertLess(len(cb._CORE_SYSTEM_CONTENT), 13300)
 
 
 class SubAgentSectionGateTests(unittest.TestCase):

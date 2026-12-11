@@ -188,6 +188,19 @@ class EditFailureStreakTests(unittest.TestCase):
         self.assertIn("mod.py", ec.discovery.read_files)
         self.assertEqual(nudge_logic.predicates.first_failing_edit_path(ec), "mod.py")
 
+    def test_a_failed_edit_left_standing_is_said_once(self) -> None:
+        from mimir.client.guardrails.nudges import messages, predicates
+        agent = self._agent()
+        ec = build_execution_context()
+        self._fail(agent, ec, "anchor A", "A2")
+        self.assertTrue(predicates.should_nudge_error_recovery(ec))
+        ec.nudges.nudge_counts["error_recovery"] = 1
+        self.assertFalse(predicates.should_nudge_error_recovery(ec))
+        # One failure is not a repeated one, and a change made another way is an answer.
+        text = messages.error_recovery_nudge_message("mod.py")
+        self.assertNotIn("epeated", text)
+        self.assertIn("already in the file", text)
+
     def test_success_resets_streak(self) -> None:
         agent = self._agent()
         ec = build_execution_context()
@@ -232,7 +245,7 @@ class EditFailureStreakTests(unittest.TestCase):
         # later, distinct spate of failures earns fresh reminders.
         agent = self._agent()
         ec = build_execution_context()
-        ec.nudges.nudge_counts["error_recovery"] = 2  # budget spent
+        ec.nudges.nudge_counts["error_recovery"] = 1  # budget spent
         self._fail(agent, ec, "anchor A", "A2")
         runtime.record_tool_observation(
             agent, "replace_in_file",
@@ -246,7 +259,7 @@ class EditFailureStreakTests(unittest.TestCase):
         # is still stuck — otherwise the stuck file would get unlimited reminders.
         agent = self._agent()
         ec = build_execution_context()
-        ec.nudges.nudge_counts["error_recovery"] = 2
+        ec.nudges.nudge_counts["error_recovery"] = 1
         self._fail(agent, ec, "anchor A", "A2", path="a.py")
         self._fail(agent, ec, "anchor B", "B2", path="b.py")
         runtime.record_tool_observation(
@@ -254,7 +267,7 @@ class EditFailureStreakTests(unittest.TestCase):
             {"path": "a.py", "old_text": "anchor A", "new_text": "A2"},
             '{"status": "ok"}', ec,
         )
-        self.assertEqual(ec.nudges.nudge_counts["error_recovery"], 2)  # b.py still failing
+        self.assertEqual(ec.nudges.nudge_counts["error_recovery"], 1)  # b.py still failing
         self.assertIn("b.py", ec.edits.edit_failures)
 
 

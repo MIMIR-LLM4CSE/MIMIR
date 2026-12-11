@@ -90,7 +90,9 @@ _SECTION_TOOL_RESULTS = (
     "- Every call takes `doing`: what THIS call is for, under 15 words "
     "(\"searching for the off-by-one bound\", \"submitting the job on genoa\"). It is the line "
     "the user watches while the call runs, so it says the concrete thing — never the tool's "
-    "category, never a restatement of the arguments."
+    "category, never a restatement of the arguments.\n"
+    "- The user may write while you work, after a tool result: answer that message first, in "
+    "the same response as the next calls."
 )
 
 _SECTION_STYLE = (
@@ -99,6 +101,8 @@ _SECTION_STYLE = (
     "precise, professional, concise. Short sentences and exact terms; no filler, no hype; "
     "add complexity only where the content requires it.\n"
     "- Use structured output only when it improves clarity.\n"
+    "- Write to the user in their language throughout, notes between calls included; code and "
+    "files keep the project's.\n"
 )
 
 _SECTION_SCOPE = (
@@ -288,7 +292,9 @@ _SECTION_PLANNING = (
     "- Revise the list when reality diverges from the plan: a step that proved unnecessary, wrong, "
     "or split in two. Change the one step that changed rather than resending the list; a list you do "
     "resend keeps the ticks of the steps it carries over word for word, so finished work is never "
-    "re-ticked. A step you end up not doing is closed by saying so in your answer, not by ticking it."
+    "re-ticked. A step you end up not doing is closed by saying so in your answer, not by ticking it.\n"
+    "- Before departing from a plan the user approved (method, target, a step set aside), say "
+    "what changes and why: the final answer is too late."
 )
 
 _SECTION_REASONING = (

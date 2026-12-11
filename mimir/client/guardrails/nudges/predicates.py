@@ -87,10 +87,10 @@ def needs_incomplete_finalization(execution_context: ContextView, *, waiting: bo
 
 
 def first_failing_edit_path(execution_context: ContextView) -> str | None:
-    """First path with at least one recorded consecutive edit failure, else None.
+    """The first file whose last edit failed, else None.
 
-    Keyed on the per-file failure streak (any patch), so it reflects a model that keeps
-    trying differently-anchored edits on the same file, not just identical retries.
+    One failure is enough: it is read when the model concludes, with nothing since to
+    say the change was made.
     """
     return next((path for path, failures in execution_context.edits.edit_failures.items()
                  if failures.streak >= 1), None)
@@ -110,7 +110,7 @@ def should_nudge_validation(execution_context: ContextView) -> bool:
 
 
 def should_nudge_error_recovery(execution_context: ContextView) -> bool:
-    """Budget left and at least one file is stuck in a repeated edit failure."""
+    """Budget left, and the turn concludes while a file's last edit stands failed."""
     return (
         nudge_count(execution_context, "error_recovery") < NUDGE_MAX_ERROR_RECOVERY
         and first_failing_edit_path(execution_context) is not None

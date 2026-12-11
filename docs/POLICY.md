@@ -33,7 +33,7 @@ babysit reasoning and are tuned by the dial.
 
 | Nudge | Layer | Fires on | `strict` | `light` | `off` |
 |---|---|---|:--:|:--:|:--:|
-| `error_recovery` | verification | an edit to a file failed and the file is still failing | ✅ | ✅ | ✅ |
+| `error_recovery` | verification | the turn concludes with a file's last edit failed and none since — said once, until an edit of it goes through | ✅ | ✅ | ✅ |
 | `stuck_repair` | verification | one command has failed `STUCK_REPAIR_AFTER` times — said once, as a fact | ✅ | ✅ | ✅ |
 | `validation` | verification | the built-in check rejected a file | ✅ | ✅ | ✅ |
 | `regression` | verification | an edited source has a test on disk, never run | ✅ | ✅ | ✅ |

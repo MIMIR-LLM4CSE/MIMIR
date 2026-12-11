@@ -25,10 +25,11 @@ from ...config.limits import VALIDATION_RETRY_BUDGET
 
 def error_recovery_nudge_message(failing_path: str) -> str:
     return (
-        f"Repeated edit failures detected on '{failing_path}'. "
+        f"Your last edit of '{failing_path}' failed, and none has gone through since. "
         "A failed anchor returns the current text of the site in `anchor_excerpt` — "
         "copy it from there rather than re-reading the file, then apply a smaller, "
-        "differently-anchored patch instead of repeating the same edit."
+        "differently-anchored patch. If the change is already in the file, or no longer "
+        "wanted, say so in your answer instead."
     )
 
 

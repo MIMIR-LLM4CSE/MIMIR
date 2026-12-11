@@ -70,6 +70,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bench's answer say it is not verified. A `gpu_note` says when a request and its
   partition disagree, and that the GPUs of a node profile are the node's.
 ### Changed
+- The agent is told to write in your language throughout, to answer a message you send
+  while it works before its next call, and to say a departure from a plan you approved
+  before making it.
+- A file whose last edit failed is brought up once at the end of a turn, not twice, and
+  the reminder no longer calls one failure "repeated" nor assumes the change is missing.
 - **In `auto`, changing git's configuration and stopping processes by pattern are asked
   about.** `git config --global` writes a file every repository of yours reads, and a
   repository's own `.git/config` can name a program git runs: both get the card that
