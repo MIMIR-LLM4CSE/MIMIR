@@ -680,7 +680,7 @@ class _FakeWriteAgent(_FakeAgent):
 
 
 class ProtectedWorkspacePathTests(_TmpStateDir):
-    """A write where code runs later is asked about, in manual and in auto mode.
+    """A write where code runs later is asked about in manual; the auto modes answer for it.
 
     ``.mimir/plugins`` runs at the next start, ``.git/config`` on the next ``git
     status``: writing there is running code, deferred.
@@ -701,17 +701,33 @@ class ProtectedWorkspacePathTests(_TmpStateDir):
         agent.workspace_root = self._root
         return agent
 
-    def test_writing_a_plugin_or_git_config_is_asked_even_in_auto(self) -> None:
-        for mode in ("manual", "auto"):
-            for rel in (".mimir/plugins/x.py", ".git/config", ".vscode/tasks.json",
-                        "sub/.git/hooks/pre-commit"):
-                with self.subTest(mode=mode, rel=rel):
+    def _write(self, agent, rel):
+        return asyncio.run(gates.check_out_of_workspace_access(
+            agent, "write_file", {"path": os.path.join(self._root, rel)}, {}))
+
+    def test_writing_a_plugin_or_git_config_is_asked_in_manual_alone(self) -> None:
+        for rel in (".mimir/plugins/x.py", ".git/config", ".vscode/tasks.json",
+                    "sub/.git/hooks/pre-commit"):
+            with self.subTest(rel=rel):
+                agent = self._writer()
+                self.assertIn("code runs later", self._write(agent, rel) or "")
+                self.assertEqual(agent.prompt_calls, 1)
+                for mode in ("auto", "auto_all"):
                     agent = self._writer(mode=mode)
-                    out = asyncio.run(gates.check_out_of_workspace_access(
-                        agent, "write_file", {"path": os.path.join(self._root, rel)}, {}))
-                    self.assertIsNotNone(out)
-                    self.assertIn("code runs later", out)
-                    self.assertEqual(agent.prompt_calls, 1)
+                    self.assertIsNone(self._write(agent, rel))
+                    self.assertEqual(agent.prompt_calls, 0)
+
+    def test_auto_asks_about_the_outside_path_of_a_call_alone(self) -> None:
+        agent = self._shell()
+        agent.approvals.approval_mode = "auto"
+        asyncio.run(gates.check_out_of_workspace_access(
+            agent, "run_shell", {"command": "cp .git/config /opt/elsewhere"}, {}))
+        self.assertEqual(agent.prompts, ["/opt/elsewhere"])
+
+    def test_a_child_with_nobody_to_ask_is_told_auto_is_enough(self) -> None:
+        agent = self._writer()
+        agent.approvals.unattended = True
+        self.assertEqual(json.loads(self._write(agent, ".git/config"))["needs_mode"], "auto")
 
     def test_an_ordinary_write_and_a_read_are_not(self) -> None:
         agent = self._writer()

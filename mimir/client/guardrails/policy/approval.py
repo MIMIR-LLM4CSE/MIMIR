@@ -268,7 +268,7 @@ class ApprovalManager:
 
         # How much the user still answers by hand, for this session only (never persisted):
         #   manual   — ask for sensitive tools and out-of-workspace paths
-        #   auto     — sensitive tools pass; leaving the workspace still asks
+        #   auto     — nothing inside the workspace asks; leaving it still does
         #   auto_all — nothing asks
         # It removes the question, never the policy: denylists and the verification gates still refuse.
         self.approval_mode: str = "manual"

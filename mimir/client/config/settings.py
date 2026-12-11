@@ -9,8 +9,8 @@ from __future__ import annotations
 CONTEXT_MODES: tuple[str, ...] = ("compact", "full")
 ENFORCEMENT_LEVELS: tuple[str, ...] = ("strict", "light", "off")
 
-# Who answers the approval cards: ``manual`` (the user), ``auto`` (sensitive tools
-# pass, leaving the workspace still asks), ``auto_all`` (nothing asks).
+# Who answers the approval cards: ``manual`` (the user), ``auto`` (nothing
+# inside the workspace asks, leaving it still does), ``auto_all`` (nothing asks).
 APPROVAL_MODES: tuple[str, ...] = ("manual", "auto", "auto_all")
 # What the user types for ``auto_all``: nobody types an underscore at a prompt.
 APPROVAL_MODE_ALIASES: dict[str, str] = {"all": "auto_all", "auto-all": "auto_all"}

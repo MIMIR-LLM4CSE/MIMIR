@@ -100,15 +100,19 @@ Gates run in this fixed order. The first one that objects stops the call.
 | 6 | write policy | read-before-overwrite, delete evidence, anti-thrashing | blocks | blocks | blocks |
 | 7 | pack `pre_approval` | application rules, just before the prompt | blocks | blocks | blocks |
 | 8 | out-of-workspace | any path outside the workspace root | **asks** | **asks** | granted |
+| | *same gate* | a write inside it where code runs later (`.git`, `.mimir`, `.vscode`) | **asks** | granted | granted |
 | 9 | sensitive approval | anything not `reversible` | **asks** | granted | granted |
 
 The command spells the last mode `all` (`/approvals manual|auto|all`); the stored value is
 `auto_all`.
 
+`auto` answers for everything inside the workspace and `auto_all` for the outside too: that
+is the whole difference between them, and no command is an exception to it.
+
 An auto mode removes the **question**, never the policy. Gates 1–7 are unaffected, and so
 are the bash denylist and the servers' own path and redirection validation. A card that is
-already on screen when the user switches mode is still answered by the user: "auto" does
-not mean "auto, starting after you clear this one". A refusal the denial ladder has
+already on screen when the user switches mode is answered by the switch when the new mode
+covers it: "auto" does not mean "auto, starting after you clear this one". A refusal the denial ladder has
 already settled stays refused in every mode — auto decides what is *asked*, not what was
 already answered.
 
@@ -1074,8 +1078,8 @@ whose contents run later (`mimir/shared/paths/protected.py`). `.mimir` holds the
 servers MIMIR loads at its next start, `.git` the configuration and hooks git runs (its
 fsmonitor setting fires on a plain `git status`), and `.vscode` what the editor
 applies. Writing there is running code,
-deferred, so it gets the same card, tagged `runs code later`, and asks in `auto` as leaving
-the workspace does. A file tool that writes, or a shell command that is not read-only,
+deferred, so in `manual` it gets the same card, tagged `runs code later`; in `auto`, which
+answers for everything inside the workspace, it asks nothing. A file tool that writes, or a shell command that is not read-only,
 counts as writing; reading those files asks nothing. MIMIR's own git calls in a workspace
 repository (a sub-agent's commit, a bench reading what changed outside its code) pass `protected_paths.GIT_INERT`,
 so a `.git/config` that slipped through still runs no hook and no fsmonitor.

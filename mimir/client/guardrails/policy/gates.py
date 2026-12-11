@@ -192,7 +192,7 @@ def out_of_workspace_targets(agent: PolicyAgent, tool_name: str, arguments: dict
 
     File targets, a declared ``cwd``, and the paths inside a shell command; trusted read
     roots excluded. A path inside the workspace whose contents run later
-    (``shared/protected_paths``) counts as outside for a call that writes.
+    (``shared/paths/protected``) counts too for a call that writes, in ``manual`` alone.
     """
     root, raw = _named_paths(agent, tool_name, arguments)
 
@@ -208,7 +208,8 @@ def out_of_workspace_targets(agent: PolicyAgent, tool_name: str, arguments: dict
     for p in raw:
         full = os.path.realpath(absolute_workspace_path(p, cwd=root))
         if _is_under(root, full):
-            if not is_protected(root, full):
+            # The auto modes answer for everything inside the workspace.
+            if agent.approvals.auto_tools() or not is_protected(root, full):
                 continue
             if writes is None:
                 writes = call_may_write(tool_name, arguments, agent.tool_caps)
@@ -261,14 +262,15 @@ async def check_out_of_workspace_access(
         for abspath in targets:
             agent.approvals.paths.grant(abspath, always=False)
         return None
+    inside = boundary_tag(_call_base(agent, tool_name, arguments)[0], targets) == PROTECTED_TAG
     if agent.approvals.unattended:
-        return mode_denied_payload(agent, tool_name, arguments, "auto_all")
+        return mode_denied_payload(agent, tool_name, arguments, "auto" if inside else "auto_all")
     # The call's own arguments travel with the paths so the prompt can show the
     # usual tool description ("Running: …") instead of bare paths.
     approved, always = await ask_person(agent, agent.request_path_approval,
                                         targets, tool_name, arguments)
     if not approved:
-        if boundary_tag(_call_base(agent, tool_name, arguments)[0], targets) == PROTECTED_TAG:
+        if inside:
             return json_error_payload(
                 f"Writing where code runs later was not approved: {_name_paths(targets)}.",
                 hint=("These files are run later, by MIMIR, git or the editor, without a "

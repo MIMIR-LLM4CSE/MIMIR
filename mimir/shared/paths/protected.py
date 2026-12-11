@@ -1,4 +1,4 @@
-"""Workspace paths whose contents run later: a write there is asked about like leaving it.
+"""Workspace paths whose contents run later: in ``manual``, a write there gets its own card.
 
 ``.mimir/`` holds the plugins and servers MIMIR loads at its next start, ``.git/`` the
 configuration and hooks git runs (``core.fsmonitor`` fires on a plain ``git status``),

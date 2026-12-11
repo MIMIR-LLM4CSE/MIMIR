@@ -4,6 +4,7 @@
 import { useCallback } from "react";
 import type { ApprovalMode, ChatMessage, ClientMessage } from "../types";
 import type { ChatAction, ChatState } from "../state/chatReducer";
+import { modeCovers } from "../components/approvalUtils";
 
 type Choice = "y" | "n" | "a";
 
@@ -58,10 +59,7 @@ export function useApprovals({
     changeApprovalMode(mode);
     const card = newestCard(chatStateRef.current.messages);
     if (!card?.approval) return;
-    const leavesWorkspace =
-      (card.approval.oow_paths?.length ?? 0) > 0 || Boolean(card.approval.oow_path);
-    const covered = mode === "auto_all" || (mode === "auto" && !leavesWorkspace);
-    if (covered) respond(card.approval.id, "y");
+    if (modeCovers(mode, card.approval)) respond(card.approval.id, "y");
   }, [changeApprovalMode, chatStateRef, respond]);
 
   return { respond, changeMode };

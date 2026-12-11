@@ -75,9 +75,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   before making it.
 - A file whose last edit failed is brought up once at the end of a turn, not twice, and
   the reminder no longer calls one failure "repeated" nor assumes the change is missing.
-- **`auto` asks about no command, whatever it does.** One that made a link and went on was
-  still asked about. Leaving the workspace, or writing where code runs later, asks as
-  before; `auto_all` asks nothing.
+- **`auto` asks about nothing inside the workspace, `auto_all` about nothing at all.** A
+  command that made a link and went on, and a write under `.git/`, `.mimir/` or
+  `.vscode/`, were still asked about in `auto`. Leaving the workspace asks as before.
 - "Always" on `pkill` or `killall` covers that exact command, not every one of them.
 - **One way to submit a batch job.** `cluster_submit`, the node probes and the bench
   submit through the same code, which checks the paths against what the nodes were
