@@ -79,6 +79,11 @@ one, or the login node when the architectures match. Burning a GPU allocation on
   descriptor: when the result says the run is being watched, **end your turn** — you
   are resumed when the job finishes, and polling it meanwhile buys nothing. Otherwise
   `cluster_job_status(job_id)`.
+- `gpus=` for any code that needs a GPU. `nvidia-smi` can list every GPU of the *node*,
+  not the ones the job holds, so it never proves an allocation. With `gpus=` the job stops
+  at once when it holds fewer, the reason in its log, and a `gpu_note` in the answer says
+  when the request and the partition disagree. When a GPU code fails the same way whatever
+  its input, check the allocation before the code.
 - `wall_time` is a guess with two failure modes. Too short and the job is killed at
   the limit with its output half-written; too long and it sits behind every shorter
   job in the queue. Time the smallest case locally or interactively, multiply by the

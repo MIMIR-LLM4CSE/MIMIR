@@ -336,6 +336,24 @@ class SbatchSubmitTests(unittest.TestCase):
         self.assertIn("#SBATCH --partition=cpu", script)
         self.assertIn("echo hi", script)
 
+    def test_a_job_asking_gpus_checks_it_holds_them_before_the_command(self) -> None:
+        with open(self._submit(command="./solver", gpus=2)["batch_script"]) as fh:
+            script = fh.read()
+        self.assertIn("#SBATCH --gres=gpu:2", script)
+        self.assertLess(script.index("2 GPU(s) asked"), script.index("./solver"))
+        with open(self._submit(command="./solver")["batch_script"]) as fh:
+            self.assertNotIn("gpu preflight", fh.read())
+
+    def test_a_request_the_partition_disagrees_with_is_noted_never_refused(self) -> None:
+        types = [{"partitions": ["accel"], "gres": "gpu:a100:4"}, {"partitions": ["cpu"], "gres": ""}]
+        stub_digest(self, node_types=types)
+        self.assertIn("4× a100", self._submit(partition="accel")["gpu_note"])
+        self.assertIn("describes no GPU on 'cpu'", self._submit(partition="cpu", gpus=1)["gpu_note"])
+        for agreed in ({"partition": "accel", "gpus": 1}, {"partition": "cpu"}, {"partition": "elsewhere", "gpus": 1}):
+            self.assertNotIn("gpu_note", self._submit(**agreed))
+        stub_digest(self, node_types=types, degraded="no architecture")
+        self.assertNotIn("gpu_note", self._submit(partition="cpu", gpus=1))
+
     def test_unparseable_sbatch_output_errors(self) -> None:
         stub_attr(self, cluster_commands, "run_bash", lambda script, t, stdin=None, host='': {
             "status": "ok", "stdout": "no id here", "stderr": "", "returncode": 0})
@@ -444,9 +462,9 @@ _SCONTROL = (
 )
 
 
-def _digest(partitions=None, left_out=None, private_jobs=None) -> dict:
+def _digest(partitions=None, left_out=None, private_jobs=None, node_types=None, degraded="") -> dict:
     """A scheduler's digest as the access rule reads it: usable partitions, what was left out."""
-    return {"source": "scontrol", "degraded": "", "node_types": [], "signature": "",
+    return {"source": "scontrol", "degraded": degraded, "node_types": node_types or [], "signature": "",
             "partitions": [{"partition": p} for p in (partitions or [])],
             "left_out": {"nodes": 0, "partitions": left_out or {}},
             "private_jobs": private_jobs}
@@ -750,6 +768,13 @@ class NodeProfileTests(unittest.TestCase):
         again = server_hpc.cluster_node_profile(partition="cpu")
         self.assertTrue(again["node_types"][0]["profiled"])
         self.assertNotIn("pending_probes", again)
+
+    def test_gpus_a_probe_saw_are_said_to_be_the_node_s(self) -> None:
+        job_dir = self._submit()
+        profile = {"cpu": {"arch": "x86_64"}, "gpu": {"available": True, "count": 1, "devices": [{"name": "card"}]}}
+        self._finish(job_dir, "cpu-n01", "full", **{"profile.json": json.dumps(profile)})
+        kind = server_hpc.cluster_node_profile(node="cpu-n01")["node_types"][0]
+        self.assertIn("the scheduler describes none", kind["gpu_note"])
 
     def test_fallback_without_python_is_partial_but_parsed(self) -> None:
         job_dir = self._submit()

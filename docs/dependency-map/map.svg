@@ -360,7 +360,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,692 C1082.5,777 405,777 405,862" stroke-width="2"><title>servers.workspace → shared.shell_activity · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,743 575,743 575,794" stroke-width="2"><title>servers.workspace → shared.state · 1 import(s)</title></path>
 <path class="edge" d="M177,930 C177,855 180.5,855 180.5,780" stroke-width="4.3"><title>shared.bench → shared.atomic · 9 import(s)</title></path>
-<path class="edge" d="M177,930 C177,910 250,910 250,930" stroke-width="4"><title>shared.bench → shared.cluster · 7 import(s)</title></path>
+<path class="edge" d="M177,930 C177,910 250,910 250,930" stroke-width="4.2"><title>shared.bench → shared.cluster · 8 import(s)</title></path>
 <path class="edge" d="M177,930 C177,855 470.5,855 470.5,780" stroke-width="3.6"><title>shared.bench → shared.code_map · 5 import(s)</title></path>
 <path class="edge" d="M177,930 C177,855 724.5,855 724.5,780" stroke-width="2"><title>shared.bench → shared.exec_seals · 1 import(s)</title></path>
 <path class="edge" d="M177,930 C177,910 344.5,910 344.5,930" stroke-width="2"><title>shared.bench → shared.git_project · 1 import(s)</title></path>

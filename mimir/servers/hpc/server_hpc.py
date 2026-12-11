@@ -26,7 +26,7 @@ from ...shared.responses import err, ok
 from ...shared.cluster import site as cluster_site
 from ...shared.cluster import shared_roots, submit
 from . import cluster_reads
-from .node_records import aggregate_node_types, out_of_service, usable_nodes
+from .node_records import aggregate_node_types, gpu_request_note, out_of_service, usable_nodes
 from ...shared.cluster.script import validate_target
 from ...shared.cluster import cpu_facts as cpu_facts
 from . import cli
@@ -595,7 +595,8 @@ def cluster_submit(
         command: The shell command line to run inside the batch job.
         partition: Partition, or LSF queue (required).
         cpus_per_task: CPU cores to allocate (default 1).
-        gpus: GPUs per node (0 = CPU-only).
+        gpus: GPUs per node (0 = CPU-only). Code that needs a GPU needs this: the job then
+            stops at once, exit 79 and the reason in its log, when it holds fewer.
         mem: Memory in Slurm format (e.g. '8G'); empty = scheduler default.
         wall_time: Wall-clock limit HH:MM:SS or D-HH:MM:SS (default '01:00:00').
         account: Account to charge — LSF's project (optional).
@@ -679,13 +680,18 @@ def cluster_submit(
         return err(str(e))
     # Whether the node sees it is another matter: an automount this host has and the
     # nodes lack is a job that dies before its first line, which submit checks.
-    submitted = submit.submit(host, work_dir, command, header, partition=partition, comment=comment,
+    script = "\n".join([*submit.gpu_preflight_lines(gpus), command])
+    submitted = submit.submit(host, work_dir, script, header, partition=partition, comment=comment,
                               hint="Check partition, account/qos, and requested resources. "
                                    + no_scheduler_hint(host), reached=[work_dir])
     if submitted.get("status") == "ok":
         # The other moment the model holds job ids: what else of the user's is running
         # unaccounted for can be acted on in the same turn.
         jobs.add_unwatched(submitted)
+        digest = cluster_reads.cached_cluster_digest(host)
+        if digest["source"] and not digest["degraded"]:
+            if note := gpu_request_note(digest["node_types"], partition, gpus):
+                submitted["gpu_note"] = note
     return submitted
 
 

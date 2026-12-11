@@ -20,13 +20,13 @@ from collections import Counter, defaultdict
 from typing import Callable, TextIO
 
 from ... import code_map
+from ...cluster.cpu_facts import NO_DEVICE
 from .. import proc_run
 from ..device_memory import number, sample_device
 from .target import Target
 from .frames import FORTRAN_EXT, fortran_name, is_fortran
 
 KERNELS_KEPT = 20
-_UNSET = (None, "", "-1", "NoDevFiles")
 _AMD_RE = re.compile(r"amdhip|libhip|rocm|hsa-runtime|rocblas|miopen", re.I)
 _NVIDIA_RE = re.compile(r"cudart|libcuda\b|nvrtc|cublas|cudnn|cufft|cusparse|nccl|_cuda", re.I)
 _GPU_EXT = (".c", ".cu", ".cuh", ".hip", ".cpp", ".cc", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx")
@@ -70,9 +70,9 @@ def gpu_vendor(target: Target, seen_outside: list[str] | tuple[str, ...] = ()) -
         return "amd"
     if _NVIDIA_RE.search(hints):
         return "nvidia"
-    if any(os.environ.get(v) not in _UNSET for v in ("ROCR_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES")):
+    if any(os.environ.get(v, "") not in NO_DEVICE for v in ("ROCR_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES")):
         return "amd"
-    if os.environ.get("CUDA_VISIBLE_DEVICES") not in _UNSET:
+    if os.environ.get("CUDA_VISIBLE_DEVICES", "") not in NO_DEVICE:
         return "amd" if shutil.which("rocm-smi") and not shutil.which("nvidia-smi") else "nvidia"
     return ""
 

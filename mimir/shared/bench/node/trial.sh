@@ -28,7 +28,10 @@ started=$(now)
     if command -v nvidia-smi >/dev/null 2>&1; then
         nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | sed 's/^/gpu=/'
     fi
-    echo "cuda_visible_devices=${CUDA_VISIBLE_DEVICES-}"
+    # What states the job's GPUs, only where it is set: unset and empty are two answers.
+    for v in CUDA_VISIBLE_DEVICES ROCR_VISIBLE_DEVICES SLURM_GPUS_ON_NODE SLURM_JOB_GPUS SLURM_JOB_ID; do
+        [ -n "${!v+x}" ] && echo "env.$v=${!v}"
+    done
 } > "$dir/machine.txt"
 
 # Peak memory when GNU time is there; a timeout when coreutils' is.

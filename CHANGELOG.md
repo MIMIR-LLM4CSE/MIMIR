@@ -62,6 +62,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   A trial's fields are compared a block at a time, a `.npy` mapped rather than read, so
   a field of several GB never sits whole in memory. A job that left no log is said
   to have run where the nodes most likely do not see the trial.
+- **A GPU job that holds no GPU says so at once.** `cluster_submit` with `gpus` starts by
+  checking that the job holds them, as a bench's trials do, and stops with the reason in
+  its log when it holds fewer. The check no longer takes the GPUs `nvidia-smi` lists on
+  the node for the job's, nor Slurm's `NoDevFiles` for a device, and it reads AMD devices.
+  Where the scheduler states no allocation at all, the job goes on, and its log and the
+  bench's answer say it is not verified. A `gpu_note` says when a request and its
+  partition disagree, and that the GPUs of a node profile are the node's.
 ### Changed
 - **One way to submit a batch job.** `cluster_submit`, the node probes and the bench
   submit through the same code, which checks the paths against what the nodes were

@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from .. import exec_seals, jobs
 from ..atomic import read_json, write_json
 from ..cluster import shared_roots, site
-from ..cluster.cpu_facts import execution_context, local_machine
+from ..cluster.cpu_facts import execution_context, gpus_allocated, local_machine
 from ..paths.protected import GIT_INERT
 from ..paths.state import workspace_id
 from ..paths.work_root import PROXY_STORE_DIRNAME, workspace_root
@@ -130,9 +130,10 @@ class Bench:
 # ── the doctor ───────────────────────────────────────────────────────────────
 
 def _gpus_here() -> int | None:
-    visible = os.environ.get("CUDA_VISIBLE_DEVICES")
-    if visible is not None:
-        return len([d for d in visible.split(",") if d.strip() and d.strip() != "-1"])
+    """The GPUs a local target may use: the allocation's when it states them, else the machine's."""
+    stated = gpus_allocated(os.environ)
+    if stated is not None:
+        return stated
     if not shutil.which("nvidia-smi"):
         return None
     try:
@@ -174,7 +175,8 @@ def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
             found = _gpus_here()
             add("gpus", found is not None and found >= cfg.target.gpus,
                 {"asked": cfg.target.gpus, "seen": found,
-                 **({"cause": "no GPU is visible here (nvidia-smi -L, CUDA_VISIBLE_DEVICES)"} if not found else {})})
+                 **({"cause": "no GPU is given to this process (CUDA_VISIBLE_DEVICES, the job's allocation) "
+                              "or none is on this machine (nvidia-smi -L)"} if not found else {})})
     else:
         try:
             host = cluster.host_of(cfg)
@@ -468,6 +470,8 @@ def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
     code = [b.ws.path(f) for f in b.ws.expand(list(b.cfg.code_paths))]
     if rebuild := build_trace.rebuild_note(b.ws.root, code, float(record.get("build", {}).get("duration_s") or 0)):
         warnings.append(rebuild)
+    if unverified := _gpu_warning(b, record.get("machine") or {}):
+        warnings.append(unverified)
     if clock := measure.clock_warning(record.get("cases") or [], primary):
         warnings.append(clock)
     measured_s = sum(sum(d.get("wall_s", 0.0) for d in c.get("draws") or []) for c in record.get("cases") or [])
@@ -543,8 +547,22 @@ def _pending(b: Bench, record: dict, *, why: str) -> dict:
 
 
 def _machine_said(machine: dict, same: bool) -> dict:
-    return {"host": machine.get("host"), **({"gpus_allocated": machine["gpus_allocated"]}
-                                             if "gpus_allocated" in machine else {}), "same_as_baseline": same}
+    gpus = machine.get("gpus_allocated")
+    return {"host": machine.get("host"), **({"gpus_allocated": gpus} if gpus is not None else {}),
+            "same_as_baseline": same}
+
+
+def _gpus_said(machine: dict) -> str:
+    gpus = machine.get("gpus_allocated")
+    return f"{gpus} GPU" if gpus is not None else "GPUs not stated"
+
+
+def _gpu_warning(b: Bench, machine: dict) -> str:
+    """Said when [target] asks GPUs and nothing on the node stated the job held them."""
+    if b.cfg.target.local or not b.cfg.target.gpus or machine.get("gpus_allocated") is not None:
+        return ""
+    return (f"the job's GPUs are not verified: {b.cfg.target.gpus} asked, the node shows {len(machine.get('gpus') or [])}, "
+            "and the scheduler states none for the job. Check in the run's log that the code ran on a GPU")
 
 
 def _unit(metric: str) -> str:
@@ -685,13 +703,15 @@ def _judge(b: Bench, rec: dict, record: dict, incumbent: int, note: str, warning
     there = record.get("machine")
     if there and there.get("machine_signature") != (rec.get("machine") or {}).get("machine_signature"):
         return _settle(b, rec, record, "incomparable", "machine", incumbent, note, warnings,
-                       f"the node ({there.get('host')}, {there.get('cpu_model')}, {there.get('gpus_allocated')} GPU) "
+                       f"the node ({there.get('host')}, {there.get('cpu_model')}, {_gpus_said(there)}) "
                        f"is not the baseline's kind ({(rec.get('machine') or {}).get('cpu_model')}, "
-                       f"{(rec.get('machine') or {}).get('gpus_allocated')} GPU): pin [target] constraint, or rebaseline")
+                       f"{_gpus_said(rec.get('machine') or {})}): pin [target] constraint, or rebaseline")
     if record["outcome"] == "measured":
         record = check_trial(b, record, b.reference_dir(), rec.get("baseline") or {})
     if record["outcome"] != "measured":
         return _settle(b, rec, record, "reject", record["outcome"], incumbent, note, warnings, record.get("cause", ""))
+    if unverified := _gpu_warning(b, record.get("machine") or {}):
+        warnings.append(unverified)
     if clock := measure.clock_warning(record.get("cases") or [], primary):
         warnings.append(clock)
     margins = {o["metric"]: rec.get("margin", MIN_IMPROVEMENT) for o in _objectives(b.cfg)}

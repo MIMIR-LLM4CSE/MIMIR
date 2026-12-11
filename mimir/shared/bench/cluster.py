@@ -11,6 +11,7 @@ import shutil
 
 from ..cluster import shared_roots, site, submit
 from ..cluster.commands import TIMEOUT_READ, TIMEOUT_SUBMIT, run_argv
+from ..cluster.cpu_facts import gpus_allocated, machine_signature
 from .config import BenchConfig
 from .errors import BenchError
 from .runner import build_values, case_values, cases_of, check_row, draw_row, read_text, render
@@ -151,8 +152,8 @@ def _number(value: str | None) -> float | None:
 
 
 def machine(trial_dir: str) -> dict:
-    """The node's facts as ``machine.txt`` holds them, with their signature."""
-    from ..cluster.cpu_facts import machine_signature
+    """The node's facts as ``machine.txt`` holds them, with their signature; ``gpus`` are the
+    node's, ``gpus_allocated`` the job's (None when nothing states them)."""
     gpus = []
     facts: dict[str, str] = {}
     for line in read_text(os.path.join(trial_dir, "machine.txt")).splitlines():
@@ -161,8 +162,7 @@ def machine(trial_dir: str) -> dict:
             gpus.append(value.strip())
         elif key:
             facts[key] = value.strip()
-    visible = facts.get("cuda_visible_devices", "")
-    allocated = len([d for d in visible.split(",") if d.strip() and d.strip() != "-1"]) if visible else len(gpus)
+    allocated = gpus_allocated({key[len("env."):]: v for key, v in facts.items() if key.startswith("env.")})
     return {"host": facts.get("host", ""), "arch": facts.get("arch", ""), "cpu_model": facts.get("cpu_model", ""),
             "gpus": gpus, "gpus_allocated": allocated,
             "machine_signature": machine_signature(facts.get("arch", ""), {"model": facts.get("cpu_model", "")},

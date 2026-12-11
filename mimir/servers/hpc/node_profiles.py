@@ -29,6 +29,7 @@ from .cluster_reads import (
 from .node_records import (
     HARDWARE_FIELDS as _HARDWARE_FIELDS,
     as_int as _as_int,
+    gpu_count,
     hardware_key,
 )
 from ...shared.cluster.script import node_python_lines
@@ -452,6 +453,13 @@ def refresh_own_profile(by_name: dict[str, dict], host: str) -> None:
                 write_node_profile(here["node"], record, host)
 
 
+# Beside the GPUs a profile lists: what a job on the node saw is not what a job holds.
+_GPU_SEEN = ("These GPUs are on the node; the profile does not say a job holds them. A job uses one "
+             "only when it asks (gpus=).")
+_GPU_NOT_OFFERED = ("These GPUs are on the node, but the scheduler describes none for this kind of node: "
+                    "a job here is most likely given none. Look for a partition whose gres names GPUs.")
+
+
 def describe_node_types(nodes: list[dict], types: list[dict], sched_host: str,
                         host: dict, full: bool) -> list[dict]:
     """Each kind in *types* (the kinds *nodes* fall into), with what a fresh profile of
@@ -492,6 +500,8 @@ def describe_node_types(nodes: list[dict], types: list[dict], sched_host: str,
                 "matches_this_host": compare_with_host(profile, host),
                 "profile": profile if full else summary(profile),
             })
+            if (profile.get("gpu") or {}).get("devices"):
+                entry["gpu_note"] = _GPU_SEEN if gpu_count(t.get("gres") or "") else _GPU_NOT_OFFERED
             if rec.get("partial"):
                 entry["partial"] = rec.get("partial_reason", True)
             models = {(r.get("profile") or {}).get("cpu", {}).get("model") for r in fresh}

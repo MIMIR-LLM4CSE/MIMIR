@@ -17,7 +17,7 @@ from mimir.shared import exec_seals
 from mimir.shared.bench import campaign, cluster
 from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.store import BenchStore
-from mimir.shared.cluster import submit
+from mimir.shared.cluster import cpu_facts, submit
 from mimir.shared.cluster.schedulers import JobState
 from mimir.shared.paths.state import workspace_id
 from mimir.tests.support.scheduler import local_slurm
@@ -98,24 +98,68 @@ class TrialScriptTests(unittest.TestCase):
         self.assertEqual(self.results("run.small.1")["rc"], "0")
 
 
+# The job's environment, the GPUs nvidia-smi lists on its node, then what gpus_allocated
+# reads and whether a job asking for one goes on.
+ALLOCATIONS = (
+    ("a device given", {"CUDA_VISIBLE_DEVICES": "0"}, 4, 1, True),
+    ("two given", {"CUDA_VISIBLE_DEVICES": "0,GPU-5f"}, 4, 2, True),
+    ("set and empty", {"CUDA_VISIBLE_DEVICES": ""}, 4, 0, False),
+    ("minus one", {"CUDA_VISIBLE_DEVICES": "-1"}, 4, 0, False),
+    ("Slurm's word for none", {"CUDA_VISIBLE_DEVICES": "NoDevFiles"}, 4, 0, False),
+    ("AMD devices", {"ROCR_VISIBLE_DEVICES": "0,1"}, 0, 2, True),
+    ("one variable of two names some", {"CUDA_VISIBLE_DEVICES": "", "ROCR_VISIBLE_DEVICES": "0"}, 0, 1, True),
+    ("Slurm's count", {"SLURM_JOB_ID": "7", "SLURM_GPUS_ON_NODE": "2"}, 4, 2, True),
+    ("Slurm's list", {"SLURM_JOB_ID": "7", "SLURM_JOB_GPUS": "0,1,3"}, 4, 3, True),
+    ("a Slurm job stating none", {"SLURM_JOB_ID": "7"}, 4, 0, False),
+    ("nothing stated, GPUs on the node", {"LSB_JOBID": "7"}, 4, None, True),
+    ("nothing stated, no GPU seen", {"LSB_JOBID": "7"}, 0, None, False),
+)
+
+
 class PreflightTests(unittest.TestCase):
-    def run_lines(self, visible: str) -> subprocess.CompletedProcess:
-        script = "\n".join([*submit.gpu_preflight_lines(1), "echo ran"])
+    def setUp(self) -> None:
+        self.bin = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.bin, True)
+
+    def run_lines(self, env: dict, on_node: int = 0, gpus: int = 1) -> subprocess.CompletedProcess:
+        smi = os.path.join(self.bin, "nvidia-smi")
+        _write(smi, "#!/bin/sh\n" + "".join(f"echo 'GPU {k}: card'\n" for k in range(on_node)))
+        os.chmod(smi, 0o755)
+        script = "\n".join([*submit.gpu_preflight_lines(gpus), "echo ran"])
         return subprocess.run(["bash", "-c", script], capture_output=True, text=True,
-                              env={"PATH": os.environ["PATH"], "CUDA_VISIBLE_DEVICES": visible}, timeout=30)
+                              env={"PATH": f"{self.bin}:{os.environ['PATH']}", **env}, timeout=30)
 
-    def test_a_job_without_its_gpu_stops_before_any_work(self) -> None:
-        res = self.run_lines("")
+    def test_the_shell_and_python_read_an_allocation_alike(self) -> None:
+        for what, env, on_node, allocated, goes_on in ALLOCATIONS:
+            with self.subTest(what):
+                self.assertEqual(cpu_facts.gpus_allocated(env), allocated)
+                res = self.run_lines(env, on_node)
+                self.assertEqual((res.returncode, res.stdout.strip()), (0, "ran") if goes_on else (79, ""), res.stderr)
+                self.assertEqual("not verified" in res.stderr, allocated is None and goes_on)
+                self.assertEqual(cluster.PREFLIGHT_MARK in res.stderr, not goes_on)
+
+    def test_a_job_holding_fewer_than_asked_says_how_many(self) -> None:
+        res = self.run_lines({"CUDA_VISIBLE_DEVICES": "0"}, 4, gpus=2)
         self.assertEqual(res.returncode, 79)
-        self.assertIn("[mimir] gpu preflight: 1 GPU(s) asked, 0 allocated", res.stderr)
-        self.assertNotIn("ran", res.stdout)
-
-    def test_a_job_holding_its_gpu_goes_on(self) -> None:
-        res = self.run_lines("0")
-        self.assertEqual((res.returncode, res.stdout.strip()), (0, "ran"))
+        self.assertIn("[mimir] gpu preflight: 2 GPU(s) asked, 1 allocated", res.stderr)
 
     def test_no_gpu_asked_adds_nothing(self) -> None:
         self.assertEqual(submit.gpu_preflight_lines(0), [])
+
+
+class MachineTests(unittest.TestCase):
+    def machine(self, text: str) -> dict:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        _write(os.path.join(tmp, "machine.txt"), "host=n1\narch=x86_64\ngpu=card\ngpu=card\n" + text)
+        return cluster.machine(tmp)
+
+    def test_the_node_s_gpus_are_not_the_job_s(self) -> None:
+        self.assertEqual(self.machine("env.CUDA_VISIBLE_DEVICES=0\n")["gpus_allocated"], 1)
+        self.assertEqual(self.machine("env.CUDA_VISIBLE_DEVICES=\n")["gpus_allocated"], 0)
+        unstated = self.machine("")
+        self.assertIsNone(unstated["gpus_allocated"])
+        self.assertEqual(unstated["gpus"], ["card", "card"])
 
 
 SOLVER = """\
@@ -209,6 +253,23 @@ class ClusterCampaignTests(unittest.TestCase):
         self.assertIn("1 GPU(s) asked, 0 allocated", settled["error"])
         self.assertIn("GPU request", settled["hint"])
         self.assertEqual(campaign.status(self.store, "kern", "trial", trial=0), settled)
+
+    def test_gpus_nothing_stated_are_said_unverified_on_the_baseline_and_a_trial(self) -> None:
+        self.sched.env = {}
+        smi = os.path.join(os.path.dirname(self.real), "bin", "nvidia-smi")
+        _write(smi, "#!/bin/sh\n[ \"$1\" = -L ] && echo 'GPU 0: card' || echo card\n")
+        os.chmod(smi, 0o755)
+        clean = {k: v for k, v in os.environ.items() if k not in cpu_facts.GPU_ALLOCATION_VARS}
+        with mock.patch.dict(os.environ, {**clean, "PATH": f"{os.path.dirname(smi)}:{os.environ['PATH']}"}, clear=True):
+            campaign.setup(self.store, self.real, "kern", fields=self.fields())
+            baseline = campaign.status(self.store, "kern", "trial")
+            self.kernel("1.0")
+            campaign.try_trial(self.store, "kern", "faster")
+            trial = campaign.status(self.store, "kern", "trial")
+        self.assertEqual(trial["verdict"], "accept", trial)
+        for answer in (baseline, trial):
+            self.assertTrue(any("GPUs are not verified: 1 asked, the node shows 1" in w for w in answer["warnings"]), answer)
+            self.assertNotIn("gpus_allocated", answer["machine"])
 
     def test_a_job_that_left_no_log_says_the_nodes_may_not_see_the_store(self) -> None:
         self.sched.send = lambda host, script, hint: ("777", None)

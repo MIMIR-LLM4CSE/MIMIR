@@ -138,18 +138,34 @@ def submit(host: str, work_dir: str, command: str, header: list[str], *, partiti
 
 def gpu_preflight_lines(gpus: int, *, exit_code: int = 79) -> list[str]:
     """Shell lines that stop a job at once when it holds fewer than *gpus* GPUs, before any
-    work: counted from ``CUDA_VISIBLE_DEVICES``, else ``nvidia-smi -L``, said in the log."""
+    work, said in the log. The rule is ``cpu_facts.gpus_allocated``'s; where nothing states
+    the allocation, the job goes on if the node shows enough GPUs, and the log says it is
+    not verified."""
     if gpus <= 0:
         return []
+    count = "tr ',' '\\n' | grep -vxcE '[[:space:]]*|-1|NoDevFiles'"
     return [
         "_mimir_gpus=''",
-        'if [ -n "${CUDA_VISIBLE_DEVICES+x}" ] && [ "${CUDA_VISIBLE_DEVICES:-}" != "-1" ]; then',
-        "  _mimir_gpus=$(printf '%s' \"$CUDA_VISIBLE_DEVICES\" | tr ',' '\\n' | grep -c .)",
-        "elif command -v nvidia-smi >/dev/null 2>&1; then",
-        "  _mimir_gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU ')",
+        'for _mimir_v in "${CUDA_VISIBLE_DEVICES-unset}" "${ROCR_VISIBLE_DEVICES-unset}"; do',
+        '  [ "$_mimir_v" = unset ] && continue',
+        f"  _mimir_n=$(printf '%s' \"$_mimir_v\" | {count})",
+        '  if [ "$_mimir_n" -gt "${_mimir_gpus:--1}" ]; then _mimir_gpus=$_mimir_n; fi',
+        "done",
+        "_mimir_n=${SLURM_GPUS_ON_NODE:-}; _mimir_n=${_mimir_n##*[!0-9]}",
+        'if [ -z "$_mimir_gpus" ] && [ -n "$_mimir_n" ]; then _mimir_gpus=$_mimir_n; fi',
+        'if [ -z "$_mimir_gpus" ] && [ -n "${SLURM_JOB_GPUS+x}" ]; then',
+        f"  _mimir_gpus=$(printf '%s' \"$SLURM_JOB_GPUS\" | {count})",
         "fi",
-        f'if [ "${{_mimir_gpus:-0}}" -lt {int(gpus)} ]; then',
-        f'  echo "[mimir] gpu preflight: {int(gpus)} GPU(s) asked, ${{_mimir_gpus:-0}} allocated on $(hostname)" >&2',
+        'if [ -z "$_mimir_gpus" ] && [ -n "${SLURM_JOB_ID:-}" ]; then _mimir_gpus=0; fi',
+        'if [ -z "$_mimir_gpus" ]; then',
+        "  _mimir_gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU ')",
+        f'  if [ "$_mimir_gpus" -ge {int(gpus)} ]; then',
+        f'    echo "[mimir] gpu allocation not verified: {int(gpus)} GPU(s) asked, the node $(hostname) shows '
+        '$_mimir_gpus, and the scheduler states none for this job" >&2',
+        "  fi",
+        "fi",
+        f'if [ "$_mimir_gpus" -lt {int(gpus)} ]; then',
+        f'  echo "[mimir] gpu preflight: {int(gpus)} GPU(s) asked, $_mimir_gpus allocated on $(hostname)" >&2',
         f"  exit {int(exit_code)}",
         "fi",
     ]
