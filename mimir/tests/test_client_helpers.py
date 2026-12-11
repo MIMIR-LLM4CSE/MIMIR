@@ -707,7 +707,7 @@ class ClientHelperTests(unittest.TestCase):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False), \
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False), \
              patch.object(loop_base_module, "finalize_answer", _fake_finalize):
             asyncio.run(run_agent(
                 agent=agent,

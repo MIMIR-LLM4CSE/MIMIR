@@ -94,7 +94,7 @@ class LoopDeferralTests(unittest.TestCase):
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              patch.object(loop_base_module, "dispatch_tool_calls", dispatch), \
              capture_events(lambda ev: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(turn_module.run_agent_query(agent=agent, query="q", **kwargs))
         return result, backend
 

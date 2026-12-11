@@ -61,10 +61,7 @@ def maybe_rewatch_background_jobs(name: str, result_text: str, agent: JobsAgent)
     if watcher is None:
         return result_text   # CLI: no watcher to re-arm, and nothing was promised
     hook = watcher.register
-    try:
-        known = {jobs.job_key_of(d) for d in (watcher.watched() or []) if isinstance(d, dict)}
-    except Exception:
-        known = set()
+    known = {jobs.job_key_of(d) for d in agent.host.watched()}
     rearmed = []
     for descriptor in descriptors:
         job_key = jobs.job_key_of(descriptor)

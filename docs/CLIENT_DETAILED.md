@@ -200,7 +200,9 @@ types into while a turn runs, and where to say a state changed (`states_changed`
 terminal lends a person only (`TerminalHuman`, `CliHuman`); the WebSocket worker lends its
 `HumanBridge`, its `JobWatcher`, its steer queue, and its outbox for `state_changed
 {names}`, which the journal does not keep; the sub-agent server lends the relay to the
-delegating session, its `ChildWatcher` and that watcher's steers.
+delegating session, its `ChildWatcher` and that watcher's steers. `watched()` reads the runs
+the watcher holds, [] when there is none or it cannot be read; `awaits_run()` is true when
+one is held and the host opens a turn at its end (`resumes`, the WebSocket worker only).
 
 ---
 
@@ -750,7 +752,10 @@ the loop sends live in `nudges/messages.py`.
   ledger is injected as a user turn so the model rewrites its summary having *seen* it.
   "Successfully implemented, complete and correct" printed above "Modified files never
   checked" is a missing fact at the moment the prose is written, not a rhetoric problem to
-  police afterwards.
+  police afterwards. The checklist's open steps are left out (`checklist=False`) when
+  `unfinished_plan` said them this turn or while the turn waits on a run, and with nothing
+  else to say there is no hand-back. `agent_loop._owed_handback` decides it, for the answer
+  and for whether a draft is held back.
 
 ### `observations/`
 
@@ -902,7 +907,8 @@ The full per-nudge table, with what each fires on and which survive at each leve
   through `guidance_enabled` inside each guidance predicate.
 - `needs_incomplete_finalization()` blocks on the check axis, a hand-back, and open
   non-optional checklist steps — the last checked **first**, because the check axis concludes
-  from validation alone, which is no evidence about steps the model never started. It reads
+  from validation alone, which is no evidence about steps the model never started, and set
+  aside while the turn waits on a run that resumes the work (`waiting`). It reads
   `workflow_state` nowhere: that condition made the *recommended* axes mandatory, since a
   failed run sends the state machine back to `edit`.
 

@@ -101,9 +101,10 @@ class _Watching:
         return self._watched()
 
 
-def lent(*, steer=None, register=None, watched=None, human=None) -> AgentHost:
-    """A host lending *steer*, and a watcher when *register* or *watched* is given."""
+def lent(*, steer=None, register=None, watched=None, human=None, resumes=False) -> AgentHost:
+    """A host lending *steer*, and a watcher when *register* or *watched* is given;
+    *resumes* when a run's end opens a turn, as the WebSocket worker's does."""
     watcher = None
     if register is not None or watched is not None:
         watcher = _Watching(register or (lambda d: False), watched or (lambda: []))
-    return AgentHost(human=human or Unattended(), watcher=watcher, steer=steer)
+    return AgentHost(human=human or Unattended(), watcher=watcher, steer=steer, resumes=resumes)

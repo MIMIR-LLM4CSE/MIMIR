@@ -98,7 +98,8 @@ def _run_findings(execution_context: ContextView) -> tuple[list[str], list[str]]
     return issues, []
 
 
-def _checklist_findings(execution_context: ContextView) -> list[str]:
+def checklist_findings(execution_context: ContextView) -> list[str]:
+    """The checklist's open steps as one issue, [] when the turn committed to none."""
     unchecked = required_unchecked_steps(execution_context)
     if not unchecked or not turn_made_commitments(execution_context):
         return []
@@ -124,7 +125,7 @@ def collect_completion_issues(
                         _run_findings(execution_context)):
         issues += found
         completed += done
-    issues += _checklist_findings(execution_context)
+    issues += checklist_findings(execution_context)
 
     if (
         not issues

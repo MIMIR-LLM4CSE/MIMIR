@@ -8,6 +8,7 @@ these members, and the real agent is checked against each by type.
 """
 from __future__ import annotations
 
+import logging
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Protocol
@@ -21,6 +22,8 @@ from .turn_state import TurnState
 
 if TYPE_CHECKING:
     from ..guardrails.policy.approval import ApprovalManager
+
+logger = logging.getLogger(__name__)
 
 
 # ── Bricks ────────────────────────────────────────────────────────────────────
@@ -143,6 +146,8 @@ class Connections(Protocol):
 class NudgeAgent(ToolRegistry, AgentSettings, Protocol):
     """What the nudges read."""
 
+    host: AgentHost
+
 
 class ObserverAgent(ToolRegistry, WorkspacePaths, TurnHost, Protocol):
     """What the observations read."""
@@ -206,6 +211,23 @@ class AgentHost:
     steer: Callable[[], list[str]] | None = None
     # The names of the states a server said changed (``resources/updated``), as it says so.
     states_changed: Callable[[list[str]], None] | None = None
+    # Whether a run that ends after the turn opens a turn of its own. Not so for a
+    # sub-agent, whose runs pass to its caller: what it leaves undone, nobody takes up.
+    resumes: bool = False
+
+    def watched(self) -> list[dict[str, Any]]:
+        """Descriptors of the runs the watcher holds now; best-effort, never raises."""
+        if self.watcher is None:
+            return []
+        try:
+            return [d for d in self.watcher.watched() or [] if isinstance(d, dict)]
+        except Exception:
+            logger.debug("watched: the watcher could not be read", exc_info=True)
+            return []
+
+    def awaits_run(self) -> bool:
+        """Whether a turn ending now is taken up again when a run ends."""
+        return self.resumes and bool(self.watched())
 
 
 class HumanIO(Protocol):

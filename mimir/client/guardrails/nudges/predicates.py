@@ -60,11 +60,15 @@ def untested_edited_sources(execution_context: ContextView) -> list[tuple[str, s
     return pairs
 
 
-def needs_incomplete_finalization(execution_context: ContextView) -> bool:
+def needs_incomplete_finalization(execution_context: ContextView, *, waiting: bool = False) -> bool:
+    """Whether an answer given now leaves the work unfinished.
 
+    *waiting*: a run still going resumes the work when it ends, so the steps left open
+    are the next turn's, not a gap of this one. Every other gap counts as it stands.
+    """
     # Open steps on the model's own checklist first, once the turn has started on it:
     # validation alone says nothing about steps never started.
-    if unhonoured_commitments(execution_context):
+    if not waiting and unhonoured_commitments(execution_context):
         return True
 
     # The user's refusals reached the hand-back: the work they block is left undone.
@@ -132,14 +136,16 @@ def should_nudge_stuck_repair(execution_context: ContextView) -> bool:
     )
 
 
-def should_nudge_unfinished_plan(execution_context: ContextView) -> bool:
+def should_nudge_unfinished_plan(execution_context: ContextView, *, waiting: bool = False) -> bool:
     """Budget left, the turn committed to something, and its checklist has open steps.
 
     Verification layer: the evidence is ``- [ ]`` lines the model wrote. False with no
-    checklist, and never on a discovery-only turn.
+    checklist, never on a discovery-only turn, nor while *waiting* on a run that resumes
+    the work: the model was told to end its turn there.
     """
     return (
-        nudge_count(execution_context, "unfinished_plan") < NUDGE_MAX_UNFINISHED_PLAN
+        not waiting
+        and nudge_count(execution_context, "unfinished_plan") < NUDGE_MAX_UNFINISHED_PLAN
         and unhonoured_commitments(execution_context)
     )
 

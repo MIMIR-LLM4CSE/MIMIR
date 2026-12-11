@@ -1234,6 +1234,14 @@ wrote. The message offers **two** valid exits — do the steps, or say in the fi
 that a step is out of scope and leave it unchecked. A nudge with only one acceptable answer
 is a loop.
 
+**Silent while the turn waits on a run.** A turn that started a watched run is told to end,
+and the run's ending opens the next one: the steps left open are that turn's, so nothing
+sends this one back for them. `AgentHost.awaits_run()` says when: the host opens a turn when
+a run ends (`resumes`, the WebSocket worker alone) and its watcher holds one. A sub-agent is
+not resumed and the CLI watches nothing, so both hear it as ever. Only the checklist is set
+aside: a file that owes a check and a hand-back block as before. A run that never ends, a
+server for one, keeps it silent while it runs.
+
 The same predicate also **blocks** finalization, and is tested first, before either
 validation shortcut: validating the two files you wrote is no evidence about the three steps
 you never started. That is why `## Planning & todo` sits in the core system prompt rather
@@ -1521,7 +1529,8 @@ Rules worth knowing:
 
 1. **open non-optional checklist steps**, once the turn committed to something — tested
    first, because the check axis concludes from validation alone, and validating the
-   two files you wrote is no evidence about the three steps you never started;
+   two files you wrote is no evidence about the three steps you never started. Set aside
+   while the turn [waits on a run](#unfinished_plan) that resumes the work;
 2. refusals that reached the hand-back: the work they block is left undone;
 3. a modified file that still owes a check.
 

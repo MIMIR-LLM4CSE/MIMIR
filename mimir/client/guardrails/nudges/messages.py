@@ -13,6 +13,7 @@ from ...context.context_view import ContextView
 
 from ..verification.builtin_check import builtin_check_failures
 from ..workflow import (
+    checklist_findings,
     collect_completion_issues,
     unhonoured_commitments,
 )
@@ -259,13 +260,17 @@ PLAN_ALREADY_RECORDED_ERROR = (
 )
 
 
-def evidence_handback_message(execution_context: ContextView) -> str:
+def evidence_handback_message(execution_context: ContextView, *, checklist: bool = True) -> str:
     """The machine-recorded state, handed to the model before it writes its conclusion.
 
     The completion report comes after the summary, so without this the model never sees
     the ledger it may contradict. Sent once per query; "" when the record holds no gap.
+    *checklist* False leaves its open steps out: already said, or the next turn's.
     """
     issues, _ = collect_completion_issues(execution_context)
+    if not checklist:
+        said = checklist_findings(execution_context)
+        issues = [i for i in issues if i not in said]
     if not issues:
         return ""
     return (
@@ -371,14 +376,15 @@ _EMPTY_TURN_ESCALATION = (
 
 
 def empty_turn_retry_message(
-    execution_context: ContextView | None = None, *, attempt: int = 1,
+    execution_context: ContextView | None = None, *, attempt: int = 1, waiting: bool = False,
 ) -> str:
     """What to say after a turn that produced nothing, given what the turn still owes.
 
-    "Or write the answer" is offered only when nothing is outstanding. *attempt* (1-based)
-    widens the advice.
+    "Or write the answer" is offered only when nothing is outstanding, or while *waiting*
+    on a run that resumes the work. *attempt* (1-based) widens the advice.
     """
-    if execution_context is not None and unhonoured_commitments(execution_context):
+    if (execution_context is not None and not waiting
+            and unhonoured_commitments(execution_context)):
         base = (
             message("empty_turn_opening")
             + "call the tool the next unfinished step needs. Your checklist still has "

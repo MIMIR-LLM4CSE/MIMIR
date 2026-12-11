@@ -8,7 +8,6 @@ on a run a watcher already holds.
 """
 from __future__ import annotations
 
-import logging
 import os
 import shlex
 from dataclasses import dataclass, field
@@ -26,8 +25,6 @@ from ...protocol.tool_call import DOING_ARG, UNPARSED_ARGUMENTS, as_dict, normal
 from ...protocol.tool_result import json_error_payload
 from ...tool_execution.normalizer import make_hashable
 from ...tools.display import clip_doing, tool_arg_preview
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -173,21 +170,8 @@ def _unknown_arguments(agent: DispatchAgent, call: Call) -> tuple[list[str], lis
 
 
 # ── Guards for a run something else is already watching ───────────────────────
-# Both read the live watchers through the host's watcher, when it lends one. In the dispatch, the model's path, not in a policy gate: the watcher's own probes
-# call ``agent.run_tool`` directly and must not be refused.
-
-
-def _watched_jobs(agent: DispatchAgent) -> list[dict]:
-    """Descriptors of the runs a watcher is holding right now. Best-effort, never raises."""
-    watcher = agent.host.watcher
-    if watcher is None:
-        return []
-    try:
-        jobs = watcher.watched() or []
-    except Exception:
-        logger.debug("_watched_jobs: a best-effort step failed and was skipped", exc_info=True)
-        return []
-    return [d for d in jobs if isinstance(d, dict)]
+# Both read the runs the host's watcher holds. In the dispatch, the model's path, not in a
+# policy gate: the watcher's own probes call ``agent.run_tool`` directly and must not be refused.
 
 
 def _asks_whether_a_watched_run_is_done(
@@ -198,7 +182,7 @@ def _asks_whether_a_watched_run_is_done(
     Compared with the descriptor's ``status_op`` by containment; its ``summary_op`` (a
     progress read) is always allowed.
     """
-    for descriptor in _watched_jobs(agent):
+    for descriptor in agent.host.watched():
         if _op_matches(descriptor.get("summary_op"), name, args):
             return None            # progress, not "are we there yet" — always allowed
         if _op_matches(descriptor.get("status_op"), name, args):
@@ -227,7 +211,7 @@ def reads_progress_of_a_watched_run(agent: DispatchAgent, name: str, args: dict)
 
     Allowed, but the result reminds the model to end its turn rather than poll.
     """
-    for descriptor in _watched_jobs(agent):
+    for descriptor in agent.host.watched():
         if _op_matches(descriptor.get("summary_op"), name, args):
             return job_key_of(descriptor) or "?"
     return None

@@ -20,7 +20,7 @@ from ..guardrails.nudges import (
 from ..guardrails.workflow import finalize_incomplete_answer, TERMINATION_STEP_LIMIT
 from ..guardrails.nudges.messages import evidence_handback_message, message
 from .loop_base import ModeSwitch, StepLoop, TurnContext, drain_steer
-from ..context.execution_context import ExecutionContext
+from ..context.execution_context import ExecutionContext, nudge_count
 from ..core.ports import AgentPort
 
 
@@ -42,7 +42,21 @@ def _turn_may_be_rejected(
         execution_context=execution_context,
     ):
         return True
-    return needs_incomplete_finalization(execution_context) and not execution_context.nudges.evidence_handback_used
+    return bool(_owed_handback(agent, execution_context))
+
+
+def _owed_handback(agent: AgentPort, execution_context: ExecutionContext) -> str:
+    """The evidence handback an answer given now would be sent back with, or "".
+
+    The checklist's open steps are left out when its own nudge said them this turn, or
+    while a run that resumes the work is still going.
+    """
+    waiting = agent.host.awaits_run()
+    if (execution_context.nudges.evidence_handback_used
+            or not needs_incomplete_finalization(execution_context, waiting=waiting)):
+        return ""
+    told = nudge_count(execution_context, "unfinished_plan") > 0
+    return evidence_handback_message(execution_context, checklist=not (waiting or told))
 
 
 class AgentLoop(StepLoop):
@@ -135,19 +149,18 @@ class AgentLoop(StepLoop):
             if hold:
                 hold.discard()
             return None
-        if needs_incomplete_finalization(self.ec):
-            # Once per query, before the report is assembled: the model has never seen
-            # the ledger its summary is about to contradict.
-            if not self.ec.nudges.evidence_handback_used:
-                self.ec.nudges.evidence_handback_used = True
-                handback = evidence_handback_message(self.ec)
-                if handback:
-                    inject_reminder(self.messages, handback,
-                                    category="evidence_handback", tagged=False,
-                                    execution_context=self.ec, step=self.step)
-                    if hold:
-                        hold.discard()
-                    return None
+        # Once per query, before the report is assembled: the model has never seen the
+        # ledger its summary is about to contradict.
+        handback = _owed_handback(self.agent, self.ec)
+        if handback:
+            self.ec.nudges.evidence_handback_used = True
+            inject_reminder(self.messages, handback,
+                            category="evidence_handback", tagged=False,
+                            execution_context=self.ec, step=self.step)
+            if hold:
+                hold.discard()
+            return None
+        if needs_incomplete_finalization(self.ec, waiting=self.agent.host.awaits_run()):
             answer = finalize_incomplete_answer(answer, self.ec)
         answer = await self.finalize(answer)
         return _review_batch(self.agent, answer, self.messages)

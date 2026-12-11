@@ -242,7 +242,8 @@ CORE_NUDGES: tuple[CoreNudge, ...] = (
     ),
     CoreNudge(
         "unfinished_plan", "verification",
-        lambda agent, query, mode, ec, level: should_nudge_unfinished_plan(ec),
+        lambda agent, query, mode, ec, level: should_nudge_unfinished_plan(
+            ec, waiting=agent.host.awaits_run()),
         lambda agent, ec: unfinished_plan_nudge_message(required_unchecked_steps(ec)),
     ),
     # ── Guidance (reasoning shim; each predicate owns its enforcement/mode gate) ──

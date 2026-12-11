@@ -160,6 +160,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   interpreters, so on a node where none of them was 3.10 or later it stopped at once
   ("no Python >= 3.10"). It now also tries the site's environment modules that provide a
   Python, and when none fits, the log lists each candidate and what it lacked.
+- **A turn that ends to wait for a run is no longer sent back to its checklist.** The
+  agent was told to end its turn while a job was watched, then told its checklist had open
+  steps, twice, and its answer was reported as incomplete. The open steps are looked at
+  again in the turn the job's end opens. A file that fails its check still sends the answer
+  back. With no run left, the open steps are said once, not twice.
 - In plan mode, the reminder to write the plan came the turn after the first file read
   and said the exploration was "already done", just after another reminder had asked to
   read more. It waits now, and says to write the plan once what was read names the files

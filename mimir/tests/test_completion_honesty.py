@@ -704,6 +704,28 @@ class UnfinishedPlanNudgeTests(_ChecklistFixture):
         ec.nudges.nudge_counts["unfinished_plan"] = NUDGE_MAX_UNFINISHED_PLAN
         self.assertFalse(self._should(ec))
 
+    def test_a_wait_silences_the_open_steps_not_a_rejected_file(self):
+        ec = _written({"a.py"}, tier="static")
+        self.checklist(ec, ["- [x] one", "- [ ] two"])
+        from mimir.client.guardrails.nudges.predicates import should_nudge_unfinished_plan
+        self.assertFalse(should_nudge_unfinished_plan(ec, waiting=True))
+        self.assertTrue(needs_incomplete_finalization(ec))
+        self.assertFalse(needs_incomplete_finalization(ec, waiting=True))
+        unchecked = _written({"a.py"}, validated=False)
+        self.checklist(unchecked, ["- [x] one", "- [ ] two"])
+        self.assertTrue(needs_incomplete_finalization(unchecked, waiting=True))
+
+    def test_the_handback_leaves_out_steps_already_said(self):
+        from mimir.client.guardrails.nudges.messages import evidence_handback_message
+        ec = _written({"a.py"}, tier="static")
+        self.checklist(ec, ["- [x] one", "- [ ] two"])
+        self.assertIn("Checklist incomplete", evidence_handback_message(ec))
+        self.assertEqual(evidence_handback_message(ec, checklist=False), "")
+        ec.edits.dirty_written_files.add("b.py")
+        other = evidence_handback_message(ec, checklist=False)
+        self.assertIn("b.py", other)
+        self.assertNotIn("Checklist incomplete", other)
+
     def test_message_offers_both_exits(self):
         # A nudge with only one acceptable answer is a loop. "Say so and leave it
         # unchecked" has to be as valid as "go do it".

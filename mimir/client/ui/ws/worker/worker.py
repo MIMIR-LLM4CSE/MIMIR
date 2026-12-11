@@ -210,7 +210,7 @@ class AgentWorker:
             # the user types while the agent works is drained at each step boundary; a
             # state a server says changed is passed on, for the frontend to read again.
             agent.attach(AgentHost(human=self.human, watcher=self.jobs,
-                                   steer=self._drain_steer_q,
+                                   resumes=True, steer=self._drain_steer_q,
                                    states_changed=lambda names: self.out_q.put(
                                        {"type": "state_changed", "names": names})))
 

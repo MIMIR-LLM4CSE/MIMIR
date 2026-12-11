@@ -45,7 +45,7 @@ class _LoopRunner(unittest.TestCase):
         m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              capture_events(lambda ev: emitted.append(ev)), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(turn_module.run_agent_query(agent=agent, query="q", max_steps=max_steps))
         # What the session would persist for this turn.
         return result, backend, emitted, list(agent.turn.last_full_messages)
@@ -222,7 +222,7 @@ class InterleavedReasoningTests(unittest.TestCase):
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              patch.object(loop_base_module, "dispatch_tool_calls", _dispatch), \
              capture_events(lambda ev: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             asyncio.run(turn_module.run_agent_query(agent=agent, query="q", history=history or []))
         return agent, backend
 
@@ -256,7 +256,7 @@ class SkillContextTests(unittest.TestCase):
         m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              capture_events(lambda ev: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             asyncio.run(turn_module.run_agent_query(agent=agent, query="/refactor it",
                                           history=history, max_steps=4))
         seen["messages"] = backend.calls[0]["messages"]
