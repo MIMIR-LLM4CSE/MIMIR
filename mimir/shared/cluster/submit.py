@@ -85,13 +85,16 @@ def submit(host: str, work_dir: str, command: str, header: list[str], *, partiti
            watcher: dict | None = None) -> dict:
     """Submit *command* under *header* on *host*, and file what came back.
 
-    *reached* are the paths the job needs, checked against what a probe saw of the
-    partition's nodes (a local scheduler only); *watcher* is the descriptor of a run its
+    *reached* are the paths the job needs, checked with those *command* names against what a
+    probe saw of the partition's nodes (a local scheduler only); *watcher* is the descriptor of a run its
     own server watches, recorded beside the id and answered as ``background_job`` in place
     of the stock poll."""
     notice = ""
     if not host and reached:
         refused, why, notice = shared_roots.submission_check(name_of(host), [partition], reached)
+        if not refused:
+            refused, why, named = shared_roots.command_check(name_of(host), partition, command)
+            notice = " ".join(n for n in (notice, named) if n)
         if refused:
             return err(refused, hint=why)
     job_dir = new_job_dir()

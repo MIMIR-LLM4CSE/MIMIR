@@ -103,6 +103,56 @@ class SubmissionCheckTests(_Isolated):
             "local", ["cpu", ""], ["/appli_RD/w"], self.table), ("", "", ""))
 
 
+class CommandCheckTests(_Isolated):
+    """The paths a job's command names, judged by what exists here and what a probe saw."""
+
+    def file(self, name: str) -> str:
+        path = os.path.join(self.dir("data"), name)
+        with open(path, "w") as fh:
+            fh.write("x")
+        return path
+
+    def test_what_a_command_names_and_this_host_has(self) -> None:
+        mesh, tool = self.file("mesh.bin"), self.file("run.py")
+        data = os.path.dirname(mesh)
+        for command, named in {
+            f"python {tool} --mesh={mesh}": [tool, mesh],
+            f"for i in 1 2; do ./a.out '{mesh}' > out; done": [mesh],
+            f"gcc -I{data} x.c && ./a.out<{mesh}": [data, mesh],
+            "./a.out $DATA/mesh.bin": [mesh],
+            "./a.out ~/mesh.bin": [mesh],
+            f"cp r.txt {data}/new.txt; ls sub{mesh}": [],
+            "echo done": [],
+        }.items():
+            with self.subTest(command), \
+                    mock.patch.dict(os.environ, {"DATA": data, "HOME": data}):
+                self.assertEqual(shared_roots.paths_named(command), named)
+
+    def test_refused_only_where_a_probe_saw_it_missing(self) -> None:
+        mesh = self.file("mesh.bin")
+        data = os.path.dirname(mesh)
+        with mock.patch.dict(os.environ, {"TMPDIR": "/nowhere"}):
+            shared_roots.record_view("local", "cpu", "n1", {data: "no"})
+            refusal, hint, _ = shared_roots.command_check("local", "cpu", f"./a.out {mesh}")
+            self.assertIn(mesh, refusal)
+            self.assertIn("cluster_probe_node", hint)
+            for state in ("rw", "ro"):
+                shared_roots.record_view("local", "cpu", "n1", {data: state})
+                self.assertEqual(
+                    shared_roots.command_check("local", "cpu", f"./a.out {mesh}"), ("", "", ""))
+
+    def test_this_host_s_own_disk_is_a_notice(self) -> None:
+        mesh = self.file("mesh.bin")
+        with mock.patch.dict(os.environ, {"TMPDIR": self.tmp}):
+            refusal, _, notice = shared_roots.command_check("local", "cpu", f"./a.out {mesh}")
+        self.assertEqual(refusal, "")
+        self.assertIn(mesh, notice)
+
+    def test_the_scratchpad_is_among_what_a_probe_checks(self) -> None:
+        with mock.patch.dict(os.environ, {"MIMIR_SCRATCH_DIR": self.dir("pad")}):
+            self.assertIn(os.path.join(self.tmp, "pad"), shared_roots.paths_to_probe())
+
+
 class ProbeHarvestTests(_Isolated):
     def test_a_probe_checks_the_paths_and_its_harvest_records_them(self) -> None:
         from mimir.servers.hpc import node_profiles

@@ -98,14 +98,15 @@ def under_autofs(path: str, table: list[dict] | None = None) -> str:
 
 def paths_to_probe() -> list[str]:
     """What a job may need to reach from the node: the workspace, its bench store, MIMIR
-    itself, the state directory, and every candidate root."""
+    itself, the state directory, the scratchpad, and every candidate root."""
     from ..launcher import PACKAGE_PARENT
-    from ..paths.state import bench_dir, state_dir
+    from ..paths.state import bench_dir, scratch_home, state_dir
     from ..paths.work_root import workspace_root
     workspace = workspace_root()
     store = bench_dir()
     out: list[str] = []
-    for p in [workspace, store, PACKAGE_PARENT, state_dir(), *(c["path"] for c in candidates())]:
+    for p in [workspace, store, PACKAGE_PARENT, state_dir(), scratch_home(),
+              *(c["path"] for c in candidates())]:
         p = os.path.abspath(p)
         if p not in out:
             out.append(p)
@@ -226,3 +227,44 @@ def submission_check(host_name: str, partitions: list[str], paths: list[str],
                 if note not in notes:
                     notes.append(note)
     return "", "", " ".join(notes)
+
+
+# An absolute path in a command line, after what may come before one: a blank, a quote,
+# an operator, or a flag's letter (``-I/opt/inc``).
+_ABSOLUTE = re.compile(r"""(?:^|[\s'"=:;,|&<>(]|(?<=\s)-[A-Za-z])(/[^\s'"`;:,|&<>(){}$*?]+)""")
+
+
+def paths_named(command: str) -> list[str]:
+    """The absolute paths *command* names that exist on this host, ``~`` and ``$VAR`` expanded.
+
+    One that exists is taken for something the job reads; one it would create is not here.
+    """
+    text = re.sub(r"(^|[\s=:'\"])~(?=/)", lambda m: m.group(1) + os.path.expanduser("~"),
+                  os.path.expandvars(command))
+    found = (m.group(1).rstrip("/") for m in _ABSOLUTE.finditer(text))
+    return [p for p in dict.fromkeys(found) if p and os.path.exists(p)]
+
+
+def command_check(host_name: str, partition: str, command: str) -> tuple[str, str, str]:
+    """Whether the nodes of *partition* have what *command* names: ``(refusal, hint, notice)``.
+
+    Refused only where a probe saw it missing; a path on this host's own temporary disk
+    nobody checked from a node is let through with a notice.
+    """
+    own_disk = {os.path.realpath(p) for p in ("/tmp", "/var/tmp", "/dev/shm",
+                                              os.environ.get("TMPDIR") or "/tmp")}
+    doubtful = []
+    for path in paths_named(command):
+        view = node_view(host_name, partition, path)
+        if view == ABSENT:
+            return (f"The command names {path}, which a probe found missing on the compute "
+                    f"nodes of '{partition}': the job would not find it.",
+                    "Put what it reads where the nodes see it, in work_dir or a directory of "
+                    f"the workspace, and name it there. cluster_probe_node(partition="
+                    f"'{partition}') looks again if the site has changed.", "")
+        if view is None and any(_within(os.path.realpath(path), d) for d in own_disk):
+            doubtful.append(path)
+    if not doubtful:
+        return "", "", ""
+    return "", "", (f"The command names {', '.join(doubtful[:3])}, on this host's temporary "
+                    "disk: each compute node has its own, so the job may not find it there.")

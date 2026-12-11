@@ -95,6 +95,9 @@ one, or the login node when the architectures match. Burning a GPU allocation on
   scratch filesystem, the run's own tree. The job starts there *and* writes its log
   there, which is what makes the output reachable at all: a compute node writes what it
   can see, and the directory the job started in is the one thing it certainly could.
+- What *command* reads lives there too. The scratchpad and `/tmp` are often this host's own
+  disk, which a node does not have: a script or an input made there goes to `work_dir`
+  first. A path a probe saw missing on the nodes is refused, not queued for.
 
 ## A job you did not submit through MIMIR is not being watched
 

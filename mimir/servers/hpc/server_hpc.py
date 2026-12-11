@@ -592,7 +592,9 @@ def cluster_submit(
     count goes through ``srun``/``blaunch`` in the shell or through a bench (``bench_try``).
 
     Args:
-        command: The shell command line to run inside the batch job.
+        command: The shell command line to run inside the batch job. What it reads must
+            be where the nodes see it: under work_dir or the workspace, not the scratchpad
+            or /tmp, which are often this host's own disk.
         partition: Partition, or LSF queue (required).
         cpus_per_task: CPU cores to allocate (default 1).
         gpus: GPUs per node (0 = CPU-only). Code that needs a GPU needs this: the job then

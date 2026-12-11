@@ -5,6 +5,7 @@
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -23,6 +24,7 @@ from mimir.servers.hpc import cli as hpc_cli
 from mimir.servers.hpc import cluster_reads
 from mimir.shared import shell_activity
 from mimir.shared.cluster import site as cluster_site
+from mimir.shared.cluster import shared_roots
 from mimir.shared.cluster import ssh_mux
 from mimir.shared.cluster.schedulers import UNKNOWN_JOB, JobState
 from mimir.shared.jobs import SLURM_JOB_ID
@@ -353,6 +355,22 @@ class SbatchSubmitTests(unittest.TestCase):
             self.assertNotIn("gpu_note", self._submit(**agreed))
         stub_digest(self, node_types=types, degraded="no architecture")
         self.assertNotIn("gpu_note", self._submit(partition="cpu", gpus=1))
+
+    def test_a_command_naming_what_the_nodes_lack_is_not_submitted(self) -> None:
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        script = os.path.join(data, "run.py")
+        with open(script, "w") as fh:
+            fh.write("pass\n")
+        seen: dict[str, str] = {}
+        stub_attr(self, shared_roots, "node_view", lambda host, partition, path: next(
+            (state for root, state in seen.items() if path.startswith(root)), None))
+        with patch.dict(os.environ, {"TMPDIR": data}):
+            self.assertIn(script, self._submit(command=f"python {script}")["node_view"])
+            seen[data] = "no"
+            refused = self._submit(command=f"python {script}")
+        self.assertEqual(refused["status"], "error")
+        self.assertIn("would not find it", refused["error"])
 
     def test_unparseable_sbatch_output_errors(self) -> None:
         stub_attr(self, cluster_commands, "run_bash", lambda script, t, stdin=None, host='': {

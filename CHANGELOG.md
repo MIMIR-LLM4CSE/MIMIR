@@ -166,6 +166,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   interpreters, so on a node where none of them was 3.10 or later it stopped at once
   ("no Python >= 3.10"). It now also tries the site's environment modules that provide a
   Python, and when none fits, the log lists each candidate and what it lacked.
+- **A job whose command reads a file the nodes do not have is refused before it queues.**
+  Only its working directory was checked: a script left in the scratchpad or in `/tmp`,
+  each node having its own, was found missing once the job started. The node probe checks
+  the scratchpad too, and a path on this host's temporary disk nobody checked is noted.
 - **The transcript records what you answered to a card**: the option chosen or the text
   written, for a question, a plan or an approval. It only said that the tool had run.
 - **A turn that ends to wait for a run is no longer sent back to its checklist.** The
