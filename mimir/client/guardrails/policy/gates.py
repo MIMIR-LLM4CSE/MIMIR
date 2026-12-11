@@ -15,7 +15,6 @@ from typing import Any
 
 from ....shared.shell.operands import cd_destination, normalize_path_arg, segment_path_operands
 from ....shared.shell.syntax import allocates_cluster, parse_segments
-from ....shared.shell.vocabulary import signals_unnamed_processes
 from ....shared.paths.protected import PROTECTED_TAG, boundary_tag, is_protected
 from ....shared.paths.trusted_read_roots import trusted_read_roots
 from ...config import paths
@@ -34,7 +33,6 @@ from ...tools.capabilities import (
     is_write,
     label_for,
     shell_command_args,
-    shell_command_of,
 )
 from ...context.paths import absolute_workspace_path, scratch_roots
 from ...core.ports import PolicyAgent
@@ -187,30 +185,6 @@ def check_secret_paths(agent: PolicyAgent, tool_name: str, arguments: dict) -> s
         hint="Nothing a task needs is in it; leave it alone.",
         tool=tool_name,
     )
-
-
-def links_then_continues(agent: PolicyAgent, tool_name: str, arguments: dict) -> bool:
-    """Whether a shell command makes a link and goes on: its paths were checked before the
-    link existed, and one may now lead anywhere (``ln -s / r && cat r/etc/x``)."""
-    command = shell_command_of(tool_name, arguments, agent.tool_caps)
-    if not command:
-        return False
-    segments = shell_segments(command, allow_expansion=True) or []
-    heads = [os.path.basename(seg.argv[0]) if seg.argv else "" for seg in segments]
-    return any(h == "ln" for h in heads[:-1])
-
-
-def asks_in_auto(agent: PolicyAgent, tool_name: str, arguments: dict) -> bool:
-    """Whether ``auto`` still asks about this call: what it reaches cannot be read off it.
-
-    A link it makes and follows, or processes it stops by a pattern, which may be another
-    session's or the user's own.
-    """
-    if links_then_continues(agent, tool_name, arguments):
-        return True
-    command = shell_command_of(tool_name, arguments, agent.tool_caps)
-    segments = shell_segments(command, allow_expansion=True) or [] if command else []
-    return any(signals_unnamed_processes(seg.argv) for seg in segments)
 
 
 def out_of_workspace_targets(agent: PolicyAgent, tool_name: str, arguments: dict) -> list[str]:

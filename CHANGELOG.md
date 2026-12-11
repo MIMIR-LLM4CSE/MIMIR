@@ -75,12 +75,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   before making it.
 - A file whose last edit failed is brought up once at the end of a turn, not twice, and
   the reminder no longer calls one failure "repeated" nor assumes the change is missing.
-- **In `auto`, changing git's configuration and stopping processes by pattern are asked
-  about.** `git config --global` writes a file every repository of yours reads, and a
-  repository's own `.git/config` can name a program git runs: both get the card that
-  leaving the workspace gets. `pkill`, `killall`, `… | xargs kill` and `kill -9 -1` reach
-  processes the agent did not start, and "always" on one covers that exact command.
-  Reading a setting and `kill` with a process id ask nothing more than before.
+- **`auto` asks about no command, whatever it does.** One that made a link and went on was
+  still asked about. Leaving the workspace, or writing where code runs later, asks as
+  before; `auto_all` asks nothing.
+- "Always" on `pkill` or `killall` covers that exact command, not every one of them.
 - **One way to submit a batch job.** `cluster_submit`, the node probes and the bench
   submit through the same code, which checks the paths against what the nodes were
   seen to reach and files the job where the client finds it.

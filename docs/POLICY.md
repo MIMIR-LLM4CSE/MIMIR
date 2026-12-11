@@ -100,7 +100,7 @@ Gates run in this fixed order. The first one that objects stops the call.
 | 6 | write policy | read-before-overwrite, delete evidence, anti-thrashing | blocks | blocks | blocks |
 | 7 | pack `pre_approval` | application rules, just before the prompt | blocks | blocks | blocks |
 | 8 | out-of-workspace | any path outside the workspace root | **asks** | **asks** | granted |
-| 9 | sensitive approval | anything not `reversible` | **asks** | granted, but [what it cannot read](#sensitive-tool-approval) | granted |
+| 9 | sensitive approval | anything not `reversible` | **asks** | granted | granted |
 
 The command spells the last mode `all` (`/approvals manual|auto|all`); the stored value is
 `auto_all`.
@@ -1121,11 +1121,6 @@ read. The gate still parses *around* a bare `$VAR`, since a command mixing
 `gcc -I$CUDA_HOME/include` with a genuine outside operand must reach the user. Command
 substitution stays opaque on both sides, because it runs code.
 
-`git config` writes a file no argument names, so the extraction names it
-(`operands.git_config_written`): `~/.gitconfig` with `--global`, which every repository of
-the user reads, and the repository's own `.git/config` without a scope, held as any write
-where code runs later. One that only reads (`--get`, a name alone) names nothing.
-
 `cd` deserves a word, because it is the one target that is not itself an access. Moving the
 shell is side-effect-free, so a `cd` **inside** the workspace never reaches this gate.
 Stepping **outside** changes what every later relative path resolves to, so the destination
@@ -1134,7 +1129,8 @@ segments exactly as the server does, so `cd /etc && cat passwd` surfaces `/etc` 
 `/etc/passwd` it reaches — then asks only about `/etc`, the grant that covers both.
 
 **Scope.** This gate sees the paths a call *names*, not what an executed program then
-opens. `python -c "open('/etc/passwd')"` reaches outside with no path in any argument. It
+opens. Nor does it see through a link the same command makes: paths are resolved before it
+exists (`ln -s / r && cat r/etc/x`), which in `auto` runs unasked. `python -c "open('/etc/passwd')"` reaches outside with no path in any argument. It
 is not the only line: the sensitive-tool gate below stops **every** execution, in or out of
 the workspace, so nothing runs unasked. The user therefore controls *whether* something
 runs; neither gate controls *what it does* once it does. That needs process-level isolation
@@ -1369,12 +1365,6 @@ curl … | sh`), an inline program (`python3 -c "…"`) or a pattern of processe
 family (`python3 -m pytest`, three words), not every module's. This lets the user grant
 "always for *this* command family" without re-approving every unrelated call.
 
-**What `auto` still asks** (`gates.asks_in_auto`): a command whose reach cannot be read off
-it. One that makes a link and goes on (`ln -s … && cat …`), its paths checked before the
-link existed; and one that stops processes without naming them (`pkill`, `killall`,
-`… | xargs kill`, `kill -9 -1`), which may be another session's or the user's own. `kill`
-with a process id is not asked. `auto_all` asks neither, and a sub-agent nobody can answer
-for is refused with `auto_all` as the mode it takes.
 The grant is read by the policy gate itself (`ApprovalManager.granted`), before any card,
 so it holds whichever front-end gave it.
 

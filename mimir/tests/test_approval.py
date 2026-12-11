@@ -386,8 +386,7 @@ class GrantTests(unittest.TestCase):
         agent.request_tool_approval.side_effect = lambda *a, **k: (asked.append(a[0]), (False, "no"))[1]
         policy_call = mock.MagicMock(agent=agent, tool_name="bash_run", arguments=call,
                                      oow_targets=[], execution_context=None)
-        with mock.patch.object(engine, "is_readonly_invocation", return_value=False), \
-             mock.patch.object(engine, "asks_in_auto", return_value=False):
+        with mock.patch.object(engine, "is_readonly_invocation", return_value=False):
             self.assertIsNone(asyncio.run(engine._approval_gate(policy_call)))
         self.assertEqual(asked, [])
 
@@ -414,7 +413,6 @@ class GrantTests(unittest.TestCase):
         policy_call = mock.MagicMock(agent=agent, tool_name="bash_run", arguments=call,
                                      oow_targets=[], execution_context=None)
         with mock.patch.object(engine, "is_readonly_invocation", return_value=False), \
-             mock.patch.object(engine, "asks_in_auto", return_value=False), \
              mock.patch.object(engine, "mode_denied_payload", return_value="denied"):
             return asyncio.run(engine._approval_gate(policy_call)), agent
 
