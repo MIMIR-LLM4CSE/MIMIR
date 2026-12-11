@@ -216,6 +216,7 @@ def main_sync() -> None:
     parser = argparse.ArgumentParser(
         prog="mimir",
         description="MIMIR — interactive CLI agent (math, code, HPC).",
+        allow_abbrev=False,   # `--mode plan` would be read as `--model plan`
     )
     parser.add_argument(
         "--model",

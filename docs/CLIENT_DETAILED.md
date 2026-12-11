@@ -961,8 +961,9 @@ format in [POLICY.md](POLICY.md#verification-ledger).
 - **Setup** — reset the per-query tool cache, build a fresh `ExecutionContext`, apply the
   carry context, assemble the system prompt.
 - **`stream_chat()`** — iterative streaming backend calls, retrying transient failures with exponential backoff and jitter, cancel-aware. Thinking
-  blocks stream for live display but are **excluded from history**: reasoning is never
-  re-fed. UI events go through `emit()`. A failure is judged by its HTTP status when it
+  blocks stream for live display, and the reasoning stays on its step's message (`reasoning`):
+  the next steps of the turn read it back, and `finalize.record_turn` strips it from the
+  turns before the one that ends. UI events go through `emit()`. A failure is judged by its HTTP status when it
   carries one (408, 409, 429 and 5xx are tried again, any other 4xx is not), else by its
   text; an error of MIMIR's own code (`TypeError`, `AttributeError`, `NameError`,
   `ImportError`) is never retried, and a call given up is logged with its traceback. The

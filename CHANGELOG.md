@@ -224,6 +224,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   had been connected in that window before.
 - A server started on an endpoint that refuses its API key said the endpoint did not
   answer. It says access was refused, and which variable holds the key.
+- **`mimir --mode plan` is refused instead of choosing a model named `plan`.** The option
+  does not exist, SETUP documented it, and the terminal client read it as a short form of
+  `--model`. Options are now spelled in full; the mode is chosen at the prompt with
+  `/mode plan`.
 
 ## [1.30.0] — 2026-12-07
 

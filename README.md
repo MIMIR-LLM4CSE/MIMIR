@@ -21,8 +21,8 @@ turn — see [The terminal, for development](#the-terminal-for-development).
 The client in [`client/agent_core.py`](mimir/client/agent_core.py) runs a simple loop:
 start each MCP server as a stdio child process, discover every tool and its JSON schema,
 expose those tools to the backend, route each call to the right server, and repeat until the
-model produces a final answer. Two modes are available: `agent` (tool-using) and `plan`
-(reasoning-only).
+model produces a final answer. Three modes are available: `agent` (every tool), `plan`
+(read-only exploration ending in a plan you approve) and `ask` (read-only questions).
 
 On top of that loop sits a policy and context layer:
 
@@ -276,7 +276,7 @@ flowchart TD
 
 ## Registered Servers
 
-The client registers 20 servers by default; the authoritative registry lives in
+The client registers these servers by default; the authoritative registry lives in
 [`servers.py`](mimir/client/config/servers.py). Per-server tool details are in
 [`SERVERS_DETAILED.md`](docs/SERVERS_DETAILED.md).
 
@@ -311,9 +311,12 @@ selection, chaining, and recovery.
 ## Safety & approvals
 
 The client gates sensitive tool calls through an interactive approval prompt (`yes` /
-`no` / `always`). Approval-gated actions include file writes, memory mutation, code
-execution/compilation, shell commands, external POST requests, Slurm allocation, and Python-environment
-changes. A refusal is handed back as an instruction, not an error to retry: MIMIR weighs
+`no` / `always`). What MIMIR cannot undo itself is asked about: file deletion, memory mutation, code
+execution/compilation, shell commands, external POST requests, cluster jobs, Python-environment
+changes, any path outside the workspace, and a write inside it where code runs later (`.git`,
+`.mimir`, `.vscode`). Any other write or edit inside the workspace is not: the file is snapshotted
+first and can be restored. `/approvals auto` answers for everything inside the workspace,
+`/approvals all` for the outside too. A refusal is handed back as an instruction, not an error to retry: MIMIR weighs
 whether you meant "not this way" (reach the goal another way), "that's unnecessary" (drop the
 step and carry on, saying it was skipped) or "stop" (end the turn and report what is blocked) —
 and after repeated refusals of the same action it stops asking you at all. See
@@ -357,16 +360,17 @@ The authoritative definition of policy, completion gating, and workflow-state ru
   mtime-based staleness eviction so stale content is never used as an edit anchor.
 - **Caching** — read-only tool results are cached per query; a write invalidates cached reads
   for that path.
-- **Streaming** — model tokens stream to the UI; thinking blocks are shown but never re-fed to
-  the model; each tool call emits structured `tool_call` / `tool_result` events.
+- **Streaming** — model tokens stream to the UI, thinking blocks included; a turn's reasoning
+  is handed back to the model at its later steps, and dropped from the turns before it once a
+  turn ends; each tool call emits structured `tool_call` / `tool_result` events.
 - **Parallel dispatch** — independent reads run concurrently; writes run serially; duplicate
-  and runaway-repeat calls are deduplicated/blocked; each call has a 120 s timeout.
+  and runaway-repeat calls are deduplicated/blocked; each call has a 120 s timeout unless its tool declares its own.
 - **Resilience** — backend round-trips retry transient failures with exponential backoff.
 - **Enforcement levels** — `/enforcement strict|light|off` dials the guidance-nudge layer.
-  Default is `light`: only the reminders guarding a costly, hard-to-detect,
-  non-self-correcting mistake (blast radius, environment cleanup, unvalidated code).
-  `strict` adds the procedural reminders back and is opted into per model. Verification
-  nudges and safety guards are unaffected at every level.
+  Default is `light`: only the reminders guarding a fact nothing later corrects (an
+  environment change left behind, a cluster job nothing is watching). `strict` adds the one
+  on resolving a missing module's environment and is opted into per model; `off` silences all
+  three. Verification nudges and safety guards are unaffected at every level.
 - **Thinking depth** — `/think off|auto|quick|medium|deep|max`. Default is **`auto`**:
   thinking is on but uncapped and self-calibrated (a prompt directive asks the model to
   keep it short on trivial turns and spend a long chain only where the task is genuinely

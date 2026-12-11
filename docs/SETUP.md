@@ -429,11 +429,11 @@ mimir                             # console command (after `pip install .`)
 > Not installed as a package? The module form still works from the repo root:
 > `python -m mimir.client.ui.cli.main`.
 
-Useful flags:
+The model can be chosen at start; the mode is chosen at the prompt:
 
 ```bash
 mimir --model nemotron-3-super:120b
-mimir --mode plan                 # reasoning-only, no tool calls
+/mode plan                        # typed in MIMIR: read-only tools, ends in a plan to approve
 ```
 
 Type `/help` at the prompt for the in-session commands (`/mode`, `/think`,
