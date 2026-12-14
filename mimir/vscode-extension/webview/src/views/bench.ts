@@ -81,5 +81,6 @@ export function benchSection(data: Data): PanelSection | null {
   if (bytes !== null) {
     lines.push({ label: "disk", value: size(bytes), ...(warn !== null && bytes > warn ? { state: "warn" } : {}) });
   }
-  return { ...section, lines, ...withChoice, ...(chart ? { chart } : {}) };
+  const summary = `${str(bench.bench)} · ${lines.find((l) => l.label === "state")!.value}`;
+  return { ...section, summary, lines, ...withChoice, ...(chart ? { chart } : {}) };
 }

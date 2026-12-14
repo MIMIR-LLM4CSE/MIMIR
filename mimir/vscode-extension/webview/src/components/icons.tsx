@@ -18,6 +18,36 @@ const Svg: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </svg>
 );
 
+export const HistoryIcon = () => (
+  <Svg>
+    <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9" />
+    <path d="M2.5 2.5v2.6h2.6M8 5v3.2l2 1.3" />
+  </Svg>
+);
+
+export const PlusIcon = () => (
+  <Svg>
+    <path d="M8 3v10M3 8h10" />
+  </Svg>
+);
+
+export const SubAgentsIcon = () => (
+  <Svg>
+    <circle cx="8" cy="3.6" r="1.9" />
+    <circle cx="3.4" cy="12" r="1.9" />
+    <circle cx="12.6" cy="12" r="1.9" />
+    <path d="M8 5.5v2.2M8 7.7 4.4 10.4M8 7.7l3.6 2.7" />
+  </Svg>
+);
+
+export const ScienceIcon = () => (
+  <Svg>
+    <ellipse cx="8" cy="8" rx="6.3" ry="2.5" />
+    <ellipse cx="8" cy="8" rx="6.3" ry="2.5" transform="rotate(60 8 8)" />
+    <ellipse cx="8" cy="8" rx="6.3" ry="2.5" transform="rotate(120 8 8)" />
+  </Svg>
+);
+
 export const GearIcon = () => (
   <Svg>
     <circle cx="8" cy="8" r="2.2" />

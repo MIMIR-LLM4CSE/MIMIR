@@ -27,6 +27,10 @@ describe("the Machine section", () => {
     expect(section.detail).toContain("2026-12-08T10:00:00Z");
   });
 
+  it("sums itself up under its title: the host and its CPU", () => {
+    expect(stateSections([machine()])[0].summary).toBe("login01 · EPYC 9654 × 192");
+  });
+
   it("names the architecture when the CPU has no model, and a GPU it could not list by vendor", () => {
     const [section] = stateSections([machine({
       cpu: { model: "", arch: "aarch64", logical_cpus: 72 },
@@ -149,6 +153,11 @@ describe("the Bench section", () => {
     expect(section.lines).toContainEqual({ label: "state", value: "trial 1 running", state: "running" });
     expect(section.lines).toContainEqual({ label: "target", value: "slurm:gpu" });
     expect(section.lines).toContainEqual({ label: "baseline", value: "2 time_s" });
+  });
+
+  it("sums itself up under its title: the bench followed and where it stands", () => {
+    expect(stateSections([state([bench("kern", { running: 1 })])])[0].summary).toBe("kern · trial 1 running");
+    expect(stateSections([state([bench("kern")])])[0].summary).toBe("kern · open");
   });
 
   it("says the disk a bench takes, marked past the size the server warns at", () => {

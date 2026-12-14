@@ -5,8 +5,8 @@
  * wider than a fixed width, so the reader sets it, and it is remembered.
  */
 
-/** Narrow enough to park a drawer out of the way, wide enough to stay readable. */
-export const MIN_PANEL_WIDTH = 180;
+/** Narrow enough to park the drawer out of the way, wide enough for its three tabs. */
+export const MIN_PANEL_WIDTH = 240;
 /** The chat must not be squeezed out of its own window by a drawer. */
 const MAX_PANEL_FRACTION = 0.8;
 

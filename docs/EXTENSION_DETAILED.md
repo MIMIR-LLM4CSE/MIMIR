@@ -208,8 +208,8 @@ webview/src/
 │   │                           rejoin, cancel
 │   ├── useAgentSettings.ts   ← mode, reasoning depth, streaming, context, enforcement,
 │   │                           temperature, approvals: each change sent as its command
-│   ├── usePanels.ts          ← the drawers (sub-agents, scientific computing) and their
-│   │                           polling
+│   ├── usePanels.ts          ← what the drawer's Sub-agents and Science tabs show, and
+│   │                           their polling
 │   ├── useComposer.ts        ← the message box: draft, "@" and "/" dropdowns, history,
 │   │                           keys, what Enter sends
 │   ├── useSessions.ts        ← the conversations: the list, the one on screen, the cards
@@ -248,7 +248,8 @@ webview/src/
 ├── approvalSubject.ts        ← what an approval is about (`subjectOf`: the tool's `subject`
 │                               arg role first) and whether it runs a shell (`isShell`, by kind)
 └── components/
-    ├── StatusBar.tsx          ← the bar above the chat: drawer toggles, connection, model
+    ├── StatusBar.tsx          ← the bar above the chat: the drawer's tabs as toggles,
+    │                            connection, model
     ├── Composer.tsx           ← the message box and the controls beside it
     ├── ChatThread.tsx         ← the scrolling transcript
     ├── ChatMessage.tsx        ← one message (text / thinking / approval / tools / error)
@@ -275,23 +276,29 @@ webview/src/
     ├── ModeSwitcher.tsx       ← mode button and picker; the active mode colours the chat
     ├── UserQuestion.tsx       ← a structured question the agent asked (elicitation)
     ├── PlanBar.tsx            ← plan-mode progress bar above the input
-    ├── SessionsPanel.tsx      ← session list (switch / rename / delete); each row shows a
-    │                            model-generated one-sentence description, and a hand-picked
-    │                            rename wins over it
+    ├── Drawer.tsx             ← the one drawer beside the chat: its tabs (History,
+    │                            Sub-agents, Science), beside the chat or over it
+    ├── drawerUtils.ts         ← where the drawer goes, and the History tab's days and
+    │                            search (unit-tested)
+    ├── SessionsPanel.tsx      ← the History tab: sessions by day, a search, switch /
+    │                            rename / delete; each row shows a model-generated
+    │                            one-sentence description, and a hand-picked rename wins
+    │                            over it
     ├── TogglesPanel.tsx       ← server / skill / nudge toggles
-    ├── SubAgentsPanel.tsx     ← the sub-agents this session started, one open at a time;
-    │                            opening a card is also what fetches its detail
+    ├── SubAgentsPanel.tsx     ← the Sub-agents tab: the sub-agents this session started,
+    │                            one open at a time (its checklist's progress, its steps as
+    │                            a timeline); opening a card is also what fetches its detail
     ├── subAgentLevels.ts      ← the rung a sub-agent may be given (unit-tested); read by
     │                            the settings popover, since it is an agent setting
     ├── subAgentPanelUtils.ts  ← what a sub-agent card says, by its state (unit-tested)
-    ├── SciencePanel.tsx       ← the scientific-computing drawer: each server's own
-    │                            section, nearest machine first
+    ├── SciencePanel.tsx       ← the Science tab: each server's own section as a card,
+    │                            nearest machine first
     ├── PanelGroups.tsx        ← a section's nested half, rendered without being read:
     │                            scheduler → kind of machine → what a probe found, with
     │                            the runs in flight as badges on the machine each is on
     ├── panelGroupUtils.ts     ← opening a row, and what a badge says (unit-tested)
-    ├── PanelResizer.tsx       ← the grab edge of a drawer: its width is the reader's, and
-    │                            remembered per drawer
+    ├── PanelResizer.tsx       ← the grab edge of the drawer: its width is the reader's,
+    │                            and remembered
     ├── panelWidthUtils.ts     ← clamping and storing that width (unit-tested)
     ├── AgentSettings.tsx      ← the settings popover
     ├── ConnectForm.tsx        ← connection form (backend · address · model)
@@ -391,9 +398,9 @@ goes to the chat reducer, whose handlers are grouped by family in `state/reducer
 |---|---|
 | `useEndpoint` | `connection`, `agentReady`, `model`, the endpoint addresses, `endpointModels`, `remembered`, `runningServer` |
 | `useAgentSettings` | `agentMode`, `thinkingLevel`, `thinkingProfile`, `streaming`, `contextMode`, `enforcement`, `temperature`, `approvalMode` |
-| `usePanels` | the sub-agents, `panelSections`, `panelPending`, `panelAgentReady`, which drawer is open |
+| `usePanels` | the sub-agents, `panelSections`, `panelPending`, `panelAgentReady`; told whether the Science tab is shown |
 | `useComposer` | the draft, the `@` and `/` dropdowns, the sent-message history, the active editor chip |
-| `useSessions` | `sessions`, `activeSessionId`, `sessionLoading`, the sessions drawer, the foreign cards, how far each journal has been rendered |
+| `useSessions` | `sessions`, `activeSessionId`, `sessionLoading`, the foreign cards, how far each journal has been rendered |
 | `useTranscriptSync` | what the server was last sent of the transcript |
 | `useWorkspaceState` | `todos`, `batchFiles`, the server, skill and nudge toggles, `contextUsage` |
 | `useUserQuestion` | the question card the turn on screen is parked on |
@@ -412,21 +419,59 @@ The chat reducer's state (`state/chatState.ts`):
 
 ---
 
-## The side drawers, and their width
+## The look
 
-Three drawers share `.sessions-panel`: the session list, the sub-agents, and the
-scientific-computing panel. Each sets its own width through `usePanelWidth(key)` and
-renders a `PanelResizer` at its right edge — drag, or arrow keys once focused
-(`shift` for a bigger step). The width is clamped against the live window
-(`clampPanelWidth`: a 180px floor, a 0.8-of-the-window ceiling, re-applied on resize)
-and stored per drawer in `localStorage`, once per drag rather than once per move. During
-the drag the element is sized once per animation frame, outside React; the chat's width
-is frozen and its pointer events are off until release, and the release always cleans up.
+One visual language across the panel, written once in `main.css`'s tokens and applied by its
+last section (*The 2.0 look, across the chat*): accents that read on a light theme as on a
+dark one (`--ui-blue`, `--ui-violet`, `--ui-cyan`, `--ui-coral`, `--ui-green`, `--ui-red`,
+`--ui-yellow`); surfaces and lines mixed from the theme's own foreground (`--ui-card`,
+`--ui-hover`, `--ui-line`), so they follow whatever theme VS Code has; rounder corners
+(`--radius-sm` to `--radius-xl`) and one easing (`--ui-ease`). The mode keeps its own colour
+(`--mode-accent`): the reading area glows faintly with it, the user's bubbles are tinted with
+it, and the send button is drawn in it. Tool calls, approval cards, the batch review and the
+questions the agent asks are cards with a lit edge in their colour; the menus (the popovers,
+the `@` and `/` lists) are lifted, and open with a short rise; the status bar's toggles are
+line icons. The code map's tab has its own sheet (`codemap/style.ts`) in the same language.
+A reader who asked the system for reduced motion gets none of the motion.
 
-The widths are the reader's because the content is longer than any fixed one: a node
-kind's feature list, a CPU model, a sub-agent's task. Text is never cut mid-word: a
-narrow drawer shows one line with an ellipsis and the full text on hover; past 360px,
-values and titles wrap at word boundaries, clamped to two lines, while labels stay on one.
+---
+
+## The drawer, and its width
+
+One drawer sits beside the chat (`Drawer`), its tabs the session list (History), the
+sub-agents and the scientific-computing sections (Science). `App` holds which tab is
+shown, or none; the status bar's three toggles open their tab, or close the drawer when
+that tab is already shown. One drawer rather than one per view, so opening a second
+view swaps the tab instead of adding a column the chat pays for.
+
+It sits beside the chat while the chat keeps `CHAT_MIN_WIDTH` (420px) next to it
+(`drawerDocks`), and over the chat otherwise, behind a scrim: in a narrow view (VS Code's
+side bar, say) opening it never squeezes the conversation, and nothing has to be
+resized to read either. Over the chat, a click on the scrim or Escape closes it; beside
+it, Escape closes it from inside. Opening it slides it in, switching tabs fades the new
+one in, and an opened card or row reveals its body; a reader who asked the system for
+reduced motion gets none of it.
+
+Its width is the reader's (`usePanelWidth("drawer")`, with a `PanelResizer` at its right
+edge — drag, or arrow keys once focused, `shift` for a bigger step). It is clamped against
+the live window (`clampPanelWidth`: a 240px floor, where its three tabs still read, and a
+0.8-of-the-window ceiling, re-applied on resize) and stored in `localStorage`, once per drag
+rather than once per move. During the drag the element is sized once per animation frame,
+outside React; the chat's width is frozen and its pointer events are off until release,
+and the release always cleans up.
+
+The look is the whole panel's (see *The look* below): cards, an accent per tab and per
+section (a glyph, a lit top edge), states as tinted pills, bars for what fills up. Text is never cut mid-word: a narrow drawer shows
+one line with an ellipsis and the full text on hover; past 360px, values and titles wrap at
+word boundaries, clamped to two lines, while labels stay on one. A sub-agent's task is
+always two lines.
+
+**History** groups the sessions by the day each was last touched (Today, Yesterday,
+Earlier) and filters them as the reader types, on what a row shows and on its title
+(`groupSessions`); Escape in the search clears it. A dot says what each conversation is
+doing (running, waiting on you, queued), and the History tab itself carries a dot when
+another conversation waits on the reader. **Sub-agents** counts those at work on its tab;
+an opened card shows how far its checklist got as a bar and its steps as a timeline.
 
 ---
 
@@ -559,7 +604,9 @@ summary (`chat_session.format_ledger_summary`, `/ledger` to expand).
 
 ## The scientific-computing panel
 
-A drawer beside the session list, opened with the `⚗` button. Its sections are the
+The drawer's Science tab, opened with the atom button of the status bar. Each section is a card with its
+glyph and a `summary` line under its title (the host and its CPU, the clusters and the
+user's jobs, the bench and where it stands, the code's size), read folded or open. Its sections are the
 states the servers publish (`mimir://<name>`, data of a versioned schema), drawn by
 `webview/src/views/`: one adapter per schema words and lays it out (`machine`, `cluster`,
 `architecture`, `bench`), the drawer's order is decided there (`orderSections`),
@@ -588,8 +635,9 @@ drawer costs the longest of those waits, not their sum — the same reason the c
 state reaches every registered scheduler concurrently.
 
 A section may be a tree as well as lines. `groups` is recursive
-(`{id, label, value?, lines?, table?, nodes?, detail?, groups?, action?, call?, badges?}`, a
-`table` being `{columns, rows}` of strings, drawn above the lines) and
+(`{id, label, value?, lines?, table?, meters?, nodes?, detail?, groups?, action?, call?, badges?}`, a
+`table` being `{columns, rows}` of strings, drawn above the lines, and `meters` a bar per
+part, `{label, used, total, caption, state?}`, drawn in the table's place when given) and
 `PanelGroupList` renders any depth of it. The Cluster section is `views/cluster.ts`'s
 reading of `mimir.cluster/1`: the schedulers this workspace reaches, the kinds of node on
 each, and what a probe read on one of them, with the ids rows are kept open by
@@ -609,8 +657,9 @@ that never answered may not be a cluster at all. Each remote one offers **Forget
 cluster**, `cluster_schedulers(forget=…)`, which drops it from the registry with its digest,
 the panel's cache of it and its node profiles; it comes back the next time a Slurm command
 succeeds over ssh to it. The scheduler's row says what is free now — cores and GPUs no
-job holds, a node whose memory is all allocated giving none — and opens onto a table, one
-row per partition in the site's order: `Idle nodes` (running no job / in service),
+job holds, a node whose memory is all allocated giving none — and opens onto a bar per
+partition in service, in the site's order, filled by its busy nodes and warm once the
+partition is full, its caption the figures of the partition's table row: `Idle nodes` (running no job / in service),
 `Free CPUs` and `Free GPUs` (held by no job, the spare cores of partly used nodes
 included, `–` where the partition has no GPU) and `Waiting`, the jobs `squeue` lists
 for it over every user, pending on Resources or Priority (`?` when squeue did not
@@ -696,7 +745,10 @@ over the whole code, and for the module or file selected — a double-click open
 its line. The card lists where the step's time goes, its costliest functions too, or
 offers **Profile the code as it is now** on the latest step when the state offers a
 `profile`, which asks the agent (see *What the map asks* below). Its MIMIR skin follows the VS Code
-theme, the Light one is fixed, and the choice is kept in the tab's state.
+theme, the Light one is fixed, and the choice is kept in the tab's state. The MIMIR skin is
+the night page of the harness map (its glows and faint grid), the side pane's cards glass
+with a lit edge in their part's colour, the actions in the ribbon's blue to violet; the
+Light skin has the same shapes on a white page.
 
 **What the map asks.** The tab words no request to the agent. The steps' state offers
 prompts as actions, `{id, prompt, args}` (`codemap/asks.ts`): `request`, `profile` and

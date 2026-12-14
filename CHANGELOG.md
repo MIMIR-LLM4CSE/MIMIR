@@ -18,6 +18,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [2.0.0] — 2026-12-14
 
 ### Added
+- **A search in the chat history.** The History tab filters the conversations as you type,
+  and groups them by the day each was last touched (Today, Yesterday, Earlier).
 - **A bench server: measure a piece of code and keep only what makes it better.** Four
   tools. `bench_setup` writes `bench.toml` (the files a trial may change, the build, the
   run with its cases, the check, the goal), checks the machine and measures the baseline
@@ -126,6 +128,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   have connected.
 
 ### Changed
+- **One drawer beside the chat, which never squeezes it.** The chat history, the
+  sub-agents and the scientific-computing panel are the tabs of one drawer: opening a
+  second one swaps the tab instead of adding a column. The drawer sits beside the chat
+  while the chat keeps 420 px, and over it otherwise, so the window no longer has to be
+  resized to read the conversation; a click beside it or Escape closes it. Its width is
+  kept, from 240 px.
+- **A new look across the panel and the code map.** Cards with a lit edge in their colour,
+  states as tinted pills, rounder corners, lifted menus that open with a short rise, line
+  icons on the status bar, and the user's messages and the send button in the mode's
+  colour; the code map's MIMIR skin takes the night page of the harness map. The
+  Science tab shows each section with a glyph and a summary line under its title, a
+  cluster's partitions as bars filled by their busy nodes, and a running job's progress
+  on its badge; an opened sub-agent shows how far its checklist got and its steps as a
+  timeline. Everything follows VS Code's light or dark theme, and stops moving for whoever
+  asked for reduced motion.
 - The agent is told to write in your language throughout, to answer a message you send
   while it works before its next call, and to say a departure from a plan you approved
   before making it.

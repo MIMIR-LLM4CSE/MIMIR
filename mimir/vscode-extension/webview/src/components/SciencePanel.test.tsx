@@ -34,7 +34,7 @@ function render(sections: PanelSection[]): string {
   const none = () => undefined;
   return renderToStaticMarkup(
     <SciencePanel sections={sections} runs={[]} onCancelRun={none} onCall={none} onChoose={none} onRefresh={none}
-      onReload={none} refreshing={false} agentReady onPrompt={none} onOpenView={none} />,
+      agentReady onPrompt={none} onOpenView={none} />,
   );
 }
 

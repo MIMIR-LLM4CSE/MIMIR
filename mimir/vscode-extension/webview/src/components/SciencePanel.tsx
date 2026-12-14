@@ -3,7 +3,6 @@ import type { PanelGroupCall, PanelSection, WatchedRun } from "../types";
 import { PanelGroupList, RunBadge } from "./PanelGroups";
 import { PanelCurve } from "./PanelCurve";
 import { PanelMiniMap } from "./PanelMiniMap";
-import { PanelResizer, usePanelWidth } from "./PanelResizer";
 import { badgeKey, isFilled, readStoredRecord, sectionRunCounts, storeRecord, toggle } from "./panelGroupUtils";
 
 /** While the drawer is open, ask again this often. */
@@ -11,12 +10,33 @@ const PANEL_POLL_MS = 10000;
 
 /** Accent for the sections MIMIR ships; a plugin's own section gets the fallback. */
 const SECTION_ACCENT: Record<string, string> = {
-  machine: "var(--mimir-cyan)",
-  cluster: "var(--mimir-blue)",
-  bench: "var(--mimir-coral)",
-  architecture: "var(--mimir-violet)",
+  machine: "var(--ui-cyan)",
+  cluster: "var(--ui-blue)",
+  bench: "var(--ui-coral)",
+  architecture: "var(--ui-violet)",
+  runs: "var(--ui-blue)",
 };
-const FALLBACK_ACCENT = "var(--mimir-violet)";
+const FALLBACK_ACCENT = "var(--ui-violet)";
+
+const icon = (paths: React.ReactNode) => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4}
+       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    {paths}
+  </svg>
+);
+
+/** A glyph per section MIMIR ships, in the section's accent; a plugin's gets the dot. */
+const SECTION_ICON: Record<string, React.ReactNode> = {
+  machine: icon(<><rect x="4" y="4" width="8" height="8" rx="1.5" />
+    <path d="M6 1.5V4M10 1.5V4M6 12v2.5M10 12v2.5M1.5 6H4M1.5 10H4M12 6h2.5M12 10h2.5" /></>),
+  cluster: icon(<><rect x="2" y="2.5" width="12" height="3" rx="1" /><rect x="2" y="6.5" width="12" height="3" rx="1" />
+    <rect x="2" y="10.5" width="12" height="3" rx="1" /></>),
+  bench: icon(<><path d="M2 13.5h12" /><path d="M3 11l3.2-3.4 2.6 2L13 4.5" /><path d="M10.5 4.5H13V7" /></>),
+  architecture: icon(<><rect x="6" y="1.8" width="4" height="3.2" rx=".8" /><rect x="1.8" y="11" width="4" height="3.2" rx=".8" />
+    <rect x="10.2" y="11" width="4" height="3.2" rx=".8" /><path d="M8 5v3M3.8 11V8.6h8.4V11" /></>),
+  runs: icon(<><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2 1.3" /></>),
+};
+const FALLBACK_ICON = icon(<circle cx="8" cy="8" r="2.5" />);
 
 /** Where the sections the reader folded are kept between openings of the drawer. */
 const FOLDED_KEY = "mimir.scienceFolded";
@@ -34,13 +54,9 @@ interface Props {
   onCall: (call: PanelGroupCall) => void;
   /** Show *value* of what a section offers to pick ("" for its server's default). */
   onChoose: (section: string, value: string) => void;
-  /** Ask again, serving whatever the servers have cached. The timer's call. */
+  /** Ask again, serving whatever the servers have cached. The timer's call, and the
+   *  tab's on opening; the drawer's ⟳ reads past the caches. */
   onRefresh: () => void;
-  /** Read it all again, cache bypassed, building this conversation's agent if it has
-   *  none yet. What opening the drawer and pressing ⟳ do. */
-  onReload: () => void;
-  /** An ask is in flight: the glyph turns for as long as it is. */
-  refreshing: boolean;
   /** Whether the servers that fill the sections are up. */
   agentReady: boolean;
   /** Put a request to the model, as the user's own turn. */
@@ -51,7 +67,7 @@ interface Props {
 }
 
 /**
- * What is specific to scientific computing, in one drawer: the host, the clusters it
+ * What is specific to scientific computing, as the drawer's Science tab: the host, the clusters it
  * reaches, the benches measuring its code, each section filled by the server that owns
  * it, asked by capability.
  *
@@ -65,8 +81,6 @@ export const SciencePanel: React.FC<Props> = ({
   onCall,
   onChoose,
   onRefresh,
-  onReload,
-  refreshing,
   agentReady,
   onPrompt,
   onOpenView,
@@ -94,7 +108,6 @@ export const SciencePanel: React.FC<Props> = ({
       }),
     [],
   );
-  const { width, panelRef, handleProps } = usePanelWidth("science");
   // The runs no machine claimed, as a section of their own: a run the user cannot see
   // is one they cannot stop either.
   const shown = [
@@ -121,21 +134,7 @@ export const SciencePanel: React.FC<Props> = ({
   }, [onRefresh]);
 
   return (
-    <div className="sessions-panel science-panel" ref={panelRef} style={{ width }}>
-      <div className="sessions-panel-header">
-        <span className="sessions-panel-title">Scientific computing</span>
-        <button
-          className={`sessions-toggle-btn ${refreshing ? "is-busy" : ""}`}
-          title="Read it all again, past the servers' caches"
-          aria-label="Refresh panel"
-          aria-busy={refreshing}
-          onClick={() => onReload()}
-        >
-          ⟳
-        </button>
-      </div>
-
-      <div className="sessions-list">
+    <div className="sessions-list science-list">
         {!agentReady && shown.length === 0 && (
           <div>
             <div className="science-skeleton" aria-hidden="true">
@@ -173,7 +172,15 @@ export const SciencePanel: React.FC<Props> = ({
               aria-controls={bodyId}
               onClick={() => toggleSection(section.section)}
             >
-              <span className="science-section-label">{section.title}</span>
+              <span className="science-section-icon" aria-hidden="true">
+                {SECTION_ICON[section.section.toLowerCase()] ?? FALLBACK_ICON}
+              </span>
+              <span className="science-section-heading">
+                <span className="science-section-label">{section.title}</span>
+                {section.summary && (
+                  <span className="science-section-summary" title={section.summary}>{section.summary}</span>
+                )}
+              </span>
               {counts && counts.main > 0 && (
                 <span
                   className="science-section-count is-main"
@@ -190,12 +197,10 @@ export const SciencePanel: React.FC<Props> = ({
                   {counts.subagent}
                 </span>
               )}
-              <span className="science-section-chevron" aria-hidden="true">
-                {isOpen ? "▾" : "▸"}
-              </span>
+              <span className="drawer-chevron" aria-hidden="true" />
             </button>
             {isOpen && (
-              <div id={bodyId} role="group">
+              <div className="science-section-body" id={bodyId} role="group">
                 {section.choice && (
                   <label className="science-choice">
                     <span className="science-line-label">{section.choice.label}</span>
@@ -263,9 +268,6 @@ export const SciencePanel: React.FC<Props> = ({
           </div>
           );
         })}
-      </div>
-
-      <PanelResizer label="scientific computing" handleProps={handleProps} />
     </div>
   );
 };

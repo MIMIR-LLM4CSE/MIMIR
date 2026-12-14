@@ -37,5 +37,6 @@ export function architectureSection(data: Data): PanelSection {
       from: str(l.from), to: str(l.to), n: num(l.n) ?? 0, breaks: num(l.breaks) ?? 0,
     })),
   };
-  return { ...section, lines, open: "code_map", map };
+  const summary = `${files} files · ${breaks ? `${breaks} rule break${breaks === 1 ? "" : "s"}` : "no rule break"}`;
+  return { ...section, summary, lines, open: "code_map", map };
 }

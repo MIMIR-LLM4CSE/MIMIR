@@ -34,6 +34,8 @@ import { UserQuestion } from "./components/UserQuestion";
 import { SessionsPanel } from "./components/SessionsPanel";
 import { SubAgentsPanel } from "./components/SubAgentsPanel";
 import { SciencePanel } from "./components/SciencePanel";
+import { Drawer } from "./components/Drawer";
+import type { DrawerTab } from "./components/drawerUtils";
 import { ContextBar } from "./components/ContextBar";
 import { RunProgressDock } from "./components/RunProgressDock";
 import { BatchReviewBar } from "./components/BatchReviewBar";
@@ -106,12 +108,19 @@ export const App: React.FC = () => {
     },
     [workspaceLoaded],
   );
+  // The one drawer beside the chat, and the tab it shows; null when it is closed. A
+  // toggle on the status bar opens its tab, or closes the drawer when that tab is shown.
+  const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
+  const toggleDrawer = useCallback(
+    (tab: DrawerTab) => setDrawerTab((open) => (open === tab ? null : tab)),
+    [],
+  );
   const conversations = useSessions({
     dispatch, chatStateRef, scrollToBottom, redeliver, onLoaded: onSessionLoaded,
   });
   const {
     sessions, activeSessionId, activeSessionIdRef, sessionLoading, setSessionLoading,
-    showSessionsPanel, setShowSessionsPanel, foreignPrompts, isForeign, rememberForeign,
+    foreignPrompts, isForeign, rememberForeign,
     forgetForeign, noteSeq,
   } = conversations;
   const transcript = useTranscriptSync({
@@ -264,7 +273,7 @@ export const App: React.FC = () => {
   const startNewSession = useCallback(() => {
     createSession();
     setSessionLoading(true);
-    setShowSessionsPanel(false);
+    setDrawerTab((tab) => (tab === "sessions" ? null : tab));
   }, [createSession]);
 
   // Request config from extension host on mount
@@ -275,11 +284,12 @@ export const App: React.FC = () => {
 
   const [readyCount, setReadyCount] = useState(0);
   const handleReady = useCallback(() => setReadyCount((n) => n + 1), []);
-  const panels = usePanels(sendVia, { busy, readyCount, agentReady });
+  const panels = usePanels(sendVia, {
+    busy, readyCount, agentReady, showSciencePanel: drawerTab === "science",
+  });
   const {
     subAgents, openedSubAgent, runningSubAgents, subAgentLevel, panelSections,
-    panelPending, panelAgentReady, showSciencePanel, showSubAgentsPanel,
-    setShowSciencePanel, setShowSubAgentsPanel, setOpenedSubAgent,
+    panelPending, panelAgentReady, setOpenedSubAgent,
     refreshSubAgents, refreshPanel, reloadPanel,
   } = panels;
   tablesRef.current = [
@@ -361,49 +371,75 @@ export const App: React.FC = () => {
 
   // data-mode drives the chat's accent colour: blue agent / red plan / green ask.
   return (
-    <div className={`app ${showSessionsPanel ? "with-sessions" : ""}`} data-mode={agentMode}>
-      {/* ── Sessions panel ───────────────────────────────────────────── */}
-      {showSessionsPanel && connection === "connected" && (
-        <SessionsPanel
-          sessions={sessions}
-          activeSessionId={activeSessionId}
-          onSelect={(id) => {
-            // Selecting a session opens it and closes the panel.
-            if (id !== activeSessionId) setSessionLoading(true);
-            switchSession(id);
-            setShowSessionsPanel(false);
-          }}
-          onDelete={(id) => deleteSession(id)}
-          onRename={(id, title) => renameSession(id, title)}
-        />
-      )}
-
-      {/* ── Scientific-computing panel ───────────────────────────────── */}
-      {showSciencePanel && connection === "connected" && (
-        <SciencePanel
-          sections={panelSections}
-          runs={panels.panelRuns}
-          onCancelRun={panels.cancelRun}
-          onCall={panels.callPanel}
-          onChoose={panels.choosePanel}
-          onRefresh={refreshPanel}
-          onReload={reloadPanel}
-          refreshing={panelPending}
-          agentReady={panelAgentReady}
-          onPrompt={sendPrompt}
-          onOpenView={panels.openView}
-        />
-      )}
-
-      {/* ── Sub-agents panel ─────────────────────────────────────────── */}
-      {showSubAgentsPanel && connection === "connected" && (
-        <SubAgentsPanel
-          subAgents={subAgents}
-          opened={openedSubAgent}
-          onRefresh={refreshSubAgents}
-          onOpen={panels.openSubAgent}
-          onClose={() => setOpenedSubAgent(null)}
-        />
+    <div className="app" data-mode={agentMode}>
+      {/* ── The drawer: history, sub-agents, scientific computing ───────── */}
+      {drawerTab && connection === "connected" && (
+        <Drawer
+          tab={drawerTab}
+          onTab={setDrawerTab}
+          onClose={() => setDrawerTab(null)}
+          runningSubAgents={runningSubAgents}
+          waitingSessions={sessions.filter((s) => s.parked && s.id !== activeSessionId).length}
+          actions={
+            drawerTab === "subagents" ? (
+              <button
+                className="drawer-btn"
+                title="Refresh"
+                aria-label="Refresh sub-agents"
+                onClick={() => refreshSubAgents()}
+              >
+                ⟳
+              </button>
+            ) : drawerTab === "science" ? (
+              <button
+                className={`drawer-btn ${panelPending ? "is-busy" : ""}`}
+                title="Read it all again, past the servers' caches"
+                aria-label="Refresh panel"
+                aria-busy={panelPending}
+                onClick={() => reloadPanel()}
+              >
+                ⟳
+              </button>
+            ) : null
+          }
+        >
+          {drawerTab === "sessions" && (
+            <SessionsPanel
+              sessions={sessions}
+              activeSessionId={activeSessionId}
+              onSelect={(id) => {
+                // Selecting a session opens it and closes the drawer.
+                if (id !== activeSessionId) setSessionLoading(true);
+                switchSession(id);
+                setDrawerTab(null);
+              }}
+              onDelete={(id) => deleteSession(id)}
+              onRename={(id, title) => renameSession(id, title)}
+            />
+          )}
+          {drawerTab === "subagents" && (
+            <SubAgentsPanel
+              subAgents={subAgents}
+              opened={openedSubAgent}
+              onRefresh={refreshSubAgents}
+              onOpen={panels.openSubAgent}
+              onClose={() => setOpenedSubAgent(null)}
+            />
+          )}
+          {drawerTab === "science" && (
+            <SciencePanel
+              sections={panelSections}
+              runs={panels.panelRuns}
+              onCancelRun={panels.cancelRun}
+              onCall={panels.callPanel}
+              onChoose={panels.choosePanel}
+              onRefresh={refreshPanel}
+              agentReady={panelAgentReady}
+              onPrompt={sendPrompt}
+              onOpenView={panels.openView}
+            />
+          )}
+        </Drawer>
       )}
 
       {/* ── Main area ───────────────────────────────────────────────── */}
@@ -413,13 +449,13 @@ export const App: React.FC = () => {
           model={model}
           servedModels={endpointModels}
           runningSubAgents={runningSubAgents}
-          showSessions={showSessionsPanel}
-          showSubAgents={showSubAgentsPanel}
-          showScience={showSciencePanel}
-          onToggleSessions={() => setShowSessionsPanel((v) => !v)}
+          showSessions={drawerTab === "sessions"}
+          showSubAgents={drawerTab === "subagents"}
+          showScience={drawerTab === "science"}
+          onToggleSessions={() => toggleDrawer("sessions")}
           onNewSession={startNewSession}
-          onToggleSubAgents={() => setShowSubAgentsPanel((v) => !v)}
-          onToggleScience={() => setShowSciencePanel((v) => !v)}
+          onToggleSubAgents={() => toggleDrawer("subagents")}
+          onToggleScience={() => toggleDrawer("science")}
           onSwitchModel={(name: string) => send({ type: "set_model", model: name })}
           onCancelConnect={endpoint.cancelConnect}
           onDisconnect={departure.requestDisconnect}

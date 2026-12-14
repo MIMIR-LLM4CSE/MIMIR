@@ -59,7 +59,6 @@ describe("a closed tree", () => {
     const html = tree({});
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("<button");
-    expect(html).toContain("▸");
   });
 });
 
@@ -82,7 +81,6 @@ describe("an opened scheduler", () => {
   it("adds its own lines and the kinds of machine on it", () => {
     const html = tree({ "host:hpc1": true });
     expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain("▾");
     expect(html).toContain("over ssh to hpc1");
     expect(html).toContain("gpu001, gpu007");
     // One level at a time: the kind is listed, not unfolded.
@@ -204,5 +202,17 @@ describe("a group with a table", () => {
   it("draws nothing for a table with no row", () => {
     const empty = { ...withTable, table: { columns: withTable.table!.columns, rows: [] } };
     expect(tree({ "host:hpc1": true }, [empty])).not.toContain("<table");
+  });
+
+  it("draws a row's bars in place of its table, each as full as its part", () => {
+    const withMeters = { ...withTable, meters: [
+      { label: "gpu", used: 7, total: 9, caption: "2 / 9 idle" },
+      { label: "cpu", used: 40, total: 40, caption: "0 / 40 idle · full", state: "warn" },
+    ] };
+    const html = tree({ "host:hpc1": true }, [withMeters]);
+    expect(html).not.toContain("<table");
+    expect(html).toContain('aria-valuenow="7"');
+    expect(html).toContain("width:78%");
+    expect(html).toContain('class="science-meter is-warn"');
   });
 });

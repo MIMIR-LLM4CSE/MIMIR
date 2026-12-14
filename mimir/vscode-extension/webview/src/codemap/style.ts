@@ -408,6 +408,55 @@ button:active:not([disabled]) { transform: scale(.97); }
 .mlegend .sw.arc-resolved { border-top: 2px dashed var(--ok); }
 .mlegend .sw.link-syn { border-top-color: var(--ok); } .mlegend .sw.link-intf { border-top-color: var(--time); }
 
+/* The 2.0 look, shared with the chat panel: the night page of the harness map, its glows
+   and grid; the cards as glass, a lit edge in their part's colour; the action in the
+   ribbon's blue to violet. The light skin keeps its daylight colours and the same shapes. */
+:root {
+  --page: #070b18; --bg: #0b1122; --side: #0d1430;
+  --surface-1: rgba(255, 255, 255, .045); --surface-2: rgba(255, 255, 255, .075); --hover: rgba(255, 255, 255, .07);
+  --border: rgba(255, 255, 255, .11); --border-soft: rgba(255, 255, 255, .07);
+  --fg: #e8ecf8; --fg-dim: #93a0c0; --track: rgba(255, 255, 255, .09);
+  --glass: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .025));
+  --primary: linear-gradient(135deg, #6c8cff, #c77dff);
+}
+:root[data-skin="light"] {
+  --glass: linear-gradient(180deg, rgba(40, 60, 140, .045), rgba(40, 60, 140, .015));
+  --primary: linear-gradient(135deg, #3d6cf0, #8250df);
+}
+body { min-height: 100vh; }
+:root:not([data-skin="light"]) body {
+  background:
+    radial-gradient(1100px 650px at 10% -10%, rgba(108, 140, 255, .16), transparent 60%),
+    radial-gradient(900px 600px at 95% 10%, rgba(199, 125, 255, .12), transparent 60%),
+    radial-gradient(900px 700px at 50% 110%, rgba(46, 230, 214, .08), transparent 60%),
+    var(--page);
+  background-attachment: fixed;
+}
+:root:not([data-skin="light"]) body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+  background-image: linear-gradient(rgba(255, 255, 255, .025) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, .025) 1px, transparent 1px);
+  background-size: 44px 44px; mask-image: radial-gradient(circle at 50% 30%, #000 30%, transparent 80%); }
+h1::before { box-shadow: 0 0 10px rgba(140, 130, 255, .8); }
+.tab, .session { background: var(--glass); border-color: var(--border); border-radius: 20px;
+  box-shadow: 0 30px 80px -34px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(255, 255, 255, .06); }
+:root[data-skin="light"] .tab, :root[data-skin="light"] .session { background: var(--bg); box-shadow: 0 24px 60px -30px rgba(30, 40, 80, .3); }
+.tab-side { background: transparent; }
+.section { position: relative; overflow: hidden; background: var(--glass); border-color: var(--border-soft); border-radius: var(--r-lg); }
+.section::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: var(--band-bar); opacity: .75; }
+.section.sel::before { background: var(--c-cyan); } .section.flags::before { background: var(--c-crimson); }
+.section.bind::before { background: var(--e-binding); } .section.step::before, .section.time::before { background: var(--c-coral); }
+.section.req-form::before, .section.reqs::before, .section.rq::before { background: var(--c-violet); }
+.open { background: var(--primary); border-color: transparent; font-weight: 600; box-shadow: 0 10px 26px -12px rgba(140, 120, 255, .9); }
+.open:hover:not([disabled]) { background: var(--primary); filter: brightness(1.08); }
+.open.ghost { box-shadow: none; }
+.seg { background: var(--surface-1); border-color: var(--border); }
+.seg button[aria-pressed="true"] { background: var(--primary); color: #fff; box-shadow: 0 6px 18px -8px rgba(140, 120, 255, .9); }
+.toggle[aria-pressed="true"] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-cyan) 35%, transparent); }
+.chip, .pick-btn { background: var(--surface-1); }
+.pick-panel { border-radius: var(--r-lg); background: color-mix(in srgb, var(--side) 92%, transparent); }
+.m rect.box { fill: color-mix(in srgb, var(--fg) 4%, var(--bg)); }
+.m.is-sel rect.box { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 60%, transparent)); }
+.tile { background: var(--surface-1); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .edge.is-hot:not(.is-removed) { stroke-dasharray: none; }
