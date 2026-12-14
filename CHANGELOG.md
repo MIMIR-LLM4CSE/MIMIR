@@ -171,6 +171,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   nodes no longer need a Python for an optimisation: a trial on a node is a shell script.
 
 ### Fixed
+- **`install.sh` no longer installs modules deleted from the checkout.** setuptools
+  builds the wheel from `build/lib`, which it only adds to, so every module ever removed
+  from the source (the old `query_engine/backends`, `ws_server.py`, `event_sink.py`…) was
+  installed again by each run. `install.sh` now empties `build/` before installing.
 - **A node probe sent over `ssh` brings its result back when the node does not share
   the login node's home.** It wrote its files under `$HOME` as the node sees it and
   read them back under `$HOME` as the login node sees it, and its log path held a
