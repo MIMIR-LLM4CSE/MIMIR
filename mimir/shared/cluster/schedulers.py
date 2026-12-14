@@ -202,8 +202,12 @@ def _lsf_mem(mem: str) -> str:
 
 
 def _lsf_select(constraint: str) -> str:
-    """A Slurm feature expression as an LSF ``select[]``: ``a&b`` is ``a && b``."""
-    return re.sub(r"\s*([&|])\s*", lambda m: f" {m.group(1) * 2} ", constraint).strip()
+    """A Slurm feature expression as an LSF ``select[]``: ``a&b`` is ``a && b``. One
+    already written for LSF (``select[...]``, ``&&``) is taken as it is."""
+    inner = constraint.strip()
+    if (wrapped := re.fullmatch(r"select\[(.*)\]", inner)) is not None:
+        inner = wrapped.group(1)
+    return re.sub(r"\s*(&&?|\|\|?)\s*", lambda m: f" {m.group(1)[0] * 2} ", inner).strip()
 
 
 def lsf_gpu(gres: str) -> str:

@@ -704,9 +704,57 @@ def opaque_command_executes(command: str) -> bool:
 # filtering a pipe. Not a file read: a path there is out of every check of this host.
 _REMOTE_LOOK_KINDS = frozenset({Kind.INSPECT, Kind.ENV_DISCOVERY, Kind.NEUTRAL, Kind.CHDIR})
 # ssh's own options that change nothing but how it connects; any other (a forward, a
-# master, -o and -F, which can run a local command) is not read-only.
+# master, -F, an -o that can run a local command) is not read-only.
 _SSH_QUIET_FLAGS = frozenset({"-q", "-T", "-x", "-4", "-6", "-n", "-C"})
 _SSH_QUIET_VALUE_FLAGS = frozenset({"-p", "-l", "-J", "-i"})
+_SSH_QUIET_OPTIONS = frozenset({"batchmode", "connecttimeout", "connectionattempts",
+                                "serveraliveinterval", "serveralivecountmax", "loglevel"})
+# What a login host answers about itself and its scheduler. Here, not in the shared
+# vocabulary: on this host most of them say nothing, and some (``hostname name``) set.
+_REMOTE_HOST_QUERIES = frozenset({"hostname", "uname", "nproc", "lscpu", "free", "uptime",
+                                  "id", "whoami", "groups"})
+_REMOTE_SCHEDULER_QUERIES = frozenset({"sinfo", "squeue", "sacct", "sprio", "sshare",
+                                       "bjobs", "bqueues", "bhosts", "lsload", "lshosts",
+                                       "bhist", "bparams", "lsid"})
+_NVIDIA_SMI_QUERY_FLAGS = ("-L", "--list-gpus", "-q", "--query", "-x", "--xml-format",
+                           "-i", "--id", "-d", "--display", "--format", "-u", "--unit")
+_NVIDIA_SMI_VALUE_FLAGS = frozenset({"-i", "--id", "-d", "--display"})
+# A module loaded over ssh lasts as long as that one command.
+_REMOTE_MODULE_SUB = frozenset({"load", "add", "unload", "rm", "purge", "swap", "switch",
+                                "use", "unuse"})
+
+
+def _ssh_option_is_quiet(value: str) -> bool:
+    key, sep, _ = value.partition("=")
+    return bool(sep) and key.strip().lower() in _SSH_QUIET_OPTIONS
+
+
+def _remote_query(argv: list[str]) -> bool:
+    """Whether a remote segment only asks its host or scheduler something, or loads a module."""
+    head, args = argv[0], argv[1:]
+    flags_only = all(a.startswith("-") for a in args)
+    if head in _REMOTE_HOST_QUERIES:
+        return flags_only
+    if head in _REMOTE_SCHEDULER_QUERIES:
+        return True
+    if head == "scontrol":
+        return bool(args) and args[0] == "show"
+    if head == "nvidia-smi":
+        # Its queries only: every setter (-pm, -ac, -r, ...) and -f, which writes a file, are out.
+        value_next = False
+        for a in args:
+            if value_next:
+                value_next = False
+            elif a in _NVIDIA_SMI_VALUE_FLAGS:
+                value_next = True
+            elif not a.startswith(_NVIDIA_SMI_QUERY_FLAGS):
+                return False
+        return True
+    if head == "module":
+        sub = next((a for a in args if not a.startswith("-")), "")
+        return sub in _REMOTE_MODULE_SUB
+    # ``nvcc --version``: a tool saying which it is.
+    return args == ["--version"] and not is_path_like_command(head)
 
 
 def _ssh_only_looks(argv: tuple[str, ...] | list[str]) -> bool:
@@ -724,16 +772,29 @@ def _ssh_only_looks(argv: tuple[str, ...] | list[str]) -> bool:
             i += 2
         elif flag in _SSH_QUIET_FLAGS:
             i += 1
+        elif flag == "-o" and i + 1 < len(argv) and _ssh_option_is_quiet(argv[i + 1]):
+            i += 2
+        elif flag.startswith("-o") and _ssh_option_is_quiet(flag[2:]):
+            i += 1
         else:
             return False
     inner = " ".join(remote)
     if allocates_cluster(inner):
+        return False
+    try:
+        # Any redirection that writes, whatever its command: ``hostname > f`` is a write there.
+        if any(r.writes for p in parse_segments(inner) for r in p.redirections):
+            return False
+    except ShellParseError:
         return False
     segments = classify_bash_command(inner)
     if not segments:
         return False
     return all(seg.kind in _REMOTE_LOOK_KINDS
                or (seg.kind == Kind.SEARCH and not _file_operands(list(seg.argv)))
+               or (seg.kind == Kind.READ and not seg.operands)
+               or (seg.kind in (Kind.UNKNOWN, Kind.EXEC, Kind.ENV_MUTATE) and bool(seg.argv)
+                   and _remote_query(list(seg.argv)))
                for seg in segments)
 
 

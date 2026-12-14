@@ -13,10 +13,10 @@ import sys
 from ..launcher import PACKAGE_PARENT
 from .module_env import MODULE_INIT
 
-# A Slurm feature expression (`skylake&ib`, `[a100|h100]`, `gpu*2`) and a hostlist
-# (`n[01-04],gpu7`). Both land in a `#SBATCH` line, so anything outside these sets —
-# whitespace, quotes, `$` — is refused rather than escaped.
-_CONSTRAINT_RE = re.compile(r"[A-Za-z0-9_.&|,!*()\[\]:=-]+")
+# A Slurm feature expression (`skylake&ib`, `[a100|h100]`, `gpu*2`), an LSF select
+# (`ncpus>=144&&ngpus>0`) and a hostlist (`n[01-04],gpu7`). Both land in a header line,
+# so anything outside these sets — whitespace, quotes, `$` — is refused rather than escaped.
+_CONSTRAINT_RE = re.compile(r"[A-Za-z0-9_.&|,!*()\[\]:=<>-]+")
 _NODELIST_RE = re.compile(r"[A-Za-z0-9_.,\[\]-]+")
 
 
@@ -38,7 +38,9 @@ def validate_target(constraint: str = "", nodelist: str = "",
                     nodes: int | None = None, ntasks: int | None = None) -> str | None:
     """An error message for a bad node-targeting argument, or None."""
     if constraint and not _CONSTRAINT_RE.fullmatch(constraint):
-        return "Invalid constraint. Use a Slurm feature expression such as 'skylake' or 'a100|h100'."
+        return ("Invalid constraint. Write it without spaces or quotes: a Slurm feature expression "
+                "such as 'skylake' or 'a100|h100', or for LSF what goes inside select[], such as "
+                "'ncpus>=144&&ngpus>0'.")
     if nodelist and not _NODELIST_RE.fullmatch(nodelist):
         return "Invalid nodelist. Use a Slurm hostlist such as 'n012' or 'n[01-04]'."
     for name, value in (("nodes", nodes), ("ntasks", ntasks)):

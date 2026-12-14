@@ -124,7 +124,9 @@ def wake_text(ev: dict) -> str:
     summary = found if isinstance(found := ev.get("summary"), dict) else {}
 
     what = f"Background job '{job_key}'" + (f" ({kind})" if kind else "")
-    if state == "crashed":
+    if ev.get("stopped"):
+        head = f"{what} ended after you stopped it."
+    elif state == "crashed":
         head = f"{what} crashed."
     elif state == "unknown":
         why = ev.get("reason") or "its status stopped being readable"
@@ -205,6 +207,12 @@ def nothing_to_judge(ev: dict) -> bool:
     return bool(jobs) and all(
         j.get("state") in _NOT_STARTED and not j.get("alerts") and not j.get("log_tail")
         for j in jobs)
+
+
+def stopped_as_asked(ev: dict) -> bool:
+    """Whether a ``job_complete`` is the end of a run the agent stopped itself: nothing to
+    read that its stop did not answer (one already over says so there), so no turn."""
+    return bool(ev.get("stopped"))
 
 
 # How a check-in turn opens: what tells it from a turn the user asked for.

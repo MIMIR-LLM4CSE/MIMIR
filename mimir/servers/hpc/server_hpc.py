@@ -609,7 +609,7 @@ def cluster_submit(
         nodes: Nodes to allocate (0 = scheduler default).
         ntasks: Tasks to run, e.g. MPI ranks (0 = scheduler default).
         constraint: Feature expression selecting the kind of node ('a&b', 'a|b'; LSF:
-            host resources, as a select[]).
+            host resources, the select[] or what goes inside it, 'ncpus>=144&&ngpus>0').
         nodelist: Specific node(s), as a Slurm hostlist ('n[01-04]'), for LSF too.
         exclusive: Reserve whole nodes (for timings).
         work_dir: Where the job runs and writes its output (default: the workspace).

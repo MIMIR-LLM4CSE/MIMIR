@@ -228,6 +228,14 @@ def watched_progress_note(job_key: str) -> str:
     )
 
 
+def stops_a_watched_run(agent: DispatchAgent, name: str, args: dict) -> str | None:
+    """The job_key this call stops, when it is a watched run's ``cancel_op``; else None."""
+    for descriptor in agent.host.watched():
+        if _op_matches(descriptor.get("cancel_op"), name, args):
+            return job_key_of(descriptor) or None
+    return None
+
+
 def _waits_by_blocking_the_turn(agent: DispatchAgent, name: str, args: dict) -> bool:
     """True when a watcher holds a run and this call's command opens with ``sleep`` and
     then only looks (fail-open): ``sleep 60; tail build.log`` is the turn spent on the run

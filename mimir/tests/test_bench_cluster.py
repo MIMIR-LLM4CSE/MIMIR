@@ -191,15 +191,20 @@ class _FakeScheduler:
         self.env = env
         self.next_id = 500
         self.scripts: list[str] = []
+        # LSF's way: the log opens with the job's own script, under "Your job looked like:".
+        self.echo_script = False
 
     def send(self, host: str, script: str, hint: str) -> tuple[str, dict | None]:
         self.next_id += 1
         job_id = str(self.next_id)
         self.scripts.append(script)
         log = re.search(r"^#SBATCH --output=(\S+)", script, re.M).group(1).replace("%j", job_id)
+        ran = subprocess.run(["bash", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, env={**os.environ, **self.env}, timeout=120)
         with open(log, "w") as fh:
-            subprocess.run(["bash", "-c", script], stdout=fh, stderr=subprocess.STDOUT,
-                           env={**os.environ, **self.env}, timeout=120)
+            if self.echo_script:
+                fh.write(f"Your job looked like:\n\n{script}\n\nThe output (if any) follows:\n\n")
+            fh.write(ran.stdout)
         return job_id, None
 
 
@@ -295,12 +300,22 @@ class ClusterCampaignTests(unittest.TestCase):
 
     def test_a_job_without_its_gpu_stops_the_setup_with_the_reason(self) -> None:
         self.sched.env = {"CUDA_VISIBLE_DEVICES": ""}
+        self.sched.echo_script = True
         campaign.setup(self.store, self.real, "kern", fields=self.fields())
         settled = campaign.status(self.store, "kern", "trial", trial=0)
         self.assertEqual((settled["status"], settled["state"], settled["stopped_at"]), ("error", "crashed", "run"))
         self.assertIn("1 GPU(s) asked, 0 allocated", settled["error"])
         self.assertIn("GPU request", settled["hint"])
         self.assertEqual(campaign.status(self.store, "kern", "trial", trial=0), settled)
+
+    def test_a_log_that_copies_the_script_is_not_read_as_a_preflight_stop(self) -> None:
+        # Pangea3: LSF copied the script into the log, preflight's echo line with it, and
+        # a baseline that ran both cases was settled as "1 GPU(s) asked, $_mimir_gpus allocated".
+        self.sched.echo_script = True
+        campaign.setup(self.store, self.real, "kern", fields=self.fields())
+        settled = campaign.status(self.store, "kern", "trial", trial=0)
+        self.assertEqual((settled["status"], settled["state"]), ("ok", "done"), settled)
+        self.assertEqual(settled["baseline"]["value"], 2.0)
 
     def test_gpus_nothing_stated_are_said_unverified_on_the_baseline_and_a_trial(self) -> None:
         self.sched.env = {}

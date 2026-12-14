@@ -195,6 +195,10 @@ class RunWatching(Protocol):
         """The runs held now, so asking whether one is done can be refused."""
         ...
 
+    def note_stopped(self, job_key: str) -> bool:
+        """Remember that the agent stopped a held run itself."""
+        ...
+
 
 @dataclass(frozen=True)
 class AgentHost:
@@ -228,6 +232,17 @@ class AgentHost:
     def awaits_run(self) -> bool:
         """Whether a turn ending now is taken up again when a run ends."""
         return self.resumes and bool(self.watched())
+
+    def note_stopped(self, job_key: str) -> bool:
+        """Tell the watcher the agent stopped *job_key* itself; best-effort, never raises."""
+        note = getattr(self.watcher, "note_stopped", None)
+        if note is None:
+            return False
+        try:
+            return bool(note(job_key))
+        except Exception:
+            logger.debug("note_stopped: the watcher could not be told about %r", job_key, exc_info=True)
+            return False
 
 
 class HumanIO(Protocol):

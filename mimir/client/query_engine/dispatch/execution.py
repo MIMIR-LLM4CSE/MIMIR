@@ -29,7 +29,7 @@ from ..jobs.background import (
 )
 from ...context.current_call import CURRENT_CALL_DOING, CURRENT_CALL_ID
 from ...context.paths import normalize_workspace_path
-from .admission import Call, reads_progress_of_a_watched_run, watched_progress_note
+from .admission import Call, reads_progress_of_a_watched_run, stops_a_watched_run, watched_progress_note
 from ....shared.atomic import read_text
 
 logger = logging.getLogger(__name__)
@@ -184,6 +184,10 @@ async def _follow_runs(agent: DispatchAgent, call: Call, result: str, ok: bool) 
                    if ok and isinstance(result, str) else None)
     if watched_key:
         result += watched_progress_note(watched_key)
+    # Stopped by the agent itself: its wake says so rather than that it crashed.
+    stopped = stops_a_watched_run(agent, call.name, call.args) if ok and isinstance(result, str) else None
+    if stopped:
+        agent.host.note_stopped(stopped)
     descriptor = detect_background_job(call.name, result, agent)
     if descriptor is not None:
         result, registered = maybe_register_background_job(call.name, result, agent, descriptor)

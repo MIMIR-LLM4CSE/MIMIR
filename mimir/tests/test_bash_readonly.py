@@ -226,16 +226,32 @@ class SshToAClusterTests(unittest.TestCase):
     def test_looking_at_a_known_clusters_login_host_is_read_only(self):
         for cmd in ["ssh p3dev01 'which nvcc nvfortran; module avail cuda'",
                     "ssh p3dev01 'module avail 2>&1 | grep -i cuda'",
-                    "ssh -q -p 22 p3dev01 'ls -d /data_local/sw/cuda*; df -h /lustre'"]:
+                    "ssh -q -p 22 p3dev01 'ls -d /data_local/sw/cuda*; df -h /lustre'",
+                    # The second session: every ssh carried -o BatchMode=yes, and asked the
+                    # host, its scheduler and its toolchain.
+                    "ssh -o BatchMode=yes -o ConnectTimeout=8 p3dev01 'hostname; uname -m; "
+                    "module load cuda/11.8.0 2>/dev/null; nvcc --version | tail -2' 2>&1 | tail -6",
+                    "ssh -oBatchMode=yes p3dev01 'lsload -R \"select[ncpus=144]\" | head; bjobs -u all'",
+                    "ssh p3dev01 'nvidia-smi -i 0 -q -d CLOCK; nvidia-smi --query-gpu=name --format=csv'",
+                    "ssh p3dev01 'scontrol show partition'"]:
             self.assertTrue(bash_command_is_readonly(cmd), cmd)
 
     def test_anything_more_is_still_a_run(self):
         for cmd in ["ssh p3dev01 'cat ~/.ssh/id_rsa'",           # a file read, out of every path check here
+                    "ssh p3dev01 'cat token'",
                     "ssh p3dev01 'grep -r token /home'",
                     "ssh p3dev01 'rm -rf build'",
                     "ssh p3dev01 'ls > listing'",
+                    "ssh p3dev01 'hostname > f'",
+                    "ssh p3dev01 'hostname newname'",
+                    "ssh p3dev01 'nvidia-smi -pm 1'",
+                    "ssh p3dev01 'nvidia-smi -f out.txt'",
+                    "ssh p3dev01 'scontrol update NodeName=n1'",
+                    "ssh p3dev01 'module load cuda; make'",
+                    "ssh p3dev01 './a.out --version'",
                     "ssh p3dev01 'srun lscpu'",                  # queues for node hours
                     "ssh -o ProxyCommand=sh p3dev01 'ls'",       # -o can run a command here
+                    "ssh -oProxyCommand=sh p3dev01 'ls'",
                     "ssh -L 8080:node:80 p3dev01 'ls'",
                     "ssh elsewhere 'ls'",                        # not one of the workspace's clusters
                     "ssh p3dev01"]:

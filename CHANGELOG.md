@@ -55,12 +55,29 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not with whichever it listed first. The five-minute wall is unchanged.
 - **Plan mode may look at a cluster's login host.** `ssh <one of the workspace's
   schedulers> '<command>'` is read-only when the command only looks (`ls`, `which`,
-  `module avail`, `df`, a `grep` filtering a pipe) and ssh's options are inert. A file
-  read there, a forward, `-o` or `-F` is still a run.
+  `module avail`, `df`, a `grep`, `head` or `tail` filtering a pipe), asks the host or
+  its scheduler (`hostname`, `uname`, `nvidia-smi`'s queries, `bjobs`, `lsload`,
+  `sinfo`, `scontrol show`, a tool's `--version`), or loads a module for that one
+  command, and ssh's options are inert (`-o BatchMode`, `ConnectTimeout`, ...). A file
+  read there, a redirection that writes, a setter, a forward, `-F` or any other `-o` is
+  still a run.
 - **The bench doctor refuses a build on nodes a probe found unable to compile** (the
   system headers missing, as on a minimal container image), before the job queues.
+- **A run the agent stopped itself is not woken as a crash.** A job it cancelled with
+  `cluster_cancel` (any watched run's own stop) woke it as "crashed", and it had to say
+  the crashes were its own cancellations: such an ending now takes no turn, and a
+  sub-agent is told the run "ended after you stopped it". The panel's Cancel still
+  wakes the conversation, which did not ask for it.
 
 ### Fixed
+- **A bench trial on LSF that ran was settled as a GPU preflight stop.** LSF copies the
+  job's script into its log, the preflight's `echo "[mimir] gpu preflight: ..."` line
+  with it, and the bench read that line as the job's own: a baseline that ran both cases
+  on its GPU failed with "1 GPU(s) asked, $_mimir_gpus allocated". Only a line the
+  preflight printed counts, and only when the plan never started.
+- **An LSF `constraint` written for LSF is taken as it is.** `select[ncpus=144]` became
+  `select[select[ncpus=144]]`, which bsub refused, and `ncpus>=144&&ngpus>0` was refused
+  as "a Slurm feature expression"; `<`, `>` and an `&&` are accepted.
 - **`target.scheduler = "lsf"` on a host running Slurm is refused with the reason.** It
   was read as "this host's scheduler", whatever it is, and the bench went through
   `sbatch`, whose refusal ("Please provide a valid comment") named nothing of the cause.

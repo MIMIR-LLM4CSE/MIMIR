@@ -1555,7 +1555,10 @@ journals a `job_wake`, and starts a turn of the conversation that launched the r
 conversation's own agent — then settles the run. A busy or parked conversation gets the
 wake steered into its running turn instead, kept pending until the loop says it read it
 (`steer_injected`); a bulletin is held rather than steered, because "nothing to report"
-must not make the agent answer about the job instead of the work. Whether a turn started
+must not make the agent answer about the job instead of the work. Two make no turn at all:
+a bulletin whose runs are all still queued (`nothing_to_judge`), and the end of a run the
+agent stopped with its own `cancel_op` (`stops_a_watched_run` marks the watch, the event
+carries `stopped`, `stopped_as_asked` settles it), whose stop already answered it. Whether a turn started
 travels to the sockets in the extras (`_started`), which is what lets the chat mark itself
 busy for a turn nobody pressed send for.
 

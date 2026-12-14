@@ -408,6 +408,27 @@ class WatchJobTests(unittest.TestCase):
         self.assertNotIn("fast", worker.jobs.watches)  # cleaned up
         self.assertGreaterEqual(agent.status_calls, 3)
 
+    def test_a_run_the_agent_stopped_ends_as_stopped_not_crashed(self) -> None:
+        # Pangea3: two jobs the agent cancelled woke it as "crashed", and it had to say so.
+        from mimir.client.query_engine.jobs import wakes
+        agent = _ScriptedAgent(states=["crashed"], summary={})
+        worker = self._make_worker(agent)
+
+        async def _drive():
+            held = asyncio.get_running_loop().create_task(asyncio.Event().wait())
+            worker.jobs.watches["fast"] = _Watch(held, self._descriptor())
+            self.assertTrue(worker.jobs.note_stopped("fast"))
+            self.assertFalse(worker.jobs.note_stopped("other"))
+            try:
+                await worker.jobs._watch_job("fast", self._descriptor(), "s")
+            finally:
+                held.cancel()
+        asyncio.run(_drive())
+        ev = worker.out_q.get_nowait()
+        self.assertTrue(wakes.stopped_as_asked(ev))
+        self.assertIn("ended after you stopped it", wakes.wake_text(ev))
+        self.assertNotIn("crashed", wakes.wake_text(ev))
+
     def test_a_handed_over_run_is_settled_where_its_files_are(self) -> None:
         # Woken in the parent, marked in the child's session, where a later scan looks.
         agent = _ScriptedAgent(states=["done"], summary={})
@@ -873,6 +894,13 @@ class WatchedRunPollGuardTests(unittest.TestCase):
             raise RuntimeError("worker gone")
         agent.host = lent(watched=_boom)
         self.assertIsNone(self._asks(agent, "bash_job", {"job_key": "j1"}))
+
+    def test_a_watched_run_s_own_stop_is_recognised(self) -> None:
+        from mimir.client.query_engine.dispatch.admission import stops_a_watched_run
+        agent = _GuardAgent([shared_jobs.batch_descriptor("59114")])
+        self.assertEqual(stops_a_watched_run(agent, "cluster_cancel", {"job_id": "59114", "confirm": True}), "59114")
+        self.assertIsNone(stops_a_watched_run(agent, "cluster_cancel", {"job_id": "59113", "confirm": True}))
+        self.assertIsNone(stops_a_watched_run(agent, "cluster_job_status", {"job_id": "59114"}))
 
 
 class WatchedRunProgressNoteTests(unittest.TestCase):
@@ -1870,6 +1898,15 @@ class CheckinDeliveryTests(unittest.TestCase):
         self.assertIsNone(self.session.view.conv.held_checkin)
         alerted = {**queued, "jobs": [{**queued["jobs"][0], "alerts": {"out of memory": "oom-kill"}}]}
         self.assertTrue(self.session.pool.wakes.consume(alerted))
+
+    def test_a_run_the_agent_stopped_takes_no_turn_and_no_steer(self) -> None:
+        for busy, key in ((None, "59114"), (self.here.id, "59115")):
+            self._busy(busy)
+            ev = {"type": "job_complete", "session_id": self.here.id, "job_key": key, "server": "hpc",
+                  "kind": "batch-job", "state": "crashed", "summary": {}, "stopped": True}
+            self.assertFalse(self.session.pool.wakes.consume(ev))
+        self.assertEqual((self.worker.submitted, self.worker.steered), ([], []))
+        self.assertEqual(self.session.view.conv.pending_wakes, [])
 
     def test_a_busy_conversation_is_never_steered(self) -> None:
         self._busy(self.here.id)

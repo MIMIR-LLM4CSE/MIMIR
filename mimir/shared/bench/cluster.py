@@ -202,11 +202,14 @@ def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], d
             hours += max(0.0, end_s - start_s) / 3600
     record: dict = {"node_hours": round(hours, 6), "jobs": jobs}
     logs = "".join(read_text(job["log"]) for job in jobs)
-    if PREFLIGHT_MARK in logs:
-        said = next(line for line in logs.splitlines() if PREFLIGHT_MARK in line)
+    ran = os.path.isfile(os.path.join(results, "job.run"))
+    # Only a line the preflight printed, and only when it stopped the job before trial.sh:
+    # LSF copies the job's script into its log, preflight's echo line included.
+    said = None if ran else next((line for line in logs.splitlines() if line.startswith(PREFLIGHT_MARK)), None)
+    if said is not None:
         return {**record, "outcome": "gpu_preflight", "cause": said.split("] ", 1)[-1],
                 "stderr_tail": said}
-    if not os.path.isfile(os.path.join(results, "job.run")):
+    if not ran:
         if not any(os.path.exists(job["log"]) for job in jobs):
             # The scheduler opens the log before the first line runs: a job with none never
             # reached its directory. The verdict that the nodes see it goes, and the

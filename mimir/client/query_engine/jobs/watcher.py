@@ -59,6 +59,8 @@ class Watch:
     progress: tuple = ("", None)
     # Set to read the run's status now rather than at the end of the current wait.
     wake: asyncio.Event = field(default_factory=asyncio.Event)
+    # The agent stopped it itself (its ``cancel_op``): its ending is no failure to look into.
+    stopped: bool = False
 
 
 class RunWatcher:
@@ -212,6 +214,17 @@ class RunWatcher:
             watch = self.watches.get(job_key)
         if watch is not None:
             watch.wake.set()
+
+    def note_stopped(self, job_key: str) -> bool:
+        """Remember that the agent stopped *job_key* itself, and read its state at once.
+        False when nothing holds it."""
+        with self._lock:
+            watch = self.watches.get(job_key)
+        if watch is None or watch.task.done():
+            return False
+        watch.stopped = True
+        watch.wake.set()
+        return True
 
     def watched_job_keys(self) -> list[str]:
         """Keys of the runs still in flight."""
@@ -382,5 +395,8 @@ class RunWatcher:
             summary = poll.ended_fields(last)
         logger.info("background job %r of session %s finished (%s)",
                     job_key, session_id, state)
-        self.deliver(job_complete(descriptor, state, session_id=session_id,
-                                  summary=summary, reason=reason))
+        event = job_complete(descriptor, state, session_id=session_id,
+                             summary=summary, reason=reason)
+        if held is not None and held.stopped:
+            event["stopped"] = True
+        self.deliver(event)

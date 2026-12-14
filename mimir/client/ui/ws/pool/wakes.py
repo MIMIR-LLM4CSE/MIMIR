@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from ....protocol.events import DURABLE_EVENTS
 from ....session.conversation import Conversation
 from ....session.jobs_on_disk import mark_wakes_reported, wake_reported
-from ....query_engine.jobs.wakes import checkin_text, nothing_to_judge, wake_text
+from ....query_engine.jobs.wakes import checkin_text, nothing_to_judge, stopped_as_asked, wake_text
 from ..worker.worker import AgentWorker
 
 if TYPE_CHECKING:
@@ -58,6 +58,12 @@ class WakeRouter:
         if wake_reported(ev):
             logger.info("wake for job %r of session %s already delivered; dropping the "
                         "re-announcement", job_key, conversation.id)
+            return False
+        if stopped_as_asked(ev):
+            # The agent stopped it and was answered then: a turn would only repeat that.
+            mark_wakes_reported([ev])
+            logger.info("job %r of session %s ended as its stop asked; no wake",
+                        job_key, conversation.id)
             return False
         if job_key and any(i["ev"].get("job_key") == job_key
                            for i in conversation.pending_wakes):

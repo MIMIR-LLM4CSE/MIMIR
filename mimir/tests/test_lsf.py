@@ -9,6 +9,7 @@ from mimir.servers.workspace import bash_batch_jobs
 from mimir.shared.cluster import schedulers as schedulers
 from mimir.shared.cluster import site as cluster_site
 from mimir.shared.cluster.schedulers import LSF, SLURM, bsub_header, lsf_minutes
+from mimir.shared.cluster.script import validate_target
 from mimir.tests.support.scheduler import local_scheduler
 
 
@@ -76,6 +77,12 @@ class BsubHeaderTests(unittest.TestCase):
         text = "\n".join(self._header())
         for flag in ("-M", "-gpu", "-P", "select", "-m ", "-x", "-Jd", "-w ", "span"):
             self.assertNotIn(flag, text)
+
+    def test_a_constraint_already_written_for_lsf_is_taken_as_it_is(self) -> None:
+        # Pangea3: "select[ncpus=144]" became select[select[ncpus=144]], which bsub refused.
+        for given in ("select[ncpus=144&&ngpus>0]", "ncpus=144&ngpus>0", "ncpus=144&&ngpus>0"):
+            self.assertIsNone(validate_target(given), given)
+            self.assertIn('#BSUB -R "select[ncpus=144 && ngpus>0]"', self._header(constraint=given))
 
     def test_a_chained_job_waits_and_dies_with_its_build(self) -> None:
         lines = LSF.header(job_name="j", partition="q", cpus_per_task=1, wall_time="10",
