@@ -649,20 +649,6 @@ body.is-resizing * { transition: none !important; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.model-picker {
-  font: inherit;
-  font-weight: 500;
-  color: var(--fg);
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 2px 6px;
-  max-width: 180px;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  transition: border-color var(--motion-fast);
-}
-.model-picker:hover { border-color: var(--focus-ring); }
 /* ── Other conversations waiting on the user ─────────────────────────────────── */
 
 /* Above the thread, not in it: the card belongs to another transcript. Deliberately
@@ -1085,24 +1071,9 @@ body.is-resizing * { transition: none !important; }
 .connect-field-error {
   color: var(--vscode-testing-iconFailed);
 }
-.connect-select {
-  padding: 5px 8px;
-  background: var(--vscode-dropdown-background);
-  color: var(--vscode-dropdown-foreground);
-  border: 1px solid var(--vscode-dropdown-border, var(--border));
-  border-radius: var(--radius-md);
-  font-size: 12px;
-  width: 100%;
-  text-overflow: ellipsis;
-  transition: border-color var(--motion-fast);
-}
-.connect-select:focus,
 .connect-input:focus {
   outline: none;
   border-color: var(--focus-ring);
-}
-.connect-select:disabled {
-  opacity: 0.6;
 }
 /* Address input + its refresh button share one line. */
 .connect-row {
@@ -1214,29 +1185,147 @@ body.is-resizing * { transition: none !important; }
     linear-gradient(var(--mode-tint), var(--mode-tint)), var(--user-bubble);
 }
 
-.message-editor { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 260px; }
-.message-editor__input {
-  width: 100%; box-sizing: border-box; resize: vertical;
-  font: inherit; color: var(--fg); background: var(--bg);
-  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--sp-3);
+/* Being edited: the bubble becomes a card the width of the thread, ringed in the mode's
+   colour, and what follows it in the thread is dimmed — sending removes it. */
+.chat-message.user .message-body--editing {
+  width: 100%;
+  max-width: 100%;
+  padding: 10px 12px 10px;
+  border: 1px solid color-mix(in srgb, var(--mode-accent) 55%, transparent);
+  border-radius: var(--radius-xl, 14px);
+  border-right-width: 1px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--mode-accent) 10%, transparent),
+                            color-mix(in srgb, var(--mode-accent) 4%, transparent)),
+    var(--vscode-editorWidget-background, var(--user-bubble));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mode-accent) 14%, transparent),
+              0 16px 36px -22px var(--mode-accent);
+  animation: editor-open 0.22s var(--ui-ease, ease) both;
 }
-.message-editor__input:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+@keyframes editor-open {
+  from { opacity: 0.6; transform: scale(0.985); }
+  to   { opacity: 1; transform: none; }
+}
+.chat-thread > :has(.message-body--editing) ~ * {
+  opacity: 0.35;
+  filter: saturate(0.4);
+  transition: opacity var(--motion-med), filter var(--motion-med);
+  pointer-events: none;
+}
 
-.rewind-card { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 260px; font-size: 12px; }
-.rewind-card--busy { color: var(--fg-dim); font-style: italic; }
-.rewind-card__title { font-weight: 600; font-size: 13px; }
-.rewind-card__note, .rewind-card__row { color: var(--fg-dim); }
-.rewind-card__section-title { font-weight: 600; margin-top: var(--sp-2); }
-.rewind-card__section--warn .rewind-card__section-title { color: var(--warn, #d29922); }
-.rewind-card__section ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-5); }
-.rewind-card__section li { font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
-.rewind-card__actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-2); }
-.rewind-btn {
-  background: var(--bg-hover); color: var(--fg); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 3px 10px; cursor: pointer; font-size: 12px;
+.message-editor, .rewind-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+.message-editor__head { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 11.5px; }
+.message-editor__icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: var(--mode-accent);
+  background: color-mix(in srgb, var(--mode-accent) 16%, transparent);
 }
-.rewind-btn--primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
-.rewind-btn:disabled { opacity: 0.5; cursor: default; }
+.message-editor__icon svg { width: 12px; height: 12px; }
+.message-editor__title { flex-shrink: 0; font-weight: 650; color: var(--fg); }
+.message-editor__note {
+  min-width: 0;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.message-editor__note::before { content: "· "; }
+
+/* The text itself: the chat's size, no frame of its own, as tall as it is. */
+.message-editor__input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  min-height: 2.6em;
+  padding: 2px 2px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: var(--chat-font-size);
+  line-height: 1.55;
+  scrollbar-width: thin;
+}
+
+.message-editor__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-line, var(--border));
+}
+.message-editor__keys {
+  margin-right: auto;
+  min-width: 0;
+  font-size: 10.5px;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.message-editor__keys kbd {
+  font-family: var(--font);
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--ui-line, var(--border));
+  background: var(--ui-hover, var(--bg-hover));
+}
+
+.rewind-card { font-size: 12px; }
+.rewind-card--busy { flex-direction: row; align-items: center; gap: 8px; color: var(--fg-dim); }
+.rewind-card__row { color: var(--fg-dim); }
+.rewind-card__section {
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-line, var(--border));
+  background: var(--ui-hover, var(--bg-hover));
+}
+.rewind-card__section-title { font-weight: 600; font-size: 11.5px; }
+.rewind-card__section--warn {
+  border-color: color-mix(in srgb, var(--ui-yellow, #d29922) 40%, transparent);
+  background: color-mix(in srgb, var(--ui-yellow, #d29922) 8%, transparent);
+}
+.rewind-card__section--warn .rewind-card__section-title { color: var(--ui-yellow, var(--warn)); }
+.rewind-card__section ul { margin: 4px 0 0; padding-left: 16px; }
+.rewind-card__section li { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+
+.rewind-btn {
+  padding: 5px 12px;
+  border: 1px solid var(--ui-line, var(--border));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background var(--motion-fast), filter var(--motion-fast);
+}
+.rewind-btn:hover:not(:disabled) { background: var(--ui-hover, var(--bg-hover)); }
+.rewind-btn--primary {
+  border-color: transparent;
+  color: #fff;
+  font-weight: 600;
+  background: linear-gradient(135deg, var(--mode-accent), color-mix(in srgb, var(--mode-accent) 55%, var(--ui-violet, #b57bff)));
+  box-shadow: 0 8px 18px -10px var(--mode-accent);
+}
+.rewind-btn--primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--mode-accent), color-mix(in srgb, var(--mode-accent) 55%, var(--ui-violet, #b57bff)));
+  filter: brightness(1.1);
+}
+.rewind-btn:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-message.user .message-body--editing { animation: none; }
+}
 
 /* ── Attached context inside a sent message ───────────────────────────────────
    An "@"-mention is the part of a message the user comes back to, so it is drawn
@@ -4716,28 +4805,8 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 .subagent-todo li.done .subagent-todo-mark { color: var(--ui-green, var(--ok)); }
 .subagent-todo li.done > span:last-child { color: var(--fg-dim); text-decoration: line-through; }
 
-.subagent-prompt {
-  margin-top: 6px;
-  font-size: 11px;
-}
 
-.subagent-prompt > summary {
-  cursor: pointer;
-  color: var(--fg-dim);
-}
 
-.subagent-answer {
-  margin-top: 6px;
-  padding: 7px 9px;
-  border-radius: 8px;
-  border: 1px solid var(--ui-line);
-  background: color-mix(in srgb, var(--vscode-editor-background, var(--bg)) 70%, transparent);
-  font-size: 11px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  max-height: 220px;
-  overflow-y: auto;
-}
 
 /* ── Science tab ───────────────────────────────────────────────────────────────
    A card per section: the bench followed and its campaign, the clusters this workspace
@@ -5512,7 +5581,6 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
   border: 1px solid var(--ui-line);
   color: var(--fg-dim);
 }
-.model-picker { border-radius: 999px; padding: 2px 9px; border-color: var(--ui-line); background: var(--ui-hover); }
 
 /* ── Conversations waiting on the user: a coral card, not a warning strip ──────── */
 .foreign-prompts { gap: 6px; padding: 8px 10px 0; }
@@ -5731,8 +5799,8 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
   padding: 16px;
   gap: 12px;
 }
-.connect-select, .connect-input, .connect-refresh { border-radius: 8px; padding-top: 6px; padding-bottom: 6px; }
-.connect-select:focus, .connect-input:focus {
+.connect-input, .connect-refresh { border-radius: 8px; padding-top: 6px; padding-bottom: 6px; }
+.connect-input:focus {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-blue) 18%, transparent);
 }
 .connect-btn {
@@ -5754,3 +5822,188 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 @media (prefers-reduced-motion: reduce) {
   .settings-popover, .mention-popup { animation: none; }
 }
+
+/* ── A picker: a button and its list, drawn like the other menus ─────────────── */
+.picker { position: relative; min-width: 0; }
+.picker-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 9px 5px 11px;
+  border: 1px solid var(--ui-line);
+  border-radius: 9px;
+  background: var(--ui-hover);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--motion-fast), background var(--motion-fast), box-shadow var(--motion-fast);
+}
+.picker-btn:hover { border-color: color-mix(in srgb, var(--fg) 22%, transparent); }
+.picker-btn[aria-expanded="true"],
+.picker-btn:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--ui-blue) 60%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-blue) 16%, transparent);
+}
+.picker-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-caret {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin: -3px 2px 0 0;
+  border-right: 1.5px solid var(--fg-dim);
+  border-bottom: 1.5px solid var(--fg-dim);
+  transform: rotate(45deg);
+  transition: transform 0.22s var(--ui-ease);
+}
+.picker-btn[aria-expanded="true"] .picker-caret { transform: translateY(3px) rotate(-135deg); }
+
+.picker-menu {
+  position: absolute;
+  left: 0;
+  z-index: 120;
+  min-width: 100%;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 5px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background:
+    radial-gradient(240px 140px at 0% 0%, color-mix(in srgb, var(--ui-blue) 10%, transparent), transparent 70%),
+    var(--ui-card),
+    var(--vscode-editorWidget-background, var(--surface-1));
+  box-shadow: var(--shadow-2);
+  animation: menu-in 0.18s var(--ui-ease) both;
+}
+.picker-menu.is-down { top: calc(100% + 5px); transform-origin: top left; }
+.picker-menu.is-up { bottom: calc(100% + 5px); transform-origin: bottom left; }
+.picker-filter {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 5px;
+  padding: 6px 9px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--vscode-input-background, var(--bg-input));
+  color: var(--vscode-input-foreground, var(--fg));
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.picker-filter:focus { border-color: color-mix(in srgb, var(--ui-blue) 60%, transparent); }
+.picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  outline: none;
+  scrollbar-width: thin;
+}
+.picker-option {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 7px;
+  padding: 6px 9px 6px 7px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--fg);
+  cursor: pointer;
+}
+.picker-option.is-active { background: var(--ui-hover); box-shadow: inset 2px 0 0 var(--ui-blue); }
+.picker-option[aria-selected="true"] { font-weight: 600; }
+.picker-check { color: var(--ui-blue); font-size: 11px; text-align: center; }
+.picker-label, .picker-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-sub { grid-column: 2; font-size: 10.5px; font-weight: 400; color: var(--fg-dim); font-family: var(--mono); }
+.picker-empty { padding: 8px 10px; font-size: 12px; color: var(--fg-dim); }
+
+/* In the status bar: a pill like the model's name it stands in for. */
+.status-bar .model-picker { flex: 0 1 auto; max-width: 220px; }
+.status-bar .model-picker .picker-btn { padding: 2px 8px 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 500; }
+.status-bar .model-picker .picker-menu { min-width: 220px; }
+.connect-picker .picker-btn { padding-top: 7px; padding-bottom: 7px; border-radius: 8px; }
+
+/* ── A sub-agent's task and handoff, as cards in its opened row ─────────────── */
+.subagent-text {
+  --text-accent: var(--ui-violet);
+  margin-top: 8px;
+  border: 1px solid var(--ui-line);
+  border-left: 2px solid color-mix(in srgb, var(--text-accent) 70%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--text-accent) 5%, transparent);
+  overflow: hidden;
+}
+.subagent-text.is-answer { --text-accent: var(--ui-green); }
+.subagent-row.state-failed .subagent-text.is-answer,
+.subagent-row.state-abandoned .subagent-text.is-answer { --text-accent: var(--ui-coral); }
+.subagent-text-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px 0;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+.subagent-text-icon { color: var(--text-accent); font-size: 11px; letter-spacing: 0; }
+.subagent-text-title { flex: 1 1 auto; }
+.subagent-text-toggle {
+  padding: 1px 7px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: none;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 500;
+  cursor: pointer;
+}
+.subagent-text-toggle:hover { color: var(--fg); background: var(--ui-hover); }
+/* Folded to a few lines with a fade; opened, it scrolls past half the window. */
+.subagent-text-body {
+  position: relative;
+  max-height: 7.8em;
+  overflow: hidden;
+  padding: 3px 9px 7px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.subagent-text.is-open .subagent-text-body { max-height: 50vh; overflow-y: auto; }
+.subagent-text.is-clipped .subagent-text-body::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.2em;
+  background: linear-gradient(transparent, var(--vscode-sideBar-background, var(--bg)));
+  pointer-events: none;
+}
+.subagent-text-body .markdown-body,
+.subagent-text-body > * { font-size: inherit; }
+.subagent-text-body p { margin: 0.25em 0; }
+.subagent-text-body ul, .subagent-text-body ol { margin: 0.25em 0; padding-left: 1.3em; }
+.subagent-text-body .code-block-wrap { margin: 4px 0; }
+
+/* ── An opened sub-agent never takes the whole place: past a height, it scrolls ── */
+.subagent-detail {
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.tool-children {
+  max-height: min(45vh, 360px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.subagent-text-body h1, .subagent-text-body h2, .subagent-text-body h3,
+.subagent-text-body h4 { font-size: 12px; font-weight: 650; margin: 0.4em 0 0.2em; border: none; padding: 0; }

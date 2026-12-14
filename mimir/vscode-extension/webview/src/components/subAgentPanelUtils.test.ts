@@ -65,6 +65,22 @@ describe("taskTitle", () => {
   it("falls back to the id when the card carries no task", () => {
     expect(taskTitle(sub())).toBe("sub-ab12cd34");
   });
+
+  it("is the title its caller gave the call, whatever the task says", () => {
+    expect(taskTitle(sub({ title: "profiling the halo exchange", task: "You are given a bench…" })))
+      .toBe("Profiling the halo exchange");
+  });
+
+  it("without one, is the task's first sentence, cut at a word when it is long", () => {
+    expect(taskTitle(sub({ task: "Find where the time goes. Then report the three costliest calls." })))
+      .toBe("Find where the time goes.");
+    const long = "Read every file under src and tell me which of the numerical kernels allocate on the heap inside the time loop";
+    const title = taskTitle(sub({ task: long }));
+    expect(title.endsWith("…")).toBe(true);
+    expect(title.length).toBeLessThanOrEqual(71);
+    expect(long.startsWith(title.slice(0, -1))).toBe(true);
+    expect(long[title.length - 1]).toBe(" ");
+  });
 });
 
 describe("parseTodo", () => {

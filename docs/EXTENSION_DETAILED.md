@@ -300,6 +300,9 @@ webview/src/
     ├── PanelResizer.tsx       ← the grab edge of the drawer: its width is the reader's,
     │                            and remembered
     ├── panelWidthUtils.ts     ← clamping and storing that width (unit-tested)
+    ├── Picker.tsx             ← a choice drawn like the other menus (a button and a
+    │                            listbox, the keys a select has, a filter past 8): the
+    │                            model in the status bar, the backend and model to connect
     ├── AgentSettings.tsx      ← the settings popover
     ├── ConnectForm.tsx        ← connection form (backend · address · model)
     ├── ContextBar.tsx         ← context-window usage
@@ -470,8 +473,13 @@ always two lines.
 Earlier) and filters them as the reader types, on what a row shows and on its title
 (`groupSessions`); Escape in the search clears it. A dot says what each conversation is
 doing (running, waiting on you, queued), and the History tab itself carries a dot when
-another conversation waits on the reader. **Sub-agents** counts those at work on its tab;
-an opened card shows how far its checklist got as a bar and its steps as a timeline.
+another conversation waits on the reader. **Sub-agents** counts those at work on its tab
+and names each by its `title` (`taskTitle`: the caller's sentence about the call that
+started it, else the task's first sentence cut at a word);
+an opened card shows how far its checklist got as a bar, its steps as a timeline, and what
+it was asked and handed back as Markdown cards folded to a few lines (**Show all** opens
+one). An opened card scrolls past `min(60vh, 520px)`, as a delegating call's rows do in the
+chat past `min(45vh, 360px)`, so neither takes the whole place.
 
 ---
 
@@ -500,7 +508,11 @@ A user bubble that opened a turn carries `opensTurn` and the id its query was se
 bubble). A double-click on it (or Enter once it has focus) opens `MessageEditor` in place
 of the text; a deeper tint on hover is what says it can be, and the right edge keeps the
 colour of the mode the turn was asked in. Selecting a word on the double-click is
-prevented, since the editor replaces the text at once. `useRewind` asks for
+prevented, since the editor replaces the text at once. Being edited, the bubble becomes a
+card the width of the thread, ringed in the mode's colour: the text at the chat's size,
+growing with it up to half the window, the keys under it, and everything after the message
+in the thread dimmed (`.chat-thread > :has(.message-body--editing) ~ *`), since sending
+removes it. The confirmation takes the same card. `useRewind` asks for
 `rewind_preview` as the editor opens, so the plan is usually there by the time the edit
 is. Sending the edit shows `RewindConfirm`: the files put back or removed,
 the runs stopped, the turn in flight stopped, and the files left because someone else

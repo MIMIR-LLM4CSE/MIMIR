@@ -1303,6 +1303,26 @@ class SubSessionTests(unittest.TestCase):
         self.assertEqual(card["state"], "finished")
         self.assertTrue(card["completed"])
 
+    def test_the_card_is_titled_by_the_caller_s_sentence_about_the_call(self):
+        from mcp.types import RequestParams
+        from mimir.client.config.models import CALLER_DOING_META
+        from mimir.shared.paths import state as state_paths
+        self.assertEqual(caller.CALLER_DOING_META, CALLER_DOING_META)
+        ctx = _GrantCtx()
+        meta = ctx.request_context.meta.model_dump()
+        meta[CALLER_DOING_META] = "  profiling the halo\n exchange  "
+        ctx.request_context.meta = RequestParams.Meta(**meta)
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(state_paths, "state_dir", return_value=tmp), \
+                 mock.patch.object(state_paths, "active_session_id", return_value="parent-1"), \
+                 _patched_agent(_FakeAgent()):
+                out = asyncio.run(spawn.spawn_agent("find X", ctx=ctx))
+                untitled = asyncio.run(spawn.spawn_agent("find Y", ctx=_GrantCtx()))
+            card, bare = (json.loads((Path(tmp) / "sessions" / o["session"] / "subagent.json")
+                                     .read_text(encoding="utf-8")) for o in (out, untitled))
+        self.assertEqual(card["title"], "profiling the halo exchange")
+        self.assertNotIn("title", bare)
+
     def test_the_card_keeps_what_the_caller_put_before_the_task(self):
         from mimir.shared.paths import state as state_paths
         agent = _FakeAgent()

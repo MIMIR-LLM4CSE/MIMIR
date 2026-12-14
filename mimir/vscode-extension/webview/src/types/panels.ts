@@ -163,6 +163,9 @@ export interface SubAgent {
   id: string;
   state: "running" | "finished" | "abandoned" | "failed" | "unknown";
   task?: string;
+  /** A few words naming the task: its caller's sentence about the call that started it.
+   *  Absent from a card written before titles, or when the caller gave none. */
+  title?: string;
   /** What its caller put before the task (findings, constraints) — only sent when one
    *  sub-agent is opened. */
   context?: string;

@@ -61,7 +61,7 @@ class ChildRun:
 
     def start(self, *, task: str, context: str, grantable: dict[str, str],
               max_steps: int, approval_mode: str, level: str, ask_session: Any,
-              approved_scopes: frozenset[str] = frozenset()) -> None:
+              approved_scopes: frozenset[str] = frozenset(), title: str = "") -> None:
         """Run the child in its own thread and event loop.
 
         Its MCP exit stack must open and close in one task on one loop, and the hard cap
@@ -82,7 +82,7 @@ class ChildRun:
                     # Detached or not, the child can reach the person: the session
                     # outlives the request.
                     ask_session=ask_session, ask_loop=loop,
-                    approved_scopes=approved_scopes,
+                    approved_scopes=approved_scopes, title=title,
                 ))
                 self.future.set_result(result)
                 if self.child.get("abandoned"):
@@ -107,7 +107,7 @@ class ChildRun:
             self.started = time.time()
             jobs.register_job(self.job_key, {
                 "state": "running", "started": self.started, "budget": self.budget,
-                "task": task, "session": self.session, "model": self.model,
+                "task": task, "title": title, "session": self.session, "model": self.model,
                 "tools": self.requested, "phase": "", "result": None, "child": self.child,
             })
             threading.Thread(target=_thread_main, daemon=True,

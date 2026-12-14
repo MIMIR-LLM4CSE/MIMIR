@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { Picker } from "./Picker";
 import type { RememberedEndpoint } from "../types";
 import { API_KEY_ENV, type KeyState } from "../../../src/shared/apiKey";
 import { DEFAULT_BACKEND, DEFAULT_OLLAMA_URL, DEFAULT_OPENAI_URL } from "../../../src/shared/defaults";
@@ -151,16 +152,18 @@ export const ConnectForm: React.FC<Props> = ({
     <div className="connect-form">
       <div className="connect-field">
         <label className="connect-label">Backend</label>
-        <select
-          className="connect-select"
+        <Picker
+          className="connect-picker"
           value={backend}
-          onChange={e => handleBackendChange(e.target.value)}
-        >
-          <option value="vllm">vLLM</option>
-          <option value="ray">Ray Serve</option>
-          <option value="ollama">Ollama</option>
-          <option value="anthropic">Anthropic (Claude)</option>
-        </select>
+          options={[
+            { value: "vllm", label: "vLLM" },
+            { value: "ray", label: "Ray Serve" },
+            { value: "ollama", label: "Ollama" },
+            { value: "anthropic", label: "Anthropic (Claude)" },
+          ]}
+          onChange={handleBackendChange}
+          ariaLabel="Backend"
+        />
       </div>
 
       {anthropic ? (
@@ -221,15 +224,13 @@ export const ConnectForm: React.FC<Props> = ({
       {options.length > 1 ? (
         <div className="connect-field">
           <label className="connect-label">Model</label>
-          <select
-            className="connect-select"
+          <Picker
+            className="connect-picker"
             value={model}
-            onChange={e => setModel(e.target.value)}
-          >
-            {options.map(name => (
-              <option key={name} value={name}>{name}</option>
-            ))}
-          </select>
+            options={options.map(name => ({ value: name, label: name }))}
+            onChange={setModel}
+            ariaLabel="Model"
+          />
         </div>
       ) : options.length === 1 ? (
         // One served model is not a choice; naming it still tells the user what

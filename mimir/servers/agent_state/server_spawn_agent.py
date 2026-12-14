@@ -205,7 +205,8 @@ async def spawn_agent(
             return err(refusal, **NO_ANSWER)
 
     run.start(
-        task=task, context=context, grantable=grantable, max_steps=max_steps,
+        task=task, title=caller.title(ctx), context=context, grantable=grantable,
+        max_steps=max_steps,
         approval_mode=caller.approval_mode(ctx), level=level,
         approved_scopes=caller.approved_scopes(ctx),
         # The long-lived MCP session (one per stdio connection), read on this loop:

@@ -84,6 +84,7 @@ export const App: React.FC = () => {
   const {
     chatThreadRef, bottomRef, lastUserMsgRef, onScroll: handleChatScroll,
     scrollToBottom, scrollToApproval, anchorNewQuery, dockedRuns, focusRun, focusMessage,
+    releaseFollowBottom,
   } = useThreadScroll(chatState);
   // What the handlers below read at the time a message arrives, not when they were made.
   const settingsRef = useRef(settings);
@@ -348,6 +349,12 @@ export const App: React.FC = () => {
     send: sendVia, dispatch, activeSessionIdRef, startQuery, onTodos: onRewoundTodos,
   });
   tablesRef.current = [...tablesRef.current, rewind.on];
+  // Opening the editor lets go of the bottom: the card is taller than the bubble, and a
+  // thread pinned to the bottom would push its top out of sight.
+  const editThread = useMemo(() => ({
+    ...rewind,
+    start: (id: string) => { releaseFollowBottom(); rewind.start(id); },
+  }), [rewind, releaseFollowBottom]);
 
   // Re-run the most recent query — surfaced as Retry on the latest error card.
   const retryLastQuery = useCallback(() => {
@@ -515,7 +522,7 @@ export const App: React.FC = () => {
           onApprovalResponse={approvals.respond}
           onRetry={retryLastQuery}
           onDivert={handleDivert}
-          rewind={rewind}
+          rewind={editThread}
           skills={workspace.skillNames}
           emptyState={
             <EmptyState

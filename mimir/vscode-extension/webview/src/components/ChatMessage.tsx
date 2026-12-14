@@ -157,7 +157,7 @@ const ChatMessageInner: React.FC<Props> = ({ message, onApprovalResponse, onRetr
     onKeyDown: (e: React.KeyboardEvent) => {
       if (e.key === "Enter" && e.target === e.currentTarget) { e.preventDefault(); onEdit!(message.id); }
     },
-  } : { className: "message-body" };
+  } : { className: edit ? "message-body message-body--editing" : "message-body" };
 
   return (
     <div className={`chat-message ${isUser ? "user" : "agent"}`}>

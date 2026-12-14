@@ -4,6 +4,7 @@
 import React from "react";
 import type { ConnectionState } from "../types";
 import { HistoryIcon, PlusIcon, ScienceIcon, SubAgentsIcon } from "./icons";
+import { Picker } from "./Picker";
 
 function modelDisplayName(value: string): string {
   const trimmed = value.trim();
@@ -114,17 +115,13 @@ export const StatusBar: React.FC<Props> = ({
         const options = Array.from(new Set([...servedModels, model].filter(Boolean)));
         if (connection === "connected" && options.length > 1) {
           return (
-            <select
+            <Picker
               className="model-picker"
               value={model}
-              title="Switch model"
-              aria-label="Switch model"
-              onChange={(e) => onSwitchModel(e.target.value)}
-            >
-              {options.map((name) => (
-                <option key={name} value={name}>{modelDisplayName(name)}</option>
-              ))}
-            </select>
+              options={options.map((name) => ({ value: name, label: modelDisplayName(name), title: name }))}
+              onChange={onSwitchModel}
+              ariaLabel="Switch model"
+            />
           );
         }
         return <span className="model-name">{modelDisplayName(model)}</span>;

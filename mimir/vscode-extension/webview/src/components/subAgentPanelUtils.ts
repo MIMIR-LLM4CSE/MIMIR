@@ -59,12 +59,25 @@ export function workspaceLine(sub: SubAgent): string {
   return parts.join(" · ");
 }
 
-/** First line of the task, for the row title. A task is a paragraph; a row is a line. */
+/** Longest a title made from the task runs before it is cut, at a word. */
+const TITLE_FROM_TASK_CHARS = 70;
+
+/**
+ * What the card is named: the title its caller gave the call (a few words), else the
+ * task's first sentence, cut at a word. A task is a brief of paragraphs; a name is not.
+ */
 export function taskTitle(sub: SubAgent): string {
+  const title = (sub.title ?? "").trim();
+  // A sentence about a call starts low ("profiling the halo exchange"); a name does not.
+  if (title) return title.charAt(0).toUpperCase() + title.slice(1);
   const task = (sub.task ?? "").trim();
   if (!task) return sub.id;
-  const firstLine = task.split("\n")[0];
-  return firstLine.length > 90 ? `${firstLine.slice(0, 89)}…` : firstLine;
+  const first = task.split("\n")[0].trim();
+  const sentence = /^(.+?[.!?])(\s|$)/.exec(first)?.[1] ?? first;
+  if (sentence.length <= TITLE_FROM_TASK_CHARS) return sentence;
+  const cut = sentence.slice(0, TITLE_FROM_TASK_CHARS);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > TITLE_FROM_TASK_CHARS / 2 ? cut.slice(0, space) : cut).replace(/[,;:]$/, "")}…`;
 }
 
 /**

@@ -27,7 +27,7 @@ from ..jobs.background import (
     maybe_register_background_job,
     maybe_rewatch_background_jobs,
 )
-from ...context.current_call import CURRENT_CALL_ID
+from ...context.current_call import CURRENT_CALL_DOING, CURRENT_CALL_ID
 from ...context.paths import normalize_workspace_path
 from .admission import Call, reads_progress_of_a_watched_run, watched_progress_note
 from ....shared.atomic import read_text
@@ -149,6 +149,7 @@ async def _execute(agent: DispatchAgent, call: Call, execution_context: Executio
     """The call under its budget, its id stamped on the task so a card raised inside it
     names this call. Post-write validation has its own budget."""
     token = CURRENT_CALL_ID.set(call.call_id)
+    doing_token = CURRENT_CALL_DOING.set(call.doing or "")
     try:
         return await _await_tool(
             agent.run_tool(call.name, call.args, execution_context=execution_context,
@@ -156,6 +157,7 @@ async def _execute(agent: DispatchAgent, call: Call, execution_context: Executio
             budget)
     finally:
         CURRENT_CALL_ID.reset(token)
+        CURRENT_CALL_DOING.reset(doing_token)
 
 
 async def _annotate(agent: DispatchAgent, call: Call, result: str,

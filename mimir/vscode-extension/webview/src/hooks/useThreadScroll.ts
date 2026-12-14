@@ -106,6 +106,7 @@ export function useThreadScroll({ messages, draft, liveToolCalls, liveThinkingBl
   }, [chatThreadRef, releaseFollowBottom]);
 
   return {
+    releaseFollowBottom,
     chatThreadRef, bottomRef, lastUserMsgRef, onScroll,
     scrollToBottom, scrollToApproval, anchorNewQuery,
     dockedRuns, focusRun, focusMessage,

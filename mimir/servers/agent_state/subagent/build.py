@@ -111,6 +111,7 @@ async def run_sub_agent(
     ask_session=None,
     ask_loop=None,
     approved_scopes: frozenset[str] = frozenset(),
+    title: str = "",
 ) -> dict:
     """Async implementation: create MimirAgent, wire tools, run query.
 
@@ -169,6 +170,10 @@ async def run_sub_agent(
         # later reclaim tells that from a child that really is still working.
         "pid": os.getpid(),
     }
+    if title:
+        # What the panel names it by: the caller's sentence about the call, where the task
+        # is the whole brief.
+        record["title"] = title
     if continues:
         record["continues"] = os.path.basename(continues.get("session") or "")
     if worktree is not None:

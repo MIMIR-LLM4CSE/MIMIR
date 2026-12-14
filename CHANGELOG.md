@@ -143,6 +143,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   on its badge; an opened sub-agent shows how far its checklist got and its steps as a
   timeline. Everything follows VS Code's light or dark theme, and stops moving for whoever
   asked for reduced motion.
+- **Editing a sent message shows the message.** The bubble opens as a card the width of the
+  chat, the text at the chat's size and as tall as it is (it was a two-line box that cut
+  it), with the keys that send or cancel under it; what follows the message is dimmed, since
+  sending removes it, and the confirmation of what going back undoes takes the same card.
+- **The model and backend pickers match the rest.** They were the system's own drop-down
+  lists; they are now menus drawn like the others, with the model's full name under its
+  short one and a filter once an endpoint serves more than eight.
+- **A sub-agent is named by a short title, not by its brief.** The panel used the first
+  line of the task, which is the whole prompt the sub-agent was given; it now names it by
+  the sentence the agent wrote about the call that started it (the one the call's row
+  shows), kept on the sub-agent's card, and falls back to the task's first sentence.
+- **A sub-agent's task and handoff read as cards.** Opened in the drawer, a sub-agent shows
+  what it was asked and what it handed back as Markdown, folded to a few lines with **Show
+  all**; an opened sub-agent, in the drawer as under its call in the chat, scrolls past a
+  height instead of taking the whole place.
 - The agent is told to write in your language throughout, to answer a message you send
   while it works before its next call, and to say a departure from a plan you approved
   before making it.

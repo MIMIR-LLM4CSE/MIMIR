@@ -1653,7 +1653,10 @@ Tools:
     scratchpad are therefore its own — which is what makes the checklist tools grantable —
     and several children working in parallel cannot collide. It leaves a `subagent.json`
     card next to them for the sub-agents panel, and the whole thing goes when the parent
-    session is deleted.
+    session is deleted. The card's `title` is the caller's own sentence about the call
+    (the `doing` every call carries, which the client takes out of the arguments and sends
+    on a delegation as `_meta` `mimir/doing`): the panel names the child by it, the task
+    being the whole brief.
   - **A child watches its own detached runs.** A front-end lends its agent a host
     (`core.ports.AgentHost`: a person, a watcher, a steer channel); the WebSocket
     worker lends one to the agents it owns, and a child's agent is built here, so it is

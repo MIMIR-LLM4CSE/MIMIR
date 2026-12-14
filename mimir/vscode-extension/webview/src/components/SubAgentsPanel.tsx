@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MarkdownContent } from "./MarkdownContent";
 import type { SubAgent } from "../types";
 import {
   activityRows,
@@ -111,10 +112,7 @@ export const SubAgentsPanel: React.FC<Props> = ({
                   </div>
                 )}
                 {detail && promptText(detail) && (
-                  <details className="subagent-prompt">
-                    <summary>Prompt</summary>
-                    <div className="subagent-answer">{promptText(detail)}</div>
-                  </details>
+                  <SubAgentText kind="prompt" title="Task given" text={promptText(detail)} />
                 )}
                 {steps.length > 0 && (
                   <div className="subagent-steps">
@@ -143,7 +141,13 @@ export const SubAgentsPanel: React.FC<Props> = ({
                     ))}
                   </ul>
                 )}
-                {detail?.answer && <div className="subagent-answer">{detail.answer}</div>}
+                {detail?.answer && (
+                  <SubAgentText
+                    kind="answer"
+                    title={sub.state === "running" ? "So far" : sub.state === "finished" ? "Handoff" : "Last words"}
+                    text={detail.answer}
+                  />
+                )}
                 {detail && !detail.answer && todo.length === 0 && (
                   <div className="sessions-empty">
                     It left no checklist and no handoff.
@@ -155,5 +159,37 @@ export const SubAgentsPanel: React.FC<Props> = ({
         );
       })}
     </div>
+  );
+};
+
+/**
+ * What a sub-agent was asked, or what it handed back: a card with its title, the text as
+ * Markdown, folded to a few lines with a fade when it is longer, and opened in place.
+ */
+const SubAgentText: React.FC<{ kind: "prompt" | "answer"; title: string; text: string }> = ({
+  kind, title, text,
+}) => {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (body) setLong(body.scrollHeight > body.clientHeight + 4 || open);
+  }, [text, open]);
+  return (
+    <section className={`subagent-text is-${kind}${open ? " is-open" : ""}${long && !open ? " is-clipped" : ""}`}>
+      <div className="subagent-text-head">
+        <span className="subagent-text-icon" aria-hidden="true">{kind === "prompt" ? "↳" : "✦"}</span>
+        <span className="subagent-text-title">{title}</span>
+        {long && (
+          <button className="subagent-text-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            {open ? "Show less" : "Show all"}
+          </button>
+        )}
+      </div>
+      <div className="subagent-text-body" ref={bodyRef}>
+        <MarkdownContent text={text} />
+      </div>
+    </section>
   );
 };

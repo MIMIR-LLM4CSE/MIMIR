@@ -46,6 +46,11 @@ DEFAULT_SUBAGENT_LEVEL = SUBAGENT_LEVELS[0]
 _SUBAGENT_LEVEL_ALIASES = {"parallel": "build"}
 SUBAGENT_LEVEL_META = "mimir/subagent_level"
 
+# The caller's own sentence about the call (client config.models.CALLER_DOING_META): what
+# the panel names the child by, the task being the whole brief.
+CALLER_DOING_META = "mimir/doing"
+TITLE_CHARS = 90
+
 
 def approval_mode(ctx: Context | None) -> str:
     """The approval mode the caller sent with this call, or "manual"."""
@@ -85,6 +90,12 @@ def _meta_value(ctx: Context | None, key: str):
     except (AttributeError, ValueError):
         return None
     return (getattr(meta, "model_extra", None) or {}).get(key)
+
+
+def title(ctx: Context | None) -> str:
+    """The child's title: the caller's sentence about this call, on one line, or ``""``."""
+    raw = " ".join(str(_meta_value(ctx, CALLER_DOING_META) or "").split())
+    return raw if len(raw) <= TITLE_CHARS else raw[:TITLE_CHARS - 1].rstrip() + "…"
 
 
 def grantable(ctx: Context | None) -> dict[str, str]:

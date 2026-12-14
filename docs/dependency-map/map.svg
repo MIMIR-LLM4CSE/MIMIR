@@ -201,7 +201,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M562,152 C562,541 432,541 432,930" stroke-width="3"><title>client.session → shared.paths · 3 import(s)</title></path>
 <path class="edge" d="M562,152 C562,473 191,473 191,794" stroke-width="2"><title>client.session → shared.processes · 1 import(s)</title></path>
 <path class="edge" d="M562,422 C562,544 518.5,544 518.5,666" stroke-width="2.6"><title>client.tool_execution → client.config · 2 import(s)</title></path>
-<path class="edge" d="M562,422 C562,490 562,490 562,558" stroke-width="4.2"><title>client.tool_execution → client.context · 8 import(s)</title></path>
+<path class="edge" d="M562,422 C562,490 562,490 562,558" stroke-width="4.3"><title>client.tool_execution → client.context · 9 import(s)</title></path>
 <path class="edge" d="M562,422 C562,463 562,463 562,504" stroke-width="3.3"><title>client.tool_execution → client.core · 4 import(s)</title></path>
 <path class="edge" d="M562,422 C562,436 511,436 511,450" stroke-width="2"><title>client.tool_execution → client.guardrails.observations · 1 import(s)</title></path>
 <path class="edge" d="M562,422 C562,436 605.5,436 605.5,450" stroke-width="3.3"><title>client.tool_execution → client.guardrails.policy · 4 import(s)</title></path>
