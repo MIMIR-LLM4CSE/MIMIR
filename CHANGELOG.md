@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.0.0] — 2026-12-14
+
 ### Added
 - **A bench server: measure a piece of code and keep only what makes it better.** Four
   tools. `bench_setup` writes `bench.toml` (the files a trial may change, the build, the
