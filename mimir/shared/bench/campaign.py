@@ -35,7 +35,7 @@ from .workspace import Workspace
 
 STEPS = ("config", "doctor", "build", "run", "check", "reference", "baseline", "campaign")
 SEAL_OWNER = "bench"
-# The least a trial must gain to be kept, unless the baseline's draws spread wider.
+# The least a trial must gain to be kept, unless the best's own draws move more.
 MIN_IMPROVEMENT = 0.02
 # Above this a bench's directory is worth a word in every answer.
 WARN_BYTES = int(float(os.environ.get("MIMIR_BENCH_WARN_GB", "5")) * 1024**3)
@@ -245,6 +245,12 @@ def outside_state(ws: Workspace, entries: list[str]) -> dict | None:
         except OSError:
             changed[rel] = "deleted"
     return {"head": head, "changed": changed}
+
+
+def _outside_left(b: Bench) -> None:
+    """Record the files outside code.paths as the last run left them: what the bench's own
+    build or run writes there (objects or a binary git tracks) is no edit of the next trial."""
+    b.save_campaign({**b.campaign(), "outside": outside_state(b.ws, list(b.cfg.code_paths))})
 
 
 def _outside_moved(before: dict | None, now: dict | None) -> list[str]:
@@ -463,8 +469,8 @@ def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
     snapshots.save(os.path.join(ref, "manifest.json"), b.files(0), campaign=cid)
     write_json(os.path.join(ref, "machine.json"), machine, indent=2)
     steps.append({"step": "reference", "ok": True, "dir": ref})
-    noise = measure.spread(record["draws"].get(primary, []))
-    margin = max(MIN_IMPROVEMENT, noise)
+    noise = measure.noise(record["draws"].get(primary, []))
+    margin = _margins(b, record)[primary]
     warnings = ([f"the baseline's draws spread {noise:.0%}: a gain smaller than that cannot be told from noise"]
                 if noise > NOISE_CEILING else [])
     code = [b.ws.path(f) for f in b.ws.expand(list(b.cfg.code_paths))]
@@ -474,6 +480,8 @@ def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
         warnings.append(unverified)
     if clock := measure.clock_warning(record.get("cases") or [], primary):
         warnings.append(clock)
+    if load := measure.load_warning(record.get("cases") or []):
+        warnings.append(load)
     measured_s = sum(sum(d.get("wall_s", 0.0) for d in c.get("draws") or []) for c in record.get("cases") or [])
     if cost := measure.build_warning(float(record.get("build", {}).get("duration_s") or 0), measured_s):
         warnings.append(cost)
@@ -489,6 +497,7 @@ def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
     write_json(os.path.join(b.campaign_dir(), "best.json"),
                {"trial": 0, "values": record["values"], "draws": record["draws"]}, indent=2)
     b.write_ledger([_row(record, "baseline", "baseline", None, "the baseline")])
+    _outside_left(b)
     _seal(b)
     steps.append({"step": "campaign", "ok": True, "campaign": cid})
     return replies.success({"bench": b.name, "campaign": cid, "trial": 0, "steps": steps,
@@ -549,7 +558,7 @@ def _pending(b: Bench, record: dict, *, why: str) -> dict:
 def _machine_said(machine: dict, same: bool) -> dict:
     gpus = machine.get("gpus_allocated")
     return {"host": machine.get("host"), **({"gpus_allocated": gpus} if gpus is not None else {}),
-            "same_as_baseline": same}
+            **({"clock": machine["power"]} if machine.get("power") else {}), "same_as_baseline": same}
 
 
 def _gpus_said(machine: dict) -> str:
@@ -631,15 +640,21 @@ def _objectives(cfg: BenchConfig) -> list[dict]:
     return [{"metric": cfg.goal.metric, "goal": cfg.goal.direction}, *cfg.goal.also]
 
 
-def _ceiling_said(b: Bench, rec: dict, best: int, files: dict) -> str | None:
+def _margins(b: Bench, best: dict) -> dict[str, float]:
+    """Each objective's margin, read on the draws of *best* (a trial's record or best.json):
+    it follows the best as trials are kept, and each objective moves by its own noise."""
+    return measure.margins(best.get("draws") or {}, [o["metric"] for o in _objectives(b.cfg)], MIN_IMPROVEMENT)
+
+
+def _ceiling_said(b: Bench, best: dict, files: dict) -> str | None:
     """Amdahl's bound on an edit, from the best's profile, for a single time to minimise."""
     objectives = _objectives(b.cfg)
     if len(objectives) != 1 or objectives[0]["goal"] != "min" or objectives[0]["metric"] not in NOISY_METRICS:
         return None
-    before = b.files(best)
+    before = b.files(best["trial"])
     changed = snapshots.changed(before, files)
-    return ceiling.warning(b.profile(best), changed, [f for f, sha in before.items() if sha], b.ws.root,
-                           float(rec.get("margin", MIN_IMPROVEMENT)))
+    return ceiling.warning(b.profile(best["trial"]), changed, [f for f, sha in before.items() if sha], b.ws.root,
+                           _margins(b, best)[objectives[0]["metric"]])
 
 
 def try_trial(store: BenchStore, name: str, note: str) -> dict:
@@ -668,7 +683,7 @@ def try_trial(store: BenchStore, name: str, note: str) -> dict:
     warnings = []
     if files == b.files(best["trial"]):
         warnings.append("code.paths holds exactly the best's files: this trial measures the noise")
-    elif said := _ceiling_said(b, rec, best["trial"], files):
+    elif said := _ceiling_said(b, best, files):
         warnings.append(said)
     incumbent = best["trial"]
     not_run = {"trial": number, "outcome": "not_run", "values": {}}
@@ -686,7 +701,7 @@ def try_trial(store: BenchStore, name: str, note: str) -> dict:
                            "a governor or turbo switched moves the time as much as an edit; set it back, or rebaseline")
     if moved := _outside_moved(rec.get("outside"), outside_state(b.ws, list(b.cfg.code_paths))):
         return _settle(b, rec, not_run, "incomparable", "outside", incumbent, note, warnings,
-                       f"files outside code.paths changed since the baseline ({', '.join(moved[:10])}): "
+                       f"files outside code.paths changed since the last run ({', '.join(moved[:10])}): "
                        "put them back, or rebaseline to measure against them")
     record = _start(b, number, b.reference_dir())
     if record["outcome"] == "pending":
@@ -714,7 +729,9 @@ def _judge(b: Bench, rec: dict, record: dict, incumbent: int, note: str, warning
         warnings.append(unverified)
     if clock := measure.clock_warning(record.get("cases") or [], primary):
         warnings.append(clock)
-    margins = {o["metric"]: rec.get("margin", MIN_IMPROVEMENT) for o in _objectives(b.cfg)}
+    if load := measure.load_warning(record.get("cases") or []):
+        warnings.append(load)
+    margins = _margins(b, best)
     new, old = record["draws"].get(primary, []), best.get("draws", {}).get(primary, [])
     ranks = ((better_by_rank(new, old, direction), better_by_rank(old, new, direction))
              if min(len(new), len(old)) >= RANK_MIN_DRAWS else (None, None))
@@ -800,12 +817,14 @@ def _settle(b: Bench, rec: dict, record: dict, verdict: str, kind: str, incumben
         if verdict == "accept":
             write_json(os.path.join(b.campaign_dir(), "best.json"),
                        {"trial": record["trial"], "values": record["values"], "draws": record["draws"]}, indent=2)
+        if record.get("outcome") != "not_run":
+            _outside_left(b)
     _prune(b)
     value, base = record.get("values", {}).get(primary), best.get("values", {}).get(primary)
     out = {"bench": b.name, "trial": record["trial"], "verdict": verdict, "kind": kind,
            "feasible": record.get("outcome") == "measured", "value": value, "unit": _unit(primary),
            "delta_pct": round((value - base) / base * 100, 2) if isinstance(value, (int, float)) and base else None,
-           "noise_pct": round(rec.get("noise", 0.0) * 100, 2),
+           "noise_pct": round(measure.noise(best.get("draws", {}).get(primary, [])) * 100, 2),
            "best": {"trial": (b.best() or best)["trial"], "value": (b.best() or best).get("values", {}).get(primary)},
            "machine": _machine_said(read_json(os.path.join(b.trial_dir(record["trial"]), "machine.json"), {}) or {},
                                     kind != "machine")}

@@ -70,6 +70,23 @@ def spread(draws: list[float]) -> float:
     return (max(draws) - min(draws)) / abs(mid) if mid else 0.0
 
 
+def noise(draws: list[float]) -> float:
+    """How much a series of draws moves on its own, as a share of its median: from four draws
+    on, the spread of the middle half, so that a draw slowed by another process does not
+    count; below four, the whole spread."""
+    if len(draws) < 4:
+        return spread(draws)
+    ordered = sorted(draws)
+    cut = len(ordered) // 4
+    return spread(ordered[cut:len(ordered) - cut])
+
+
+def margins(draws: dict[str, list[float]], metrics: list[str], floor: float) -> dict[str, float]:
+    """The least gain each of *metrics* must show to be told from the noise of its own *draws*,
+    never below *floor*."""
+    return {m: max(floor, noise(draws.get(m) or [])) for m in metrics}
+
+
 def clock_warning(cases: list[dict], metric: str) -> str | None:
     """What to say when the clock moved under a case's draws, which disagree; else None.
     Said, not acted on: a governor at rest moves the clock all the time, and the rank test
@@ -81,6 +98,27 @@ def clock_warning(cases: list[dict], metric: str) -> str | None:
             return (f"case {case.get('case', '?')}: the clock moved by {drift:.0%} while its draws spread over "
                     f"{moved:.0%}. The machine's clock is part of this noise: a fixed governor (performance) "
                     "and turbo off would narrow it.")
+    return None
+
+
+# Cores the rest of the machine may keep busy under a draw before the answer says so.
+OTHERS_SAID_CORES = 0.5
+
+
+def load_warning(cases: list[dict]) -> str | None:
+    """What to say when other processes took cores while a case was timed; else None. A run
+    on every core it may use waits on the one they take, whichever thread lands there."""
+    for case in cases:
+        load = case.get("cores") or {}
+        others = load.get("others") or []
+        if not others or max(others) < OTHERS_SAID_CORES:
+            continue
+        run, allowed = load.get("run") or [], load.get("allowed") or 0
+        own = (f" The run kept {statistics.median(run):.1f} of the {allowed} cores it may use busy, so each of"
+               " its threads waits on the slowest." if run and allowed and statistics.median(run) >= allowed - 1
+               else "")
+        return (f"case {case.get('case', '?')}: other processes kept up to {max(others):.1f} cores busy while it "
+                f"was timed.{own} Stop them, leave them a core (fewer threads), or measure on a node.")
     return None
 
 

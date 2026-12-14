@@ -56,7 +56,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   long and behind what (`MIMIR_MEASURE_LOCK_DIR` places the queue). The doctor refuses
   to time a local target on a cluster's login node unless `[target] on_login = true`.
   A trial whose goal is a time is not comparable once the machine's power state changed
-  since the baseline. Answers warn about a clock that moved under the draws, an accepted
+  since the baseline. A trial must beat the best by more than the best's own draws move,
+  each objective on its own: from four draws, the spread of their middle half, so one
+  draw slowed by another process does not widen the margin, which follows the best as
+  trials are kept. What the bench's build or run writes outside `code.paths` (objects or
+  a binary git tracks) is compared with what the last run left, so it does not make the
+  next trial incomparable. Each draw records the cores the run and the other processes
+  kept busy, among those the run may use; the answer gives the clock's settings with
+  the machine. Answers warn about other processes taking cores under the draws, a clock
+  that moved under the draws, an accepted
   gain that costs a quarter more memory (every MPI rank counted, the harness's regions
   first), a build that costs more than the measure, and reference outputs over 2 GB.
   A trial's fields are compared a block at a time, a `.npy` mapped rather than read, so

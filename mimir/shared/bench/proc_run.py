@@ -133,6 +133,7 @@ def _reap(argv: list[str], timeout: float | None, kwargs: dict, tree: "SessionMe
         # Linux carries the spawner's own peak into the child's ru_maxrss across exec, so
         # wait4's figure is the child's only above it; below, the samples are.
         done.peak_rss_kb = max(maxrss, sampled) if maxrss > spawner or not sampled else sampled  # type: ignore[attr-defined]
+        done.cpu_s = reaped["usage"].ru_utime + reaped["usage"].ru_stime  # type: ignore[attr-defined]
         if tree.peaks:
             done.peak_rss_total_kb = max(sum(tree.peaks.values()), done.peak_rss_kb)  # type: ignore[attr-defined]
             done.processes = len(tree.peaks)  # type: ignore[attr-defined]

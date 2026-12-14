@@ -254,6 +254,57 @@ class ClockTests(_Bench):
         self.assertIsNone(measure.clock_warning([{**moving, "draws": [{"time_s": 1.0}] * 3}], "time_s"))
 
 
+class NoiseTests(_Bench):
+    """A margin is how much the best's own draws move: one draw slowed by another process
+    does not widen it, it follows the best as trials are kept, and the cores others took
+    are said."""
+
+    def test_one_busy_draw_does_not_widen_the_noise(self) -> None:
+        from mimir.shared.bench import measure
+        self.assertAlmostEqual(measure.noise([46.0, 46.0, 49.0, 54.0, 118.0]), 8 / 49)
+        self.assertAlmostEqual(measure.noise([1.0, 1.2]), 0.2 / 1.1)
+        self.assertEqual(measure.margins({"time_s": [1.0] * 5}, ["time_s", "peak_rss_mb"], 0.02),
+                         {"time_s": 0.02, "peak_rss_mb": 0.02})
+
+    def test_the_margin_follows_the_best_and_each_objective_its_own_draws(self) -> None:
+        fields = {**_fields(), "goal": {"minimize": "time_s", "also": [{"metric": "peak_rss_mb", "goal": "min"}]}}
+        self.assertEqual(campaign.setup(self.store, self.link, "kern", fields=fields)["status"], "ok")
+        b = campaign.Bench.open(self.store, "kern")
+        best = {"draws": {"time_s": [78.0, 80.0, 82.0, 84.0], "peak_rss_mb": [100.0, 100.0, 100.0, 100.0]}}
+        self.assertAlmostEqual(campaign._margins(b, best)["time_s"], 2 / 81)
+        self.assertEqual(campaign._margins(b, best)["peak_rss_mb"], campaign.MIN_IMPROVEMENT)
+        self.assertEqual(campaign._margins(b, {"draws": {"time_s": [3.0, 3.0, 3.0, 3.0]}})["time_s"],
+                         campaign.MIN_IMPROVEMENT)
+
+    def test_cores_other_processes_took_are_said(self) -> None:
+        from mimir.shared.bench import measure
+        busy = {"case": "c", "cores": {"run": [3.9, 4.0], "others": [0.1, 1.2], "allowed": 4}}
+        said = measure.load_warning([busy])
+        self.assertIn("up to 1.2 cores", said)
+        self.assertIn("4 cores it may use", said)
+        self.assertIsNone(measure.load_warning([{**busy, "cores": {**busy["cores"], "others": [0.1, 0.2]}}]))
+        self.assertNotIn("may use", measure.load_warning([{**busy, "cores": {**busy["cores"], "run": [1.0]}}]))
+
+    def test_busy_seconds_count_the_cores_this_process_may_use(self) -> None:
+        from mimir.shared.cluster import cpu_facts
+        stat = os.path.join(self.real, "stat")
+        _write(stat, "cpu  900 0 900 9000 0 0 0 0 0 0\n"
+                     "cpu0 100 0 100 1000 50 0 0 0 0 0\n"
+                     "cpu1 400 0 400 4000 0 0 0 0 0 0\n")
+        with mock.patch.object(cpu_facts, "_cpus", return_value=[0]), \
+                mock.patch.object(cpu_facts.os, "sysconf", return_value=100):
+            self.assertEqual(cpu_facts.busy_seconds(stat), (2.0, 1))
+        self.assertIsNone(cpu_facts.busy_seconds(os.path.join(self.real, "none")))
+
+    def test_each_draw_records_the_cores_busy(self) -> None:
+        self.assertEqual(self.setup_bench()["status"], "ok")
+        b = campaign.Bench.open(self.store, "kern")
+        with open(os.path.join(b.trial_dir(0), "trial.json")) as fh:
+            cores = json.load(fh)["cases"][0]["cores"]
+        if cores["allowed"]:  # /proc says nothing on some systems
+            self.assertEqual((len(cores["run"]), len(cores["others"])), (3, 3))
+
+
 class LoginNodeTests(_Bench):
     """A local target on a cluster's login node times a shared machine: refused, unless asked."""
 
@@ -281,6 +332,20 @@ class OutsideTests(_Bench):
         self.assertEqual((res["verdict"], res["kind"]), ("incomparable", "outside"))
         self.assertIn("solve.py", res["why"])
         self.assertEqual(res["next"]["args"]["action"], "rebaseline")
+
+
+    def test_what_the_build_writes_outside_code_paths_is_no_edit(self) -> None:
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", self.real]
+        _write(os.path.join(self.real, "obj.o"), "")
+        _write(os.path.join(self.real, "build.py"), "import time\nopen('obj.o', 'w').write(repr(time.time()))\n")
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-qm", "base"], check=True)
+        fields = {**_fields(), "build": {"cmd": f"{sys.executable} build.py"}}
+        self.assertEqual(campaign.setup(self.store, self.link, "kern", fields=fields)["status"], "ok")
+        for note in ("first", "second"):
+            res = campaign.try_trial(self.store, "kern", note)
+            self.assertNotEqual(res["verdict"], "incomparable", res)
 
 
 class ServerTests(_Bench):

@@ -303,6 +303,25 @@ def _cpus() -> list[int]:
         return list(range(os.cpu_count() or 1))
 
 
+def busy_seconds(stat: str = "/proc/stat") -> tuple[float, int] | None:
+    """``(seconds, cpus)``: how long the CPUs this process may run on have been busy since boot,
+    and how many they are; None where /proc says nothing. Cores outside a job's allocation are
+    left out: what runs there does not compete with it."""
+    allowed = {f"cpu{c}" for c in _cpus()}
+    busy, seen = 0, 0
+    for line in (read_text(stat) or "").splitlines():
+        fields = line.split()
+        if not fields or fields[0] not in allowed:
+            continue
+        ticks = [int(v) for v in fields[1:9] if v.isdigit()]
+        if len(ticks) < 5:
+            continue
+        # The 4th and 5th are idle and iowait; guest time is already counted in user.
+        busy += sum(ticks) - ticks[3] - ticks[4]
+        seen += 1
+    return (busy / os.sysconf("SC_CLK_TCK"), seen) if seen else None
+
+
 def power_state(root: str = _CPU_SYSFS) -> dict:
     """How the clock is set: governors, frequency bounds (kHz) and turbo, from sysfs.
 

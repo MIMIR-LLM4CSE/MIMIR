@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 
-from ..cluster.cpu_facts import frequency_sample
+from ..cluster.cpu_facts import busy_seconds, frequency_sample
 from . import build as build_mod, harness, proc_run
 from .config import BenchConfig, Case
 from .errors import BenchError, tail
@@ -119,16 +119,19 @@ def read_text(path: str) -> str:
 def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws: int, timeout: float) -> dict:
     """*draws* runs of *case*: ``status`` ok, crashed, timeout or no_time, each draw's
     ``time_s`` (with where it came from), ``wall_s``, peak memory and printed metrics, and
-    the clock each ran at (``clocks_khz``, where sysfs says)."""
+    the clock each ran at (``clocks_khz``, where sysfs says) and the cores busy meanwhile
+    (``cores``: the run's own and the other processes' per draw, and the cores it may use,
+    where /proc says)."""
     values = case_values(ws, case, trial_dir)
     argv = render(cfg.run.cmd, values)
     os.makedirs(values["trial.outputs"], exist_ok=True)
     rows: list[dict] = []
     clocks: list[float] = []
-    out = {"case": case.name, "cmd": shlex.join(argv), "draws": rows, "clocks_khz": clocks}
+    load: dict = {"run": [], "others": [], "allowed": 0}
+    out = {"case": case.name, "cmd": shlex.join(argv), "draws": rows, "clocks_khz": clocks, "cores": load}
     for k in range(max(1, draws)):
         log = os.path.join(trial_dir, "logs", f"{case.name}.{k}.log")
-        started = time.monotonic()
+        started, busy_before = time.monotonic(), busy_seconds()
         clock = _Clock()
         try:
             proc = _execute(argv, ws, log, timeout, measured=True)
@@ -148,8 +151,20 @@ def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws:
         if row is None:
             return {**out, "status": "no_time", "log": log, "stderr_tail": tail(text),
                     "cause": f"run.time.regex found no time in draw {k}'s output"}
+        _note_cores(load, busy_before, busy_seconds(), getattr(proc, "cpu_s", None), wall)
         rows.append(row)
     return {**out, "status": "ok", "log": log}
+
+
+def _note_cores(load: dict, before: tuple[float, int] | None, after: tuple[float, int] | None,
+                run_cpu_s: float | None, wall: float) -> None:
+    """Add to *load* how many cores one draw kept busy over *wall*, and how many the rest of
+    the machine did, from the busy seconds *before* and *after* it."""
+    if before is None or after is None or not isinstance(run_cpu_s, float) or wall <= 0:
+        return
+    load["allowed"] = after[1]
+    load["run"].append(round(run_cpu_s / wall, 2))
+    load["others"].append(round(max(0.0, after[0] - before[0] - run_cpu_s) / wall, 2))
 
 
 def printed_metrics(text: str) -> dict[str, float]:

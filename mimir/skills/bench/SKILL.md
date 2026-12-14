@@ -33,7 +33,8 @@ fields={
 
 - **`code.paths` is the edit's perimeter.** A trial snapshots exactly those files (a
   directory or a glob takes in a new file); a tracked file outside them that changed
-  since the baseline makes the trial `incomparable`. List the Makefile when build options
+  since the last run makes the trial `incomparable` (what the build itself writes there
+  does not count). List the Makefile when build options
   are part of what you optimise.
 - **The answer is checked by the server.** Write the fields as `.npy` or `.npz` under
   `{trial.outputs}`: each is compared with the reference's (`l2_abs`, `l2_rel`,
@@ -52,7 +53,9 @@ fields={
   says: the steps before are not redone.
 
 Read the baseline before any edit: its value, its noise, the margin a trial must clear
-(`max(2 %, noise)`). A noisy baseline is said in `warnings`: quiet the machine first.
+(`max(2 %, noise)`, the noise being how much the middle half of the best's draws spreads,
+per objective; it follows the best). A noisy baseline, or other processes taking cores
+under the draws, is said in `warnings`: quiet the machine first.
 
 ## The loop
 
