@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 from .. import locks
 from ..atomic import read_json, write_json
-from ..paths.state import bench_dir
+from ..paths.state import BENCH_FILES, bench_dir
 from .errors import BenchError
 
 _NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -55,6 +55,10 @@ class BenchStore:
         if why := name_problem("a bench name", name):
             raise BenchError(why)
         return os.path.join(self.dir, name)
+
+    def files(self, name: str) -> str:
+        """The bench's own files, which its commands name as ``{bench.dir}``."""
+        return os.path.join(self.bench(name), BENCH_FILES)
 
     def config_path(self, name: str) -> str:
         return os.path.join(self.bench(name), CONFIG)

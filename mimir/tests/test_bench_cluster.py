@@ -261,8 +261,8 @@ class ClusterCampaignTests(unittest.TestCase):
 
     def test_a_baseline_on_a_node_is_held_to_its_own_spread(self) -> None:
         _write(os.path.join(self.real, "solve.py"), SOLVER + (
-            "import random\nimport numpy as np\n"
-            "np.save(os.path.join(sys.argv[1], 'f.npy'), np.arange(1.0, 9.0) * (1 + 1e-6 * random.random()))\n"))
+            "import numpy as np\nlater = 1 if os.listdir(sys.argv[1]) else -1\n"
+            "np.save(os.path.join(sys.argv[1], 'f.npy'), np.arange(1.0, 9.0) * (1 + 1e-6 * later))\n"))
         campaign.setup(self.store, self.real, "kern", fields=self.fields())
         settled = campaign.status(self.store, "kern", "trial")
         self.assertEqual((settled["status"], settled["state"]), ("ok", "done"), settled)

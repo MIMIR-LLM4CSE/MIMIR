@@ -167,9 +167,10 @@ def _write(out_dir: str, result: dict) -> dict:
     return result
 
 
-def has(profile_: dict | None, level: str) -> bool:
-    """Whether *profile_* already answers *level*, so no run is needed for it."""
-    if not profile_ or profile_.get("unavailable"):
+def has(profile_: dict | None, level: str, tool: str = "") -> bool:
+    """Whether *profile_* already answers *level*, with the sampling profiler *tool* when one
+    is asked, so no run is needed for it."""
+    if not profile_ or profile_.get("unavailable") or (tool and profile_.get("tool") != tool):
         return False
     return bool(profile_.get({"file": "files", "function": "functions", "line": "lines"}.get(level, level)))
 

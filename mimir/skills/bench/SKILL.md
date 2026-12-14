@@ -54,6 +54,11 @@ fields={
   helpers the commands name as `{harness.dir}`: `mimir_region.py` on `sys.path`
   (`with region(): ...`), `mimir_region.h` for C and C++ (`-I {harness.dir}` in the build),
   `mimir_region.f90` for Fortran.
+- **A wrapper or a conversion the bench needs goes in `{bench.dir}`**, the bench's own
+  folder in MIMIR's store (the config step's `bench_dir`), never in the project: name it
+  in the commands as `{bench.dir}/run.sh`, write it there (no approval asked), then set up
+  again from the doctor, which checks that the script an interpreter runs is there. A
+  bench the overview marks `broken` names what its commands lost.
 - A step that fails is an error naming it (`stopped_at`), with the command, its exit
   code and the end of its stderr. Fix it and call again with `from_step` as `next`
   says: the steps before are not redone.

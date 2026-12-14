@@ -18,14 +18,14 @@ class Metric:
     goal: str            # "min" or "max"
     source: str          # "server", "numerics", "program"
     noisy: bool          # two runs of the same code differ: compared beyond a margin
-    needs: str = ""      # what it takes to exist: "reference", "conserved", "convergence"
+    needs: str = ""      # what it takes to exist: "reference", fields to compare with the reference's
 
 
 _SERVER = (
+    # The run's time (run.time's regex, else the marked region, else the wall time) and its
+    # wall time, each summed over the cases.
     Metric("time_s", "Time", "s", "min", "server", True),
-    Metric("wall_time_s", "Wall time", "s", "min", "server", True),
-    Metric("best_time_s", "Best case time", "s", "min", "server", True),
-    Metric("total_time_s", "Total time", "s", "min", "server", True),
+    Metric("wall_s", "Wall time", "s", "min", "server", True),
     # A process's peak moves by a few hundred kilobytes between two runs of the same code.
     Metric("peak_rss_mb", "Peak memory (largest process)", "MB", "min", "server", True),
     Metric("peak_rss_total_mb", "Peak memory (all processes)", "MB", "min", "server", True),
@@ -36,8 +36,6 @@ _NUMERICS = (
     Metric("l2_abs", "L2 error to the sealed reference", "", "min", "numerics", False, "reference"),
     Metric("linf_abs", "Max error to the sealed reference", "", "min", "numerics", False, "reference"),
     Metric("finite", "No NaN or Inf in the output", "", "max", "numerics", False, "reference"),
-    Metric("conservation_residual", "Conservation residual", "", "min", "numerics", False, "conserved"),
-    Metric("convergence_order", "Observed order of convergence", "", "max", "numerics", False, "convergence"),
 )
 # Reported by the program under these usual names: timings and throughputs move between runs.
 _PROGRAM = (

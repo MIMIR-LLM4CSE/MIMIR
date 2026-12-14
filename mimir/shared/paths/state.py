@@ -5,6 +5,7 @@ workspace: memory, environments; from ``MIMIR_STATE_DIR``, else ``<workspace>/.m
 ``session_state_dir()`` (one conversation: todo, plans, transcript, grants, jobs).
 """
 
+import glob
 import hashlib
 import os
 import stat
@@ -34,6 +35,11 @@ def state_dir() -> str:
     if env:
         return os.path.abspath(env)
     return os.path.join(workspace_root(), ".mimir")
+
+
+# The folder of a bench that holds its commands' own files (``{bench.dir}``): a wrapper, a
+# conversion, never the user's project.
+BENCH_FILES = "files"
 
 
 def bench_dir(root: str = "") -> str:
@@ -171,11 +177,14 @@ def scratch_dir(base: str | None = None, session_id: str | None = None) -> str:
 
 
 def standing_roots(base: str | None = None) -> list[str]:
-    """Paths writable without approval, granted by the system: the scratchpad home.
+    """Paths writable without approval, granted by the system: the scratchpad home, and each
+    bench's own files (``BENCH_FILES``), not its records. *base* is the state dir, whose
+    ``bench/`` holds the benches unless ``MIMIR_BENCH_DIR`` says otherwise.
 
     Kept apart from ``approved_roots()``, the record of the user's own grants.
     """
-    return [scratch_home()]
+    benches = os.path.join(base, "bench") if base and not os.environ.get("MIMIR_BENCH_DIR") else bench_dir()
+    return [scratch_home(), *sorted(glob.glob(os.path.join(glob.escape(benches), "*", BENCH_FILES)))]
 
 
 def ensure_private_dir(path: str) -> bool:

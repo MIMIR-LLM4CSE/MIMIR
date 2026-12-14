@@ -1178,6 +1178,12 @@ consent and let a stale sidecar revoke the scratchpad. The grant covers the scra
 The grant is the scratchpad specifically, not "outside is fine now". The temp dir itself, a
 same-named sibling, and the state dir all still prompt; `/etc/passwd` is still refused.
 
+`standing_roots()` grants one more kind of folder: each bench's own files
+(`<bench store>/<bench>/files`, which its commands name as `{bench.dir}`), where a wrapper
+or a conversion the bench runs belongs rather than in the user's project. The bench's
+records beside it (its ledger, its trials, its reference) are not granted: a write there
+still prompts, so the agent cannot rewrite what the ratchet judged.
+
 Every server that resolves a path admits the grant: the file tools, the shell, and the read
 and code-navigation tools. A file the agent may write must be readable back. When the read
 tools lacked the grant, a read of a file just written there was refused, and the agent

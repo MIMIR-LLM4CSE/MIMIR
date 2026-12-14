@@ -5,6 +5,7 @@ conflict), the map of it all, the profile's refusals, and the tools through the 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import os
 import shutil
 import sys
@@ -121,6 +122,12 @@ class ForkTests(_Lab):
         self.assertEqual(lab.forked_from(self.store, child)["parent"], "kern")
         self.assertEqual(campaign.Bench.open(self.store, child).ws.root, os.path.realpath(
             os.path.join(self.tmp, "copy-cost a")))
+
+    def test_a_fork_takes_the_parent_s_own_files(self) -> None:
+        with open(os.path.join(self.store.files("kern"), "wrap.sh"), "w") as fh:
+            fh.write("true\n")
+        child = self.fork("cost a", a="0.2")
+        self.assertTrue(os.path.isfile(os.path.join(self.store.files(child), "wrap.sh")))
 
     def test_the_parents_own_tree_is_not_a_copy(self) -> None:
         with self.assertRaises(BenchError) as caught:
@@ -252,6 +259,26 @@ class ProfileTests(_Lab):
         with mock.patch.object(lab.profiling, "profile", return_value={}), \
                 mock.patch.object(lab.profiling, "top", return_value={}):
             self.assertEqual(lab.profile(self.store, "kern", "file")["of"], "edited")
+
+    def test_a_kept_profile_is_reused_for_its_own_tool_only(self) -> None:
+        kept = {"tool": "py-spy", "files": {"solve.py": 1.0}}
+        with mock.patch.object(lab, "read_json", return_value=kept), \
+                mock.patch.object(lab.profiling, "profile", return_value=kept) as run, \
+                mock.patch.object(lab.profiling, "top", return_value={}):
+            lab.profile(self.store, "kern", "file", tool="py-spy")
+            self.assertEqual(run.call_count, 0)
+            lab.profile(self.store, "kern", "file", tool="cprofile")
+            self.assertEqual(run.call_count, 1)
+
+    def test_the_declared_peak_bandwidth_reaches_a_counters_profile(self) -> None:
+        bench = campaign.Bench.open(self.store, "kern")
+        target = campaign.config_mod.Target(peak_bandwidth_gbytes_per_s=200.0)
+        with mock.patch.object(campaign.Bench, "open", return_value=dataclasses.replace(bench, cfg=dataclasses.replace(
+                    bench.cfg, target=target))), \
+                mock.patch.object(lab.profiling, "profile", return_value={}) as run, \
+                mock.patch.object(lab.profiling, "top", return_value={}):
+            lab.profile(self.store, "kern", "counters")
+        self.assertEqual(run.call_args.kwargs["peak_gbytes_per_s"], 200.0)
 
 
 class ServerTests(_Lab):

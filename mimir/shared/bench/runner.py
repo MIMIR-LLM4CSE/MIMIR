@@ -1,6 +1,7 @@
 """The phases of a trial, run on this machine: the build, each case's draws, the check. Every
 command is argv run from the workspace (no shell), with the ``{case.*}``, ``{trial.*}``,
-``{reference.outputs}``, ``{workspace}`` and ``{harness.dir}`` it names filled in; its output goes to the trial's directory, and
+``{reference.outputs}``, ``{workspace}``, ``{harness.dir}`` and ``{bench.dir}`` it names filled in; its output goes
+to the trial's directory, and
 what it measured comes back as data. A command that cannot start raises ``BenchError``."""
 
 from __future__ import annotations
@@ -79,8 +80,9 @@ def first_draw_dir(trial_dir: str) -> str:
 
 
 def build_values(ws: Workspace) -> dict[str, str]:
-    """What the build's command may name: the workspace, and the region helpers' directory."""
-    return {"workspace": ws.root, "harness.dir": harness.HERE}
+    """What the build's command may name: the workspace, the region helpers' directory, and
+    the bench's own files."""
+    return {"workspace": ws.root, "harness.dir": harness.HERE, **({"bench.dir": ws.files} if ws.files else {})}
 
 
 def case_values(ws: Workspace, case: Case, trial_dir: str, reference_dir: str = "") -> dict[str, str]:

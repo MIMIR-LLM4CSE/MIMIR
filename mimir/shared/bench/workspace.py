@@ -50,9 +50,14 @@ def pattern_regex(pattern: str) -> re.Pattern:
 
 @dataclass(frozen=True)
 class Workspace:
-    """The tree a bench measures, as its resolved directory."""
+    """The tree a bench measures, as its resolved directory, and the bench's own files
+    (``files``, ``{bench.dir}`` in its commands) once it is a bench's."""
 
     root: str
+    files: str = ""
+
+    def of_files(self, files: str) -> "Workspace":
+        return Workspace(self.root, files)
 
     @classmethod
     def at(cls, root: str) -> "Workspace":

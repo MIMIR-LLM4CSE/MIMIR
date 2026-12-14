@@ -84,6 +84,8 @@ class Target:
     wall_time: str = ""
     build_on: str = "login"
     on_login: bool = False
+    # The memory bandwidth the machine can reach, GB/s: a counters profile gives its share.
+    peak_bandwidth_gbytes_per_s: float = 0.0
 
     @property
     def local(self) -> bool:
@@ -293,11 +295,14 @@ def _target(r: _Reader, data: dict) -> Target:
         wall_time=r.get(raw, "target", "wall_time", str, ""),
         build_on=r.get(raw, "target", "build_on", str, "login"),
         on_login=r.get(raw, "target", "on_login", bool, False),
+        peak_bandwidth_gbytes_per_s=float(r.get(raw, "target", "peak_bandwidth_gbytes_per_s", (int, float), 0.0)),
     )
     if t.partition and not _PARTITION_RE.fullmatch(t.partition):
         r.problem("target.partition", f"{t.partition!r} is not a partition or queue name")
     if t.gpus < 0 or t.cpus_per_task < 0:
         r.problem("target", "gpus and cpus_per_task are 0 or more")
+    if t.peak_bandwidth_gbytes_per_s < 0:
+        r.problem("target.peak_bandwidth_gbytes_per_s", "is 0 or more")
     if t.mem and not validate_mem(t.mem):
         r.problem("target.mem", "is a size with its unit: '32G', '64000M'")
     if t.wall_time and not validate_time(t.wall_time):

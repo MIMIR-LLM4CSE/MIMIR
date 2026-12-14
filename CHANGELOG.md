@@ -30,7 +30,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reason, nothing but a shell runs on the node, and a `[budget]` (trials, node-hours) is
   required. It replaces the proxy server (see *Removed*).
 - **A lab server around the bench.** `lab_profile` says where the time goes in the code
-  as it stands, without measuring it. `lab_map` keeps the requests put to the agent, and a
+  as it stands, without measuring it; a counters profile gives its memory traffic as a
+  share of `[target] peak_bandwidth_gbytes_per_s`, and a profile asked of another
+  sampler runs again rather than answering with the one on file. `lab_map` keeps the requests put to the agent, and a
   trial whose note starts with a request's tag (`[R3]`) belongs to it. `lab_fork` sets a
   bench up again in a sub-agent's copy for one axis, and `lab_merge` brings the forks'
   kept edits back one at a time, each merged into the files and measured as a trial; a
@@ -72,6 +74,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   by checking its last draw against its first; `of_baseline` and `precision_floor`
   loosen an upper bound in the same way. `[check] raw = { "*.bin" = "<f8" }` declares
   the raw binary fields a code writes, compared as `.npy` fields are.
+  A bench's commands may name `{bench.dir}`, its own folder in MIMIR's store, where a
+  wrapper or a conversion it runs is written without approval and never in the project
+  (a fork takes its parent's). The doctor checks the script an interpreter runs, and the
+  overview marks a bench whose commands lost what they name `broken`; a build naming
+  `{harness.dir}` no longer fails it. A goal names what a trial records (`time_s`,
+  `wall_s`, the peaks of memory), and a `convergence_order` or `conservation_residual` the
+  code prints is kept as its own metric: the bench computes neither, so it no longer
+  discards them.
   A trial's fields are compared a block at a time, a `.npy` mapped rather than read, so
   a field of several GB never sits whole in memory. A job that left no log is said
   to have run where the nodes most likely do not see the trial.

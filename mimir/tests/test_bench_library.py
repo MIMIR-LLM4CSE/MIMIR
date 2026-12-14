@@ -242,6 +242,19 @@ class MergeTests(_Tree):
         self.assertEqual(merged, {"src/kernel.f90": ours["src/kernel.f90"], "src/gpu/a.f90": theirs["src/gpu/a.f90"]})
 
 
+class PrintedMetricsTests(unittest.TestCase):
+    def test_what_the_bench_measures_is_its_own_and_a_code_s_invariants_are_kept(self) -> None:
+        from mimir.shared.bench import runner
+        printed = runner.printed_metrics("l2_rel=0\nwall_s=0.1\nfinite=1\nconvergence_order=3.98\n"
+                                         "conservation_residual=1e-12\n")
+        self.assertEqual(printed, {"convergence_order": 3.98, "conservation_residual": 1e-12})
+
+    def test_the_catalog_lists_what_a_trial_records(self) -> None:
+        from mimir.shared.bench.metric_catalog import CATALOG
+        self.assertLessEqual({"time_s", "wall_s", "peak_rss_mb", "peak_rss_total_mb"}, set(CATALOG))
+        self.assertFalse({"wall_time_s", "best_time_s", "total_time_s"} & set(CATALOG))
+
+
 class ConfigTests(_Tree):
     def test_a_valid_file_reads_whole(self) -> None:
         cfg = config.parse(VALID)
@@ -266,6 +279,13 @@ class ConfigTests(_Tree):
             config.parse(text)
         self.assertIn("goal: is required", caught.exception.cause)
         self.assertIn("target.wall_time: is HH:MM:SS", caught.exception.cause)
+
+    def test_the_peak_bandwidth_is_read_and_never_negative(self) -> None:
+        self.assertEqual(config.parse(VALID.replace("gpus = 1", "gpus = 1\npeak_bandwidth_gbytes_per_s = 204.8"))
+                         .target.peak_bandwidth_gbytes_per_s, 204.8)
+        with self.assertRaises(BenchError) as caught:
+            config.parse(VALID.replace("gpus = 1", "gpus = 1\npeak_bandwidth_gbytes_per_s = -1"))
+        self.assertIn("target.peak_bandwidth_gbytes_per_s: is 0 or more", caught.exception.cause)
 
     def test_a_syntax_error_names_its_line(self) -> None:
         with self.assertRaises(BenchError) as caught:

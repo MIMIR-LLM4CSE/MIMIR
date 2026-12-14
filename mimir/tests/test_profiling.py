@@ -338,6 +338,8 @@ class ViewTests(unittest.TestCase):
         self.assertIn("level='counters'", profiling.top(_PROFILE, level="counters")["unavailable"])
         self.assertFalse(profiling.has(old, "line"))
         self.assertTrue(profiling.has(_PROFILE, "line"))
+        self.assertTrue(profiling.has(_PROFILE, "line", "py-spy"))
+        self.assertFalse(profiling.has(_PROFILE, "line", "perf"))
 
     def test_counters_are_for_compiled_code(self) -> None:
         with tempfile.TemporaryDirectory() as out:

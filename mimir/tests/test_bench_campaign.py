@@ -305,12 +305,15 @@ class NoiseTests(_Bench):
             self.assertEqual((len(cores["run"]), len(cores["others"])), (3, 3))
 
 
+# The first draw of a run is off by -noise, the later ones by +noise: a spread the baseline
+# measures the same way every time.
 FIELD_SOLVER = """\
-import os, random, sys
+import os, sys
 import numpy as np
 cfg = dict(line.split("=") for line in open("src/kernel.txt").read().split())
 os.makedirs(sys.argv[1], exist_ok=True)
-field = np.arange(1.0, 9.0) * float(cfg["scale"]) * (1 + float(cfg["noise"]) * random.random())
+later = 1 if os.listdir(sys.argv[1]) else -1
+field = np.arange(1.0, 9.0) * float(cfg["scale"]) * (1 + float(cfg["noise"]) * later)
 field = field.astype(cfg["dtype"])
 if cfg["fmt"] == "bin":
     field.tofile(os.path.join(sys.argv[1], "field.bin"))
@@ -364,7 +367,8 @@ class AccuracyTests(_Bench):
         self.field(scale="1.0", noise="1e-6")
         started = self.setup_with()
         self.assertEqual(started["status"], "ok", started)
-        res = campaign.try_trial(self.store, "kern", "the same code")
+        self.field(scale="1.000001", noise="1e-6")
+        res = campaign.try_trial(self.store, "kern", "within its spread")
         self.assertNotEqual(res["kind"], "check_failed", res)
         self.assertEqual(self.bound(res)["loosened_by"], "of_baseline")
         self.field(scale="1.01", noise="1e-6")
@@ -393,6 +397,51 @@ class AccuracyTests(_Bench):
     def test_a_raw_type_is_checked(self) -> None:
         with self.assertRaisesRegex(BenchError, "check.raw"):
             self.setup_with({"raw": {"*.bin": "double"}})
+
+
+class CommandsTests(_Bench):
+    """What the commands name: the bench's own files, the region helpers, the script an
+    interpreter runs, and a bench whose commands lost what they name."""
+
+    def test_a_wrapper_in_the_bench_s_own_folder_runs_and_stays_out_of_the_project(self) -> None:
+        fields = {**_fields(), "run": {**_fields()["run"], "cmd": f"{sys.executable} {{bench.dir}}/wrap.py {{trial.outputs}}"}}
+        stopped = campaign.setup(self.store, self.link, "kern", fields=fields)
+        self.assertEqual((stopped["status"], stopped["stopped_at"]), ("error", "doctor"), stopped)
+        self.assertIn("wrap.py", stopped["error"])
+        bench_dir = stopped["steps"][0]["bench_dir"]
+        _write(os.path.join(bench_dir, "wrap.py"),
+               "import runpy, sys\nsys.argv = ['solve.py', sys.argv[1]]\nrunpy.run_path('solve.py', run_name='__main__')\n")
+        before = self.listing()
+        res = campaign.setup(self.store, self.link, "kern", from_step="doctor")
+        self.assertEqual(res["status"], "ok", res)
+        self.assertEqual(self.listing(), before)
+
+    def test_the_region_helpers_pass_the_doctor(self) -> None:
+        fields = {**_fields(), "build": {"cmd": f"{sys.executable} -c pass -I {{harness.dir}}"}}
+        self.assertEqual(campaign.setup(self.store, self.link, "kern", fields=fields)["status"], "ok")
+
+    def missing(self, cmd: str) -> list[str]:
+        cfg = campaign.config_mod.parse(campaign.config_mod.dumps({**_fields(), "run": {**_fields()["run"], "cmd": cmd}}),
+                                        "bench.toml")
+        return campaign.commands_missing(campaign.Workspace.at(self.real), cfg)
+
+    def test_a_script_an_interpreter_runs_must_be_there(self) -> None:
+        python = os.path.basename(sys.executable)
+        self.assertEqual(self.missing(f"{sys.executable} gone.py"),
+                         [f"run.cmd: gone.py, which {python} runs, is not there"])
+        for cmd in (f"{sys.executable} -X dev solve.py", f"{sys.executable} -c pass", "sh -c true"):
+            self.assertEqual(self.missing(cmd), [], cmd)
+
+    def test_the_overview_says_a_bench_whose_script_is_gone_is_broken(self) -> None:
+        self.assertEqual(self.setup_bench()["status"], "ok")
+        os.remove(os.path.join(self.real, "solve.py"))
+        rows = campaign.status(self.store)["benches"]
+        self.assertEqual(rows[0]["broken"], [f"run.cmd: solve.py, which {os.path.basename(sys.executable)} runs, "
+                                             "is not there"])
+
+    def test_fields_without_a_name_take_the_call_s(self) -> None:
+        fields = {k: v for k, v in _fields().items() if k != "name"}
+        self.assertEqual(campaign.setup(self.store, self.link, "kern", fields=fields)["status"], "ok")
 
 
 class LoginNodeTests(_Bench):

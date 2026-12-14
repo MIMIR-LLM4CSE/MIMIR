@@ -230,6 +230,20 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
             if old is not None:
                 os.environ["MIMIR_STATE_DIR"] = old
 
+    def test_a_bench_s_own_files_are_written_without_asking_and_its_records_are_not(self) -> None:
+        store = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, store, True)
+        os.makedirs(os.path.join(store, "solver", "files"))
+        with mock.patch.dict(os.environ, {"MIMIR_BENCH_DIR": store}):
+            agent = self._agent(cap=EDIT, script=(False, False))  # would DENY if asked
+            wrapper = os.path.join(store, "solver", "files", "run.sh")
+            self.assertIsNone(asyncio.run(gates.check_out_of_workspace_access(
+                agent, "write_file", {"path": wrapper}, {})))
+            self.assertEqual(agent.prompts, [])
+            ledger = os.path.join(store, "solver", "campaigns", "c1", "ledger.jsonl")
+            self.assertIsNotNone(asyncio.run(gates.check_out_of_workspace_access(
+                agent, "write_file", {"path": ledger}, {})))
+
     def test_scratchpad_grant_does_not_widen_to_its_parent(self) -> None:
         # The exemption must be the scratchpad specifically, not "the temp dir is
         # writable now" — nor a prefix match that admits a same-named sibling.

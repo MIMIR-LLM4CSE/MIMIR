@@ -10,6 +10,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -65,7 +66,8 @@ class Bench:
             raise BenchError(f"no bench named {name!r} in {store.dir}",
                              hint="bench_status() lists the benches; bench_setup(name=..., fields=...) makes one.")
         held = (store.index().get(name) or {}).get("workspace")
-        return cls(store, Workspace.at(root or held or os.getcwd()), name, config_mod.load(path))
+        ws = Workspace.at(root or held or os.getcwd()).of_files(store.files(name))
+        return cls(store, ws, name, config_mod.load(path))
 
     # ── paths and records ──────────────────────────────────────────────────
 
@@ -194,27 +196,50 @@ def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
             else "a scheduler target spends cluster hours: give [budget] max_trials or max_node_hours")
     machine = local_machine()
     add("machine", True, {k: machine.get(k) for k in ("host", "arch", "cpu_model", "machine_signature")})
-    missing = []
-    built_there = cfg.build is not None or not cfg.target.local
-    for label, cmd in (("build.cmd", cfg.build.cmd if cfg.build and cfg.target.build_on == "login" else ""),
-                       ("run.cmd", "" if built_there else cfg.run.cmd)):
-        if not cmd:
-            continue
-        try:
-            first = runner.render(cmd, _dummy_values(cfg))[0]
-        except BenchError as exc:
-            missing.append(f"{label}: {exc}")
-            continue
-        if not (shutil.which(first) or os.path.isfile(ws.path(first)) or os.path.isfile(first)):
-            missing.append(f"{label}: {first} is neither on the PATH nor in the workspace")
+    missing = commands_missing(ws, cfg)
     add("commands", not missing, missing or "found")
     return {"ok": all(c["ok"] for c in checks), "checks": checks}
 
 
-def _dummy_values(cfg: BenchConfig) -> dict[str, str]:
-    case = runner.cases_of(cfg)[0]
-    return {"workspace": ".", "trial.dir": ".", "trial.outputs": ".", "reference.outputs": ".",
-            "case.name": case.name, **{f"case.{k}": v for k, v in case.values.items()}}
+# Programs whose first operand is the file they run: that file must be there as well.
+_INTERPRETERS = re.compile(r"(python[0-9.]*|sh|bash|dash|zsh|ksh|perl|ruby|node|Rscript|julia)")
+# Their options that run code given on the command line, or a module, instead of a file.
+_INLINE = frozenset({"-c", "-m", "-e", "-E", "--eval", "-p"})
+
+
+def commands_missing(ws: Workspace, cfg: BenchConfig) -> list[str]:
+    """What the build and run commands name that is not here: the program (the run's only
+    when nothing builds it first), and the file an interpreter is given to run, which no
+    build makes."""
+    missing = []
+    built_there = cfg.build is not None or not cfg.target.local
+    for label, cmd, program in (("build.cmd", cfg.build.cmd if cfg.build and cfg.target.build_on == "login" else "", True),
+                                ("run.cmd", cfg.run.cmd, not built_there)):
+        if not cmd:
+            continue
+        try:
+            argv = runner.render(cmd, _command_values(ws, cfg))
+        except BenchError as exc:
+            missing.append(f"{label}: {exc}")
+            continue
+        if program and not _found(ws, argv[0], on_path=True):
+            missing.append(f"{label}: {argv[0]} is neither on the PATH nor in the workspace")
+        if _INTERPRETERS.fullmatch(os.path.basename(argv[0])):
+            script = next((a for a in argv[1:] if not a.startswith("-") or a in _INLINE), "")
+            # An option's value ("-X dev") is no file: only a path or a name with an extension is.
+            looks_like_file = "/" in script or "." in os.path.basename(script)
+            if script not in _INLINE and looks_like_file and not _found(ws, script):
+                missing.append(f"{label}: {script}, which {os.path.basename(argv[0])} runs, is not there")
+    return missing
+
+
+def _found(ws: Workspace, path: str, on_path: bool = False) -> bool:
+    return bool(on_path and shutil.which(path)) or os.path.isfile(path if os.path.isabs(path) else ws.path(path))
+
+
+def _command_values(ws: Workspace, cfg: BenchConfig) -> dict[str, str]:
+    """What the commands may name, for a check that renders them without running a trial."""
+    return runner.case_values(ws, runner.cases_of(cfg)[0], ".", ".")
 
 
 # ── what lies outside code.paths ─────────────────────────────────────────────
@@ -373,7 +398,9 @@ def check_trial(b: Bench, record: dict, reference_dir: str, baseline: dict | Non
 
 # ── setup ────────────────────────────────────────────────────────────────────
 
-def _config_text(ws: Workspace, fields: dict | None, from_file: str, current: str) -> str:
+def _config_text(ws: Workspace, name: str, fields: dict | None, from_file: str, current: str) -> str:
+    """bench.toml's text: the file *from_file*'s, *fields*' (named *name* when they name no
+    bench), else the bench's *current* one."""
     if from_file:
         try:
             with open(os.path.join(ws.root, os.path.expanduser(from_file)), encoding="utf-8") as fh:
@@ -381,7 +408,7 @@ def _config_text(ws: Workspace, fields: dict | None, from_file: str, current: st
         except OSError as exc:
             raise BenchError(f"cannot read {from_file}: {exc}") from exc
     if fields:
-        return config_mod.dumps(fields)
+        return config_mod.dumps(fields if "name" in fields else {"name": name, **fields})
     if current:
         return current
     raise BenchError("a new bench needs its configuration",
@@ -419,25 +446,26 @@ def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None
             current = fh.read()
     ws = Workspace.at(root or (store.index().get(name) or {}).get("workspace") or os.getcwd())
     if STEPS.index(from_step) <= STEPS.index("config"):
-        text = _config_text(ws, fields, from_file, current)
+        text = _config_text(ws, name, fields, from_file, current)
         cfg = config_mod.parse(text, path)
         if cfg.name != name:
             raise BenchError(f"bench.toml names {cfg.name!r}, the call {name!r}", hint="Make them the same.")
         problems = config_mod.check_workspace(cfg, ws)
         if problems:
             raise BenchError("; ".join(problems), hint="Fix code.paths, then bench_setup again.")
-        os.makedirs(store.bench(name), exist_ok=True)
+        os.makedirs(store.files(name), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
         store.remember(name, ws.root)
         migrate.forget_exclude(ws.root)
-        steps.append({"step": "config", "ok": True, "path": path, "files": len(ws.expand(list(cfg.code_paths)))})
+        steps.append({"step": "config", "ok": True, "path": path, "files": len(ws.expand(list(cfg.code_paths))),
+                      "bench_dir": store.files(name)})
     b = Bench.open(store, name, ws.root)
     if b.active() and b.campaign().get("status") in ("active", "measuring"):
         raise BenchError(f"{name} has a campaign open ({b.active()})",
                          hint="bench_decide(action='end') closes it, or action='rebaseline' measures a new baseline.")
     if STEPS.index(from_step) <= STEPS.index("doctor"):
-        found = doctor(store, ws, b.cfg)
+        found = doctor(store, b.ws, b.cfg)
         steps.append({"step": "doctor", **found})
         if not found["ok"]:
             failed = "; ".join(f"{c['check']}: {c['detail']}" for c in found["checks"] if not c["ok"])
@@ -651,7 +679,7 @@ def _seal_key(b: Bench) -> str:
 def _seal(b: Bench) -> None:
     """Refuse running the program the run command names, while the campaign is open."""
     try:
-        argv = runner.render(b.cfg.run.cmd, _dummy_values(b.cfg))
+        argv = runner.render(b.cfg.run.cmd, _command_values(b.ws, b.cfg))
     except BenchError:
         return
     program = ""
@@ -1056,7 +1084,8 @@ def _summary(b: Bench) -> dict:
             "trials": max(0, len(rows) - 1),
             "budget": {"max_trials": b.cfg.budget.max_trials, "max_node_hours": b.cfg.budget.max_node_hours},
             "running": rec.get("pending") if rec else None,
-            "last": rows[-1] if len(rows) > 1 else None}
+            "last": rows[-1] if len(rows) > 1 else None,
+            **({"broken": broken} if (broken := commands_missing(b.ws, b.cfg)) else {})}
 
 
 def curve(b: Bench) -> list[dict]:
@@ -1168,9 +1197,9 @@ bench_status(name?, what='overview', trial?)
 bench.toml:
   name = "<bench>"            keep_outputs = "best" | "all" | "none"
   [code]   paths = [files, directories, globs]        the only files a trial may change
-  [build]  cmd (with {workspace}, {harness.dir}), cwd, env = {...}, timeout_s
+  [build]  cmd (with {workspace}, {harness.dir}, {bench.dir}), cwd, env = {...}, timeout_s
                                                         run before every trial
-  [run]    cmd (with {case.<key>}, {trial.outputs}), repeat,
+  [run]    cmd (with {case.<key>}, {trial.outputs}, {bench.dir}), repeat,
            time = { regex = '<one group>', unit = 's' | 'ms' | 'us' | 'min' }
   [[cases]] name, <key> = <value> ...
   [check]  cmd (with {trial.outputs}, {reference.outputs}),
@@ -1179,13 +1208,16 @@ bench.toml:
   [target] scheduler = "local" (default: here) | "slurm" | "lsf" (this host's) | <host>,
            partition, gpus, cpus_per_task, mem, constraint, exclusive, wall_time,
            build_on = "login" | "node" | "partition:<name>",
-           on_login = true to time a local target on a cluster's login node anyway
+           on_login = true to time a local target on a cluster's login node anyway,
+           peak_bandwidth_gbytes_per_s: what a counters profile's DRAM traffic is a share of
   [budget] max_trials, max_node_hours
   [goal]   minimize = "time_s" | maximize = "<metric>",
            also = [{ metric, goal = "min" | "max", tolerance = 0.1 }]   tradeoffs past it
 On a scheduler a trial is a job: its answer says state=running and the verdict comes
 when it ends (bench_status(what='trial')). The job runs node/trial.sh, a shell script,
 and stops at once when it holds fewer GPUs than asked; a [budget] is required there.
+{bench.dir} is the bench's own folder in the store, for a wrapper or a conversion it runs:
+write there (no approval asked), never in the project.
 The time is the regex's, else the region the harness marks (here only), else the wall time.
 A harness marks its region with the helpers in {harness.dir}: mimir_region.py (on sys.path),
 mimir_region.h (C, C++: -I {harness.dir}), mimir_region.f90 (Fortran). Fields

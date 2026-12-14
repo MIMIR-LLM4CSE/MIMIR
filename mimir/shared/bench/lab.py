@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 from datetime import datetime, timezone
 
 from ..atomic import read_json, write_json
@@ -72,10 +73,11 @@ def profile(store: BenchStore, name: str, level: str | list[str] = "file", focus
     views = {}
     for lv in levels:
         kept = read_json(os.path.join(out, profiling.PROFILE_FILE))
-        if not (lv in profiling.SAMPLED and profiling.has(kept, lv)):
+        if not (lv in profiling.SAMPLED and profiling.has(kept, lv, tool)):
             with measure_queue.measuring(f"bench {name}, profile ({lv})"):
                 kept = profiling.profile(argv, out, b.ws.root, _walk(b.ws), timeout=campaign.DRAW_TIMEOUT_S,
-                                         case=case.name, level=lv, focus=focus, code=code, tool=tool)
+                                         case=case.name, level=lv, focus=focus, code=code, tool=tool,
+                                         peak_gbytes_per_s=b.cfg.target.peak_bandwidth_gbytes_per_s or None)
         views[lv] = profiling.top(kept, level=lv, focus=focus)
     return replies.success({"bench": name, "of": label, "dir": out,
                             **({"view": views[levels[0]]} if len(levels) == 1 else {"views": views})},
@@ -211,6 +213,10 @@ def fork(store: BenchStore, name: str, axis: str, copy_root: str) -> dict:
     os.makedirs(store.bench(child), exist_ok=True)
     with open(store.config_path(child), "w", encoding="utf-8") as fh:
         fh.write(text)
+    # The commands it copies may name the parent's own files as {bench.dir}: they come along.
+    if os.path.isdir(store.files(name)):
+        shutil.copytree(store.files(name), store.files(child), dirs_exist_ok=True)
+    os.makedirs(store.files(child), exist_ok=True)
     store.remember(child, copy.root)
     os.makedirs(store.lab(child), exist_ok=True)
     write_json(os.path.join(store.lab(child), "fork.json"),
