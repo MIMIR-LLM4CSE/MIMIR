@@ -16,7 +16,7 @@ from typing import Any
 from ....shared.shell.operands import cd_destination, normalize_path_arg, segment_path_operands
 from ....shared.shell.syntax import allocates_cluster, parse_segments
 from ....shared.paths.protected import PROTECTED_TAG, boundary_tag, is_protected
-from ....shared.paths.trusted_read_roots import trusted_read_roots
+from ....shared.paths.trusted_read_roots import state_read_roots, trusted_read_roots
 from ...config import paths
 from .asking import ask_person
 from ...config.servers import SKILL_LOAD_TOOL
@@ -88,7 +88,7 @@ def _trusted_read_roots() -> list[str]:
     The client process has no ``MIMIR_STATE_DIR``, so the state dir is added here.
     """
     return [os.path.realpath(os.path.abspath(r))
-            for r in (*trusted_read_roots(), paths.STATE_DIR)]
+            for r in (*trusted_read_roots(), paths.STATE_DIR, *state_read_roots(paths.STATE_DIR))]
 
 
 def _shell_path_targets(agent: PolicyAgent, tool_name: str, arguments: dict, base: str) -> list[str]:

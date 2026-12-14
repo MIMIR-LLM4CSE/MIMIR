@@ -86,6 +86,45 @@ class SetupTests(_Bench):
         self.assertEqual(self.listing(), before)
         self.assertFalse(self.store.dir.startswith(self.real))
 
+    def test_store_dir_puts_the_bench_and_its_trials_where_it_names(self) -> None:
+        # Pangea3: the nodes did not see MIMIR's state, and the only way to move the store
+        # was a variable of the server's own environment. The session moves the bench now.
+        away = os.path.join(os.path.dirname(self.real), "shared", "benches")
+        res = campaign.setup(self.store, self.link, "kern", fields=_fields(), store_dir=away)
+        self.assertEqual(res["status"], "ok", res)
+        b = campaign.Bench.open(self.store, "kern")
+        self.assertEqual(b.dir(), os.path.join(away, "kern"))
+        self.assertTrue(b.trial_dir(0).startswith(os.path.join(away, "kern")))
+        self.assertTrue(os.path.isfile(os.path.join(away, "kern", "bench.toml")))
+        self.assertFalse(os.path.exists(os.path.join(self.store.dir, "kern")))
+        self.assertEqual(self.store.names(), ["kern"])
+        self.assertEqual(res["steps"][0]["moved_to"], os.path.join(away, "kern"))
+        from mimir.shared.paths.trusted_read_roots import relocated_bench_dirs
+        self.assertEqual(relocated_bench_dirs([self.store.dir]), [os.path.join(away, "kern")])
+
+    def test_an_existing_bench_moves_once_its_campaign_is_closed(self) -> None:
+        self.setup_bench()
+        away = os.path.join(os.path.dirname(self.real), "shared")
+        with self.assertRaises(BenchError) as caught:
+            campaign.setup(self.store, self.link, "kern", store_dir=away)
+        self.assertIn("campaign open", str(caught.exception))
+        self.assertEqual(campaign.Bench.open(self.store, "kern").dir(), os.path.join(self.store.dir, "kern"))
+        campaign.decide(self.store, "kern", "end")
+        res = campaign.setup(self.store, self.link, "kern", store_dir=away)
+        self.assertEqual(res["status"], "ok", res)
+        b = campaign.Bench.open(self.store, "kern")
+        self.assertEqual(b.dir(), os.path.join(away, "kern"))
+        self.assertTrue(b.last())  # the closed campaign came along
+        # And back: the store's own place drops the relocation.
+        campaign.decide(self.store, "kern", "end")
+        campaign.setup(self.store, self.link, "kern", store_dir=self.store.dir)
+        self.assertEqual(campaign.Bench.open(self.store, "kern").dir(), os.path.join(self.store.dir, "kern"))
+        self.assertNotIn("dir", self.store.index()["kern"])
+
+    def test_a_relative_store_dir_is_refused(self) -> None:
+        with self.assertRaises(BenchError):
+            campaign.setup(self.store, self.link, "kern", fields=_fields(), store_dir="benches")
+
     def test_a_bench_with_a_missing_code_path_is_refused_by_name(self) -> None:
         fields = {**_fields(), "code": {"paths": ["src/absent.f90"]}}
         with self.assertRaises(BenchError) as caught:

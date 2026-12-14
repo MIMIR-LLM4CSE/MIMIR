@@ -709,7 +709,7 @@ def cluster_submit(
     label="Node probe",
 ))
 def cluster_probe_node(partition: str, constraint: str = "", nodelist: str = "",
-                     account: str = "", scheduler: str = "",
+                     account: str = "", scheduler: str = "", log_dir: str = "",
                      confirm: bool = False) -> dict:
     """Read a compute node's full profile ON the node, with a short batch job.
 
@@ -735,6 +735,10 @@ def cluster_probe_node(partition: str, constraint: str = "", nodelist: str = "",
         scheduler: Which scheduler to submit to; name it when the workspace reaches
             more than one. The profile is filed under that scheduler, because a node
             name means nothing without the cluster it is on.
+        log_dir: An absolute directory the nodes write to, for the probe's log (its
+            results travel in it). By default it lands in MIMIR's state, or for a
+            scheduler over ssh where it was submitted: when the nodes see neither, the
+            probe runs and leaves nothing, and this is the way out.
         confirm: Must be True to submit.
     """
     if not partition.strip():
@@ -749,7 +753,9 @@ def cluster_probe_node(partition: str, constraint: str = "", nodelist: str = "",
         return err("Submission not confirmed.",
                    hint="Set confirm=True only after user approval.")
 
-    return node_profiles.submit_probe(host, partition, constraint, nodelist, account)
+    if log_dir and not os.path.isabs(os.path.expanduser(log_dir)):
+        return err(f"log_dir must be an absolute path: {log_dir!r}.")
+    return node_profiles.submit_probe(host, partition, constraint, nodelist, account, log_dir)
 
 
 @mcp.tool(**tool_caps(skill="run-on-cluster", kind="cluster"))

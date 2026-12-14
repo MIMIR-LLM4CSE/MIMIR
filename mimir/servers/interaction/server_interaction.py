@@ -148,8 +148,8 @@ async def ask_user_question(
               "multi_select": false}``. ``header`` is a short label (a few words,
             e.g. "Database"); ``description`` per option is optional.
             ``multi_select`` (default false) lets the user pick several options for
-            that question. Put the option you would recommend first: it is what you
-            fall back to if the user does not answer in time. List only *substantive*
+            that question. Put the option you would recommend first; if the user does
+            not answer in time you go on with the one you recommend. List only *substantive*
             choices: a free-text "Other" entry
             is always shown by the frontend, so escape-hatch options ("Other",
             "Something else", "Request changes", "Add precisions", "None of these")
@@ -251,7 +251,7 @@ async def ask_user_question(
     # has been taken off their screen. Not a cancel: a cancel is a person declining to
     # choose, and going back to them is the only honest answer to that. This is
     # silence, and stopping on silence strands the run — so the model proceeds on the
-    # option it put first, which is the one it would have recommended.
+    # option it recommends, which is not always the one it listed first.
     if result.content.get("timed_out"):
         minutes = int(result.content.get("timeout_secs") or 0) // 60
         waited = f"{minutes} min" if minutes else "the allotted time"
@@ -261,7 +261,7 @@ async def ask_user_question(
             "note": (
                 f"the user did not answer within {waited} — the question has been "
                 "closed. Treat this as 'go ahead with what you recommend': carry on "
-                "with the option you listed first for each question, and say in your "
+                "with the option you recommend for each question, and say in your "
                 "reply which one you took and that they can redirect you."
             ),
         })

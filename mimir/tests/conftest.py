@@ -34,3 +34,13 @@ def _not_a_login_node():
     with mock.patch("mimir.shared.bench.campaign.execution_context",
                     return_value={"context": "none"}):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _own_node_views(tmp_path):
+    """What the nodes were seen to reach is filed in one global file, and a job that ended
+    without its log files a refusal there: each test has its own, so one test's made-up
+    job never refuses another's directory."""
+    path = str(tmp_path / "visibility.json")
+    with mock.patch("mimir.shared.cluster.shared_roots._visibility_path", return_value=path):
+        yield

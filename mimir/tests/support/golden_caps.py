@@ -145,13 +145,15 @@ READ_TOOLS = READ_TOOLS | _CODE_INTEL_NAV
 CACHEABLE_TOOLS = CACHEABLE_TOOLS | _CODE_INTEL_NAV
 # The code map reads the workspace's structure, not the contents an edit stands on: no READ.
 CACHEABLE_TOOLS = CACHEABLE_TOOLS | {"code_map"}
-SEARCH_TOOLS = SEARCH_TOOLS | {"find_definition", "find_references"}
-SEARCH_WITH_PATH_TOOLS = SEARCH_WITH_PATH_TOOLS | {"find_definition", "find_references"}
+SEARCH_TOOLS = SEARCH_TOOLS | {"find_definition", "find_references", "search_text"}
+SEARCH_WITH_PATH_TOOLS = SEARCH_WITH_PATH_TOOLS | {"find_definition", "find_references", "search_text"}
+# A text search over a tree: the same answer within a query, dropped by a write.
+CACHEABLE_TOOLS = CACHEABLE_TOOLS | {"search_text"}
 CANDIDATE_SEARCH_TOOLS = CANDIDATE_SEARCH_TOOLS | {"find_definition"}
 
 PATH_ARGS_BY_TOOL = {
     "list_directory": ("path",), "tree_summary": ("path",),
-    "read_file_lines": ("path",),
+    "read_file_lines": ("path",), "search_text": ("path",),
     "symbol_outline": ("path",), "hover": ("path",),
 }
 

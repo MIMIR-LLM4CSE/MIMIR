@@ -170,10 +170,10 @@ def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
         with open(probe, "w") as fh:
             fh.write("ok")
         os.remove(probe)
-        free = shutil.disk_usage(store.dir).free
-        add("store", True, {"dir": store.dir, "free_bytes": free})
+        where = store.bench(cfg.name)
+        add("store", True, {"dir": where, "free_bytes": shutil.disk_usage(where).free})
     except OSError as exc:
-        add("store", False, f"{store.dir} is not writable: {exc}")
+        add("store", False, f"{store.bench(cfg.name)} is not writable: {exc}")
     if cfg.target.local:
         add("nodes", True, "local target: the store and the workspace are this machine's")
         on_login = execution_context().get("context") == "login"
@@ -192,12 +192,32 @@ def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
             host = cluster.host_of(cfg)
             refused, hint, notice = shared_roots.submission_check(
                 site.name_of(host), [cfg.target.partition], [ws.root, store.bench(cfg.name)])
+            unchecked = [p for p in (ws.root, store.bench(cfg.name))
+                         if shared_roots.node_view(site.name_of(host), cfg.target.partition, p) is None]
+            if host and unchecked and not refused:
+                notice = (f"no probe has checked {', '.join(unchecked)} from the nodes of {cfg.target.partition} "
+                          f"on {host}: a job that cannot write there ends with no log after its wait in the "
+                          f"queue. cluster_probe_node(partition={cfg.target.partition!r}, scheduler={host!r}, "
+                          "log_dir=<a directory they write to>) checks them; store_dir moves the bench.")
             add("nodes", not refused, {"cause": refused, "hint": hint} if refused else
                 notice or f"no probe found {cfg.target.partition}'s nodes lacking the workspace or the store")
         except BenchError as exc:
-            add("nodes", False, exc.cause)
+            add("nodes", False, {"cause": exc.cause, "hint": exc.hint} if exc.hint else exc.cause)
         if cfg.target.gpus:
             add("gpus", True, f"{cfg.target.gpus} GPU(s) checked at the start of every job, before any work")
+        on = cfg.target.build_on
+        builds_on = cfg.target.partition if on == "node" else on.split(":", 1)[1] if on.startswith("partition:") else ""
+        if builds_on and cfg.build is not None:
+            with contextlib.suppress(BenchError):
+                seen = shared_roots.build_check(site.name_of(cluster.host_of(cfg)), builds_on)
+                if seen.get("headers_missing"):
+                    # Pangea3: the nodes were a minimal image with no glibc headers, and
+                    # the build died there after its wait in the queue.
+                    add("build", False, {
+                        "cause": f"a probe found that {builds_on}'s nodes cannot compile: {seen.get('error', '')}",
+                        "hint": "Build where the same architecture can: build_on = 'partition:<one that can>', "
+                                "or build on the cluster's login host before the trial (over ssh, a step of "
+                                "its own) and let the job only run."})
         add("budget", cfg.budget.max_trials is not None or cfg.budget.max_node_hours is not None,
             {"max_trials": cfg.budget.max_trials, "max_node_hours": cfg.budget.max_node_hours}
             if cfg.budget.max_trials is not None or cfg.budget.max_node_hours is not None
@@ -425,12 +445,14 @@ def _config_text(ws: Workspace, name: str, fields: dict | None, from_file: str, 
 
 
 def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None, from_file: str = "",
-          from_step: str = "config", from_proxy: str = "") -> dict:
+          from_step: str = "config", from_proxy: str = "", store_dir: str = "") -> dict:
     """Write and check bench.toml (from *fields*, a file, or the proxy *name* of the store
     *from_proxy*), run the doctor, measure the baseline and open a campaign: one answer
-    per step, stopping at the first that fails."""
+    per step, stopping at the first that fails. With *store_dir*, the bench (and so its
+    trials' jobs, their logs and outputs) lives in *store_dir*/<name> from then on."""
     if from_step not in STEPS:
         raise BenchError(f"from_step is one of {', '.join(STEPS)}")
+    moved_to = _relocate(store, name, store_dir) if store_dir else ""
     if from_proxy and not fields:
         drafted, notes = migrate.fields_of(os.path.dirname(migrate.proxy_store(from_proxy)),
                                            migrate.proxy_store(from_proxy), name)
@@ -471,7 +493,7 @@ def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None
         store.remember(name, ws.root)
         migrate.forget_exclude(ws.root)
         steps.append({"step": "config", "ok": True, "path": path, "files": len(ws.expand(list(cfg.code_paths))),
-                      "bench_dir": store.files(name)})
+                      "bench_dir": store.files(name), **({"moved_to": moved_to} if moved_to else {})})
     b = Bench.open(store, name, ws.root)
     if open_now:
         raise BenchError(f"{name} has a campaign open ({b.active()})",
@@ -488,6 +510,32 @@ def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None
                                    next=replies.proposal("bench_setup", name=name, from_step="doctor"),
                                    fields={"bench": name, "stopped_at": "doctor", "steps": steps})
     return _baseline(b, steps)
+
+
+def _relocate(store: BenchStore, name: str, where: str) -> str:
+    """Move the bench *name* to *where*/<name> before it is set up there: where its jobs
+    write, for a scheduler whose nodes do not see MIMIR's state. Refused while a campaign
+    is open, whose records name the trials where they are."""
+    where = os.path.expanduser(where.strip())
+    if not os.path.isabs(where):
+        raise BenchError(f"store_dir must be an absolute path: {where!r}",
+                         hint="Name a directory the compute nodes see and write to (cluster_node_profile's "
+                              "paths_seen, or a job's own check).")
+    if os.path.isfile(store.config_path(name)):
+        held = Bench.open(store, name)
+        if held.active() and held.campaign().get("status") in ("active", "measuring"):
+            raise BenchError(f"{name} has a campaign open ({held.active()}): it stays where it is",
+                             hint="bench_decide(action='end') closes it; then bench_setup(store_dir=...) moves "
+                                  "the bench and opens a campaign there.")
+    try:
+        os.makedirs(where, exist_ok=True)
+        probe = os.path.join(where, f".mimir-write-{os.getpid()}")
+        with open(probe, "w") as fh:
+            fh.write("ok")
+        os.remove(probe)
+    except OSError as exc:
+        raise BenchError(f"store_dir {where} is not writable here: {exc}") from exc
+    return store.relocate(name, where)
 
 
 # What bench.toml may change while a campaign is open: how the bench builds, runs and where,
@@ -682,7 +730,8 @@ def _start(b: Bench, number: int, reference_dir: str) -> dict:
 
 def _collected(b: Bench, pending: dict) -> dict:
     """A submitted trial's record once its jobs ended, shaped as one measured here."""
-    got = cluster.collect(b.ws, b.cfg, b.trial_dir(pending["trial"]), pending["jobs"], pending["draws_asked"])
+    got = cluster.collect(b.ws, b.cfg, b.trial_dir(pending["trial"]), pending["jobs"], pending["draws_asked"],
+                          bench_dir=b.dir())
     record = {**pending, **got, **({"build": pending["build"]} if pending.get("build") else {})}
     if got["outcome"] == "ran":
         values, series = measure.reduce(got["cases"])

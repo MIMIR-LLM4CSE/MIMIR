@@ -164,6 +164,49 @@ def forget_view(path: str) -> None:
         write_json(_visibility_path(), data, indent=2)
 
 
+def mount_point(path: str, table: list[dict] | None = None) -> str:
+    """The deepest mount point *path* lies under on this host ("" when none is known)."""
+    real = os.path.realpath(path)
+    best = ""
+    for row in table if table is not None else mounts():
+        if _within(real, row["point"]) and len(row["point"]) > len(best):
+            best = row["point"]
+    return best
+
+
+def record_unwritable(host_name: str, partition: str, log: str, also: list[str] | None = None,
+                      table: list[dict] | None = None) -> list[str]:
+    """File that the nodes of *partition* could not write *log*: a job that ran to its
+    end left none there. Said of the log's directory and of the filesystem it is on here
+    (a node that cannot write one directory of a mount mostly does not mount it), not of
+    ``/``; and of *also*, the directories whose part it is. The directories filed, for the
+    answer to name."""
+    where = os.path.dirname(os.path.abspath(log))
+    marked = [where, *(os.path.abspath(p) for p in also or [] if p)]
+    if os.path.isdir(where):
+        mount = mount_point(where, table)
+        if mount and mount != "/" and mount != where:
+            marked.append(mount)
+    record_view(host_name, partition or "*", "", {p: ABSENT for p in marked})
+    return marked
+
+
+def clear_refusals(path: str) -> None:
+    """A job wrote *path*: drop the ``no``/``ro`` verdicts on the directories it lies in,
+    which said the nodes could not; what probes saw there otherwise stays."""
+    data = read_json(_visibility_path()) or {}
+    real = os.path.realpath(path)
+    dropped = False
+    for parts in data.values():
+        for seen in parts.values():
+            for p in [p for p, v in seen.items()
+                      if v.get("state") in (ABSENT, READ_ONLY) and _within(real, os.path.realpath(p))]:
+                del seen[p]
+                dropped = True
+    if dropped:
+        write_json(_visibility_path(), data, indent=2)
+
+
 def node_view(host_name: str, partition: str, path: str) -> str | None:
     """What the nodes of *partition* see of *path*: rw, ro, no, or None when never probed.
 
@@ -194,9 +237,12 @@ def paths_seen(host_name: str, partition: str = "") -> dict[str, dict[str, str]]
             if seen and (not partition or part in (partition, "*"))}
 
 
-_REMEDY = ("The work is still possible: copy the project where the nodes see it ($WORK, "
-           "$SCRATCH or the site's names for them) and work in the copy; a bench set up "
-           "there runs there from this session. "
+_REMEDY = ("The work is still possible: put what the job writes where the nodes see it. "
+           "A bench: bench_setup(name=..., store_dir='<a directory the nodes write to>') "
+           "moves it there. A batch job: cluster_submit(work_dir=...) puts its log and work "
+           "there; cluster_probe_node(log_dir=...) the probe's. A workspace the nodes do not "
+           "see: copy the project where they do ($WORK, $SCRATCH or the site's names for "
+           "them) and work in the copy; a bench set up there runs there from this session. "
            "load_skill('run-on-cluster') says how, under \"When the compute nodes do not "
            "see the workspace\".")
 
@@ -268,3 +314,41 @@ def command_check(host_name: str, partition: str, command: str) -> tuple[str, st
         return "", "", ""
     return "", "", (f"The command names {', '.join(doubtful[:3])}, on this host's temporary "
                     "disk: each compute node has its own, so the job may not find it there.")
+
+
+# ── whether the nodes can build ───────────────────────────────────────────────
+
+def parse_build_probe(text: str) -> dict:
+    """The probe's ``cc`` section: ``{"status": ok|failed|none, "compiler", "error"}``, {}
+    when it has none. ``headers_missing`` when the failure is the system's own headers,
+    which no module brings back: nothing compiles C or C++ (nvcc included) there."""
+    lines = [ln.rstrip() for ln in (text or "").strip().splitlines()]
+    if not lines:
+        return {}
+    word, _, compiler = lines[0].partition(" ")
+    if word not in ("ok", "failed", "none"):
+        return {}
+    out: dict = {"status": word}
+    if compiler:
+        out["compiler"] = compiler
+    if word == "failed":
+        out["error"] = "\n".join(lines[1:])[-400:]
+        out["headers_missing"] = bool(re.search(r"(stdio|features|stdlib)\.h: No such file", out["error"]))
+    return out
+
+
+def _build_path() -> str:
+    return os.path.join(os.path.dirname(_visibility_path()), "build.json")
+
+
+def record_build(host_name: str, partition: str, node: str, found: dict) -> None:
+    """File what a probe on *node* of *partition* found of compiling there."""
+    data = read_json(_build_path()) or {}
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    data.setdefault(host_name, {})[partition or "*"] = {**found, "node": node, "checked_at": stamp}
+    write_json(_build_path(), data, indent=2)
+
+
+def build_check(host_name: str, partition: str) -> dict:
+    """What a probe found of compiling on *partition*'s nodes, {} when none looked."""
+    return ((read_json(_build_path()) or {}).get(host_name) or {}).get(partition or "*") or {}

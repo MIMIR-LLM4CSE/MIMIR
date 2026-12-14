@@ -1,15 +1,18 @@
-"""MCP Search Server: reading and listing (read_file_lines, list_directory, tree_summary).
-
-Text search goes through the bash server's ``grep``/``rg``; writes are server_files'.
+"""MCP Search Server: reading, listing and searching text (read_file_lines, list_directory,
+tree_summary, search_text). Writes are server_files'.
 """
 
+import fnmatch
 import os
+import re
+import shutil
+import subprocess
 import time
 from datetime import datetime
 
 
 from mcp.server.fastmcp import FastMCP
-from ...shared.capabilities import tool_caps, CACHEABLE, INSPECT_DIR, READ
+from ...shared.capabilities import tool_caps, CACHEABLE, INSPECT_DIR, READ, SEARCH, SEARCH_WITH_PATH
 from ...shared.responses import err, ok
 from .root_paths import require_absolute, resolve_path_in_root
 from ...shared.paths.approved_roots import approved_roots
@@ -298,6 +301,172 @@ def tree_summary(path: str = ".", max_depth: int = 2, max_entries: int = 120, us
         "cached": False,
         "scanned_at": scanned_at,
     })
+
+
+
+# ── searching text ────────────────────────────────────────────────────────────
+
+# The most matching lines one search returns, and how long it may take: a recursive grep
+# over a large tree on a parallel filesystem ran past the shell's minute and returned
+# nothing at all.
+SEARCH_MAX_MATCHES = 200
+SEARCH_TIME_BUDGET_S = 45.0
+# What a walk without ripgrep or git skips: build trees, environments, caches.
+_SKIP_DIRS = frozenset({".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
+                        ".mypy_cache", ".pytest_cache", "build", "dist", ".tox", ".cache"})
+
+
+def _rg_argv(pattern: str, root: str, glob: str, ignore_case: bool, fixed: bool) -> list[str] | None:
+    rg = shutil.which("rg")
+    if not rg:
+        return None
+    argv = [rg, "--line-number", "--no-heading", "--color", "never", "--max-columns", "300",
+            "--max-filesize", "2M"]
+    argv += ["-i"] if ignore_case else []
+    argv += ["-F"] if fixed else []
+    argv += ["-g", glob] if glob else []
+    return argv + ["-e", pattern, "--", root]
+
+
+def _git_grep_argv(pattern: str, root: str, glob: str, ignore_case: bool, fixed: bool) -> list[str] | None:
+    if not shutil.which("git"):
+        return None
+    inside = subprocess.run(["git", "-C", root, "rev-parse", "--is-inside-work-tree"],
+                            capture_output=True, text=True, timeout=15)
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        return None
+    argv = ["git", "-C", root, "grep", "-n", "-I", "--no-color", "--full-name"]
+    argv += ["-i"] if ignore_case else []
+    argv += ["-F"] if fixed else ["-E"]
+    argv += ["-e", pattern, "--"]
+    return argv + ([glob] if glob else ["."])
+
+
+def _run_search(argv: list[str], root: str, git: bool) -> tuple[list[str], bool, str]:
+    """Matching lines as ``path:line: text`` (absolute paths), whether the budget cut them,
+    and an error when the engine failed."""
+    try:
+        res = subprocess.run(argv, capture_output=True, text=True, errors="replace",
+                             timeout=SEARCH_TIME_BUDGET_S)
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        return _shape(out.splitlines(), root, git), True, ""
+    if res.returncode not in (0, 1):
+        return [], False, (res.stderr or "").strip()[:400] or f"exit {res.returncode}"
+    return _shape(res.stdout.splitlines(), root, git), False, ""
+
+
+def _shape(lines: list[str], root: str, git: bool) -> list[str]:
+    out = []
+    top = ""
+    if git:
+        found = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"],
+                               capture_output=True, text=True, timeout=15)
+        top = found.stdout.strip()
+    for line in lines:
+        path, sep, rest = line.partition(":")
+        if not sep:
+            continue
+        if top:
+            path = os.path.join(top, path)
+        number, sep, text = rest.partition(":")
+        if not sep or not number.isdigit():
+            continue
+        out.append(f"{path}:{number}: {text[:300]}")
+    return out
+
+
+def _walk_search(regex: re.Pattern, root: str, glob: str) -> tuple[list[str], bool]:
+    """The search without ripgrep or git: skips build trees, binaries and files over the cap."""
+    deadline = time.monotonic() + SEARCH_TIME_BUDGET_S
+    out: list[str] = []
+    for d, dirs, files in os.walk(root):
+        dirs[:] = sorted(x for x in dirs if x not in _SKIP_DIRS and not x.startswith("."))
+        for name in sorted(files):
+            if time.monotonic() > deadline:
+                return out, True
+            if glob and not fnmatch.fnmatch(name, glob):
+                continue
+            path = os.path.join(d, name)
+            try:
+                if os.path.getsize(path) > _MAX_FILE_SIZE:
+                    continue
+                with open(path, "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                continue
+            if b"\0" in data[:4096]:
+                continue
+            for k, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
+                if regex.search(line):
+                    out.append(f"{path}:{k}: {line[:300]}")
+                    if len(out) > SEARCH_MAX_MATCHES:
+                        return out, False
+    return out, False
+
+
+@mcp.tool(**tool_caps(kind="search", caps=[CACHEABLE, SEARCH, SEARCH_WITH_PATH], path_args=['path'],
+                      label="Searching text: {pattern}"))
+def search_text(pattern: str, path: str = ".", glob: str = "", ignore_case: bool = False,
+                fixed: bool = False) -> dict:
+    """Find the lines matching *pattern* under *path*, as ``path:line: text``.
+
+    Fast on a large tree: ripgrep when this machine has it, else ``git grep`` over the
+    tracked files of a repository, else a walk that skips build trees, binaries and files
+    over 2 MB. Bounded in time and in matches, and says so when either cut the answer —
+    narrow *path* or *glob* then. Read the lines around a match with read_file_lines.
+
+    Args:
+        pattern: A regular expression (extended), or plain text with fixed=True.
+        path: The directory or file to search; the workspace by default.
+        glob: Only files whose name matches, e.g. "*.cu" or "*.f90".
+        ignore_case: Match case-insensitively.
+        fixed: Take *pattern* as plain text, not a regular expression.
+    """
+    if not pattern:
+        return err("pattern is required.")
+    try:
+        root = _safe_root(path)
+    except ValueError as e:
+        return err(str(e))
+    if not os.path.exists(root):
+        return err(f"'{path}' does not exist.")
+    started = time.monotonic()
+    engine, cut, failure = "", False, ""
+    matches: list[str] = []
+    argv = _rg_argv(pattern, root, glob, ignore_case, fixed)
+    if argv:
+        engine = "ripgrep"
+        matches, cut, failure = _run_search(argv, root, git=False)
+    if not engine or failure:
+        argv = _git_grep_argv(pattern, root, glob, ignore_case, fixed) if os.path.isdir(root) else None
+        if argv:
+            engine, failure = "git grep", ""
+            matches, cut, failure = _run_search(argv, root, git=True)
+    if not engine or failure:
+        try:
+            regex = re.compile(re.escape(pattern) if fixed else pattern, re.I if ignore_case else 0)
+        except re.error as exc:
+            return err(f"pattern is not a valid regular expression: {exc}",
+                       hint="Pass fixed=True to search it as plain text.")
+        engine, failure = "walk", ""
+        if os.path.isfile(root):
+            matches, cut = _walk_search(regex, os.path.dirname(root), os.path.basename(root))
+        else:
+            matches, cut = _walk_search(regex, root, glob)
+    if failure:
+        return err(f"{engine} failed: {failure}")
+    payload: dict = {"matches": matches[:SEARCH_MAX_MATCHES], "count": min(len(matches), SEARCH_MAX_MATCHES),
+                     "engine": engine, "path": root, "elapsed_s": round(time.monotonic() - started, 2)}
+    if len(matches) > SEARCH_MAX_MATCHES:
+        payload["truncated"] = True
+        payload["note"] = f"First {SEARCH_MAX_MATCHES} matches: narrow path or glob for the rest."
+    if cut:
+        payload["truncated"] = True
+        payload["note"] = (f"Stopped after {SEARCH_TIME_BUDGET_S:.0f}s: these are the matches found by then. "
+                           "Narrow path or glob.")
+    return ok(payload)
+
 
 if __name__ == "__main__":
     mcp.run()

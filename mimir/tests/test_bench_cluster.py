@@ -17,7 +17,7 @@ from mimir.shared import exec_seals
 from mimir.shared.bench import campaign, cluster
 from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.store import BenchStore
-from mimir.shared.cluster import cpu_facts, submit
+from mimir.shared.cluster import cpu_facts, shared_roots, submit
 from mimir.shared.cluster.schedulers import JobState
 from mimir.shared.paths.state import workspace_id
 from mimir.tests.support.scheduler import local_slurm
@@ -237,6 +237,16 @@ class ClusterCampaignTests(unittest.TestCase):
                 "budget": {"max_trials": 5},
                 "goal": {"minimize": "time_s"}}
 
+    def test_a_kind_this_host_does_not_run_is_refused_with_the_reason(self) -> None:
+        # Pangea3: "lsf" meant this host's LSF, this host runs Slurm, and the bench went
+        # through sbatch, whose refusal ("Please provide a valid comment") named nothing.
+        answer = campaign.setup(self.store, self.real, "kern", fields=self.fields(scheduler="lsf"))
+        self.assertEqual(answer["status"], "error", answer)
+        text = str(answer)
+        self.assertIn("this host's scheduler is slurm", text)
+        self.assertIn("target.scheduler", text)
+        self.assertEqual(self.sched.scripts, [])
+
     def test_the_baseline_and_a_trial_are_jobs_settled_when_they_end(self) -> None:
         started = campaign.setup(self.store, self.real, "kern", fields=self.fields())
         self.assertEqual((started["status"], started["state"]), ("ok", "running"), started)
@@ -317,10 +327,26 @@ class ClusterCampaignTests(unittest.TestCase):
             settled = campaign.status(self.store, "kern", "trial", trial=0)
         self.assertEqual((settled["status"], settled["stopped_at"]), ("error", "run"), settled)
         self.assertIn("do not see", settled["error"])
-        self.assertIn("run-on-cluster", settled["error"])
+        self.assertIn("store_dir", settled["error"])
         forget.assert_called_once()
+        # The opposite is filed: the next setup's doctor refuses before a job waits in a queue.
+        tdir = forget.call_args.args[0]
+        self.assertEqual(shared_roots.node_view("local", "gpu", tdir), shared_roots.ABSENT)
+        again = campaign.setup(self.store, self.real, "kern", fields=self.fields())
+        self.assertEqual((again["status"], again["stopped_at"]), ("error", "doctor"), again)
+        self.assertIn("store_dir", str(again))
         self.assertTrue(forget.call_args.args[0].startswith(self.store.dir), forget.call_args)
         self.assertTrue(forget.call_args.args[0].endswith(os.path.join("trials", "0")), forget.call_args)
+
+    def test_nodes_a_probe_found_unable_to_compile_stop_a_build_there(self) -> None:
+        # Pangea3: the build ran on nodes with no glibc headers and died after the queue.
+        shared_roots.record_build("local", "gpu", "n1", shared_roots.parse_build_probe(
+            "failed /usr/bin/cc\ncc_t.c:1:10: fatal error: stdio.h: No such file or directory"))
+        fields = {**self.fields(build_on="node"), "build": {"cmd": f"{sys.executable} -c pass"}}
+        res = campaign.setup(self.store, self.real, "kern", fields=fields)
+        self.assertEqual((res["status"], res["stopped_at"]), ("error", "doctor"), res)
+        self.assertIn("cannot compile", res["error"])
+        self.assertEqual(self.sched.scripts, [])
 
     def test_a_scheduler_target_needs_a_budget(self) -> None:
         fields = {k: v for k, v in self.fields().items() if k != "budget"}

@@ -15,6 +15,58 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **A bench lives where a scheduler's nodes see it, moved from the session.** On a
+  cluster whose nodes do not mount MIMIR's state (Pangea3: `/appli_RD`), a bench's jobs
+  died without a log, and the only way out was `MIMIR_BENCH_DIR`, a variable of the
+  server's own environment. `bench_setup(name=..., store_dir=...)` now keeps the bench in
+  `<store_dir>/<name>`, its trials' jobs, plans, logs and outputs with it; an existing
+  bench moves once its campaign is closed. The store's index names where each bench is,
+  and its directory is read without approval like the store.
+- **A probe's log goes where it is told.** `cluster_probe_node(log_dir=...)` writes the
+  probe's log (its results travel in it) in a directory the nodes write to. Over ssh it
+  otherwise landed where the job was submitted, which the nodes may not see: the probe
+  ran and left nothing. A probe over ssh now also checks, from the node, the paths a
+  bench sends as they are (the workspace, the bench store, MIMIR's state), and whether
+  the node compiles a two-line C program (`cc` in its profile).
+- **`search_text`, a fast search of a whole tree.** ripgrep when the machine has it, else
+  `git grep` over a repository's tracked files, else a walk that skips build trees,
+  binaries and large files; bounded in time and matches, and saying when either cut the
+  answer. Explorers ran `grep -rn` over 417 MB on Lustre and hit the shell's 60 s
+  timeout four times in one session.
+
+### Changed
+- **A job that ran to its end without its log is filed as evidence.** The directory it
+  was to write in, and the filesystem it is on, are recorded as unseen by that
+  partition's nodes: the next job there (`cluster_submit`, over ssh too) and the next
+  bench setup's doctor are refused before they wait in a queue, with what to move and
+  how. A job cancelled in its queue proves nothing and files nothing; a log that does
+  appear there later lifts the refusal. Over ssh, whether the log is there is asked on
+  that host (a relative path, resolved on the far side, is no longer reported missing).
+- **A batch job's wake says how it ended.** It said "read its state with
+  cluster_job_status", and the model did, then read the log: the wake now carries the
+  scheduler's word, the log and its last lines (or that it is missing).
+- **A check-in on runs still in their queue starts no turn.** Six turns of "the job is
+  pending, nothing to act on" in one session; its start, an alert or a line of output
+  makes the next bulletin worth one, and its end wakes the conversation anyway. A
+  check-in answered in a line, with no tool call, no longer carries the verification
+  ledger of the whole task.
+- **A question nobody answered in time goes on with the option the agent recommends**,
+  not with whichever it listed first. The five-minute wall is unchanged.
+- **Plan mode may look at a cluster's login host.** `ssh <one of the workspace's
+  schedulers> '<command>'` is read-only when the command only looks (`ls`, `which`,
+  `module avail`, `df`, a `grep` filtering a pipe) and ssh's options are inert. A file
+  read there, a forward, `-o` or `-F` is still a run.
+- **The bench doctor refuses a build on nodes a probe found unable to compile** (the
+  system headers missing, as on a minimal container image), before the job queues.
+
+### Fixed
+- **`target.scheduler = "lsf"` on a host running Slurm is refused with the reason.** It
+  was read as "this host's scheduler", whatever it is, and the bench went through
+  `sbatch`, whose refusal ("Please provide a valid comment") named nothing of the cause.
+  The answer names the registered host that runs the kind asked for.
+- The bench doctor's refusal of a scheduler target kept its hint.
+
 ## [2.0.0] — 2026-12-14
 
 ### Added

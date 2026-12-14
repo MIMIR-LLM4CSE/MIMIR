@@ -139,8 +139,20 @@ turn you were about to adopt it in, their night goes to a run nothing is watchin
 
 A job reads its inputs and writes its log on the node. A workspace on an automount only
 the login nodes have is one no job can start from: the submission is refused once a
-probe saw it missing there, and a job sent anyway ends with no log at all. The work is
-still possible — never report it as impossible. It moves to where the nodes see it.
+probe saw it missing there, and a job sent anyway ends with no log at all — which is
+filed too, so the next one there is refused before it queues. The work is still
+possible — never report it as impossible. It moves to where the nodes see it.
+
+What only MIMIR writes moves without touching the project, and without the user:
+
+- a batch job's log and work: `cluster_submit(work_dir=<a directory the nodes write to>)`;
+- a probe's log (its results travel in it): `cluster_probe_node(log_dir=...)` — over ssh
+  it otherwise lands where the job was submitted, which the nodes may not see;
+- a bench, its trials' jobs, logs and outputs with it: `bench_setup(name=...,
+  store_dir=...)`. MIMIR's state, where a bench lives by default, is often on a
+  filesystem the nodes do not mount.
+
+Which directory: one a job came back from with its log, or one `paths_seen` says `rw`.
 
 1. **Where.** `cluster_node_profile(partition=...)` lists under `paths_seen` what a probe
    found on the nodes: the workspace and the usual shared directories, `rw`, `ro` or
@@ -196,8 +208,11 @@ nothing, since no reference or best judges a hand-submitted run.
   a job of its own the run waits on. A compile on a GPU partition spends its GPUs idle.
 - `[budget]` (`max_trials`, `max_node_hours`) is required: the doctor refuses a target
   without one, and a trial past it is refused.
-- The doctor checks that the nodes see the workspace and the bench store (under MIMIR's
-  state; `MIMIR_BENCH_DIR` moves it to a shared filesystem when the home is not).
+- The doctor checks that the nodes see the workspace and the bench (under MIMIR's state
+  by default): a probe that found either missing, or a job that ended without its log
+  there, stops the setup before a job waits in the queue. `bench_setup(store_dir=...)`
+  moves the bench to a directory the nodes write to, from this session; a bench with a
+  campaign open is moved once `bench_decide(action='end')` has closed it.
 - The job runs a shell script and nothing else: no Python, no module MIMIR brings. What
   the build and run need (modules, environment) is in `[build] env` and the commands.
 - The answer says `state: running`: **end your turn**, the verdict comes when the job

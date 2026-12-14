@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from ....protocol.events import DURABLE_EVENTS
 from ....session.conversation import Conversation
 from ....session.jobs_on_disk import mark_wakes_reported, wake_reported
-from ....query_engine.jobs.wakes import checkin_text, wake_text
+from ....query_engine.jobs.wakes import checkin_text, nothing_to_judge, wake_text
 from ..worker.worker import AgentWorker
 
 if TYPE_CHECKING:
@@ -91,6 +91,10 @@ class WakeRouter:
             logger.warning("check-in for session %s dropped: it has no agent",
                            conversation.id)
             return False
+        if nothing_to_judge(ev):
+            # Every run still in a queue: a turn would only say so. Not held either, so
+            # it cannot replace a held bulletin that does say something.
+            return False
         if self._occupied(conversation.id):
             conversation.held_checkin = ev
             return False
@@ -99,6 +103,8 @@ class WakeRouter:
     def _deliver_checkin(self, conversation: Conversation, worker: "AgentWorker",
                          ev: dict) -> bool:
         conversation.held_checkin = None
+        if nothing_to_judge(ev):
+            return False
         text = checkin_text(ev)
         if not self.pool.writer.submit_turn(conversation, worker, text):
             return False

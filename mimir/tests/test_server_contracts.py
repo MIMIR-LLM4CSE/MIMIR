@@ -1,6 +1,7 @@
 from mimir.servers.hpc import host_probe
 from mimir.servers.workspace import bash_exec
 from mimir.servers.workspace import bash_validation
+import contextlib
 import importlib.util
 import io
 import os
@@ -233,6 +234,34 @@ class RepresentativeServerContractTests(unittest.TestCase):
         payload = server_search.tree_summary(path=root_base, max_depth=1, max_entries=20, use_cache=False)
         self.assertEqual(payload["status"], "ok")
         self.assertIn("tree", payload)
+
+    def test_search_text_finds_a_line_with_each_engine(self) -> None:
+        # Pangea3: explorers ran `grep -rn` over 417 MB on Lustre and hit the shell's
+        # 60 s timeout. Each engine answers the same way, path:line: text.
+        with tempfile.TemporaryDirectory(dir=server_search.SEARCH_ROOT) as d:
+            with open(os.path.join(d, "common.h"), "w") as fh:
+                fh.write("// x\n#define NUM_SMX 80\n")
+            with open(os.path.join(d, "blob.bin"), "wb") as fh:
+                fh.write(b"\0NUM_SMX")
+            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "-C", d, "add", "common.h"], check=True)
+            want = f"{os.path.realpath(d)}/common.h:2: #define NUM_SMX 80"
+            for engine, patches in (("ripgrep", {}), ("git grep", {"_rg_argv": None}),
+                                    ("walk", {"_rg_argv": None, "_git_grep_argv": None})):
+                with self.subTest(engine=engine), contextlib.ExitStack() as stack:
+                    for name in patches:
+                        stack.enter_context(mock.patch.object(server_search, name, return_value=None))
+                    if engine == "ripgrep" and not shutil.which("rg"):
+                        continue
+                    payload = server_search.search_text("NUM_SMX [0-9]+", path=d)
+                    self.assertEqual(payload["status"], "ok", payload)
+                    self.assertEqual(payload["engine"], engine)
+                    self.assertEqual([os.path.realpath(m.split(":")[0]) + ":" + m.split(":", 1)[1]
+                                      for m in payload["matches"]], [want])
+            bad = server_search.search_text("(", path=d)
+            self.assertEqual(bad["status"], "error")
+            self.assertIn("fixed=True", bad["hint"])
+            self.assertEqual(len(server_search.search_text("(", path=d, fixed=True)["matches"]), 0)
 
     def test_web_parse_json_returns_structured_data(self) -> None:
         payload = server_web.parse_json('{"a": 1, "b": [2, 3]}')

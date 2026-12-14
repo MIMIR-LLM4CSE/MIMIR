@@ -590,6 +590,30 @@ class SharedPollLoopTests(unittest.TestCase):
         self.assertIn("no status op", reason)
         self.assertEqual(agent.status_calls, 0)
 
+    def test_a_run_with_no_result_of_its_own_wakes_with_how_it_ended(self) -> None:
+        # Pangea3: each batch job woke the model with "read its state with
+        # cluster_job_status", and it did, then read the log: two calls per job for what
+        # the watcher's last answer already held.
+        from mimir.client.query_engine.jobs import wakes
+        from mimir.shared.jobs import batch_descriptor
+
+        async def run_tool(tool, args, execution_context=None, record_observations=True):
+            return json.dumps({"status": "ok", "job_id": "56450", "state": "done", "raw_state": "DONE",
+                               "job_dir": "/x", "log": "/w/job-56450.log",
+                               "log_tail": ["t_step = 2.0079e-3 s", "finite = 1"]})
+
+        last: dict = {}
+        state, _ = asyncio.run(job_poll.poll_until_terminal(
+            run_tool, {"tool": "cluster_job_status", "args": {"job_id": "56450"}},
+            interval=0.0, max_interval=0.0, final=last))
+        self.assertEqual(state, "done")
+        summary = job_poll.ended_fields(last)
+        self.assertNotIn("job_dir", summary)
+        text = wakes.wake_text(wakes.job_complete(batch_descriptor("56450"), state, summary=summary))
+        self.assertIn("t_step = 2.0079e-3 s", text)
+        self.assertIn("/w/job-56450.log", text)
+        self.assertNotIn("recorded no result", text)
+
     def test_the_four_words_end_a_run_and_nothing_else_does(self) -> None:
         for word in sorted(job_poll.TERMINAL):
             with self.subTest(word=word):
@@ -1835,6 +1859,17 @@ class CheckinDeliveryTests(unittest.TestCase):
         self.assertIn("j1", text)
         self.assertIn("ONE short line", text)
         self.assertEqual(self.worker.steered, [])
+
+    def test_runs_still_in_their_queue_are_not_worth_a_turn(self) -> None:
+        # Pangea3: six turns, each "the job is healthily pending". Its start, an alert or
+        # a line of output makes the next bulletin one worth a turn; its end wakes anyway.
+        queued = {"type": "job_checkin", "session_id": self.here.id,
+                  "jobs": [{"job_key": "56450", "kind": "batch-job", "state": "pending"}]}
+        self.assertFalse(self.session.pool.wakes.consume(queued))
+        self.assertEqual(self.worker.submitted, [])
+        self.assertIsNone(self.session.view.conv.held_checkin)
+        alerted = {**queued, "jobs": [{**queued["jobs"][0], "alerts": {"out of memory": "oom-kill"}}]}
+        self.assertTrue(self.session.pool.wakes.consume(alerted))
 
     def test_a_busy_conversation_is_never_steered(self) -> None:
         self._busy(self.here.id)

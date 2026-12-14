@@ -364,6 +364,7 @@ class RunWatcher:
             self.on_tick(job_key, watch, tick, session_id)
             self.on_runs_changed()
 
+        last: dict = {}
         state, reason = await poll.poll_until_terminal(
             run_tool, status_op,
             interval=self.first_interval, max_interval=self.max_interval,
@@ -371,9 +372,14 @@ class RunWatcher:
             unreadable_limit=(self.unreadable_limit if self.unreadable_limit is not None
                               else poll.UNREADABLE_POLL_LIMIT),
             on_tick=_tick, label=job_key, cancel_flag=self.cancel_flag(),
-            wake=held.wake if held is not None else None)
+            wake=held.wake if held is not None else None, final=last)
         summary = await poll.read_summary(run_tool, summary_op, call_timeout=call_timeout,
                                           label=job_key)
+        if not summary_op.get("tool"):
+            # A run with no result of its own (a batch job): the answer that said it
+            # ended is its result — the scheduler's word, the log and its last lines —
+            # so the model reads it in the wake instead of asking again.
+            summary = poll.ended_fields(last)
         logger.info("background job %r of session %s finished (%s)",
                     job_key, session_id, state)
         self.deliver(job_complete(descriptor, state, session_id=session_id,

@@ -289,6 +289,11 @@ def _registry() -> dict[str, str]:
     return out
 
 
+def registered_hosts() -> list[str]:
+    """The schedulers this workspace learned to reach over ssh, without probing this host."""
+    return list(_registry())
+
+
 def hosts() -> list[str]:
     """Every reachable scheduler: the local one first (by probe), then the learned ones in order."""
     out = [LOCAL] if scheduler_is_local() else []

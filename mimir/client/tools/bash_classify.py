@@ -699,11 +699,50 @@ def opaque_command_executes(command: str) -> bool:
     return False
 
 
+# What a command run over ssh on a cluster's login host may be, to count as read-only:
+# looking (ls, df), finding a tool (which, module avail), saying something, and a search
+# filtering a pipe. Not a file read: a path there is out of every check of this host.
+_REMOTE_LOOK_KINDS = frozenset({Kind.INSPECT, Kind.ENV_DISCOVERY, Kind.NEUTRAL, Kind.CHDIR})
+# ssh's own options that change nothing but how it connects; any other (a forward, a
+# master, -o and -F, which can run a local command) is not read-only.
+_SSH_QUIET_FLAGS = frozenset({"-q", "-T", "-x", "-4", "-6", "-n", "-C"})
+_SSH_QUIET_VALUE_FLAGS = frozenset({"-p", "-l", "-J", "-i"})
+
+
+def _ssh_only_looks(argv: tuple[str, ...] | list[str]) -> bool:
+    """Whether *argv* is ``ssh <cluster> '<command>'`` that only looks: the host one of
+    the workspace's schedulers, ssh's options inert, the remote command made of looking."""
+    from ...shared.cluster.site import registered_hosts, ssh_target
+    argv = list(argv)
+    host, remote = ssh_target(argv)
+    if not host or not remote or host not in registered_hosts():
+        return False
+    i = 1
+    while i < len(argv) and argv[i] != host:
+        flag = argv[i]
+        if flag in _SSH_QUIET_VALUE_FLAGS:
+            i += 2
+        elif flag in _SSH_QUIET_FLAGS:
+            i += 1
+        else:
+            return False
+    inner = " ".join(remote)
+    if allocates_cluster(inner):
+        return False
+    segments = classify_bash_command(inner)
+    if not segments:
+        return False
+    return all(seg.kind in _REMOTE_LOOK_KINDS
+               or (seg.kind == Kind.SEARCH and not _file_operands(list(seg.argv)))
+               for seg in segments)
+
+
 def bash_command_is_readonly(command: str) -> bool:
     """True iff every segment of *command* classifies as a read-only kind.
 
     Plan mode and the approval exemption rely on it. Anything opaque or unrecognised is not
-    read-only; the bash server still validates every call.
+    read-only; the bash server still validates every call. ``ssh <cluster> '…'`` that only
+    looks counts (``_ssh_only_looks``).
     """
     # `srun lscpu` reads nothing it could not read here, but outside an allocation it
     # queues for and spends node hours first: never read-only, never exempt.
@@ -712,7 +751,7 @@ def bash_command_is_readonly(command: str) -> bool:
     segments = classify_bash_command(command)
     if segments is None:
         return False
-    return all(seg.kind in READONLY_KINDS for seg in segments)
+    return all(seg.kind in READONLY_KINDS or _ssh_only_looks(seg.argv) for seg in segments)
 
 
 def call_may_write(name: str, arguments: dict[str, Any], registry: dict[str, ToolCaps] | None = None) -> bool:

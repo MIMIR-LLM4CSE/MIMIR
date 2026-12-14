@@ -192,10 +192,29 @@ def _checkin_body(ev: dict) -> str:
     return "\n".join(lines) or "- (no status recorded yet)"
 
 
+# States of a run that has not started: a scheduler's queue, a job held behind another.
+_NOT_STARTED = frozenset({"pending", "queued"})
+
+
+def nothing_to_judge(ev: dict) -> bool:
+    """Whether a ``job_checkin`` holds only runs still waiting to start, with no alert and
+    no output: nothing the model could judge, whose answer is "still queued" every time.
+    Its wake still comes when the run ends, and a start, an alert or a line of output
+    makes the next bulletin one worth reading."""
+    jobs = [j for j in (ev.get("jobs") or []) if isinstance(j, dict)]
+    return bool(jobs) and all(
+        j.get("state") in _NOT_STARTED and not j.get("alerts") and not j.get("log_tail")
+        for j in jobs)
+
+
+# How a check-in turn opens: what tells it from a turn the user asked for.
+CHECKIN_HEAD = "Background check-in."
+
+
 def checkin_text(ev: dict) -> str:
     """The check-in instruction of a ``job_checkin`` event: report briefly, investigate only if off."""
     return (
-        "Background check-in. Still running in this conversation:\n"
+        f"{CHECKIN_HEAD} Still running in this conversation:\n"
         f"{_checkin_body(ev)}\n"
         "If this looks healthy, say so in ONE short line and stop — no tool call, "
         "no restating the plan, and do not re-answer the question these runs were "

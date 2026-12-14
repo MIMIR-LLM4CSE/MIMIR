@@ -37,7 +37,8 @@ from .cli import (
     validate_comment,
 )
 from ...shared.cluster.commands import TIMEOUT_READ, TIMEOUT_SUBMIT
-from ...shared.cluster.submit import record_job_host, recorded_log
+from ...shared.cluster import shared_roots
+from ...shared.cluster.submit import record_job_host, recorded_log, recorded_partition
 from ...shared.cluster.script import validate_mem, validate_time
 
 def add_unwatched(payload: dict) -> None:
@@ -201,6 +202,35 @@ def _add_placement(payload: dict, found: JobState) -> None:
         payload["nodes"] = list(found.nodes)
 
 
+# The last lines of an ended job's log its status carries: the error, or the result line.
+_ENDED_TAIL_LINES = 12
+
+
+def _far_tail(log: str, host: str) -> list[str]:
+    """The last lines of *log* on *host*, read there; [] when it cannot be."""
+    res = commands.run_bash(f"tail -n {_ENDED_TAIL_LINES * 2} {shlex.quote(log)} 2>/dev/null; :",
+                            TIMEOUT_READ, host=host)
+    if res.get("status") != "ok":
+        return []
+    lines = [ln.rstrip() for ln in (res.get("stdout") or "").splitlines() if ln.strip()]
+    return [ln if len(ln) <= 200 else ln[:199] + "…" for ln in lines[-_ENDED_TAIL_LINES:]]
+
+
+def _log_exists(log: str, host: str) -> bool | None:
+    """Whether *log* is there, asked where it was written (over ssh for a far scheduler);
+    None when that cannot be told: a relative path, which the scheduler resolved on its own
+    side, or a host that did not answer."""
+    if not os.path.isabs(log):
+        return None
+    if not host:
+        return os.path.exists(log)
+    res = commands.run_bash(f"test -e {shlex.quote(log)} && echo yes || echo no", TIMEOUT_READ, host=host)
+    word = (res.get("stdout") or "").strip().splitlines()
+    if res.get("status") != "ok" or not word or word[-1] not in ("yes", "no"):
+        return None
+    return word[-1] == "yes"
+
+
 def status(job_id: str, scheduler: str = "") -> dict:
     """The normalized status of *job_id*, settling its directory when it has ended (``cluster_job_status``)."""
     if not str(job_id).strip():
@@ -228,6 +258,12 @@ def status(job_id: str, scheduler: str = "") -> dict:
                 tail = build_progress.last_lines(log)
                 if tail:
                     payload["log_tail"] = tail
+            elif is_terminal(state) and not host:
+                # How it ended is mostly in its last lines: carried, so the wake that
+                # announces the end can say it (a far host's log is read there, below).
+                tail = build_progress.last_lines(log, _ENDED_TAIL_LINES)
+                if tail:
+                    payload["log_tail"] = tail
         if from_session:
             payload["submitted_by_another_session"] = from_session
         # And if Slurm has let go, say so in the directory. See record_terminal_state:
@@ -240,12 +276,28 @@ def status(job_id: str, scheduler: str = "") -> dict:
             # the node that ran it could write. Named here because this is where it
             # becomes knowable, and because the alternative is reading an empty
             # ``tail`` as a job that printed nothing.
-            if log and not os.path.exists(log):
+            there = _log_exists(log, host) if log else None
+            if there is False:
                 payload["log_missing"] = (
                     f"The job wrote no log at {log}. A job writes its output from the "
                     "node it ran on, so that directory was not one that node could "
                     "write — pass work_dir to cluster_submit and the log lands beside "
                     "the work, where it is certain to be reachable.")
+                # Ran to its end (a job cancelled in the queue writes none either, and
+                # proves nothing): filed, so the next job there is refused before it
+                # waits in the queue, and the bench's doctor says so at setup.
+                if state == "done":
+                    filed = shared_roots.record_unwritable(
+                        cluster_site.name_of(host), recorded_partition(job_dir), log)
+                    payload["log_missing"] += (
+                        f" Filed: the nodes do not write under {', '.join(filed)}; a job or a "
+                        "bench there is refused until one writes there.")
+            elif there:
+                shared_roots.clear_refusals(log)
+                if host and "log_tail" not in payload:
+                    tail = _far_tail(log, host)
+                    if tail:
+                        payload["log_tail"] = tail
     # A handle for a job of this conversation still in flight, so asking re-arms its watcher;
     # never for another session's job (its wake would land here).
     if state in ("running", "pending") and not from_session:

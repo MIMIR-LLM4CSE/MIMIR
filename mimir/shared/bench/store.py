@@ -1,6 +1,9 @@
 """What each bench holds on disk, under ``paths.state.bench_dir()`` (never the workspace):
 one directory per bench, an index of them, a lock each, the space each part takes, the
-collection of blobs that no manifest names any more, and a bench removed."""
+collection of blobs that no manifest names any more, and a bench removed.
+
+A bench whose jobs run where the nodes do not see the store lives elsewhere: its line in
+the index names its directory (``dir``), and every path of the bench follows it."""
 
 from __future__ import annotations
 
@@ -17,6 +20,11 @@ from .. import locks
 from ..atomic import read_json, write_json
 from ..paths.state import BENCH_FILES, bench_dir
 from .errors import BenchError
+
+# The index's relocations, by index path: ``((mtime_ns, size, inode), {bench: directory})``.
+# A write of this process drops its entry: a filesystem keeping whole seconds would not tell
+# two writes of the same second apart.
+_MOVED: dict[str, tuple[tuple[int, int, int], dict[str, str]]] = {}
 
 _NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 MANIFEST = "manifest.json"
@@ -54,7 +62,55 @@ class BenchStore:
     def bench(self, name: str) -> str:
         if why := name_problem("a bench name", name):
             raise BenchError(why)
-        return os.path.join(self.dir, name)
+        return self.moved().get(name) or os.path.join(self.dir, name)
+
+    def moved(self) -> dict[str, str]:
+        """``{bench: directory}`` of the benches the index places outside the store."""
+        path = os.path.join(self.dir, "index.json")
+        try:
+            st = os.stat(path)
+        except OSError:
+            return {}
+        stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+        # Every path of every bench goes through here: the index is read again only
+        # when it changed.
+        held = _MOVED.get(path)
+        if held is None or held[0] != stamp:
+            rows = self.index()
+            held = (stamp, {name: row["dir"] for name, row in rows.items()
+                            if isinstance(row, dict) and isinstance(row.get("dir"), str) and row["dir"]})
+            _MOVED[path] = held
+        return held[1]
+
+    def relocate(self, name: str, where: str) -> str:
+        """Put the bench *name* in *where*/<name> (the store's own place when *where* is
+        the store), moving what it holds: the directory it is in now. The caller makes
+        sure no trial is running and no campaign is open."""
+        if why := name_problem("a bench name", name):
+            raise BenchError(why)
+        target_root = os.path.abspath(os.path.expanduser(where))
+        home = os.path.realpath(target_root) == os.path.realpath(self.dir)
+        target = os.path.join(self.dir if home else target_root, name)
+        current = self.bench(name)
+        if os.path.realpath(current) == os.path.realpath(target):
+            return target
+        if os.path.exists(target):
+            raise BenchError(f"{target} exists already",
+                             hint="Name an empty directory, or remove what is there first.")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if os.path.isdir(current):
+            shutil.move(current, target)
+        else:
+            os.makedirs(target)
+        with self.lock():
+            data = self.index()
+            row = data.get(name) if isinstance(data.get(name), dict) else {}
+            row = {k: v for k, v in row.items() if k != "dir"}
+            if not home:
+                row["dir"] = target
+            data[name] = row
+            self._write_index(data)
+        return target
 
     def files(self, name: str) -> str:
         """The bench's own files, which its commands name as ``{bench.dir}``."""
@@ -90,8 +146,10 @@ class BenchStore:
         try:
             entries = sorted(os.listdir(self.dir))
         except OSError:
-            return []
-        return [n for n in entries if not name_problem("", n) and os.path.isfile(os.path.join(self.dir, n, CONFIG))]
+            entries = []
+        here = [n for n in entries if not name_problem("", n) and os.path.isfile(os.path.join(self.dir, n, CONFIG))]
+        away = [n for n, d in self.moved().items() if n not in here and os.path.isfile(os.path.join(d, CONFIG))]
+        return sorted(here + away)
 
     @contextlib.contextmanager
     def lock(self, name: str = "") -> Iterator[locks.Lock]:
@@ -100,6 +158,11 @@ class BenchStore:
         os.makedirs(where, exist_ok=True)
         with locks.exclusive(os.path.join(where, ".lock")) as held:
             yield held
+
+    def _write_index(self, data: dict) -> None:
+        path = os.path.join(self.dir, "index.json")
+        write_json(path, data, indent=2)
+        _MOVED.pop(path, None)
 
     def index(self) -> dict:
         """``{bench: {"workspace", "created"}}``: which workspace each bench measures."""
@@ -114,8 +177,9 @@ class BenchStore:
             held = data.get(name)
             row = held if isinstance(held, dict) else {}
             data[name] = {"workspace": workspace,
-                          "created": row.get("created") or datetime.now(timezone.utc).isoformat()}
-            write_json(os.path.join(self.dir, "index.json"), data, indent=2)
+                          "created": row.get("created") or datetime.now(timezone.utc).isoformat(),
+                          **({"dir": row["dir"]} if row.get("dir") else {})}
+            self._write_index(data)
 
     def usage(self, name: str = "") -> dict:
         """The bytes each bench takes (*name*'s only, when given): its blobs, its references,
@@ -147,7 +211,7 @@ class BenchStore:
             shutil.rmtree(root)
             data = self.index()
             if data.pop(name, None) is not None:
-                write_json(os.path.join(self.dir, "index.json"), data, indent=2)
+                self._write_index(data)
         return freed
 
     def referenced(self, name: str) -> set[str]:

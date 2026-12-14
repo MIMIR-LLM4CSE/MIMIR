@@ -28,6 +28,19 @@ def host_of(cfg: BenchConfig) -> str:
     host ``target.scheduler`` names, reached over ssh."""
     wanted = cfg.target.scheduler
     if wanted in _LOCAL_SCHEDULERS:
+        # The kind is a promise about the submission: "lsf" read as this host's scheduler
+        # whatever it is sent an LSF bench through sbatch, and the scheduler's refusal
+        # named nothing of the real cause.
+        here = site.local_kind()
+        if here != wanted:
+            elsewhere = [h for h in site.hosts() if h and site.kind_of(h) == wanted]
+            have = f"this host's scheduler is {here}" if here else "no scheduler answers on this host"
+            hint = (f"Name the host that runs it instead: target.scheduler = {elsewhere[0]!r}"
+                    + (f" (known {wanted} hosts: {', '.join(elsewhere)})" if len(elsewhere) > 1 else "") + "."
+                    if elsewhere else
+                    f"Name the login host of the {wanted} cluster as target.scheduler; "
+                    "cluster_schedulers(add=...) records it.")
+            raise BenchError(f"target.scheduler {wanted!r} means this host's {wanted}, and {have}.", hint=hint)
         return site.LOCAL
     if not site.valid_host(wanted):
         raise BenchError(f"target.scheduler {wanted!r} is neither slurm, lsf nor a host name")
@@ -175,7 +188,8 @@ def machine(trial_dir: str) -> dict:
                                                    gpus[:allocated] if allocated else gpus)}
 
 
-def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], draws: int) -> dict:
+def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], draws: int,
+            bench_dir: str = "") -> dict:
     """What the jobs left: ``build``, ``cases`` and ``checks`` shaped as a run here shapes
     them, ``machine``, ``node_hours``; ``outcome`` gpu_preflight or lost when a job ended
     before its plan did."""
@@ -195,12 +209,17 @@ def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], d
     if not os.path.isfile(os.path.join(results, "job.run")):
         if not any(os.path.exists(job["log"]) for job in jobs):
             # The scheduler opens the log before the first line runs: a job with none never
-            # reached its directory, and the verdict that the nodes see it is suspect.
+            # reached its directory. The verdict that the nodes see it goes, and the
+            # opposite is filed, so the next setup's doctor refuses before a job queues.
             shared_roots.forget_view(trial_dir)
+            job = jobs[-1]
+            shared_roots.record_unwritable(site.name_of(job["host"]), cfg.target.partition, job["log"],
+                                           also=[bench_dir])
             return {**record, "outcome": "lost",
                     "cause": f"the job ended without writing its log: the compute nodes most likely do not see "
-                             f"{trial_dir} (cluster_probe_node checks it; the run-on-cluster skill says how to "
-                             "move the store or the work where they do)"}
+                             f"{trial_dir}. bench_setup(name={cfg.name!r}, store_dir='<a directory the nodes "
+                             "write to>') moves the bench there; cluster_node_profile's paths_seen, or a short "
+                             "cluster_submit with work_dir there, says which they do"}
         return {**record, "outcome": "lost", "cause": "the job ended before trial.sh wrote its results",
                 "stderr_tail": logs[-2000:]}
     record["machine"] = machine(trial_dir)

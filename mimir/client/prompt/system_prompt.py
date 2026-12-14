@@ -144,7 +144,8 @@ _SECTION_WORKFLOW = (
 _SECTION_DISCOVERY = (
     "## Discovery\n"
     "- Grep first, read second: search for the symbol or keyword, then read only the section around "
-    "the match (startLine/endLine around the hit).\n"
+    "the match (startLine/endLine around the hit). On a large tree, search_text; a shell "
+    "grep -r can time out.\n"
     "- NEVER read a whole file to find a symbol unless it is small, and NEVER read every file in "
     "the repository to find one.\n"
     "- Reads are capped and targeted. A read that stops short says so, gives the file's length and "
@@ -479,8 +480,7 @@ _SECTION_CLARIFY = (
     "- Ask at the point the fork appears, before building on either branch. The same "
     "question asked after the work is done is a rewrite.\n"
     "- Give the real options: each labelled, each described by what it costs and what it "
-    "buys. Put the one you recommend FIRST — it is what you fall back to if nobody "
-    "answers. A free-text field is always shown, so never add an "
+    "buys. Put the one you recommend FIRST. A free-text field is always shown, so never add an "
     "\"Other\"/\"Something else\"/\"Request changes\" option — those are stripped.\n"
     "- Bundle related questions into one call: they are asked in sequence and come back "
     "together, for the cost of a single turn.\n"
@@ -488,7 +488,7 @@ _SECTION_CLARIFY = (
     "implies, a detail whose answers converge on the same work. Decide, say so in one "
     "clause, and continue. Asking about what you could have read is its own failure.\n"
     "- The question closes itself if nobody answers within five minutes. That is not a "
-    "refusal: carry on with the option you put first, and say in your reply which branch "
+    "refusal: carry on with the option you recommend, and say in your reply which branch "
     "you took and that the user can redirect you. A question the user *cancels* is the "
     "opposite — stop there and ask it in your reply instead."
 )

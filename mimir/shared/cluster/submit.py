@@ -19,6 +19,9 @@ LOG_NAME = "job-%j.log"
 # Where that resolved path is written down, so a later status answer names the file
 # instead of re-deriving a rule that may have changed since the job was submitted.
 LOG_FILE = "log"
+# The partition (LSF queue) it was sent to: once a job has ended the scheduler no longer
+# says, and what its end proves about the nodes is said of that partition's.
+PARTITION_FILE = "partition"
 # A shell's word for a command it could not find.
 _NOT_FOUND = 127
 
@@ -48,6 +51,26 @@ def record_job_id(job_dir: str, job_id: str, log_file: str = "") -> None:
                 fh.write(log_file)
     except OSError:
         pass
+
+
+def record_job_partition(job_dir: str, partition: str) -> None:
+    """File the partition a job was sent to; best-effort."""
+    if not job_dir or not partition:
+        return
+    try:
+        with open(os.path.join(job_dir, PARTITION_FILE), "w") as fh:
+            fh.write(partition)
+    except OSError:
+        pass
+
+
+def recorded_partition(job_dir: str) -> str:
+    """The partition the submission filed, "" when it filed none."""
+    try:
+        with open(os.path.join(job_dir, PARTITION_FILE)) as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
 
 
 def record_job_host(job_dir: str, host: str) -> None:
@@ -85,14 +108,18 @@ def submit(host: str, work_dir: str, command: str, header: list[str], *, partiti
            watcher: dict | None = None) -> dict:
     """Submit *command* under *header* on *host*, and file what came back.
 
-    *reached* are the paths the job needs, checked with those *command* names against what a
-    probe saw of the partition's nodes (a local scheduler only); *watcher* is the descriptor of a run its
+    *reached* are the paths the job needs, checked against what the partition's nodes were
+    seen to reach (a local scheduler: with *command*'s paths too). *watcher* is the descriptor of a run its
     own server watches, recorded beside the id and answered as ``background_job`` in place
     of the stock poll."""
     notice = ""
-    if not host and reached:
+    if reached:
         refused, why, notice = shared_roots.submission_check(name_of(host), [partition], reached)
-        if not refused:
+        if host:
+            # This host's mount table and its paths say nothing of a host over ssh: only
+            # a verdict filed against that host's nodes stops the job.
+            notice = ""
+        elif not refused:
             refused, why, named = shared_roots.command_check(name_of(host), partition, command)
             notice = " ".join(n for n in (notice, named) if n)
         if refused:
@@ -114,6 +141,7 @@ def submit(host: str, work_dir: str, command: str, header: list[str], *, partiti
     # Beside the id, so the first poll goes straight to the right scheduler; and a
     # submission that succeeded is proof this host reaches it.
     record_job_host(job_dir, host)
+    record_job_partition(job_dir, partition)
     if host:
         record_host(host, scheduler_for(host).kind)
     if watcher:

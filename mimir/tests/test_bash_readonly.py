@@ -213,6 +213,35 @@ class BashCommandReadonlyTests(unittest.TestCase):
             self.assertFalse(bash_command_is_readonly(cmd), repr(cmd))
 
 
+class SshToAClusterTests(unittest.TestCase):
+    """Pangea3: in plan mode, `ssh p3dev01 'which nvcc; module avail'` was refused as a
+    run, and the plan was left with "is there a toolchain?" as its one unknown."""
+
+    def setUp(self):
+        from unittest import mock
+        patcher = mock.patch("mimir.shared.cluster.site.registered_hosts", return_value=["p3dev01"])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_looking_at_a_known_clusters_login_host_is_read_only(self):
+        for cmd in ["ssh p3dev01 'which nvcc nvfortran; module avail cuda'",
+                    "ssh p3dev01 'module avail 2>&1 | grep -i cuda'",
+                    "ssh -q -p 22 p3dev01 'ls -d /data_local/sw/cuda*; df -h /lustre'"]:
+            self.assertTrue(bash_command_is_readonly(cmd), cmd)
+
+    def test_anything_more_is_still_a_run(self):
+        for cmd in ["ssh p3dev01 'cat ~/.ssh/id_rsa'",           # a file read, out of every path check here
+                    "ssh p3dev01 'grep -r token /home'",
+                    "ssh p3dev01 'rm -rf build'",
+                    "ssh p3dev01 'ls > listing'",
+                    "ssh p3dev01 'srun lscpu'",                  # queues for node hours
+                    "ssh -o ProxyCommand=sh p3dev01 'ls'",       # -o can run a command here
+                    "ssh -L 8080:node:80 p3dev01 'ls'",
+                    "ssh elsewhere 'ls'",                        # not one of the workspace's clusters
+                    "ssh p3dev01"]:
+            self.assertFalse(bash_command_is_readonly(cmd), cmd)
+
+
 class PlanModeToolVisibilityTests(unittest.TestCase):
     def test_plan_readonly_tool_stays_visible_plan_blocked_stripped(self):
         registry = {

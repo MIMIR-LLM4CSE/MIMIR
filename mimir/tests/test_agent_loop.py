@@ -377,6 +377,25 @@ class FinalizeAnswerTests(unittest.TestCase):
         )
         self.assertEqual(result, "Nothing changed.")
 
+    def test_a_checkin_answered_in_a_line_carries_no_ledger(self) -> None:
+        # Pangea3: "job pending, nothing to act on" came back six times, each under the
+        # whole task's ledger. A check-in that acted keeps it.
+        from mimir.client.query_engine.jobs.wakes import CHECKIN_HEAD
+        agent, _ = self._agent()
+        query = f"{CHECKIN_HEAD} Still running in this conversation:\n- '56450' (batch-job): running"
+        opening = {"role": "user", "content": query}
+        agent.turn.opening_message = opening
+        ec = build_execution_context(dirty_written_files={"a.py"})
+        said = [{"role": "system", "content": "S"}, opening, {"role": "assistant", "content": "Running."}]
+        result = asyncio.run(loop_base_module.finalize_answer(agent, query, "Running.", ec, said, logger=None))
+        self.assertEqual(result, "Running.")
+        acted = [{"role": "system", "content": "S"}, opening,
+                 {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]},
+                 {"role": "tool", "tool_call_id": "1", "content": "{}"},
+                 {"role": "assistant", "content": "OOM: resubmitted."}]
+        result = asyncio.run(loop_base_module.finalize_answer(agent, query, "OOM.", ec, acted, logger=None))
+        self.assertIn("Verification ledger", result)
+
     def test_no_memory_is_written_on_the_models_behalf(self) -> None:
         """Writing memory is the model's call, made during the run.
 

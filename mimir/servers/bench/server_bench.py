@@ -68,15 +68,21 @@ async def bench_setup(
     from_proxy: Annotated[str, Field(description="A proxy store (proxy_bench/, or its tree): the proxy named "
                                                  "`name` drafted as the bench, its sessions' records kept in "
                                                  "lab/history.")] = "",
+    store_dir: Annotated[str, Field(description="An absolute directory to keep this bench in (as "
+                                                "<store_dir>/<name>) instead of MIMIR's state: where a "
+                                                "scheduler's nodes see and write it, for its jobs' logs, "
+                                                "plans and outputs. Moves an existing bench; refused while "
+                                                "a campaign is open.")] = "",
 ) -> dict:
     """Make a bench and measure its baseline in one call: writes bench.toml, runs the doctor,
     builds, runs every case, keeps the outputs as the reference, checks them and opens a
     campaign. A failed step names itself; fix it and call again with from_step. While a
     campaign is open, fields may change build, run and target (the doctor, then the best
     measured again under them, bench.toml put back if either fails), budget and
-    keep_outputs; not what is measured or how it is judged."""
+    keep_outputs; not what is measured or how it is judged. On a scheduler whose nodes do
+    not see MIMIR's state, store_dir puts the bench where they do."""
     return await _answer(campaign.setup, _store(), root, name, fields=fields, from_file=from_file,
-                         from_step=from_step, from_proxy=from_proxy)
+                         from_step=from_step, from_proxy=from_proxy, store_dir=store_dir)
 
 
 @mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,

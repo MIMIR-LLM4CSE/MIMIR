@@ -877,6 +877,25 @@ class NodeProfileTests(unittest.TestCase):
         self.assertFalse(os.path.isabs(marker["log"]))
         self.assertIn(f"--output={marker['log']}", stdin)
 
+    def test_a_remote_probe_writes_its_log_where_it_is_told_and_checks_mimirs_paths(self) -> None:
+        # Pangea3: the log went to the login shell's directory, which the nodes did not
+        # see, and the probe ran and left nothing. log_dir names one they do.
+        cluster_commands.run_bash.calls.clear()
+        res = server_hpc.cluster_probe_node(partition="cpu", scheduler="hpc1",
+                                          log_dir="/lustre/work/me", confirm=True)
+        self.assertEqual(res.get("status"), "ok")
+        _, stdin, _ = next(c for c in cluster_commands.run_bash.calls if "sbatch" in c[0])
+        with open(os.path.join(res["job_dir"], "probe.json")) as fh:
+            marker = json.load(fh)
+        self.assertTrue(marker["log"].startswith("/lustre/work/me/mimir-probe-"))
+        self.assertIn(f"--output={marker['log']}", stdin)
+        # The paths a bench sends as they are: whether the far nodes see them is checked.
+        self.assertIn(shlex.quote(os.path.abspath(shared_roots.paths_to_probe()[0])), stdin)
+        self.assertIn("/lustre/work/me", stdin.split("_mimir_probe=")[0])
+        relative = server_hpc.cluster_probe_node(partition="cpu", scheduler="hpc1",
+                                               log_dir="work/me", confirm=True)
+        self.assertEqual(relative["status"], "error")
+
     def test_the_far_side_script_leaves_its_results_in_its_log_and_nothing_behind(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             stub_attr(self, hpc_node_profiles, "_PLATFORM_PROFILE",
@@ -887,6 +906,8 @@ class NodeProfileTests(unittest.TestCase):
             self.assertEqual(os.listdir(tmp), [])
         files = hpc_node_profiles._split_sections(out.stdout, hpc_node_profiles._PROBE_FILES)
         self.assertEqual(files["mode"].strip(), "full")
+        # Whether the node compiles a two-line C program, whatever the answer here.
+        self.assertIn(shared_roots.parse_build_probe(files["cc"])["status"], ("ok", "failed", "none"))
         self.assertEqual(json.loads(files["profile.json"]), {"os": {}})
         self.assertTrue(files["python"].strip())
         self.assertTrue(files["node"].strip())
@@ -1231,6 +1252,33 @@ class WhereAJobsOutputGoesTests(unittest.TestCase):
         self.assertIn("work_dir", status["log_missing"])
         # Not a setting to go and change.
         self.assertNotIn("MIMIR_", status["log_missing"])
+
+    def test_a_job_that_ran_to_its_end_without_its_log_stops_the_next_one_there(self) -> None:
+        # Pangea3: the nodes did not see /appli_RD, and each job sent there found out
+        # after its wait in the queue. The end of the first one is the evidence.
+        self._submit(work_dir=self._work)
+        stub_attr(self, cluster_commands, "run_bash", _canned({"squeue": ("ok", ""),
+                                        "sacct": ("ok", "COMPLETED")}))
+        status = server_hpc.cluster_job_status(job_id="4242")
+        self.assertIn("Filed", status["log_missing"])
+        self.assertEqual(shared_roots.node_view("local", "cpu", self._work), shared_roots.ABSENT)
+        again = self._submit(work_dir=self._work)
+        self.assertEqual(again["status"], "error", again)
+        self.assertIn("do not see", again["error"])
+        self.assertIn("work_dir", again["hint"])
+        # A log that does appear there clears the refusal, and only the refusal.
+        with open(os.path.join(self._work, "job-4242.log"), "w") as fh:
+            fh.write("hi\n")
+        server_hpc.cluster_job_status(job_id="4242")
+        self.assertIsNone(shared_roots.node_view("local", "cpu", self._work))
+
+    def test_a_job_cancelled_in_the_queue_proves_nothing_about_the_nodes(self) -> None:
+        self._submit(work_dir=self._work)
+        stub_attr(self, cluster_commands, "run_bash", _canned({"squeue": ("ok", ""),
+                                        "sacct": ("ok", "CANCELLED")}))
+        status = server_hpc.cluster_job_status(job_id="4242")
+        self.assertIn("log_missing", status)
+        self.assertIsNone(shared_roots.node_view("local", "cpu", self._work))
 
 
 class HowACommandReachesItsSchedulerTests(unittest.TestCase):
