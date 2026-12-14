@@ -263,22 +263,52 @@ def _outside_moved(before: dict | None, now: dict | None) -> list[str]:
 
 # ── one trial's measurement ──────────────────────────────────────────────────
 
-def _bounds(cfg: BenchConfig, baseline: dict) -> list[dict]:
-    """check.metrics as requirements, an ``of_baseline`` factor read against the baseline."""
+# What a trial's fields are held to when they are compared and no rule bounds a norm: as close
+# to the reference as the float type keeps, or as the baseline's own draws are to each other.
+DEFAULT_ACCURACY = {"l2_rel": {"lte": 1e-10, "of_baseline": 10.0, "precision_floor": True}}
+
+
+def _rules(cfg: BenchConfig, compared: bool) -> dict[str, dict]:
+    """check.metrics, with DEFAULT_ACCURACY when fields are *compared* and no rule bounds a norm."""
+    rules = dict(cfg.check.metrics if cfg.check else {})
+    if compared and not any(n in rules for n in runner.NORMS):
+        rules.update(DEFAULT_ACCURACY)
+    return rules
+
+
+def _bounds(rules: dict[str, dict], baseline: dict, precision: float) -> list[dict]:
+    """*rules* as requirements. ``of_baseline`` (times the baseline's own value: for a norm,
+    its run-to-run spread) and ``precision_floor`` (what the reference's float type keeps,
+    *precision*) loosen a metric's upper bound to the looser of them; with no upper bound,
+    ``of_baseline`` is one."""
     out = []
-    for metric, rule in (cfg.check.metrics if cfg.check else {}).items():
-        for op, value in rule.items():
-            if op in ("lt", "lte", "gt", "gte", "eq"):
-                out.append({"metric": metric, "operator": op, "threshold": value})
+    for metric, rule in rules.items():
+        looser = {}
         if "of_baseline" in rule and isinstance(baseline.get(metric), (int, float)):
-            out.append({"metric": metric, "operator": "lte", "threshold": baseline[metric] * rule["of_baseline"],
+            looser["of_baseline"] = baseline[metric] * rule["of_baseline"]
+        if rule.get("precision_floor") and precision:
+            looser["precision_floor"] = precision
+        upper = False
+        for op, value in rule.items():
+            if op not in ("lt", "lte", "gt", "gte", "eq"):
+                continue
+            bound = {"metric": metric, "operator": op, "threshold": value}
+            if op in ("lt", "lte"):
+                upper = True
+                by, widest = max(looser.items(), key=lambda kv: kv[1], default=("", value))
+                if widest > value:
+                    bound.update(threshold=widest, loosened_by=by)
+            out.append(bound)
+        if not upper and "of_baseline" in looser:
+            out.append({"metric": metric, "operator": "lte", "threshold": looser["of_baseline"],
                         "of_baseline": rule["of_baseline"]})
     return out
 
 
 def run_trial(b: Bench, number: int) -> dict:
     """Build and run trial *number*: its record, ``outcome`` measured, build_failed, crashed,
-    timeout or no_time, with its values and draws."""
+    timeout or no_time, with its values and draws. The baseline (trial 0) keeps its first
+    draw's outputs (``_baseline_reference``)."""
     tdir = b.trial_dir(number)
     record: dict = {"trial": number, "started": _now()}
     built = runner.build(b.ws, b.cfg, tdir)
@@ -290,7 +320,7 @@ def run_trial(b: Bench, number: int) -> dict:
     with measure_queue.measuring(f"bench {b.name}, trial {number}") as queued:
         record["measure"] = queued
         for case in runner.cases_of(b.cfg):
-            ran = runner.run_case(b.ws, b.cfg, case, tdir, draws, DRAW_TIMEOUT_S)
+            ran = runner.run_case(b.ws, b.cfg, case, tdir, draws, DRAW_TIMEOUT_S, keep_first=number == 0)
             cases.append(ran)
             if ran["status"] != "ok":
                 return {**record, "cases": cases, "outcome": ran["status"],
@@ -299,17 +329,26 @@ def run_trial(b: Bench, number: int) -> dict:
     return {**record, "cases": cases, "values": values, "draws": series, "outcome": "measured"}
 
 
-def check_trial(b: Bench, record: dict, reference_dir: str, baseline: dict) -> dict:
+def _baseline_reference(b: Bench) -> str:
+    """What the baseline is checked against: its first draw's outputs when it kept them, so
+    that its norms are its run-to-run spread; else its own, against which they are 0."""
+    first = runner.first_draw_dir(b.trial_dir(0))
+    return first if os.path.isdir(first) else b.trial_dir(0)
+
+
+def check_trial(b: Bench, record: dict, reference_dir: str, baseline: dict | None) -> dict:
     """*record* checked: every case's check command (run here, or on the node already), its
-    fields against the reference's, and check.metrics' bounds; ``outcome`` check_failed
-    when one fails."""
+    fields against the reference's, and the bounds (``_rules``), ``of_baseline`` read on
+    *baseline*'s values, or on the record's own when it is the baseline (None); ``outcome``
+    check_failed when one fails."""
     tdir = b.trial_dir(record["trial"])
     values = dict(record["values"])
     checks, failed = [], []
     ran_there = {c["case"]: c for c in record.get("node_checks") or []}
+    raw = b.cfg.check.raw if b.cfg.check else {}
     for case in runner.cases_of(b.cfg):
         checked = ran_there.get(case.name) or runner.check_case(b.ws, b.cfg, case, tdir, reference_dir, DRAW_TIMEOUT_S)
-        compared = runner.compare_outputs(tdir, reference_dir, case.name)
+        compared = runner.compare_outputs(tdir, reference_dir, case.name, raw)
         checked["metrics"] = {**checked["metrics"], **{k: v for k, v in compared.items() if k != "fields_missing"}}
         if compared.get("fields_missing"):
             checked["fields_missing"] = compared["fields_missing"]
@@ -322,7 +361,9 @@ def check_trial(b: Bench, record: dict, reference_dir: str, baseline: dict) -> d
             failed.append(f"{case.name}'s outputs hold NaN or Inf")
         for metric, value in checked["metrics"].items():
             values[metric] = min(values.get(metric, value), value) if metric == "finite" else max(values.get(metric, value), value)
-    bounds = evaluate_requirements(values, _bounds(b.cfg, baseline))
+    rules = _rules(b.cfg, any(n in values for n in runner.NORMS))
+    asked = _bounds(rules, values if baseline is None else baseline, runner.field_precision(reference_dir, raw))
+    bounds = evaluate_requirements(values, asked)
     out = {**record, "checks": checks, "values": values, "bounds": bounds["results"]}
     unmet = [f"{r['metric']} {r['operator']} {r['threshold']} (got {r['actual']})" for r in bounds["results"] if not r["met"]]
     if failed or unmet:
@@ -456,9 +497,11 @@ def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
         return stop("run", f"[goal] names a metric the run measures, or the run prints {primary}=<value>.",
                     f"the baseline measured no {primary}: it has {', '.join(sorted(record['values']))}")
     steps.append({"step": "run", "ok": True, "values": record["values"]})
-    record = check_trial(b, record, b.trial_dir(0), {})
+    record = check_trial(b, record, _baseline_reference(b), None)
     if record["outcome"] != "measured":
-        return stop("check", "The baseline fails its own check against its own outputs: the check is wrong.",
+        return stop("check", "The baseline fails its own check, its last draw against its first: the code does "
+                             "not give the same answer twice (bound the error with of_baseline, which reads "
+                             "that spread) or the check is wrong.",
                     record["cause"], checks=record["checks"])
     steps.append({"step": "check", "ok": True, "cases": len(record["checks"])})
     ref = b.reference_dir()
@@ -530,7 +573,10 @@ def _start(b: Bench, number: int, reference_dir: str) -> dict:
         if built["status"] not in ("ok", "skipped"):
             return {**record, "outcome": "build_failed", "cause": built.get("error") or built["status"]}
     draws = effective_repeat(b.cfg.run.repeat, b.cfg.goal.metric)
-    submitted = cluster.start(b.ws, b.cfg, tdir, reference_dir, draws, DRAW_TIMEOUT_S, _watcher(b, number))
+    if number == 0 and draws > 1:
+        reference_dir = runner.first_draw_dir(tdir)
+    submitted = cluster.start(b.ws, b.cfg, tdir, reference_dir, draws, DRAW_TIMEOUT_S, _watcher(b, number),
+                              keep_first=number == 0)
     return {**record, "outcome": "pending", "jobs": submitted, "draws_asked": draws}
 
 
@@ -1128,7 +1174,8 @@ bench.toml:
            time = { regex = '<one group>', unit = 's' | 'ms' | 'us' | 'min' }
   [[cases]] name, <key> = <value> ...
   [check]  cmd (with {trial.outputs}, {reference.outputs}),
-           metrics = { l2_rel = { lte = 1e-5 }, time_s = { of_baseline = 1.0 } }
+           metrics = { l2_rel = { lte = 1e-5 }, time_s = { of_baseline = 1.0 } },
+           raw = { "*.bin" = "<f8" }   raw binary fields, by name, with their element type
   [target] scheduler = "local" (default: here) | "slurm" | "lsf" (this host's) | <host>,
            partition, gpus, cpus_per_task, mem, constraint, exclusive, wall_time,
            build_on = "login" | "node" | "partition:<name>",
@@ -1142,6 +1189,11 @@ and stops at once when it holds fewer GPUs than asked; a [budget] is required th
 The time is the regex's, else the region the harness marks (here only), else the wall time.
 A harness marks its region with the helpers in {harness.dir}: mimir_region.py (on sys.path),
 mimir_region.h (C, C++: -I {harness.dir}), mimir_region.f90 (Fortran). Fields
-(.npz, .npy) under {trial.outputs} are compared with the reference's by the server itself:
-l2_abs, l2_rel, linf_abs, linf_rel, finite.
+(.npz, .npy, and the raw files check.raw types) under {trial.outputs} are compared with the
+reference's by the server itself: l2_abs, l2_rel, linf_abs, linf_rel, finite. The baseline
+is checked with its last draw against its first, so its norms are its run-to-run spread.
+An lte gives way to the looser of of_baseline times the baseline's value (that spread for a
+norm) and, with precision_floor = true, what the reference's float type keeps (float64 1e-10,
+float32 1e-5, float16 1e-2). With fields compared and no rule on a norm,
+l2_rel = { lte = 1e-10, of_baseline = 10, precision_floor = true }.
 """

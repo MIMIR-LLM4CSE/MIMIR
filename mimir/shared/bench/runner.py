@@ -5,9 +5,11 @@ what it measured comes back as data. A command that cannot start raises ``BenchE
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import shlex
+import shutil
 import statistics
 import subprocess
 import threading
@@ -18,7 +20,7 @@ from . import build as build_mod, harness, proc_run
 from .config import BenchConfig, Case
 from .errors import BenchError, tail
 from .measure import run_time
-from .metrics import field_norms, finite_check, load_field, parse_metrics_block, strip_reserved_metrics
+from .metrics import field_dtypes, field_norms, finite_check, load_field, parse_metrics_block, strip_reserved_metrics
 from .workspace import Workspace
 
 _PLACEHOLDER = re.compile(r"\{([a-z]+(?:\.[A-Za-z0-9_]+)?)\}")
@@ -70,6 +72,12 @@ def outputs_dir(base: str, case: str) -> str:
     return os.path.join(base, "outputs", case)
 
 
+def first_draw_dir(trial_dir: str) -> str:
+    """Where a trial keeps its first draw's outputs (laid out as its own, ``outputs/<case>``):
+    the baseline's last draw compared with them gives its run-to-run spread."""
+    return os.path.join(trial_dir, "first")
+
+
 def build_values(ws: Workspace) -> dict[str, str]:
     """What the build's command may name: the workspace, and the region helpers' directory."""
     return {"workspace": ws.root, "harness.dir": harness.HERE}
@@ -116,12 +124,14 @@ def read_text(path: str) -> str:
         return ""
 
 
-def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws: int, timeout: float) -> dict:
+def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws: int, timeout: float,
+             keep_first: bool = False) -> dict:
     """*draws* runs of *case*: ``status`` ok, crashed, timeout or no_time, each draw's
     ``time_s`` (with where it came from), ``wall_s``, peak memory and printed metrics, and
     the clock each ran at (``clocks_khz``, where sysfs says) and the cores busy meanwhile
     (``cores``: the run's own and the other processes' per draw, and the cores it may use,
-    where /proc says)."""
+    where /proc says). With *keep_first* and more than one draw, the first draw's outputs are
+    copied under ``first_draw_dir``."""
     values = case_values(ws, case, trial_dir)
     argv = render(cfg.run.cmd, values)
     os.makedirs(values["trial.outputs"], exist_ok=True)
@@ -153,6 +163,10 @@ def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws:
                     "cause": f"run.time.regex found no time in draw {k}'s output"}
         _note_cores(load, busy_before, busy_seconds(), getattr(proc, "cpu_s", None), wall)
         rows.append(row)
+        if keep_first and k == 0 and draws > 1:
+            kept = outputs_dir(first_draw_dir(trial_dir), case.name)
+            shutil.rmtree(kept, ignore_errors=True)
+            shutil.copytree(values["trial.outputs"], kept)
     return {**out, "status": "ok", "log": log}
 
 
@@ -223,28 +237,61 @@ def check_row(case: str, returncode: int, log: str) -> dict:
             **({"stderr_tail": tail(text)} if returncode else {})}
 
 
-_NORMS = ("l2_abs", "l2_rel", "linf_abs", "linf_rel")
+NORMS = ("l2_abs", "l2_rel", "linf_abs", "linf_rel")
 
 
-def compare_outputs(trial_dir: str, reference_dir: str, case: str) -> dict:
-    """The server's own comparison of *case*'s fields (``.npz``, ``.npy``) with the
-    reference's: each norm's worst over the files, ``finite``, and the files missing or
-    unreadable. {} when the reference holds no field."""
+def field_files(root: str, raw: dict[str, str]) -> dict[str, str]:
+    """``{path relative to root: raw element type}`` of the field files under *root*: ``.npy``
+    and ``.npz`` (type ""), and the raw binary files *raw* names by pattern."""
+    out = {}
+    for d, _dirs, files in os.walk(root):
+        for n in files:
+            kind = next((t for pattern, t in raw.items() if fnmatch.fnmatch(n, pattern)), None)
+            if kind is not None or n.endswith((".npy", ".npz")):
+                out[os.path.relpath(os.path.join(d, n), root)] = kind or ""
+    return dict(sorted(out.items()))
+
+
+# The least relative error a float type keeps through a change of summation order, by the
+# size in bytes of one real component.
+_FLOAT_FLOOR = {8: 1e-10, 4: 1e-5, 2: 1e-2}
+
+
+def field_precision(reference_dir: str, raw: dict[str, str]) -> float:
+    """The coarsest float type among the reference's fields, as the relative error it keeps
+    (``_FLOAT_FLOOR``); 0 without a float field."""
+    floor = 0.0
+    for case_dir in _case_dirs(reference_dir):
+        for name, kind in field_files(case_dir, raw).items():
+            for dt in field_dtypes(os.path.join(case_dir, name), kind):
+                if dt.kind in "fc":
+                    floor = max(floor, _FLOAT_FLOOR.get(dt.itemsize // (2 if dt.kind == "c" else 1), 0.0))
+    return floor
+
+
+def _case_dirs(base: str) -> list[str]:
+    root = os.path.join(base, "outputs")
+    return [os.path.join(root, d) for d in sorted(os.listdir(root))] if os.path.isdir(root) else []
+
+
+def compare_outputs(trial_dir: str, reference_dir: str, case: str, raw: dict[str, str]) -> dict:
+    """The server's own comparison of *case*'s fields (``.npz``, ``.npy`` and the raw files
+    *raw* types) with the reference's: each norm's worst over the files, ``finite``, and the
+    files missing or unreadable. {} when the reference holds no field."""
     ref_root, run_root = outputs_dir(reference_dir, case), outputs_dir(trial_dir, case)
-    names = sorted(os.path.relpath(os.path.join(d, n), ref_root)
-                   for d, _dirs, files in os.walk(ref_root) for n in files if n.endswith((".npz", ".npy")))
+    names = field_files(ref_root, raw)
     if not names:
         return {}
     worst: dict[str, float] = {}
     missing, finite = [], True
-    for name in names:
-        ref, got = load_field(os.path.join(ref_root, name)), load_field(os.path.join(run_root, name))
+    for name, kind in names.items():
+        ref, got = load_field(os.path.join(ref_root, name), kind), load_field(os.path.join(run_root, name), kind)
         if ref is None or got is None:
             missing.append(name)
             continue
         finite = finite and finite_check(got)
         for key, value in field_norms(ref, got).items():
-            if key in _NORMS and isinstance(value, float):
+            if key in NORMS and isinstance(value, float):
                 worst[key] = max(worst.get(key, 0.0), value)
     return {**worst, "finite": 1.0 if finite and not missing else 0.0,
             **({"fields_missing": missing} if missing else {})}

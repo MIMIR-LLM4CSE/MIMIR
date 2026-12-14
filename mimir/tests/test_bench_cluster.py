@@ -24,7 +24,7 @@ from mimir.tests.support.scheduler import local_slurm
 
 # What trial.sh may call on a node; nothing else is on the PATH it runs with.
 NODE_TOOLS = ("bash", "sh", "date", "grep", "sed", "hostname", "uname", "mkdir", "rm", "tail", "basename",
-              "timeout", "cat", "echo")
+              "timeout", "cat", "echo", "cp")
 
 
 def _write(path: str, text: str) -> None:
@@ -89,6 +89,20 @@ class TrialScriptTests(unittest.TestCase):
         self.assertEqual(self.results("run.small.0")["rc"], "3")
         self.assertFalse(os.path.exists(os.path.join(self.dir, "results", "run.small.1")))
         self.assertEqual(self.results("job.run")["stopped"], "run.small.0")
+
+    def test_a_keep_step_copies_and_its_failure_does_not_stop_the_plan(self) -> None:
+        out, kept = os.path.join(self.tmp, "out"), os.path.join(self.tmp, "first", "out")
+        _write(os.path.join(out, "f.npy"), "draw 0")
+        os.makedirs(os.path.dirname(kept))
+        self.run_plan([
+            f"keep\tsmall\t0\t{self.tmp}\t0\t{shlex.join(['cp', '-R', out, kept])}",
+            f"keep\tother\t0\t{self.tmp}\t0\t{shlex.join(['cp', '-R', out + '-gone', kept + '2'])}",
+            f"run\tsmall\t1\t{self.tmp}\t60\t{shlex.join(['sh', '-c', 'true'])}",
+        ])
+        with open(os.path.join(kept, "f.npy")) as fh:
+            self.assertEqual(fh.read(), "draw 0")
+        self.assertEqual(self.results("run.small.1")["rc"], "0")
+        self.assertEqual(self.results("job.run")["stopped"], "")
 
     def test_a_step_reading_stdin_does_not_eat_the_plan(self) -> None:
         self.run_plan([
@@ -244,6 +258,20 @@ class ClusterCampaignTests(unittest.TestCase):
         self.assertEqual((judged["verdict"], judged["kind"], judged["state"]), ("accept", "improved", "done"))
         rows = campaign.status(self.store, "kern", "trials")["trials"]
         self.assertGreater(rows[1]["node_hours"], 0)
+
+    def test_a_baseline_on_a_node_is_held_to_its_own_spread(self) -> None:
+        _write(os.path.join(self.real, "solve.py"), SOLVER + (
+            "import random\nimport numpy as np\n"
+            "np.save(os.path.join(sys.argv[1], 'f.npy'), np.arange(1.0, 9.0) * (1 + 1e-6 * random.random()))\n"))
+        campaign.setup(self.store, self.real, "kern", fields=self.fields())
+        settled = campaign.status(self.store, "kern", "trial")
+        self.assertEqual((settled["status"], settled["state"]), ("ok", "done"), settled)
+        plan = os.path.join(campaign.Bench.open(self.store, "kern").trial_dir(0), "run.plan")
+        with open(plan) as fh:
+            self.assertEqual(sum(line.startswith("keep\t") for line in fh), 1)
+        campaign.try_trial(self.store, "kern", "the same code")
+        judged = campaign.status(self.store, "kern", "trial")
+        self.assertNotEqual(judged["kind"], "check_failed", judged)
 
     def test_a_job_without_its_gpu_stops_the_setup_with_the_reason(self) -> None:
         self.sched.env = {"CUDA_VISIBLE_DEVICES": ""}

@@ -305,6 +305,96 @@ class NoiseTests(_Bench):
             self.assertEqual((len(cores["run"]), len(cores["others"])), (3, 3))
 
 
+FIELD_SOLVER = """\
+import os, random, sys
+import numpy as np
+cfg = dict(line.split("=") for line in open("src/kernel.txt").read().split())
+os.makedirs(sys.argv[1], exist_ok=True)
+field = np.arange(1.0, 9.0) * float(cfg["scale"]) * (1 + float(cfg["noise"]) * random.random())
+field = field.astype(cfg["dtype"])
+if cfg["fmt"] == "bin":
+    field.tofile(os.path.join(sys.argv[1], "field.bin"))
+else:
+    np.save(os.path.join(sys.argv[1], "field.npy"), field)
+print("Elapsed:", cfg["cost"], "s")
+"""
+
+
+class AccuracyTests(_Bench):
+    """What a trial's fields are held to: a default bound with no rule, loosened to the
+    reference's float type and to the baseline's own run-to-run spread, raw binary fields
+    by their declared type."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _write(os.path.join(self.real, "solve.py"), FIELD_SOLVER)
+        self.field(scale="1.0")
+
+    def field(self, scale: str, noise: str = "0", dtype: str = "float64", fmt: str = "npy") -> None:
+        _write(os.path.join(self.real, "src", "kernel.txt"),
+               f"cost=2.0\nscale={scale}\nnoise={noise}\ndtype={dtype}\nfmt={fmt}\n")
+
+    def setup_with(self, check: dict | None = None) -> dict:
+        fields = {k: v for k, v in _fields().items() if k != "check"}
+        return campaign.setup(self.store, self.link, "kern", fields={**fields, **({"check": check} if check else {})})
+
+    def bound(self, res: dict, metric: str = "l2_rel") -> dict:
+        b = campaign.Bench.open(self.store, "kern")
+        with open(os.path.join(b.trial_dir(res["trial"]), "trial.json")) as fh:
+            return next(r for r in json.load(fh)["bounds"] if r["metric"] == metric)
+
+    def test_with_no_rule_a_wrong_answer_is_refused(self) -> None:
+        self.assertEqual(self.setup_with()["status"], "ok")
+        self.field(scale="1.0001")
+        res = campaign.try_trial(self.store, "kern", "a little wrong")
+        self.assertEqual((res["verdict"], res["kind"]), ("reject", "check_failed"), res)
+        self.assertEqual(self.bound(res)["threshold"], 1e-10)
+
+    def test_a_float32_field_is_held_to_what_float32_keeps(self) -> None:
+        self.field(scale="1.0", dtype="float32")
+        self.assertEqual(self.setup_with()["status"], "ok")
+        self.field(scale="1.000001", dtype="float32")
+        res = campaign.try_trial(self.store, "kern", "a rounding away")
+        self.assertNotEqual(res["kind"], "check_failed", res)
+        self.assertEqual(self.bound(res)["loosened_by"], "precision_floor")
+        self.field(scale="1.001", dtype="float32")
+        self.assertEqual(campaign.try_trial(self.store, "kern", "wrong")["kind"], "check_failed")
+
+    def test_a_code_that_moves_on_its_own_is_held_to_its_spread(self) -> None:
+        self.field(scale="1.0", noise="1e-6")
+        started = self.setup_with()
+        self.assertEqual(started["status"], "ok", started)
+        res = campaign.try_trial(self.store, "kern", "the same code")
+        self.assertNotEqual(res["kind"], "check_failed", res)
+        self.assertEqual(self.bound(res)["loosened_by"], "of_baseline")
+        self.field(scale="1.01", noise="1e-6")
+        self.assertEqual(campaign.try_trial(self.store, "kern", "wrong")["kind"], "check_failed")
+
+    def test_of_baseline_alone_bounds_a_norm_by_the_spread(self) -> None:
+        self.field(scale="1.0", noise="1e-6")
+        self.assertEqual(self.setup_with({"metrics": {"l2_rel": {"of_baseline": 10}}})["status"], "ok")
+        res = campaign.try_trial(self.store, "kern", "the same code")
+        self.assertNotEqual(res["kind"], "check_failed", res)
+        self.assertGreater(self.bound(res)["threshold"], 0)
+
+    def test_a_raw_field_is_compared_by_its_declared_type(self) -> None:
+        self.field(scale="1.0", fmt="bin")
+        self.assertEqual(self.setup_with({"raw": {"*.bin": "<f8"}})["status"], "ok")
+        self.field(scale="1.01", fmt="bin")
+        res = campaign.try_trial(self.store, "kern", "1 % off")
+        self.assertEqual(res["kind"], "check_failed", res)
+        self.assertIn("l2_rel", res["why"])
+
+    def test_an_undeclared_raw_field_is_no_field(self) -> None:
+        self.field(scale="1.0", fmt="bin")
+        res = self.setup_with({"metrics": {"l2_rel": {"lte": 1e-9}}})
+        self.assertEqual((res["status"], res["stopped_at"]), ("error", "check"), res)
+
+    def test_a_raw_type_is_checked(self) -> None:
+        with self.assertRaisesRegex(BenchError, "check.raw"):
+            self.setup_with({"raw": {"*.bin": "double"}})
+
+
 class LoginNodeTests(_Bench):
     """A local target on a cluster's login node times a shared machine: refused, unless asked."""
 

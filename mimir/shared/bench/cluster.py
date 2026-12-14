@@ -14,7 +14,7 @@ from ..cluster.commands import TIMEOUT_READ, TIMEOUT_SUBMIT, run_argv
 from ..cluster.cpu_facts import gpus_allocated, machine_signature
 from .config import BenchConfig
 from .errors import BenchError
-from .runner import build_values, case_values, cases_of, check_row, draw_row, read_text, render
+from .runner import build_values, case_values, cases_of, check_row, draw_row, first_draw_dir, outputs_dir, read_text, render
 from .workspace import Workspace
 
 NODE_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "node", "trial.sh")
@@ -39,9 +39,9 @@ def _line(*fields: object) -> str:
 
 
 def plan(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, draws: int, timeout: float,
-         *, build: bool, run: bool) -> list[str]:
+         *, build: bool, run: bool, keep_first: bool = False) -> list[str]:
     """The lines of a plan: the build's environment and command when *build*, every case's
-    draws and checks when *run*."""
+    draws and checks when *run*; with *keep_first*, a copy of the first draw's outputs."""
     lines: list[str] = []
     if build and cfg.build is not None:
         lines += [_line("env", k, shlex.quote(v)) for k, v in cfg.build.env.items()]
@@ -53,7 +53,12 @@ def plan(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, dr
         values = case_values(ws, case, trial_dir, reference_dir)
         os.makedirs(values["trial.outputs"], exist_ok=True)
         argv = shlex.join(render(cfg.run.cmd, values))
-        lines += [_line("run", case.name, k, ws.root, int(timeout), argv) for k in range(max(1, draws))]
+        for k in range(max(1, draws)):
+            lines.append(_line("run", case.name, k, ws.root, int(timeout), argv))
+            if keep_first and k == 0 and draws > 1:
+                kept = outputs_dir(first_draw_dir(trial_dir), case.name)
+                os.makedirs(os.path.dirname(kept), exist_ok=True)
+                lines.append(_line("keep", case.name, 0, ws.root, 0, shlex.join(["cp", "-R", values["trial.outputs"], kept])))
     if cfg.check is not None and cfg.check.cmd:
         for case in cases_of(cfg):
             argv = shlex.join(render(cfg.check.cmd, case_values(ws, case, trial_dir, reference_dir)))
@@ -94,9 +99,9 @@ def _send(cfg: BenchConfig, ws: Workspace, trial_dir: str, name: str, lines: lis
 
 
 def start(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, draws: int, timeout: float,
-          watcher: dict) -> list[dict]:
+          watcher: dict, keep_first: bool = False) -> list[dict]:
     """Submit trial *trial_dir*'s jobs: one, or a build on its partition and the run after
-    it. A build on the login node is the caller's, before this."""
+    it (*keep_first* as for ``plan``). A build on the login node is the caller's, before this."""
     os.makedirs(trial_dir, exist_ok=True)
     on = cfg.target.build_on
     if on.startswith("partition:"):
@@ -104,10 +109,11 @@ def start(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, d
                                                         build=True, run=False),
                       partition=on.split(":", 1)[1], gpus=0, watcher=None)
         ran = _send(cfg, ws, trial_dir, "run", plan(ws, cfg, trial_dir, reference_dir, draws, timeout,
-                                                    build=False, run=True),
+                                                    build=False, run=True, keep_first=keep_first),
                     partition=cfg.target.partition, gpus=cfg.target.gpus, watcher=watcher, after=built["id"])
         return [built, ran]
-    lines = plan(ws, cfg, trial_dir, reference_dir, draws, timeout, build=on == "node", run=True)
+    lines = plan(ws, cfg, trial_dir, reference_dir, draws, timeout, build=on == "node", run=True,
+                 keep_first=keep_first)
     return [_send(cfg, ws, trial_dir, "run", lines, partition=cfg.target.partition, gpus=cfg.target.gpus,
                   watcher=watcher)]
 

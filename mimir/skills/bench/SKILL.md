@@ -37,11 +37,17 @@ fields={
   does not count). List the Makefile when build options
   are part of what you optimise.
 - **The answer is checked by the server.** Write the fields as `.npy` or `.npz` under
-  `{trial.outputs}`: each is compared with the reference's (`l2_abs`, `l2_rel`,
-  `linf_abs`, `linf_rel`, `finite`). Bound the errors in `check.metrics`
-  (`{"l2_rel": {"lte": 1e-6}}`: a float32 rewrite needs about 1e-5). `of_baseline` bounds a
-  metric the code prints by a factor of the baseline's (`{"peak_mb": {"of_baseline": 1.1}}`).
-  A wrong trial is refused, however fast. Never print the error metrics from the code.
+  `{trial.outputs}`, or declare the raw binary files the code already writes with their
+  element type (`"check": {"raw": {"*.bin": "<f8"}}`): no conversion to write. Each is
+  compared with the reference's (`l2_abs`, `l2_rel`, `linf_abs`, `linf_rel`, `finite`).
+  With no rule on a norm, `l2_rel` is held to 1e-10, loosened to what the reference's
+  float type keeps (1e-5 for float32) and to ten times the baseline's own run-to-run
+  spread (its last draw against its first), so a code with atomics or a parallel
+  reduction is held to itself. Bound the errors yourself in `check.metrics`
+  (`{"l2_rel": {"lte": 1e-6}}`): `of_baseline` and `precision_floor = true` loosen an
+  `lte` to the looser of them, and `of_baseline` alone bounds a metric the code prints by
+  a factor of the baseline's (`{"peak_mb": {"of_baseline": 1.1}}`). A wrong trial is
+  refused, however fast. Never print the error metrics from the code.
 - **The time** is the run's `time.regex` when the code prints one, else the region the
   harness marks (on this machine), else the wall time. Print the solver's own timer when
   it has one: start-up and I/O are not the code. A harness marks its region with the

@@ -115,8 +115,6 @@ def fields_of(root: str, store_dir: str, proxy: str) -> tuple[dict, list[str]]:
     for key in keys:
         cmd = cmd.replace("{" + key + "}", "{case." + key + "}")
     fields["run"] = {"cmd": " ".join(cmd.split()), "repeat": max(3, int(cfg.get("repeat") or 0))}
-    if entry.get("output_format") == "raw_float64":
-        notes.append("a raw float64 output is not compared with the reference: write the fields as .npy or .npz")
     if cases:
         fields["cases"] = cases
     else:
@@ -133,8 +131,11 @@ def fields_of(root: str, store_dir: str, proxy: str) -> tuple[dict, list[str]]:
             bound[req["operator"]] = req["threshold"]
         if req.get("of_baseline") is not None:
             bound["of_baseline"] = req["of_baseline"]
-    if metrics:
-        fields["check"] = {"metrics": metrics}
+    check: dict = {"metrics": metrics} if metrics else {}
+    if entry.get("output_format") == "raw_float64":
+        check["raw"] = {f"*.{_OUTPUT_EXT['raw_float64']}": "<f8"}
+    if check:
+        fields["check"] = check
     metric = str(cfg.get("primary_metric") or "time_s")
     fields["goal"] = {"maximize" if cfg.get("primary_goal") == "max" else "minimize": metric}
     if cfg.get("proxy_source_path"):

@@ -91,13 +91,16 @@ def strip_reserved_metrics(metrics: dict) -> list[str]:
 _BLOCK = 1 << 22
 
 
-def load_field(path: str):
-    """The field *path* holds: a ``.npy`` mapped, not read; a ``.npz``'s first array (a zip
-    cannot be mapped). None when it cannot be read."""
+def load_field(path: str, raw: str = ""):
+    """The field *path* holds: a ``.npy`` mapped, not read; a raw binary file of element type
+    *raw* mapped flat; a ``.npz``'s first array (a zip cannot be mapped). None when it cannot
+    be read."""
     if not os.path.isfile(path):
         return None
     try:
         import numpy as np
+        if raw:
+            return np.memmap(path, dtype=np.dtype(raw), mode="r") if os.path.getsize(path) else np.zeros(0, raw)
         if path.endswith(".npy"):
             return np.load(path, mmap_mode="r", allow_pickle=False)
         with np.load(path, allow_pickle=False) as data:
@@ -105,6 +108,35 @@ def load_field(path: str):
             return data[keys[0]] if keys else None
     except Exception:
         return None
+
+
+def field_dtypes(path: str, raw: str = "") -> list:
+    """The element types of the arrays *path* holds, read off the headers alone (a raw file's
+    is *raw*); [] when they cannot be read."""
+    try:
+        import zipfile
+
+        import numpy as np
+        if raw:
+            return [np.dtype(raw)]
+        if path.endswith(".npy"):
+            with open(path, "rb") as fh:
+                return [_header_dtype(np, fh)]
+        with zipfile.ZipFile(path) as archive:
+            out = []
+            for member in archive.namelist():
+                if member.endswith(".npy"):
+                    with archive.open(member) as fh:
+                        out.append(_header_dtype(np, fh))
+            return out
+    except Exception:
+        return []
+
+
+def _header_dtype(np, fh):
+    version = np.lib.format.read_magic(fh)
+    read = np.lib.format.read_array_header_1_0 if version == (1, 0) else np.lib.format.read_array_header_2_0
+    return np.dtype(read(fh)[2])
 
 
 def _blocks(*arrays):
@@ -168,7 +200,8 @@ VALID_OPT_OPERATORS = {"lt", "gt", "lte", "gte", "eq"}
 
 
 def evaluate_requirements(metrics: dict, requirements: list[dict]) -> dict:
-    """``{"passed", "results": [{"metric", "operator", "threshold", "actual", "met"}]}``.
+    """``{"passed", "results": [{"metric", "operator", "threshold", "actual", "met"}]}``, one
+    result per requirement, in order, keeping what else the requirement says of itself.
 
     Operators: lt, gt, lte, gte, eq.
     """
@@ -182,6 +215,7 @@ def evaluate_requirements(metrics: dict, requirements: list[dict]) -> dict:
         actual_raw = metrics.get(metric)
         if actual_raw is None or threshold is None or operator not in VALID_OPT_OPERATORS:
             results.append({
+                **req,
                 "metric":    metric,
                 "operator":  operator,
                 "threshold": threshold,
@@ -207,7 +241,7 @@ def evaluate_requirements(metrics: dict, requirements: list[dict]) -> dict:
             thr    = float(threshold)
         except (TypeError, ValueError):
             results.append({
-                "metric": metric, "operator": operator,
+                **req, "metric": metric, "operator": operator,
                 "threshold": threshold, "actual": actual_raw,
                 "met": False, "note": "non-numeric value",
             })
@@ -222,7 +256,7 @@ def evaluate_requirements(metrics: dict, requirements: list[dict]) -> dict:
             actual == thr
         )
         results.append({
-            "metric": metric, "operator": operator,
+            **req, "metric": metric, "operator": operator,
             "threshold": thr, "actual": actual, "met": met,
         })
         if not met:

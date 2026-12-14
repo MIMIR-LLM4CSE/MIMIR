@@ -26,6 +26,9 @@ TIME_UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "min": 60.0}
 _PARTITION_RE = re.compile(r"[A-Za-z0-9_.,-]+")
 _BUILD_ON_RE = re.compile(r"login|node|partition:[A-Za-z0-9_.,-]+")
 _ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# A raw field's element type, as NumPy spells it: byte order, kind (float, complex, signed or
+# unsigned integer) and size in bytes, "<f8" for little-endian doubles.
+_RAW_DTYPE_RE = re.compile(r"[<>=|]?(f(2|4|8)|c(8|16)|[iu](1|2|4|8))")
 _KEY_LINE_RE = re.compile(r"\s*([A-Za-z0-9_-]+|\"[^\"]*\")\s*=")
 # What a harness marks its measured region with: refused in the code a bench edits.
 REGION_MARKERS = ("mimir_region", "mimir_bench_region", "MIMIR_REGION", "MIMIR_BENCH_REGION")
@@ -65,6 +68,8 @@ class Case:
 class Check:
     cmd: str = ""
     metrics: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Raw binary fields a run writes, by file name pattern, with their element type.
+    raw: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -252,7 +257,7 @@ def _check(r: _Reader, data: dict) -> Check | None:
     raw = r.get(data, "", "check", dict)
     if raw is None:
         return None
-    r.table(raw, "check", ("cmd", "metrics"))
+    r.table(raw, "check", ("cmd", "metrics", "raw"))
     metrics = r.get(raw, "check", "metrics", dict, {})
     bounds = set(VALID_OPT_OPERATORS) | {"of_baseline", "precision_floor"}
     for metric, rule in metrics.items():
@@ -267,7 +272,11 @@ def _check(r: _Reader, data: dict) -> Check | None:
                 r.problem(f"{path}.{k}", "is true or false")
             elif k != "precision_floor" and (isinstance(v, bool) or not isinstance(v, (int, float))):
                 r.problem(f"{path}.{k}", "is a number")
-    return Check(cmd=r.get(raw, "check", "cmd", str, ""), metrics=dict(metrics))
+    fields = r.get(raw, "check", "raw", dict, {})
+    for pattern, dtype in fields.items():
+        if not isinstance(dtype, str) or not _RAW_DTYPE_RE.fullmatch(dtype):
+            r.problem(f"check.raw.{pattern}", "is an element type as NumPy spells it: \"<f8\", \"f4\", \"<c16\", \"i4\"")
+    return Check(cmd=r.get(raw, "check", "cmd", str, ""), metrics=dict(metrics), raw=dict(fields))
 
 
 def _target(r: _Reader, data: dict) -> Target:

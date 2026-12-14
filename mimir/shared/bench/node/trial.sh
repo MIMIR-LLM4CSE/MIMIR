@@ -5,8 +5,8 @@
 #
 # Usage: trial.sh <trial dir> <plan>
 # A plan line is tab-separated: "env NAME VALUE" (VALUE shell-quoted), or
-# "<build|run|check> <case> <draw> <cwd> <timeout s> <argv, shell-quoted>".
-# A failed build or run ends the trial; a failed check does not stop the next.
+# "<build|run|keep|check> <case> <draw> <cwd> <timeout s> <argv, shell-quoted>", keep copying
+# a draw's outputs. A failed build or run ends the trial; a failed keep or check does not.
 set -u
 dir=$1
 plan=$2
@@ -47,6 +47,7 @@ step() {
     case $phase in
         build) log="$dir/logs/build.log" ;;
         check) log="$dir/logs/$label.check.log" ;;
+        keep) log="$dir/logs/$label.keep.log" ;;
         *) log="$dir/logs/$label.$draw.log" ;;
     esac
     res="$dir/results/$phase.$label.$draw"
@@ -81,7 +82,7 @@ while IFS=$'\t' read -r phase label draw cwd limit argv; do
     fi
     [ -n "$stopped" ] && continue
     if ! step "$phase" "$label" "$draw" "$cwd" "$limit" "$argv"; then
-        [ "$phase" != check ] && stopped="$phase.$label.$draw"
+        case $phase in check|keep) ;; *) stopped="$phase.$label.$draw" ;; esac
     fi
 done < "$plan"
 

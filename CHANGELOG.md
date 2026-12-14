@@ -67,6 +67,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   that moved under the draws, an accepted
   gain that costs a quarter more memory (every MPI rank counted, the harness's regions
   first), a build that costs more than the measure, and reference outputs over 2 GB.
+  With no rule on a norm, a trial's fields are held to `l2_rel` 1e-10, loosened to what
+  their float type keeps and to ten times the baseline's own run-to-run spread, measured
+  by checking its last draw against its first; `of_baseline` and `precision_floor`
+  loosen an upper bound in the same way. `[check] raw = { "*.bin" = "<f8" }` declares
+  the raw binary fields a code writes, compared as `.npy` fields are.
   A trial's fields are compared a block at a time, a `.npy` mapped rather than read, so
   a field of several GB never sits whole in memory. A job that left no log is said
   to have run where the nodes most likely do not see the trial.

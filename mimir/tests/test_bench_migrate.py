@@ -91,7 +91,8 @@ class DraftTests(_Legacy):
         self.assertEqual(wave["setup"]["args"], {"name": "wave", "from_proxy": self.proxy_dir})
         bare = next(p for p in found["proxies"] if p["proxy"] == "bare")
         self.assertTrue(any("code.paths" in n for n in bare["untranslated"]))
-        self.assertTrue(any("raw float64" in n for n in bare["untranslated"]))
+        self.assertEqual(bare["fields"]["check"], {"raw": {"*.dat": "<f8"}})
+        self.assertIn("{trial.outputs}/output.dat", bare["fields"]["run"]["cmd"])
 
     def test_bench_status_flags_the_proxy_store(self) -> None:
         res = campaign.status(self.store)
