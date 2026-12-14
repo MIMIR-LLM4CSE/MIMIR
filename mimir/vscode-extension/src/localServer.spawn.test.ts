@@ -77,10 +77,18 @@ import { LocalServer } from "./localServer";
 describe("spawning the server", () => {
   it("starts it in its own session, writing to a file, and returns its address", async () => {
     const server = new LocalServer("/ext");
-    const outcome = await server.spawn(
-      { model: "m", backend: "vllm", baseUrl: "http://node:8000/v1", apiKey: "", silent: true },
-      () => {},
-    );
+    // Without an interpreter named anywhere, python3: not the one install.sh recorded here.
+    vi.stubEnv("HOME", "/nowhere");
+    vi.stubEnv("MIMIR_PYTHON", "");
+    let outcome;
+    try {
+      outcome = await server.spawn(
+        { model: "m", backend: "vllm", baseUrl: "http://node:8000/v1", apiKey: "", silent: true },
+        () => {},
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(outcome).toEqual({ kind: "listening", url: "ws://127.0.0.1:5555" });
     const { command, args, options } = spawned[0];
     // Its own session and no pipe: nothing about this window closing reaches it, and a

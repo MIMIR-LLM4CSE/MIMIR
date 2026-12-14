@@ -133,7 +133,7 @@ class BashCommandReadonlyTests(unittest.TestCase):
             "git branch", "git branch -a", "git branch --list 'feat*'",
             "git branch --contains abc", "git tag -l 'v*'", "git remote -v",
             "git remote show origin", "git reflog",
-            "find . -exec grep -l x {} \;", "env LC_ALL=C sort f",
+            "find . -exec grep -l x {} \\;", "env LC_ALL=C sort f",
             "cat list | xargs grep -l x",
         ]:
             self.assertTrue(bash_command_is_readonly(cmd), cmd)

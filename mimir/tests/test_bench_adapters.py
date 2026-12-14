@@ -69,6 +69,14 @@ class SWEBenchTests(unittest.TestCase):
         with patch("mimir.evals.benchmarks.swebench._git", side_effect=AssertionError("cloned again")):
             self.assertEqual(self.adapter.mirror("owner/proj", self.base), mirror)
 
+    def test_a_git_that_refuses_a_bare_repository_it_finds_still_checks_out(self) -> None:
+        explicit = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.bareRepository",
+                    "GIT_CONFIG_VALUE_0": "explicit"}
+        with patch.dict(os.environ, explicit):
+            workspace = self._workspace()
+            self.adapter.mirror("owner/proj", self.fix)
+        self.assertEqual(_git(workspace, "rev-parse", "HEAD"), self.base)
+
     def test_the_patch_holds_every_change_new_files_included(self) -> None:
         workspace = self._workspace()
         Path(workspace, "app.py").write_text("def add(a, b):\n    return a + b\n")

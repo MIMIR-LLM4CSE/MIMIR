@@ -1154,8 +1154,9 @@ class BashServerTests(unittest.TestCase):
         import shutil
         if shutil.which("gcc") is None:
             self.skipTest("gcc not installed in this environment")
+        d = self.FIXTURE_DIR
         payload = server_bash.bash_run(
-            'gcc bin_src.c -O2 -o bin_out.out && ./bin_out.out')
+            f'gcc {d}/bin_src.c -O2 -o {d}/bin_out.out && ./{d}/bin_out.out')
         self.assertEqual(payload["status"], "ok", payload)
         self.assertIn("WS-BIN-OK", payload["stdout"])
 
@@ -1163,35 +1164,25 @@ class BashServerTests(unittest.TestCase):
     # pipe, cd into or fail to match. Naming the repo's own paths tied them to being run
     # from a checkout of MIMIR — and the workspace is normally the user's project, where
     # ``mimir/servers/workspace`` does not exist and the shell behaviour under test is
-    # no different.
-    FIXTURE_DIR = "_contract_fixture"
+    # no different. One per process: parallel workers each set up and remove their own.
+    FIXTURE_DIR = f"_contract_fixture_{os.getpid()}"
 
     @classmethod
     def setUpClass(cls) -> None:
-        import os
-        src = os.path.join(bash_validation.WORKSPACE_ROOT, "bin_src.c")
-        with open(src, "w") as fh:
-            fh.write('#include <stdio.h>\nint main(){printf("WS-BIN-OK\\n");return 0;}')
-        cls._wlocal_src = src
-
         root = os.path.join(bash_validation.WORKSPACE_ROOT, cls.FIXTURE_DIR)
         os.makedirs(os.path.join(root, "inner"), exist_ok=True)
         for name, body in (("probe.py", "VALUE = 1\n"),
                            ("inner/deeper.py", "VALUE = 2\n"),
-                           ("notes.txt", "a line of prose\n")):
+                           ("notes.txt", "a line of prose\n"),
+                           ("bin_src.c",
+                            '#include <stdio.h>\nint main(){printf("WS-BIN-OK\\n");return 0;}')):
             with open(os.path.join(root, name), "w") as fh:
                 fh.write(body)
         cls._fixture_root = root
 
     @classmethod
     def tearDownClass(cls) -> None:
-        import os
-        import shutil as _shutil
-        for name in ("bin_src.c", "bin_out.out"):
-            p = os.path.join(bash_validation.WORKSPACE_ROOT, name)
-            if os.path.exists(p):
-                os.remove(p)
-        _shutil.rmtree(getattr(cls, "_fixture_root", ""), ignore_errors=True)
+        shutil.rmtree(getattr(cls, "_fixture_root", ""), ignore_errors=True)
 
     def setUp(self) -> None:
         # Every bash_run goes through the job launcher, which writes under the state dir.

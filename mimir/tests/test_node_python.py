@@ -51,8 +51,10 @@ class ResolutionOnTheNodeTests(unittest.TestCase):
                 "  esac\n}\n")
 
     def _run(self, prefix: str = "", path: str = "") -> subprocess.CompletedProcess:
-        # The interpreter running this test is a candidate by its own path: hide it.
-        with unittest.mock.patch.object(job_script.sys, "executable", "/nowhere/python3"):
+        # The interpreter running this test is a candidate by its own path, and the
+        # checkout's portable venv by its folder: hide both.
+        with unittest.mock.patch.object(job_script.sys, "executable", "/nowhere/python3"), \
+                unittest.mock.patch.object(job_script, "PACKAGE_PARENT", "/nowhere"):
             lines = job_script.node_python_lines()
         script = prefix + "\n".join(lines + ['echo "PY=$_MIMIR_PY"',
                                              'printf "%s\\n" "$_MIMIR_PY_TRIED"'])

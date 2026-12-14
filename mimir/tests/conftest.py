@@ -10,6 +10,9 @@ import atexit
 import os
 import shutil
 import tempfile
+from unittest import mock
+
+import pytest
 
 _STATE = tempfile.mkdtemp(prefix="mimir-test-state-")
 os.environ["MIMIR_STATE_DIR"] = _STATE
@@ -21,3 +24,13 @@ atexit.register(shutil.rmtree, _STATE, ignore_errors=True)
 os.environ["MIMIR_SSH_MULTIPLEX"] = "0"
 # A trial's draws wait for this machine's measure: the suite's own, never a real session's.
 os.environ["MIMIR_MEASURE_LOCK_DIR"] = os.path.join(_STATE, "measure")
+
+
+@pytest.fixture(autouse=True)
+def _not_a_login_node():
+    """A bench refuses to time a cluster's login node, and the suite run on one would see
+    every trial refused: the bench takes this machine for a workstation, unless a test
+    says otherwise."""
+    with mock.patch("mimir.shared.bench.campaign.execution_context",
+                    return_value={"context": "none"}):
+        yield

@@ -214,6 +214,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   nodes no longer need a Python for an optimisation: a trial on a node is a shell script.
 
 ### Fixed
+- **The SWE-bench adapter works where git refuses a bare repository it finds.** With
+  `safe.bareRepository = explicit`, which hardened setups and some editors set, every
+  checkout failed at its mirror (`fatal: not in a git directory`): the mirror is now named
+  by `--git-dir`.
 - **A quoted or escaped shell operator is a word.** `grep ';' f` read as two commands,
   `grep` and `f`, and `echo '>' out` as a write to `out`: the parser now tells an operator
   the shell acts on from one it reads as text. `find … -exec … ;` with the `;` unquoted is
