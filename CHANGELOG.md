@@ -214,6 +214,18 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   nodes no longer need a Python for an optimisation: a trial on a node is a shell script.
 
 ### Fixed
+- **A quoted or escaped shell operator is a word.** `grep ';' f` read as two commands,
+  `grep` and `f`, and `echo '>' out` as a write to `out`: the parser now tells an operator
+  the shell acts on from one it reads as text. `find … -exec … ;` with the `;` unquoted is
+  refused, as bash ends the command there and runs what follows on its own; `\;` or `';'`
+  ends the payload.
+- **A `sleep` that opens a command is refused only while a run is watched.** With nothing
+  watched it is the only way to wait, and the refusal said a run was watched that was not.
+- **The scratchpad the system prompt names is there.** It was made by the first write
+  into it, so a `cd` or an `ls` there failed before.
+- **The built-in check reads one branch of an `#if`.** Two branches that each open the
+  same block (`void f(int a) {` under `#ifdef`, `void f() {` under `#else`) read as a
+  brace never closed, and an `#if 0` body was checked as code.
 - **`install.sh` no longer installs modules deleted from the checkout.** setuptools
   builds the wheel from `build/lib`, which it only adds to, so every module ever removed
   from the source (the old `query_engine/backends`, `ws_server.py`, `event_sink.py`…) was

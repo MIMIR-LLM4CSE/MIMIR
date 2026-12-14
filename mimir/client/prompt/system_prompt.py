@@ -661,12 +661,16 @@ def _workspace_root_for_prompt(workspace_root: str = "") -> str:
 
 
 def _scratch_dir_for_prompt(session_id: str | None = None) -> str:
-    """This session's scratchpad directory, or "" if it cannot resolve.
+    """This session's scratchpad directory, made if missing, or "" if it cannot resolve.
 
-    *session_id* is passed: several sessions build prompts in this process.
+    The prompt names it as there: a ``cd`` or an ``ls`` into it must not fail before
+    anything was written. *session_id* is passed: several sessions build prompts in this
+    process.
     """
     try:
-        return scratch_dir(paths.STATE_DIR, session_id)
+        found = scratch_dir(paths.STATE_DIR, session_id)
+        os.makedirs(found, exist_ok=True)
+        return found
     except Exception:
         logger.debug("_scratch_dir_for_prompt: a best-effort step failed and was skipped", exc_info=True)
         return ""
@@ -794,8 +798,8 @@ def _capability_sections(*, active_mode: str, tool_owner: dict[str, str],
 
 
 def _workspace_section(workspace_root: str, session_id: str | None) -> str:
-    """The workspace root and the scratchpad, absolute and resolved without touching the
-    disk, so the prefix is byte-stable; and where a check goes."""
+    """The workspace root and the scratchpad (made if missing), absolute and resolved
+    without reading the disk, so the prefix is byte-stable; and where a check goes."""
     return _section(
         f"Workspace root (absolute): {_workspace_root_for_prompt(workspace_root)}\n"
         f"Scratchpad (yours, outside the workspace, no approval needed): {_scratch_dir_for_prompt(session_id)}\n"

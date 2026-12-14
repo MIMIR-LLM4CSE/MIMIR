@@ -111,7 +111,7 @@ class BashCommandReadonlyTests(unittest.TestCase):
             "sed -n 'w /home/u/.bashrc' README.md",
             "sed -n '/x/{r /etc/passwd\n}' f",
             "sed -f script.sed f",
-            "find . -exec sed -n '1e id' {} ;",
+            "find . -exec sed -n '1e id' {} \\;",
             "find . -delete",
             "git -c core.fsmonitor=x status", "git -c diff.external=x diff",
             "git --git-dir=/elsewhere log",
@@ -133,7 +133,7 @@ class BashCommandReadonlyTests(unittest.TestCase):
             "git branch", "git branch -a", "git branch --list 'feat*'",
             "git branch --contains abc", "git tag -l 'v*'", "git remote -v",
             "git remote show origin", "git reflog",
-            "find . -exec grep -l x {} ;", "env LC_ALL=C sort f",
+            "find . -exec grep -l x {} \;", "env LC_ALL=C sort f",
             "cat list | xargs grep -l x",
         ]:
             self.assertTrue(bash_command_is_readonly(cmd), cmd)

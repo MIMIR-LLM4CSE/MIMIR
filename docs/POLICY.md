@@ -656,7 +656,9 @@ checkers cover.
   construction: no PATH lookup, no subprocess.
 - a **structural scan** for every other text file — unbalanced delimiters, an unterminated
   block comment, a leftover conflict marker → tier `structural`. A per-extension table
-  drives it, so adding a language is adding a line.
+  drives it, so adding a language is adding a line. In the C family it reads what one
+  configuration compiles: the first branch of each `#if` … `#endif`, never an `#if 0`
+  body, since two branches often open the same block each.
 
 Two parsers decline rather than answer, and fall through to the structural scan: XML that
 declares entities (the stdlib parser expands internal ones, so checking a billion-laughs

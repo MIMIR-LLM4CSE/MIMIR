@@ -94,6 +94,33 @@ class ClassifyKindTests(unittest.TestCase):
             self.assertFalse(bash_command_is_readonly(cmd), cmd)
 
 
+class QuotedOperatorTests(unittest.TestCase):
+    """An operator the shell reads as text (quoted, or escaped) is a word of the command,
+    neither a separator nor a redirection; an unquoted one keeps its meaning."""
+
+    def test_a_quoted_or_escaped_separator_is_a_word(self):
+        from mimir.shared.shell.syntax import parse_segments
+        for cmd in ("grep ';' f", 'grep ";" f', "grep \\; f"):
+            self.assertEqual([s.argv for s in parse_segments(cmd)], [["grep", ";", "f"]], cmd)
+        self.assertEqual(_kinds("grep '&&' f.py"), [Kind.SEARCH])
+        self.assertTrue(bash_command_is_readonly("grep -n 'a|b' f.py"))
+
+    def test_a_quoted_arrow_writes_nothing(self):
+        from mimir.shared.shell.syntax import parse_segments
+        for cmd in ("echo '>' out", "echo \\> out"):
+            self.assertEqual(parse_segments(cmd)[0].write_targets, [], cmd)
+        self.assertEqual(parse_segments("echo a > out")[0].write_targets, ["out"])
+        self.assertEqual(parse_segments('grep "a\\;b" f')[0].argv, ["grep", "a\\;b", "f"])
+
+    def test_find_s_terminator_is_the_quoted_one(self):
+        from mimir.shared.shell.syntax import ShellParseError, parse_segments
+        for cmd in ("find . -exec rm {} \\;", "find . -exec rm {} ';'"):
+            self.assertEqual([s.argv for s in parse_segments(cmd)], [["find", "."], ["rm", "{}"]], cmd)
+        # Unquoted, bash ends find's command there, and what follows runs on its own.
+        with self.assertRaises(ShellParseError):
+            parse_segments("find . -exec echo {} ; rm -rf x")
+
+
 class OperandExtractionTests(unittest.TestCase):
     def test_read_file_operands(self):
         segs = classify_bash_command("cat a.py b.py")

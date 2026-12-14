@@ -229,13 +229,12 @@ def watched_progress_note(job_key: str) -> str:
 
 
 def _waits_by_blocking_the_turn(agent: DispatchAgent, name: str, args: dict) -> bool:
-    """True when this call's command opens with ``sleep`` and then only looks (fail-open).
-
-    A wait followed by reads (``sleep 60; tail build.log``) is the turn spent watching a
-    run the watcher already holds; ``sleep 2 && curl localhost`` waits for work of its own.
-    """
+    """True when a watcher holds a run and this call's command opens with ``sleep`` and
+    then only looks (fail-open): ``sleep 60; tail build.log`` is the turn spent on the run
+    the watcher holds. With nothing watched it is the only way to wait, and ``sleep 2 &&
+    curl localhost`` waits for work of its own."""
     command_args = shell_command_args(name, agent.tool_caps)
-    if command_args is None:
+    if command_args is None or not agent.host.watched():
         return False
     for arg in command_args:
         command = args.get(arg)

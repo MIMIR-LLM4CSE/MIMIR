@@ -1336,8 +1336,9 @@ The detail behind each row:
   `WRITE_VALUE_FLAGS_BY_CMD` below.
 - a **nested** command (`find … -exec CMD {} \;`) whose head is not read-only. `-exec`/
   `-execdir` are *not* on the flag denylist: `parse_segments` lifts the payload into its
-  own `ParsedSegment` (`nested=True`), consuming the `;`/`+` as a terminator rather than
-  mis-reading it as a chain separator, and the nested command is then judged on its own
+  own `ParsedSegment` (`nested=True`), consuming the quoted or escaped `;` (`\;`, `';'`,
+  what find receives) or `+` as a terminator; an unquoted `;` there is refused, since bash
+  ends find's command at it and runs what follows on its own. The nested command is then judged on its own
   head against `READONLY_NESTED_COMMANDS` (derived from `READ_COMMANDS | SEARCH_COMMANDS |
   INSPECT_COMMANDS | NEUTRAL_COMMANDS`, never re-listed). So `find . -name '*.py' -exec
   grep -l PATTERN {} \;` runs, while `-exec rm/python/chmod/mv` stays refused — a nested
@@ -1404,7 +1405,9 @@ auto-approves everything.
 - **Segmentation lives in `shared/shell/syntax.py`** (`parse_segments`), the same
   module the client's gate and classifier import — one tokenizer, so "where does this
   command end" and "is `out.txt` a write or an argument of `ls`" cannot be answered two
-  different ways by the guard and the prompt. The server keeps only the *policy*: the
+  different ways by the guard and the prompt. An operator the shell reads as text (quoted,
+  or escaped) is a word: `quoting.shield_quoted` hides it from `shlex`, which strips
+  quotes, so `grep ';' f` is one command. The server keeps only the *policy*: the
   denylist, the flag denylists, and confinement.
 - **`module` (HPC Lmod) is supported**, every sub-command included: `load`, `unload`,
   `swap` and `purge` change this one subprocess's environment and nothing else, which

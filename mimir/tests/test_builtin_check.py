@@ -139,6 +139,19 @@ class BuiltinCheckTests(unittest.TestCase):
             with self.subTest(file=name, content=content[:20]):
                 self.assertEqual(self._status(name, content), "ok")
 
+    def test_one_preprocessor_branch_is_read_at_a_time(self) -> None:
+        # Each branch opens the block the closing brace after #endif ends; #if 0 holds
+        # what no configuration compiles.
+        twice = "#ifdef MPI\nvoid f(int c) {\n#elif OMP\nvoid f(int n) {\n#else\nvoid f() {\n#endif\n  g();\n}\n"
+        off = "#if 0\nold ( [ {\n#else\nint x;\n#endif\nint y;\n"
+        nested = "#if A\n#if 0\n{ {\n#endif\nint f() {\n#else\nint f(int a) {\n#endif\n  return 0;\n}\n"
+        for content in (twice, off, nested):
+            with self.subTest(content=content[:24]):
+                self.assertEqual(self._status("a.c", content), "ok")
+        # The branch read is still checked.
+        self.assertEqual(self._status("a.c", "#ifdef A\nint f() {\n#endif\nint g;\n"), "fail")
+        self.assertEqual(self._status("a.c", "#if 0\nint x;\n#else\nint f() {\n#endif\n"), "fail")
+
     def test_a_leftover_conflict_marker_is_a_defect(self) -> None:
         outcome = check_file(_write(self.dir, "a.c", "<<<<<<< HEAD\nint a;\n"))
         self.assertEqual(outcome.status, "fail")

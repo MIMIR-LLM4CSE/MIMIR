@@ -148,3 +148,35 @@ def unquoted_shell_char(command: str, chars: frozenset[str]) -> str | None:
             return ch
         i += 1
     return None
+
+
+# Where a quoted or escaped character of *chars* stands while a lexer that drops quotes
+# reads the string: Unicode's private use area, which no command spells.
+_SHIELD_BASE = 0xE000
+
+
+def shield_quoted(command: str, chars: str) -> tuple[str, dict[int, str]]:
+    """*command* with each of *chars* the shell reads as text (quoted, or escaped outside
+    quotes) in a placeholder, and the ``str.translate`` table that puts them back: a lexer
+    that strips quotes then spells only the operators the shell acts on as operators. An
+    escape outside quotes goes with its character; inside double quotes it is text."""
+    shield = {ch: chr(_SHIELD_BASE + k) for k, ch in enumerate(chars)}
+    out: list[str] = []
+    in_single = in_double = False
+    i, n = 0, len(command)
+    while i < n:
+        ch = command[i]
+        if ch == "\\" and not in_single and i + 1 < n:
+            nxt = command[i + 1]
+            out.append(shield[nxt] if nxt in shield and not in_double else ch + nxt)
+            i += 2
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch in shield and (in_single or in_double):
+            ch = shield[ch]
+        out.append(ch)
+        i += 1
+    return "".join(out), {ord(p): ch for ch, p in shield.items()}
