@@ -270,6 +270,25 @@ class ProfileTests(_Lab):
             lab.profile(self.store, "kern", "file", tool="cprofile")
             self.assertEqual(run.call_count, 1)
 
+    def test_a_view_perf_lacks_asks_for_the_admin_command(self) -> None:
+        with mock.patch.object(lab.profiling, "profile", return_value={}), \
+                mock.patch.object(lab.profiling, "top", side_effect=lambda _p, level, focus: (
+                    {"unavailable": "perf is blocked"} if level == "counters" else {"files": []})), \
+                mock.patch.object(lab.profiling.cpu, "perf_admin", return_value="sudo sysctl x=1"):
+            res = lab.profile(self.store, "kern", ["file", "counters"])
+            self.assertEqual(res["admin"], {"command": "sudo sysctl x=1", "levels": ["counters"]})
+            self.assertEqual(res["next"]["tool"], "ask_user_question")
+            self.assertIn("sudo sysctl x=1", res["next"]["args"]["questions"][0]["question"])
+            self.assertNotIn("admin", lab.profile(self.store, "kern", "file"))
+
+    def test_perf_s_admin_command_is_named_only_when_the_kernel_blocks_it(self) -> None:
+        from mimir.shared.bench.profiling import cpu
+        with mock.patch.object(cpu.shutil, "which", return_value="/usr/bin/perf"), \
+                mock.patch.object(cpu, "_root", return_value=False):
+            for level, said in ((4, cpu.PERF_ADMIN), (2, ""), (None, "")):
+                with mock.patch.object(cpu, "_paranoid", return_value=level):
+                    self.assertEqual(cpu.perf_admin(), said)
+
     def test_the_declared_peak_bandwidth_reaches_a_counters_profile(self) -> None:
         bench = campaign.Bench.open(self.store, "kern")
         target = campaign.config_mod.Target(peak_bandwidth_gbytes_per_s=200.0)

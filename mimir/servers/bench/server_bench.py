@@ -71,7 +71,10 @@ async def bench_setup(
 ) -> dict:
     """Make a bench and measure its baseline in one call: writes bench.toml, runs the doctor,
     builds, runs every case, keeps the outputs as the reference, checks them and opens a
-    campaign. A failed step names itself; fix it and call again with from_step."""
+    campaign. A failed step names itself; fix it and call again with from_step. While a
+    campaign is open, fields may change build, run and target (the doctor, then the best
+    measured again under them, bench.toml put back if either fails), budget and
+    keep_outputs; not what is measured or how it is judged."""
     return await _answer(campaign.setup, _store(), root, name, fields=fields, from_file=from_file,
                          from_step=from_step, from_proxy=from_proxy)
 
@@ -83,12 +86,16 @@ async def bench_setup(
 async def bench_try(
     name: Name,
     note: Annotated[str, Field(description="What this trial changes, in a line: the ledger keeps it.")] = "",
+    rebaseline: Annotated[bool, Field(description="Measure the best's files again as the base the next trials "
+                                                  "are judged on: after a change of machine, of the clock or of "
+                                                  "the files outside code.paths.")] = False,
 ) -> dict:
     """Measure the files code.paths covers as they are now: snapshot, build, run, check
     against the reference and judge against the best. The verdict (accept, reject,
     tradeoff, incomparable) comes with its kind, the change and the reason; on a
-    scheduler, once the job ends (state=running until then)."""
-    return await _answer(campaign.try_trial, _store(), name, note)
+    scheduler, once the job ends (state=running until then). With rebaseline, the best
+    measured again becomes the base (verdict baseline), checked against the reference."""
+    return await _answer(campaign.try_trial, _store(), name, note, rebaseline)
 
 
 @mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="bench", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, non_batch=True,
@@ -102,7 +109,7 @@ async def bench_decide(
 ) -> dict:
     """revert puts code.paths back to the best; keep makes a trial the best (a tradeoff
     judged worth it); judge drops an accepted trial; apply merges a trial's edit onto the
-    files; rebaseline measures a new baseline; end closes the campaign; clean drops the
+    files; end closes the campaign; clean drops the
     closed campaigns but the last; delete removes the bench, its records and its blobs."""
     return await _answer(campaign.decide, _store(), name, action, trial, reason)
 

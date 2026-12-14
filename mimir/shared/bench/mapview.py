@@ -14,7 +14,7 @@ from .. import code_map
 from ..atomic import read_json
 from ..paths.work_root import workspace_root
 from . import lab, profiling, snapshots
-from .campaign import Bench
+from .campaign import Bench, to_start
 from .errors import BenchError
 from .ratchet import relative
 from .store import BenchStore
@@ -81,6 +81,8 @@ def _build(store: BenchStore, b: Bench, cid: str) -> dict:
     base_value = (base.get("values") or {}).get(metric)
     memo: dict[int, dict] = {}
     steps: list[dict] = []
+    # The metric on the scale where the campaign started, across its rebaselines.
+    scale = to_start(b, cid)
     for row in rows[1:]:
         n = row["trial"]
         inc_n = row.get("incumbent") or 0
@@ -89,7 +91,8 @@ def _build(store: BenchStore, b: Bench, cid: str) -> dict:
         now, then = _edges(store, b, n, now_files, memo), _edges(store, b, inc_n, then_files, memo)
         judged = (row.get("judged") or {}).get("action")
         values, inc_values = row.get("values") or {}, inc.get("values") or {}
-        value, inc_value = values.get(metric), inc_values.get(metric)
+        value = None if values.get(metric) is None else values[metric] * scale.get(n, 1.0)
+        inc_value = None if inc_values.get(metric) is None else inc_values[metric] * scale.get(inc_n, 1.0)
         moved = delta(value, inc_value)
         steps.append({
             "n": n, "bench": b.name, "ts": row.get("at", ""), "run_id": str(n), "axis": row.get("note", ""),

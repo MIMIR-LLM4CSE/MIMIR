@@ -2,8 +2,8 @@
 case, each sample given to the deepest workspace frame of its stack; a GPU's kernels and
 copies when it uses one; on request, hardware counters, one kernel's, the heap's peak, or
 the instruction mix of the costliest kernel or function (``asm``).
-The tools fit what runs (``target``); what only the harness does is counted apart
-(``harness``); a marked region is recorded alone where the tool allows it.
+The tools fit what runs (``target``); a marked region is recorded alone where the tool
+allows it, which leaves out what the run does before and after it.
 A profile is never a measurement: taken after the verdict, it moves nothing.
 """
 from __future__ import annotations
@@ -37,15 +37,15 @@ def profile(argv: list[str], out_dir: str, root: str, files: list[str], *,
             timeout: float | None = None, case: str = "", level: str = "file", focus: str = "",
             wall_s: float | None = None, peak_mb: float | None = None,
             peak_gbytes_per_s: float | None = None, code: list[str] | None = None,
-            harness: list[str] | None = None, fingerprint: dict | None = None,
+            fingerprint: dict | None = None,
             regions: bool = False, region_s: float | None = None, tool: str = "") -> dict:
     """Run *argv* under the profiler *level* asks for, write ``profile.json`` in *out_dir*
-    and return it; never raises. *code* and *harness* (files or directories) name the
-    code optimized and the harness measuring it; *fingerprint* is what the measured run
+    and return it; never raises. *code* (files or directories) names the code optimized;
+    *fingerprint* is what the measured run
     ran, *regions* whether it marked its region (*region_s* long); *wall_s* and *peak_mb*
     its measures. *tool* names a sampling profiler to use in place of the one chosen."""
     log = os.path.join(out_dir, "profile.log")
-    resolve = resolver(root, os.getcwd(), files, code, harness)
+    resolve = resolver(root, os.getcwd(), files, code)
     target = describe(argv, fingerprint, _languages(files, resolve))
     if level in SECTION:
         kept = read_json(os.path.join(out_dir, PROFILE_FILE)) or {"case": case}
@@ -95,12 +95,11 @@ def profile(argv: list[str], out_dir: str, root: str, files: list[str], *,
 
 
 def _languages(files: list[str], resolve) -> set[str]:
-    """The languages of the code optimized (of every workspace file but the harness's
-    when the code is not named)."""
+    """The languages of the code optimized (of every workspace file when the code is not
+    named)."""
     from ... import code_map
     role = getattr(resolve, "role", None)
-    picked = [f for f in files if role and role(f) == "code"] or \
-        [f for f in files if not (role and role(f) == "harness")]
+    picked = [f for f in files if role and role(f) == "code"] or files
     return {lang for f in picked if (lang := code_map.language_of(f))}
 
 
@@ -189,7 +188,7 @@ def top(profile_: dict | None, n: int = 5, level: str = "file", focus: str = "")
         return {"unavailable": (profile_ or {}).get("unavailable", "no profile"),
                 **({"gpu": _gpu_top(g, n)} if g and level == "file" else {})}
     head = {"tool": profile_.get("tool"), **({"case": profile_["case"]} if profile_.get("case") else {}),
-            **{k: profile_[k] for k in ("harness", "window", "unit") if profile_.get(k)}}
+            **{k: profile_[k] for k in ("window", "unit") if profile_.get(k)}}
     note = {"note": profile_["note"]} if profile_.get("note") else {}
     if level == "file":
         files = list((profile_.get("files") or {}).items())[:n]
@@ -213,7 +212,7 @@ def _memory_top(m: dict, n: int, focus: str) -> dict:
     workspace, or the functions and lines of the file *focus*."""
     if m.get("unavailable"):
         return {"unavailable": m["unavailable"]}
-    head = {"tool": m.get("tool"), "peak_mb": m.get("peak_mb"), **({"harness": m["harness"]} if m.get("harness") else {}),
+    head = {"tool": m.get("tool"), "peak_mb": m.get("peak_mb"),
             **({"note": m["note"]} if m.get("note") else {})}
     if not focus:
         return {**head, "files": dict(list((m.get("files") or {}).items())[:n]),

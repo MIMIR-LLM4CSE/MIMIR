@@ -152,7 +152,7 @@ def sample(target, out_dir: str, resolve: Callable[[str], str | None], log: Text
     found, inclusive = stacks(own, calls, home, resolve)
     result = attribute(found, resolve)
     total = result.get("samples") or 0
-    left = total * (1 - result.get("harness", 0))
+    left = total
     for key, row in (result.get("functions") or {}).items():
         func = key.split("::", 1)[1] if "::" in key else key
         if left and inclusive.get(func):

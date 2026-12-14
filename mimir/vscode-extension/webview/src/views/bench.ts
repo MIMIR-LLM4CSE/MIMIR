@@ -11,27 +11,34 @@ const fmt = (v: number | null) => (v === null ? "?" : String(Number(v.toPrecisio
 const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
 
 /** How a trial is drawn on the curve: kept moves the best; not kept was measured and lost;
- *  failed measured nothing; elsewhere ran on another machine than the baseline's. */
+ *  failed measured nothing; elsewhere ran on another machine than the baseline's; rebaseline
+ *  measured the best again as the base the next trials are judged on. */
 function kindOf(point: Data): string {
+  if (str(point.kind) === "rebaseline" && str(point.verdict) === "baseline") return "rebaseline";
   if (str(point.verdict) === "incomparable") return "elsewhere";
   if (num(point.value) === null) return "failed";
   return bool(point.kept) ? "kept" : "not kept";
 }
 
 function chartOf(bench: Data): PanelChart | undefined {
-  const points = arr(bench.points).map(obj).map((p) => ({
-    n: num(p.trial) ?? 0, run: `trial ${str(p.trial)}`, axis: str(p.note), value: num(p.value),
+  // Values on the scale of where the campaign started: after a rebaseline on another
+  // machine, a time is not comparable with the baseline's until the server scales it.
+  // A base (the start, a rebaseline) measured the best's files: it is no trial tried.
+  const rows = arr(bench.points).map(obj);
+  const points = rows.map((p) => ({
+    n: num(p.trial) ?? 0, run: `trial ${str(p.trial)}`, axis: str(p.note), value: num(p.on_start) ?? num(p.value),
     kind: kindOf(p), best: num(p.best),
   }));
+  const trials = points.filter((p, i) => p.n !== 0 && !bool(rows[i].base));
   if (points.length < 2) return undefined;
   const goal = obj(bench.goal);
   return {
     metric: str(goal.metric) || "time_s",
     goal: str(goal.direction) === "max" ? "max" : "min",
     baseline: num(bench.baseline),
-    best: num(obj(bench.best).value) ?? points[points.length - 1].best,
-    tried: points.length - 1,
-    kept: points.filter((p) => p.kind === "kept" && p.n !== 0).length,
+    best: num(obj(bench.best).on_start) ?? num(obj(bench.best).value) ?? points[points.length - 1].best,
+    tried: trials.length,
+    kept: trials.filter((p) => p.kind === "kept").length,
     points,
   };
 }

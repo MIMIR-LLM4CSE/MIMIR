@@ -170,7 +170,7 @@ def profile(target: Target, out_dir: str, resolve: Callable[[str], str | None], 
     found = attribute(stacks, resolve)
     notes = []
     script = resolve(target.script) if target.python and target.script else None
-    left = found.get("harness", 0) + (found.get("files") or {}).get(script or "", 0)
+    left = (found.get("files") or {}).get(script or "", 0)
     if tool in ("memray", "tracemalloc") and measured_mb and peak / 2**20 < 0.5 * measured_mb:
         missed = (f"{tool} traced {peak / 2**20:.0f} of the {measured_mb:.0f} MB measured "
                   "(a process the command starts)")
@@ -209,8 +209,8 @@ def profile(target: Target, out_dir: str, resolve: Callable[[str], str | None], 
 
 def _workspace_bytes(found: dict, peak: int, but: str | None) -> float:
     """The bytes of the peak a profile puts in the workspace's files, *but* one (the
-    harness), the harness's own allocations left out."""
-    return peak * (1 - found.get("harness", 0)) * sum(v for k, v in (found.get("files") or {}).items() if k != but)
+    script that drives the run)."""
+    return peak * sum(v for k, v in (found.get("files") or {}).items() if k != but)
 
 
 def _take(tool: str, target: Target, mem_dir: str, log: TextIO,

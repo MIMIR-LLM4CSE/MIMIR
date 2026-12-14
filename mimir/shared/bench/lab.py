@@ -79,9 +79,24 @@ def profile(store: BenchStore, name: str, level: str | list[str] = "file", focus
                                          case=case.name, level=lv, focus=focus, code=code, tool=tool,
                                          peak_gbytes_per_s=b.cfg.target.peak_bandwidth_gbytes_per_s or None)
         views[lv] = profiling.top(kept, level=lv, focus=focus)
+    lacking = [lv for lv, v in views.items() if isinstance(v, dict) and v.get("unavailable")]
+    admin = profiling.cpu.perf_admin() if lacking else ""
     return replies.success({"bench": name, "of": label, "dir": out,
-                            **({"view": views[levels[0]]} if len(levels) == 1 else {"views": views})},
+                            **({"view": views[levels[0]]} if len(levels) == 1 else {"views": views}),
+                            **({"admin": {"command": admin, "levels": lacking}} if admin else {})},
+                           next=_ask_admin(admin, lacking) if admin else None,
                            why="a profile says where the time goes; it measures nothing, and moves no verdict")
+
+
+def _ask_admin(command: str, levels: list[str]) -> dict:
+    """The question that asks the user for the admin *command* the *levels* lack: only the
+    user can run it, so the agent neither runs it nor goes without saying it."""
+    return replies.proposal("ask_user_question", questions=[{
+        "header": "Profiler access",
+        "question": f"The {', '.join(levels)} profile needs perf, which this machine blocks. "
+                    f"Can an admin run `{command}`?",
+        "options": [{"label": "Done", "description": "It ran: profile again."},
+                    {"label": "Not now", "description": "Go on with the profiles available."}]}])
 
 
 def _on_disk(b: Bench) -> str:

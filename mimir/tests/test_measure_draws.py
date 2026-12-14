@@ -27,7 +27,52 @@ class ScalingTests(unittest.TestCase):
         points = [(p, 1 / (s + (1 - s) / p)) for p in (2, 4, 8)]
         self.assertAlmostEqual(scaling.amdahl_fraction(points), 0.2, places=6)
         self.assertEqual(scaling.counts(6), [1, 2, 4, 6])
+        self.assertEqual(scaling.counts(4, 8), [1, 2, 4, 8])
         self.assertIsNone(scaling.amdahl_fraction([(2, 1.5)]))
+
+    def study(self, body: str, cores: tuple[int, int]) -> dict:
+        import sys
+        import tempfile
+        from unittest import mock
+        from mimir.shared.bench.profiling import scaling
+        from mimir.shared.bench.profiling.target import Target
+        script = os.path.join(tempfile.mkdtemp(), "w.py")
+        with open(script, "w") as fh:
+            fh.write("import os, subprocess, sys, time\nn = int(os.environ['OMP_NUM_THREADS'])\n" + body)
+        work = tempfile.mkdtemp()
+        with mock.patch.object(scaling, "_cores", return_value=cores), \
+                open(os.path.join(work, "profile.log"), "w") as log:
+            return scaling.study(Target(argv=[sys.executable, script]), work, log, 30)
+
+    def test_a_time_that_rises_past_a_count_is_oversubscription(self) -> None:
+        found = self.study("time.sleep(0.05 + 0.2 / n if n <= 2 else 0.4)\n", (4, 4))
+        self.assertEqual((found["best_count"], found.get("oversubscribed")), (2, True), found)
+        self.assertIn("past 2 threads the time rises again", found["diagnosis"])
+        self.assertNotIn("amdahl_serial_fraction", found)
+
+    def test_a_core_s_second_thread_is_one_point_past_the_cores(self) -> None:
+        found = self.study("time.sleep(0.05 + 0.2 / min(n, 2) + (0.2 if n > 2 else 0))\n", (2, 4))
+        self.assertEqual([(r["threads"], r.get("smt", False)) for r in found["counts"]],
+                         [(1, False), (2, False), (4, True)])
+        self.assertEqual(found["best_count"], 2)
+        self.assertIn("second hardware thread", found["diagnosis"])
+
+    def test_a_run_that_sets_its_threads_itself_is_said(self) -> None:
+        spin = "import time\nend = time.time() + 0.3\nwhile time.time() < end: pass"
+        found = self.study(f"ps = [subprocess.Popen([sys.executable, '-c', {spin!r}]) for _ in range(3)]\n"
+                           "[p.wait() for p in ps]\n", (2, 2))
+        self.assertGreater(found["counts"][0]["cores_busy"], 1.5, found)
+        self.assertIn("sets its threads itself", found["diagnosis"])
+
+    def test_an_env_prefix_is_given_each_count(self) -> None:
+        from mimir.shared.bench.profiling import scaling
+        from mimir.shared.bench.profiling.target import describe
+        target = describe(["env", "OMP_NUM_THREADS=8", "FOO=1", "./solve", "OMP_NUM_THREADS=8"])
+        self.assertEqual(scaling.given(target, 2), ["env", "OMP_NUM_THREADS=2", "FOO=1", "./solve", "OMP_NUM_THREADS=8"])
+
+    def test_amdahl_s_cap_is_never_below_the_speedup_measured(self) -> None:
+        found = self.study("time.sleep(0.02 + 0.4 / n)\n", (4, 4))
+        self.assertGreaterEqual(found["amdahl_speedup_cap"], found["counts"][-1]["speedup"], found)
 
     def test_a_real_command_is_timed_at_each_count(self) -> None:
         import sys
@@ -39,7 +84,7 @@ class ScalingTests(unittest.TestCase):
         with open(script, "w") as fh:
             fh.write("import os, time\ntime.sleep(0.2 / int(os.environ['OMP_NUM_THREADS']) + 0.05)\n")
         work = tempfile.mkdtemp()
-        with mock.patch.object(scaling, "_cores", return_value=4), \
+        with mock.patch.object(scaling, "_cores", return_value=(4, 4)), \
                 open(os.path.join(work, "profile.log"), "w") as log:
             found = scaling.study(Target(argv=[sys.executable, script]), work, log, 30)
         self.assertEqual([r["threads"] for r in found["counts"]], [1, 2, 4])

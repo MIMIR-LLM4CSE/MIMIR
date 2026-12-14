@@ -259,6 +259,16 @@ class ClusterCampaignTests(unittest.TestCase):
         rows = campaign.status(self.store, "kern", "trials")["trials"]
         self.assertGreater(rows[1]["node_hours"], 0)
 
+    def test_a_rebaseline_on_a_node_is_settled_as_the_base_when_its_job_ends(self) -> None:
+        campaign.setup(self.store, self.real, "kern", fields=self.fields())
+        campaign.status(self.store, "kern", "trial")
+        pending = campaign.try_trial(self.store, "kern", "", rebaseline=True)
+        self.assertEqual(pending["state"], "running")
+        settled = campaign.status(self.store, "kern", "trial")
+        self.assertEqual((settled["verdict"], settled["kind"], settled["state"]), ("baseline", "rebaseline", "done"))
+        b = campaign.Bench.open(self.store, "kern")
+        self.assertEqual((b.campaign().get("base"), b.campaign().get("pending"), b.best()["trial"]), (1, None, 1))
+
     def test_a_baseline_on_a_node_is_held_to_its_own_spread(self) -> None:
         _write(os.path.join(self.real, "solve.py"), SOLVER + (
             "import numpy as np\nlater = 1 if os.listdir(sys.argv[1]) else -1\n"

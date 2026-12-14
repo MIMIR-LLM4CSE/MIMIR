@@ -36,6 +36,7 @@ const KIND_LABEL: Record<string, string> = {
   "not kept": "not kept",
   failed: "failed",
   elsewhere: "other machine",
+  rebaseline: "measured again",
 };
 
 /**
@@ -146,6 +147,13 @@ export const PanelCurve: React.FC<Props> = ({ chart }) => {
             return (
               <path key={p.run || i} className={`science-curve-point is-failed${active ? " is-active" : ""}`}
                 d={`M${cx - 3},${cy - 3} L${cx + 3},${cy + 3} M${cx - 3},${cy + 3} L${cx + 3},${cy - 3}`} />
+            );
+          }
+          if (p.kind === "rebaseline") {
+            // The best measured again: a mark across the plot, the base of what follows.
+            return (
+              <line key={p.run || i} className={`science-curve-rebaseline${active ? " is-active" : ""}`}
+                x1={cx} x2={cx} y1={PAD.top} y2={floor} />
             );
           }
           const cls = p.kind === "kept" ? "is-kept" : p.kind === "elsewhere" ? "is-elsewhere" : "is-not-kept";

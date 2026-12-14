@@ -50,7 +50,8 @@ def run(argv: list[str], *, timeout: float | None = None, rusage: bool = False,
         region: Callable[[str, list[str]], None] | None = None, **kwargs: Any):
     """:func:`subprocess.run`, but a timeout kills the child's process group; ``stdin`` is
     ``DEVNULL`` (a server's is its MCP pipe) unless ``input`` is given. With *rusage*
-    (output to files): ``peak_rss_kb``, ``region``, ``fingerprint``. *region* is told
+    (output to files): ``peak_rss_kb``, ``cpu_s``, ``wall_s`` (from the start to the reap,
+    nothing of the watchers' stopping), ``region``, ``fingerprint``. *region* is told
     ``"begin"``/``"end"`` and the run's pids as the run's regions open and close.
     """
     given = kwargs.pop("input", None)
@@ -102,10 +103,11 @@ def _run_measured(argv: list[str], timeout: float | None, kwargs: dict,
 
 def _reap(argv: list[str], timeout: float | None, kwargs: dict, tree: "SessionMemory",
           reaped: dict, spawner: int):
+    started = time.monotonic()
     with subprocess.Popen(argv, **kwargs) as proc:
         def reap() -> None:
             _pid, status, usage = os.wait4(proc.pid, 0)
-            reaped.update(status=status, usage=usage)
+            reaped.update(status=status, usage=usage, ended=time.monotonic())
         waiter = threading.Thread(target=reap, daemon=True)
         waiter.start()
         # The child leads its own session, so its session id is its pid: every process
@@ -134,6 +136,7 @@ def _reap(argv: list[str], timeout: float | None, kwargs: dict, tree: "SessionMe
         # wait4's figure is the child's only above it; below, the samples are.
         done.peak_rss_kb = max(maxrss, sampled) if maxrss > spawner or not sampled else sampled  # type: ignore[attr-defined]
         done.cpu_s = reaped["usage"].ru_utime + reaped["usage"].ru_stime  # type: ignore[attr-defined]
+        done.wall_s = reaped["ended"] - started  # type: ignore[attr-defined]
         if tree.peaks:
             done.peak_rss_total_kb = max(sum(tree.peaks.values()), done.peak_rss_kb)  # type: ignore[attr-defined]
             done.processes = len(tree.peaks)  # type: ignore[attr-defined]

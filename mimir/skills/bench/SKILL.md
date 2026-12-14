@@ -72,7 +72,9 @@ under the draws, is said in `warnings`: quiet the machine first.
 
 1. Choose where the time goes, not where the code looks expensive:
    `lab_profile(name, level='file')`, then `function` or `line`; `counters`, `kernel`,
-   `memory` and `asm` go deeper. A profile measures nothing.
+   `memory` and `asm` go deeper. A profile measures nothing. When its answer names an
+   `admin` command (perf blocked by the kernel's setting), ask the user for it as `next`
+   proposes: never run it yourself, and go on with the views available meanwhile.
 2. Edit the files in `code.paths`: one idea per trial, as many files as it needs.
 3. `bench_try(name, note='<what it tries>')` builds, runs every case, checks and judges.
 4. Read the answer and follow `next`:
@@ -85,8 +87,15 @@ under the draws, is said in `warnings`: quiet the machine first.
      `bench_decide(action='keep', trial=n, reason=...)`; ask the user when it is close.
    - **incomparable**: not judged. `machine` (another kind of node, another host, or
      this machine's clock set otherwise than at the baseline): pin the target, put the
-     clock back, or rebaseline; `outside` (a file outside `code.paths` changed): put
-     it back, or `rebaseline` when the change is meant.
+     clock back, or `bench_try(rebaseline=true)`; `outside` (a file outside `code.paths`
+     changed): put it back, or rebaseline when the change is meant. A rebaseline measures
+     the best's files again in the same campaign and becomes the base the next trials are
+     judged on; one that fails its check leaves the base as it was. Rebaseline only then:
+     it is no trial, and the gain is still read from where the campaign started.
+   To change how the bench builds, runs or where, call `bench_setup(fields=...)` within
+   the campaign: the doctor, then a rebaseline under the new settings, the old
+   `bench.toml` back if either fails. What is measured or how it is judged (`code`,
+   `cases`, `check`, `goal`) needs `bench_decide(action='end')` and a new campaign.
 5. `bench_decide(action='apply', trial=n)` brings an earlier trial's edit onto the files
    beside what they hold, to measure two gains together.
 

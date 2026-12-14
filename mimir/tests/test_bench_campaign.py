@@ -119,7 +119,7 @@ class TrialTests(_Bench):
         res = campaign.try_trial(self.store, "kern", "halve the cost")
         self.assertEqual((res["verdict"], res["kind"]), ("accept", "improved"), res)
         self.assertEqual(res["delta_pct"], -50.0)
-        self.assertEqual(res["best"], {"trial": 1, "value": 1.0})
+        self.assertEqual(res["best"], {"trial": 1, "value": 1.0, "on_start": 1.0})
 
     def test_a_slower_edit_is_rejected_and_revert_restores_the_best(self) -> None:
         self.kernel(cost="3.0")
@@ -166,7 +166,7 @@ class TrialTests(_Bench):
         self.kernel(cost="1.0")
         campaign.try_trial(self.store, "kern", "faster")
         over = campaign.status(self.store, "kern")
-        self.assertEqual((over["baseline"], over["best"], over["trials"]), (2.0, {"trial": 1, "value": 1.0}, 1))
+        self.assertEqual((over["baseline"], over["best"], over["trials"]), (2.0, {"trial": 1, "value": 1.0, "on_start": 1.0}, 1))
         diff = campaign.status(self.store, "kern", "diff", trial=1)["diff"]
         self.assertIn("-cost=2.0", diff)
         self.assertIn("+cost=1.0", diff)
@@ -197,9 +197,11 @@ class TrialTests(_Bench):
         self.kernel(cost="3.0")
         campaign.try_trial(self.store, "kern", "slower")
         campaign.decide(self.store, "kern", "revert")
-        campaign.decide(self.store, "kern", "rebaseline")
+        campaign.decide(self.store, "kern", "end")
+        campaign.setup(self.store, self.real, "kern", from_step="build")
         last = campaign.Bench.open(self.store, "kern").active()
-        campaign.decide(self.store, "kern", "rebaseline")
+        campaign.decide(self.store, "kern", "end")
+        campaign.setup(self.store, self.real, "kern", from_step="build")
         now = campaign.Bench.open(self.store, "kern").active()
         res = campaign.decide(self.store, "kern", "clean")
         self.assertEqual((res["removed"], res["kept"]), ([first], sorted({last, now})))
@@ -221,7 +223,8 @@ class TrialTests(_Bench):
 
     def test_a_large_reference_is_said(self) -> None:
         with mock.patch.object(campaign, "REFERENCE_WARN_BYTES", 0):
-            res = campaign.decide(self.store, "kern", "rebaseline")
+            campaign.decide(self.store, "kern", "end")
+            res = campaign.setup(self.store, self.real, "kern", from_step="build")
         self.assertTrue(any("reference's outputs take" in w for w in res.get("warnings", [])), res.get("warnings"))
 
 
@@ -470,7 +473,8 @@ class OutsideTests(_Bench):
         res = campaign.try_trial(self.store, "kern", "outside")
         self.assertEqual((res["verdict"], res["kind"]), ("incomparable", "outside"))
         self.assertIn("solve.py", res["why"])
-        self.assertEqual(res["next"]["args"]["action"], "rebaseline")
+        self.assertEqual(res["next"]["tool"], "bench_try")
+        self.assertTrue(res["next"]["args"]["rebaseline"])
 
 
     def test_what_the_build_writes_outside_code_paths_is_no_edit(self) -> None:
@@ -485,6 +489,108 @@ class OutsideTests(_Bench):
         for note in ("first", "second"):
             res = campaign.try_trial(self.store, "kern", note)
             self.assertNotEqual(res["verdict"], "incomparable", res)
+
+
+class RebaselineTests(_Bench):
+    """A rebaseline is a trial of the open campaign: the best measured again, under what
+    changed outside its files, becomes the base the next trials are judged on, and the
+    gain is read on the scale where the campaign started."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _write(os.path.join(self.real, "solve.py"), SOLVER.replace(
+            'print("Elapsed:", cfg["cost"], "s")',
+            'here = dict(line.split("=") for line in open("machine.txt").read().split()) '
+            'if os.path.exists("machine.txt") else {"slow": "1", "off": "0"}\n'
+            'if float(here["off"]):\n'
+            '    np.save(os.path.join(sys.argv[1], "field.npy"), np.arange(8.0) * (1 + float(here["off"])))\n'
+            'print("Elapsed:", float(cfg["cost"]) * float(here["slow"]), "s")'))
+        self.assertEqual(self.setup_bench()["status"], "ok")
+        self.kernel(cost="1.0")
+        self.assertEqual(campaign.try_trial(self.store, "kern", "faster")["verdict"], "accept")
+        self.cid = campaign.Bench.open(self.store, "kern").active()
+
+    def machine(self, slow: str, off: str = "0") -> None:
+        _write(os.path.join(self.real, "machine.txt"), f"slow={slow}\noff={off}\n")
+
+    def test_a_rebaseline_is_a_trial_of_the_campaign_and_the_base_after_it(self) -> None:
+        self.machine(slow="3")
+        res = campaign.try_trial(self.store, "kern", "", rebaseline=True)
+        self.assertEqual((res["trial"], res["verdict"], res["kind"]), (2, "baseline", "rebaseline"), res)
+        b = campaign.Bench.open(self.store, "kern")
+        self.assertEqual((b.active(), b.campaign()["base"], b.best()["trial"]), (self.cid, 2, 2))
+        self.kernel(cost="0.5")
+        res = campaign.try_trial(self.store, "kern", "faster again")
+        self.assertEqual((res["verdict"], res["delta_pct"]), ("accept", -50.0), res)
+        over = campaign.status(self.store, "kern")
+        self.assertEqual((over["best"], over["gain_pct"], over["trials"]),
+                         ({"trial": 3, "value": 1.5, "on_start": 0.5}, 75.0, 2))
+        points = {p["trial"]: p for p in campaign.curve(campaign.Bench.open(self.store, "kern"))}
+        self.assertEqual((points[2]["value"], points[2]["on_start"], points[3]["best"]), (3.0, 1.0, 0.5))
+
+    def test_a_rebaseline_has_the_profile_of_the_files_it_measured_again(self) -> None:
+        b = campaign.Bench.open(self.store, "kern")
+        _write(os.path.join(self.store.lab("kern"), "profiles", self.cid, "trial-1", campaign.PROFILE_FILE),
+               json.dumps({"level": "file"}))
+        self.machine(slow="3")
+        campaign.try_trial(self.store, "kern", "", rebaseline=True)
+        self.assertEqual((b.profile(2), b.profile(0)), ({"level": "file"}, None))
+
+    def test_a_rebaseline_measures_the_best_files_only(self) -> None:
+        self.kernel(cost="0.5")
+        with self.assertRaisesRegex(BenchError, "measures the best again"):
+            campaign.try_trial(self.store, "kern", "", rebaseline=True)
+
+    def test_a_rebaseline_off_the_reference_leaves_the_base(self) -> None:
+        self.machine(slow="3", off="0.01")
+        res = campaign.try_trial(self.store, "kern", "", rebaseline=True)
+        self.assertEqual((res["verdict"], res["kind"], res.get("next")), ("reject", "check_failed", None), res)
+        b = campaign.Bench.open(self.store, "kern")
+        self.assertEqual((b.campaign().get("base"), b.best()["trial"]), (None, 1))
+        self.assertEqual(campaign.status(self.store, "kern")["trials"], 1)
+        with self.assertRaises(BenchError):
+            campaign.decide(self.store, "kern", "keep", trial=2, reason="no")
+
+    def test_a_rebaseline_spends_no_trial_of_the_budget(self) -> None:
+        fields = _fields()
+        fields["budget"] = {"max_trials": 1}
+        res = campaign.setup(self.store, self.link, "kern", fields=fields)
+        self.assertEqual(res["steps"][0]["changed"], ["budget"])
+        self.assertEqual(campaign.try_trial(self.store, "kern", "", rebaseline=True)["verdict"], "baseline")
+        with self.assertRaisesRegex(BenchError, "budget"):
+            campaign.try_trial(self.store, "kern", "one more")
+
+    def test_a_change_of_how_it_runs_measures_the_best_again(self) -> None:
+        fields = _fields()
+        fields["run"]["repeat"] = 4
+        res = campaign.setup(self.store, self.link, "kern", fields=fields)
+        self.assertEqual((res["verdict"], res["kind"], res["steps"][0]["changed"]), ("baseline", "rebaseline", ["run"]))
+        b = campaign.Bench.open(self.store, "kern")
+        self.assertEqual((b.active(), b.cfg.run.repeat, b.campaign().get("base")), (self.cid, 4, 2))
+        self.assertNotIn("config_before", b.campaign())
+
+    def test_a_change_whose_rebaseline_fails_puts_the_config_back(self) -> None:
+        path = self.store.config_path("kern")
+        before = open(path, encoding="utf-8").read()
+        _write(os.path.join(self.real, "broken.py"), "raise SystemExit(1)\n")
+        fields = _fields()
+        fields["run"]["cmd"] = f"{sys.executable} broken.py {{trial.outputs}}"
+        res = campaign.setup(self.store, self.link, "kern", fields=fields)
+        self.assertEqual(res["verdict"], "reject", res)
+        self.assertIn("bench.toml is as it was", res["why"])
+        self.assertEqual(open(path, encoding="utf-8").read(), before)
+        b = campaign.Bench.open(self.store, "kern")
+        self.assertEqual((b.campaign().get("base"), b.best()["trial"]), (None, 1))
+        self.assertNotIn("config_before", b.campaign())
+
+    def test_what_is_measured_cannot_change_in_a_campaign(self) -> None:
+        path = self.store.config_path("kern")
+        before = open(path, encoding="utf-8").read()
+        fields = _fields()
+        fields["check"] = {"metrics": {"l2_rel": {"lte": 1e-3}}}
+        with self.assertRaisesRegex(BenchError, "check cannot change"):
+            campaign.setup(self.store, self.link, "kern", fields=fields)
+        self.assertEqual(open(path, encoding="utf-8").read(), before)
 
 
 class ServerTests(_Bench):

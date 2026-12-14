@@ -120,9 +120,17 @@ class Bench:
         return snapshots.load(os.path.join(self.trial_dir(trial, cid), "manifest.json"))
 
     def profile(self, trial: int, cid: str = "") -> dict | None:
-        """Trial *trial*'s profile (``lab_profile`` with its files on disk), or None."""
-        return read_json(os.path.join(self.store.lab(self.name), "profiles", cid or self.active(),
-                                      f"trial-{trial}", PROFILE_FILE))
+        """Trial *trial*'s profile (``lab_profile`` with its files on disk), or None. A
+        rebaseline holds the files of the best it measured again: without a profile of
+        its own, it has that one's."""
+        cid = cid or self.active()
+        found = read_json(os.path.join(self.store.lab(self.name), "profiles", cid, f"trial-{trial}", PROFILE_FILE))
+        if found is not None or not trial:
+            return found
+        row = next((r for r in self.ledger(cid) if r.get("trial") == trial), {})
+        if row.get("kind") == "rebaseline" and row.get("incumbent") is not None:
+            return self.profile(row["incumbent"], cid)
+        return None
 
     def tracked(self, also: dict | None = None) -> list[str]:
         """The files code.paths covers now, and those a manifest names (gone since, maybe)."""
@@ -445,6 +453,8 @@ def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None
         with open(path, encoding="utf-8") as fh:
             current = fh.read()
     ws = Workspace.at(root or (store.index().get(name) or {}).get("workspace") or os.getcwd())
+    held = Bench.open(store, name, ws.root) if current else None
+    open_now = held is not None and held.active() and held.campaign().get("status") in ("active", "measuring")
     if STEPS.index(from_step) <= STEPS.index("config"):
         text = _config_text(ws, name, fields, from_file, current)
         cfg = config_mod.parse(text, path)
@@ -453,6 +463,8 @@ def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None
         problems = config_mod.check_workspace(cfg, ws)
         if problems:
             raise BenchError("; ".join(problems), hint="Fix code.paths, then bench_setup again.")
+        if open_now:
+            return _reconfigure(store, held, path, current, text, cfg)
         os.makedirs(store.files(name), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
@@ -461,9 +473,11 @@ def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None
         steps.append({"step": "config", "ok": True, "path": path, "files": len(ws.expand(list(cfg.code_paths))),
                       "bench_dir": store.files(name)})
     b = Bench.open(store, name, ws.root)
-    if b.active() and b.campaign().get("status") in ("active", "measuring"):
+    if open_now:
         raise BenchError(f"{name} has a campaign open ({b.active()})",
-                         hint="bench_decide(action='end') closes it, or action='rebaseline' measures a new baseline.")
+                         hint="bench_setup(fields=...) changes how it builds or runs within it; "
+                              "bench_try(rebaseline=true) measures the best again; bench_decide(action='end') "
+                              "closes it.")
     if STEPS.index(from_step) <= STEPS.index("doctor"):
         found = doctor(store, b.ws, b.cfg)
         steps.append({"step": "doctor", **found})
@@ -474,6 +488,64 @@ def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None
                                    next=replies.proposal("bench_setup", name=name, from_step="doctor"),
                                    fields={"bench": name, "stopped_at": "doctor", "steps": steps})
     return _baseline(b, steps)
+
+
+# What bench.toml may change while a campaign is open: how the bench builds, runs and where,
+# which a rebaseline then measures the best under; its budget and what it keeps, which ask
+# for nothing. What is measured and how it is judged (code, cases, check, goal) may not: the
+# reference and the trials so far would mean something else.
+REBASELINED_BY = ("build", "run", "target")
+FREE_IN_A_CAMPAIGN = ("budget", "keep_outputs")
+_TABLE_OF = {"code_paths": "code"}
+
+
+def _reconfigure(store: BenchStore, b: Bench, path: str, current: str, text: str, cfg: BenchConfig) -> dict:
+    """bench.toml changed while bench *b*'s campaign is open: written, and when how it builds
+    or runs changed, checked by the doctor and the best measured again under it; the text
+    as it was comes back when either fails (``_settle``)."""
+    changed = [_TABLE_OF.get(f, f) for f in BenchConfig.__dataclass_fields__ if getattr(b.cfg, f) != getattr(cfg, f)]
+    fixed = [t for t in changed if t not in REBASELINED_BY + FREE_IN_A_CAMPAIGN]
+    if fixed:
+        raise BenchError(f"{b.name} has a campaign open, and {', '.join(fixed)} cannot change in it",
+                         hint="Only build, run, target, budget and keep_outputs change within a campaign; "
+                              "bench_decide(action='end') closes it to measure something else.")
+    if b.campaign().get("status") == "measuring" or b.campaign().get("pending") is not None:
+        raise BenchError(f"{b.name} is measuring", hint="bench_status(what='trial') settles it first.")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    steps: list[dict] = [{"step": "config", "ok": True, "path": path, "changed": changed}]
+    if not set(changed) & set(REBASELINED_BY):
+        return replies.success({"bench": b.name, "steps": steps}, why="written: nothing to measure again")
+    b = Bench.open(store, b.name, b.ws.root)
+    found = doctor(store, b.ws, b.cfg)
+    steps.append({"step": "doctor", **found})
+    if not found["ok"]:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(current)
+        failed = "; ".join(f"{c['check']}: {c['detail']}" for c in found["checks"] if not c["ok"])
+        return replies.failure(BenchError(f"the doctor refused the change: {failed}",
+                                          hint="bench.toml is as it was; fix what it names and call again."),
+                               fields={"bench": b.name, "stopped_at": "doctor", "steps": steps})
+    b.save_campaign({**b.campaign(), "config_before": current})
+    try:
+        answer = try_trial(store, b.name, f"rebaseline: {', '.join(changed)} changed", rebaseline=True)
+    except BenchError:
+        _config_settled(b, kept=False)
+        raise
+    return {**answer, "steps": steps}
+
+
+def _config_settled(b: Bench, kept: bool) -> bool:
+    """The rebaseline a change of bench.toml asked for has settled: the text as it was is
+    dropped when it was *kept*, written back otherwise; whether it was written back."""
+    rec = b.campaign()
+    if "config_before" not in rec:
+        return False
+    if not kept:
+        with open(b.store.config_path(b.name), "w", encoding="utf-8") as fh:
+            fh.write(rec["config_before"])
+    b.save_campaign({k: v for k, v in rec.items() if k != "config_before"})
+    return not kept
 
 
 def _baseline(b: Bench, steps: list[dict]) -> dict:
@@ -731,9 +803,22 @@ def _ceiling_said(b: Bench, best: dict, files: dict) -> str | None:
                            _margins(b, best)[objectives[0]["metric"]])
 
 
-def try_trial(store: BenchStore, name: str, note: str) -> dict:
+# The ledger's kinds of a row that measured the best as the base of what follows, not a
+# change: the campaign's start and each rebaseline.
+BASE_KINDS = ("baseline", "rebaseline")
+
+
+def _is_base(row: dict) -> bool:
+    """Whether *row* measured the best's files rather than a change: the start, or a
+    rebaseline, settled or not."""
+    return row.get("kind") in BASE_KINDS or bool(row.get("rebaseline"))
+
+
+def try_trial(store: BenchStore, name: str, note: str, rebaseline: bool = False) -> dict:
     """Snapshot code.paths, build, run, check and judge against the best; on a scheduler,
-    submit and judge when ``settle`` finds the job ended."""
+    submit and judge when ``settle`` finds the job ended. With *rebaseline*, measure the
+    best's files again as the base the next trials are judged on (``_rebase``): on another
+    machine, with the clock or the files outside code.paths as they are now."""
     b = Bench.open(store, name)
     rec = _open_campaign(b)
     if rec.get("pending") is not None:
@@ -742,8 +827,8 @@ def try_trial(store: BenchStore, name: str, note: str) -> dict:
                               "bench_decide(action='stop') cancels it.")
     with store.lock(name):
         rows = b.ledger()
-        used = sum(1 for r in rows if r["trial"] > 0)
-        if b.cfg.budget.max_trials is not None and used >= b.cfg.budget.max_trials:
+        used = sum(1 for r in rows if not _is_base(r))
+        if not rebaseline and b.cfg.budget.max_trials is not None and used >= b.cfg.budget.max_trials:
             raise BenchError(f"the budget of {b.cfg.budget.max_trials} trials is spent",
                              hint="bench_decide(action='end') closes the campaign; a larger [budget] needs a new setup.")
         hours = sum(r.get("node_hours") or 0.0 for r in rows)
@@ -753,36 +838,82 @@ def try_trial(store: BenchStore, name: str, note: str) -> dict:
         number = max(r["trial"] for r in rows) + 1
         best = b.best()
         files = snapshots.take(b.ws, store.blobs(name), b.tracked(b.files(best["trial"])))
+        if rebaseline and files != b.files(best["trial"]):
+            raise BenchError("a rebaseline measures the best again, and code.paths holds other files",
+                             hint=f"bench_decide(name={name!r}, action='revert') puts the best back; "
+                                  "bench_try without rebaseline judges the edit.")
+        note = note or ("rebaseline" if rebaseline else "")
         snapshots.save(os.path.join(b.trial_dir(number), "manifest.json"), files, trial=number, note=note)
     warnings = []
-    if files == b.files(best["trial"]):
+    if not rebaseline and files == b.files(best["trial"]):
         warnings.append("code.paths holds exactly the best's files: this trial measures the noise")
-    elif said := _ceiling_said(b, best, files):
+    elif not rebaseline and (said := _ceiling_said(b, best, files)):
         warnings.append(said)
     incumbent = best["trial"]
     not_run = {"trial": number, "outcome": "not_run", "values": {}}
     if b.cfg.target.local:
         machine = local_machine()
         write_json(os.path.join(b.trial_dir(number), "machine.json"), machine, indent=2)
-        if machine.get("machine_signature") != (rec.get("machine") or {}).get("machine_signature"):
-            return _settle(b, rec, not_run, "incomparable", "machine", incumbent, note, warnings,
-                           f"this machine ({machine.get('host')}) is not the baseline's "
-                           f"({(rec.get('machine') or {}).get('host')}): run where the baseline ran, or rebaseline here")
-        pinned = (rec.get("machine") or {}).get("power")
-        if b.cfg.goal.metric in NOISY_METRICS and pinned and machine.get("power") and machine["power"] != pinned:
-            return _settle(b, rec, not_run, "incomparable", "machine", incumbent, note, warnings,
-                           f"the clock is set otherwise than for the baseline (now {machine['power']}, then {pinned}): "
-                           "a governor or turbo switched moves the time as much as an edit; set it back, or rebaseline")
-    if moved := _outside_moved(rec.get("outside"), outside_state(b.ws, list(b.cfg.code_paths))):
+        if not rebaseline and (why := _not_comparable_here(b, rec, machine)):
+            return _settle(b, rec, not_run, "incomparable", "machine", incumbent, note, warnings, why)
+    if not rebaseline and (moved := _outside_moved(rec.get("outside"), outside_state(b.ws, list(b.cfg.code_paths)))):
         return _settle(b, rec, not_run, "incomparable", "outside", incumbent, note, warnings,
                        f"files outside code.paths changed since the last run ({', '.join(moved[:10])}): "
                        "put them back, or rebaseline to measure against them")
     record = _start(b, number, b.reference_dir())
     if record["outcome"] == "pending":
         b.save_campaign({**b.campaign(), "pending": number})
-        _write_record(b, number, {**record, "note": note, "incumbent": incumbent, "warnings": warnings})
-        return _pending(b, record, why="the trial's job is submitted; its verdict comes when it ends")
+        _write_record(b, number, {**record, "note": note, "incumbent": incumbent, "warnings": warnings,
+                                  **({"rebaseline": True} if rebaseline else {})})
+        return _pending(b, record, why=f"the {'rebaseline' if rebaseline else 'trial'}'s job is submitted; "
+                                       "its answer comes when it ends")
+    if rebaseline:
+        return _rebase(b, rec, record, incumbent, note, warnings)
     return _judge(b, rec, record, incumbent, note, warnings)
+
+
+def _not_comparable_here(b: Bench, rec: dict, machine: dict) -> str:
+    """Why a trial timed on *machine* cannot be held against the base; "" when it can."""
+    base = rec.get("machine") or {}
+    if machine.get("machine_signature") != base.get("machine_signature"):
+        return (f"this machine ({machine.get('host')}) is not the base's ({base.get('host')}): run where the base "
+                "ran, or rebaseline here (bench_try(rebaseline=true))")
+    pinned = base.get("power")
+    if b.cfg.goal.metric in NOISY_METRICS and pinned and machine.get("power") and machine["power"] != pinned:
+        return (f"the clock is set otherwise than for the base (now {machine['power']}, then {pinned}): a governor "
+                "or turbo switched moves the time as much as an edit; set it back, or rebaseline "
+                "(bench_try(rebaseline=true))")
+    return ""
+
+
+def _held_to(b: Bench, rec: dict) -> dict:
+    """The values ``of_baseline`` reads: the base's (the baseline, or the last rebaseline),
+    with the norms' run-to-run spread measured when the campaign started."""
+    start = rec.get("baseline") or {}
+    if not rec.get("base"):
+        return start
+    values = (read_json(os.path.join(b.trial_dir(rec["base"]), "trial.json"), {}) or {}).get("values") or {}
+    return {**values, **{n: start[n] for n in runner.NORMS if n in start}}
+
+
+def _rebase(b: Bench, rec: dict, record: dict, incumbent: int, note: str, warnings: list[str]) -> dict:
+    """A rebaseline measured: checked against the campaign's reference as a trial is, so the
+    answer cannot drift from where the campaign started, then the best and the base the
+    next trials are judged on, with the machine it ran on. One that fails leaves the base
+    as it was."""
+    if record["outcome"] == "measured":
+        record = check_trial(b, record, b.reference_dir(), _held_to(b, rec))
+    if record["outcome"] != "measured":
+        return _settle(b, rec, record, "reject", record["outcome"], incumbent, note, warnings,
+                       "the rebaseline did not measure the best's answer: " + (record.get("cause") or record["outcome"])
+                       + "; the base is unchanged", rebaseline=True)
+    machine = record.get("machine") or read_json(os.path.join(b.trial_dir(record["trial"]), "machine.json"), {}) or {}
+    b.save_campaign({**b.campaign(), "base": record["trial"], **({"machine": machine} if machine else {})})
+    for said in (_gpu_warning(b, machine), measure.clock_warning(record.get("cases") or [], b.cfg.goal.metric),
+                 measure.load_warning(record.get("cases") or [])):
+        if said:
+            warnings.append(said)
+    return _settle(b, rec, record, "baseline", "rebaseline", incumbent, note, warnings, "the best measured again: the next trials are judged against it", rebaseline=True)
 
 
 def _judge(b: Bench, rec: dict, record: dict, incumbent: int, note: str, warnings: list[str]) -> dict:
@@ -793,10 +924,11 @@ def _judge(b: Bench, rec: dict, record: dict, incumbent: int, note: str, warning
     if there and there.get("machine_signature") != (rec.get("machine") or {}).get("machine_signature"):
         return _settle(b, rec, record, "incomparable", "machine", incumbent, note, warnings,
                        f"the node ({there.get('host')}, {there.get('cpu_model')}, {_gpus_said(there)}) "
-                       f"is not the baseline's kind ({(rec.get('machine') or {}).get('cpu_model')}, "
-                       f"{_gpus_said(rec.get('machine') or {})}): pin [target] constraint, or rebaseline")
+                       f"is not the base's kind ({(rec.get('machine') or {}).get('cpu_model')}, "
+                       f"{_gpus_said(rec.get('machine') or {})}): pin [target] constraint, or rebaseline "
+                       "(bench_try(rebaseline=true))")
     if record["outcome"] == "measured":
-        record = check_trial(b, record, b.reference_dir(), rec.get("baseline") or {})
+        record = check_trial(b, record, b.reference_dir(), _held_to(b, rec))
     if record["outcome"] != "measured":
         return _settle(b, rec, record, "reject", record["outcome"], incumbent, note, warnings, record.get("cause", ""))
     if unverified := _gpu_warning(b, record.get("machine") or {}):
@@ -872,7 +1004,8 @@ def settle(store: BenchStore, name: str, number: int | None = None) -> dict:
         if b.cfg.target.build_on != "login" and snapshots.differing(b.ws, b.files(number)):
             warnings.append("code.paths changed while the job ran: it built what was on disk when it started, "
                             "which may not be the trial's snapshot")
-        answer = _judge(b, rec, record, held.get("incumbent", 0), held.get("note", ""), warnings)
+        settle_with = _rebase if held.get("rebaseline") else _judge
+        answer = settle_with(b, rec, record, held.get("incumbent", 0), held.get("note", ""), warnings)
     answer = {**answer, "state": "crashed" if record["outcome"] in _DID_NOT_RUN else "done"}
     settled = read_json(path, {}) or {}
     write_json(path, {**settled, "answer": answer}, indent=2)
@@ -880,26 +1013,28 @@ def settle(store: BenchStore, name: str, number: int | None = None) -> dict:
 
 
 def _settle(b: Bench, rec: dict, record: dict, verdict: str, kind: str, incumbent: int, note: str,
-            warnings: list[str], why: str) -> dict:
+            warnings: list[str], why: str, rebaseline: bool = False) -> dict:
     primary = b.cfg.goal.metric
     best = b.best()
     _write_record(b, record["trial"], {**record, "verdict": verdict, "kind": kind, "why": why, "note": note})
     with b.store.lock(b.name):
         rows = b.ledger()
-        rows.append(_row(record, verdict, kind, incumbent, why, note))
+        rows.append({**_row(record, verdict, kind, incumbent, why, note), **({"rebaseline": True} if rebaseline else {})})
         b.write_ledger(rows)
-        if verdict == "accept":
+        if verdict in ("accept", "baseline"):
             write_json(os.path.join(b.campaign_dir(), "best.json"),
                        {"trial": record["trial"], "values": record["values"], "draws": record["draws"]}, indent=2)
         if record.get("outcome") != "not_run":
             _outside_left(b)
+        if _config_settled(b, kept=verdict == "baseline"):
+            why += "; bench.toml is as it was before the change"
     _prune(b)
     value, base = record.get("values", {}).get(primary), best.get("values", {}).get(primary)
     out = {"bench": b.name, "trial": record["trial"], "verdict": verdict, "kind": kind,
            "feasible": record.get("outcome") == "measured", "value": value, "unit": _unit(primary),
            "delta_pct": round((value - base) / base * 100, 2) if isinstance(value, (int, float)) and base else None,
            "noise_pct": round(measure.noise(best.get("draws", {}).get(primary, [])) * 100, 2),
-           "best": {"trial": (b.best() or best)["trial"], "value": (b.best() or best).get("values", {}).get(primary)},
+           "best": _gain(b, rec, b.best() or best)["best"],
            "machine": _machine_said(read_json(os.path.join(b.trial_dir(record["trial"]), "machine.json"), {}) or {},
                                     kind != "machine")}
     if record.get("stderr_tail"):
@@ -912,7 +1047,10 @@ def _settle(b: Bench, rec: dict, record: dict, verdict: str, kind: str, incumben
            "reject": replies.proposal("bench_decide", name=b.name, action="revert"),
            "tradeoff": replies.proposal("bench_decide", name=b.name, action="keep", trial=record["trial"],
                                         reason="<why the trade is worth it>"),
-           }.get(verdict) if kind != "outside" else replies.proposal("bench_decide", name=b.name, action="rebaseline")
+           "baseline": replies.proposal("bench_try", name=b.name, note="<the next change>"),
+           }.get(verdict) if kind != "outside" else replies.proposal("bench_try", name=b.name, rebaseline=True)
+    if rebaseline and verdict != "baseline":
+        nxt = None
     return replies.success(out, next=nxt, warnings=warnings, why=why)
 
 
@@ -921,7 +1059,7 @@ def _prune(b: Bench) -> None:
     baseline's (``best``), every trial's (``none``), none (``all``)."""
     if b.cfg.keep_outputs == "all":
         return
-    keep = {0, b.best().get("trial", 0)} if b.cfg.keep_outputs == "best" else set()
+    keep = {0, b.best().get("trial", 0), b.campaign().get("base", 0)} if b.cfg.keep_outputs == "best" else set()
     tdir = os.path.join(b.campaign_dir(), "trials")
     for n in os.listdir(tdir) if os.path.isdir(tdir) else []:
         if n.isdigit() and int(n) not in keep:
@@ -930,7 +1068,7 @@ def _prune(b: Bench) -> None:
 
 # ── decisions ────────────────────────────────────────────────────────────────
 
-DECISIONS = ("keep", "revert", "judge", "apply", "rebaseline", "stop", "end", "clean", "delete")
+DECISIONS = ("keep", "revert", "judge", "apply", "stop", "end", "clean", "delete")
 
 
 def restore_files(b: Bench, files: dict) -> list[str]:
@@ -1009,19 +1147,15 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
     if rec.get("pending") is not None and action != "end":
         raise BenchError(f"trial {rec['pending']} is still running",
                          hint="bench_status(what='trial') settles it once its job ends; action='stop' cancels it.")
-    if action == "rebaseline":
-        _close(b, rec["id"], "rebaselined")
-        return _baseline(b, [])
     rows = b.ledger()
     best = b.best()
     if action == "end":
         if rec.get("pending") is not None:
             _stop(b, rec["pending"])
+        gained = _gain(b, rec, best)
         _close(b, rec["id"], "ended")
-        base, top = (rec.get("baseline") or {}).get(b.cfg.goal.metric), best.get("values", {}).get(b.cfg.goal.metric)
-        return replies.success({"bench": name, "campaign": rec["id"], "trials": len(rows) - 1,
-                                "baseline": base, "best": {"trial": best.get("trial"), "value": top},
-                                "gain_pct": round((base - top) / base * 100, 2) if base and top is not None else None},
+        return replies.success({"bench": name, "campaign": rec["id"], "trials": sum(1 for r in rows if not _is_base(r)),
+                                "baseline": (rec.get("baseline") or {}).get(b.cfg.goal.metric), **gained},
                                why="the campaign is closed and the run command is free to run again")
     if action == "revert":
         changed = restore_files(b, b.files(best["trial"]))
@@ -1029,7 +1163,7 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
                                next=replies.proposal("bench_try", name=name, note="<another change>"),
                                why="code.paths holds the best's files again")
     row = next((r for r in rows if r["trial"] == trial), None)
-    if trial is None or row is None or trial == 0:
+    if trial is None or row is None or _is_base(row):
         raise BenchError(f"{action} names a settled trial: trial={trial!r}",
                          hint="bench_status(name=..., what='trials') lists them.")
     if action == "apply":
@@ -1080,27 +1214,70 @@ def _summary(b: Bench) -> dict:
             "target": "local" if b.cfg.target.local else f"{b.cfg.target.scheduler}:{b.cfg.target.partition}",
             "campaign": {"id": rec.get("id"), "status": rec.get("status")} if rec else None,
             "baseline": (rec.get("baseline") or {}).get(primary) if rec else None,
-            "best": {"trial": best.get("trial"), "value": best.get("values", {}).get(primary)} if best else None,
-            "trials": max(0, len(rows) - 1),
+            **(_gain(b, rec, best) if best else {"best": None}),
+            "trials": sum(1 for r in rows if not _is_base(r)),
             "budget": {"max_trials": b.cfg.budget.max_trials, "max_node_hours": b.cfg.budget.max_node_hours},
             "running": rec.get("pending") if rec else None,
             "last": rows[-1] if len(rows) > 1 else None,
             **({"broken": broken} if (broken := commands_missing(b.ws, b.cfg)) else {})}
 
 
-def curve(b: Bench) -> list[dict]:
-    """The campaign's trials as points: each one's value, verdict and kind, whether it was
-    kept (the ratchet's verdict, or the judgement that overrode it), and the best after it."""
-    primary, best, out = b.cfg.goal.metric, None, []
-    for row in b.ledger() if b.active() else []:
+def _kept(row: dict) -> bool:
+    """Whether *row* moved the best: a base, a trial the ratchet accepted and no judgement
+    retired, or one a judgement kept."""
+    judged = (row.get("judged") or {}).get("action")
+    return (row.get("verdict") == "baseline" or judged == "keep"
+            or (row.get("verdict") == "accept" and judged != "judge"))
+
+
+def to_start(b: Bench, cid: str = "") -> dict[int, float]:
+    """Each trial's factor onto the scale where the campaign started: 1, then at each
+    rebaseline the best before it over the rebaseline's value, multiplied along. A time
+    measured after a rebaseline on another machine, so scaled, reads as the start's would,
+    and the gain over the campaign is the product of each stretch's."""
+    primary, factor, best, out = b.cfg.goal.metric, 1.0, None, {}
+    for row in b.ledger(cid):
         value = (row.get("values") or {}).get(primary)
-        judged = (row.get("judged") or {}).get("action")
-        kept = row.get("trial") == 0 or judged == "keep" or (row.get("verdict") == "accept" and judged != "judge")
-        if kept:
+        if row.get("kind") == "rebaseline" and row.get("verdict") == "baseline" and best and value:
+            factor *= best / value
+        out[row["trial"]] = factor
+        if _kept(row) and value is not None:
             best = value
-        out.append({"trial": row.get("trial"), "value": value, "verdict": row.get("verdict"),
-                    "kind": row.get("kind"), "kept": kept, "note": row.get("note", ""), "best": best})
     return out
+
+
+def _on_start(value: float | None, factor: float) -> float | None:
+    return None if value is None else round(value * factor, 6)
+
+
+def curve(b: Bench) -> list[dict]:
+    """The campaign's trials as points: each one's value as measured and on the start's
+    scale (``to_start``), verdict and kind, whether it measured the best's files (``_is_base``),
+    whether it was kept (the ratchet's verdict, or
+    the judgement that overrode it), and the best after it, on the start's scale."""
+    if not b.active():
+        return []
+    primary, best, out, scale = b.cfg.goal.metric, None, [], to_start(b)
+    for row in b.ledger():
+        value = (row.get("values") or {}).get(primary)
+        on_start = _on_start(value, scale[row["trial"]])
+        kept = _kept(row)
+        if kept:
+            best = on_start
+        out.append({"trial": row.get("trial"), "value": value, "on_start": on_start, "verdict": row.get("verdict"),
+                    "kind": row.get("kind"), "base": _is_base(row), "kept": kept, "note": row.get("note", ""),
+                    "best": best})
+    return out
+
+
+def _gain(b: Bench, rec: dict, best: dict) -> dict:
+    """The best as measured and on the start's scale, and the gain over the campaign."""
+    primary = b.cfg.goal.metric
+    top = best.get("values", {}).get(primary)
+    on_start = _on_start(top, to_start(b).get(best.get("trial"), 1.0))
+    base = (rec.get("baseline") or {}).get(primary)
+    return {"best": {"trial": best.get("trial"), "value": top, "on_start": on_start},
+            "gain_pct": round((base - on_start) / base * 100, 2) if base and on_start is not None else None}
 
 
 def _import_view(path: str) -> dict:
@@ -1182,13 +1359,19 @@ A bench measures one piece of code and keeps only what makes it better.
 bench_setup(name, fields={...} | from_file=<bench.toml>, from_step='config')
   writes bench.toml, runs the doctor, measures the baseline (trial 0, its outputs the
   reference) and opens a campaign. A failed step names itself; fix it and pass from_step.
-bench_try(name, note)
+  In an open campaign, fields may change [build], [run], [target] (the best is measured
+  again under them; bench.toml comes back as it was if that fails), [budget] and
+  keep_outputs; [code], [cases], [check] and [goal] need a campaign of their own.
+bench_try(name, note, rebaseline?)
   snapshots code.paths, builds, runs every case, checks against the reference and judges
   against the best: verdict accept | reject | tradeoff | incomparable, with kind and why.
+  rebaseline=true measures the best's files again (another machine, the clock or files
+  outside code.paths changed): checked against the reference, it becomes the base the
+  next trials are judged on (verdict baseline), and the gain reads on the start's scale.
 bench_decide(name, action, trial?, reason?)
   revert (code.paths back to the best), keep (a trial becomes the best: a judgement, with
   its reason), judge (an accepted trial is not kept, with its reason), apply (a trial's edit
-  merged onto the files), rebaseline, stop, end; clean (the closed campaigns but the last,
+  merged onto the files), stop, end; clean (the closed campaigns but the last,
   and the blobs nothing names), delete (the bench whole, once no campaign is open).
 bench_status(name?, what='overview', trial?)
   overview | trial (the one running, settled once its job ends) | trials | diff | log |

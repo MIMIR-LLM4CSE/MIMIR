@@ -140,16 +140,16 @@ class RegionTests(_Tmp):
         self.assertAlmostEqual(r["time_s"], 0.3, delta=0.1)
 
 
-def _resolver(code=("src",), harness=("bench",)):
+def _resolver(code=("src",)):
     root = "/ws"
     files = ["src/k.c", "src/k.py", "bench/h.py", "bench/h.c", "lib/util.py"]
-    return frames.resolver(root, root, files, [f"{root}/{c}" for c in code], [f"{root}/{h}" for h in harness])
+    return frames.resolver(root, root, files, [f"{root}/{c}" for c in code])
 
 
-class HarnessApartTests(unittest.TestCase):
-    """A stack through the harness and not through the code is the harness's."""
+class AttributeTests(unittest.TestCase):
+    """A stack is its deepest workspace file's; one through no workspace file stays outside."""
 
-    def test_the_harness_s_work_is_counted_apart(self) -> None:
+    def test_each_stack_goes_to_its_deepest_workspace_frame(self) -> None:
         stacks = [
             ([Frame("/ws/bench/h.py", "main"), Frame("/ws/src/k.py", "solve")], 50),       # the code
             ([Frame("/ws/bench/h.py", "main"), Frame("/ws/src/k.py", "solve"),
@@ -160,12 +160,11 @@ class HarnessApartTests(unittest.TestCase):
             ([Frame("/usr/lib/libgomp.so.1", "gomp_thread_start")], 5),                      # a pool: kept
         ]
         prof = profiling.attribute(stacks, _resolver())
-        self.assertEqual(prof["harness"], 0.25)
-        self.assertEqual(prof["files"], {"src/k.py": round(70 / 75, 4)})
-        self.assertEqual(prof["outside"], {"gomp": round(5 / 75, 4)})
-        self.assertEqual(prof["functions"]["src/k.py::solve"]["self"], round(70 / 75, 4))
+        self.assertEqual(prof["files"], {"src/k.py": 0.7, "bench/h.py": 0.25})
+        self.assertEqual(prof["outside"], {"gomp": 0.05})
+        self.assertEqual(prof["functions"]["src/k.py::solve"]["self"], 0.7)
 
-    def test_without_roles_everything_counts_as_before(self) -> None:
+    def test_without_the_code_named_every_file_counts(self) -> None:
         stacks = [([Frame("/ws/bench/h.py", "check")], 5), ([Frame("/ws/src/k.py", "solve")], 5)]
         prof = profiling.attribute(stacks, frames.resolver("/ws", "/ws", ["src/k.py", "bench/h.py"]))
         self.assertNotIn("harness", prof)
@@ -173,10 +172,8 @@ class HarnessApartTests(unittest.TestCase):
 
     def test_roles(self) -> None:
         role = _resolver().role
-        self.assertEqual([role(p) for p in ("src/k.c", "bench/h.py", "lib/util.py")], ["code", "harness", ""])
-        # A harness named inside the code's directory is the harness still.
-        role = frames.roles("/ws", ["/ws/src"], ["/ws/src/bench.py"])
-        self.assertEqual((role("src/bench.py"), role("src/k.py")), ("harness", "code"))
+        self.assertEqual([role(p) for p in ("src/k.c", "bench/h.py", "lib/util.py", "")], ["code", "", "", ""])
+        self.assertEqual(frames.roles("/ws", ["/ws/src/k.py"])("src/k.py"), "code")
 
 
 class TargetTests(_Tmp):
@@ -282,10 +279,9 @@ class ReaderTests(unittest.TestCase):
         own, calls, home = callgrind.read(text)
         stacks, inclusive = callgrind.stacks(own, calls, home, _resolver())
         prof = profiling.attribute(stacks, _resolver())
-        # rand and random_r, under the harness's setup, are the harness's; memcpy is work's.
-        self.assertEqual(prof["files"], {"src/k.c": 1.0})
-        self.assertEqual(prof["functions"]["src/k.c::work"]["self"], 1.0)
-        self.assertEqual(prof["harness"], round(310 / 910, 4))
+        # rand and random_r, under the driver's setup, are its file's; memcpy is work's.
+        self.assertEqual(prof["files"], {"src/k.c": round(600 / 910, 4), "bench/h.c": round(310 / 910, 4)})
+        self.assertEqual(prof["functions"]["src/k.c::work"]["self"], round(600 / 910, 4))
         self.assertEqual(inclusive["work"], 600)
 
 
@@ -316,15 +312,13 @@ class CallgrindRunTests(_Tmp):
         with mock.patch.object(cpu, "perf_allowed", return_value=(False, "perf is blocked here")):
             for regions in (True, False):
                 prof = profiling.profile([exe], out, self.dir, ["src/k.c", "bench/h.c"], timeout=300,
-                                         code=[os.path.join(self.dir, "src")],
-                                         harness=[os.path.join(self.dir, "bench")], regions=regions)
+                                         code=[os.path.join(self.dir, "src")], regions=regions)
                 self.assertEqual(prof["tool"], "callgrind")
-                self.assertGreater(prof["files"]["src/k.c"], 0.95, prof)
                 if regions:
                     self.assertEqual(prof["window"], "measured region")
-                    self.assertLess(prof.get("harness", 0), 0.01)
+                    self.assertGreater(prof["files"]["src/k.c"], 0.95, prof)
                 else:
-                    self.assertGreater(prof["harness"], 0.5)
+                    self.assertGreater(prof["files"]["bench/h.c"], 0.5, prof)
 
 
 _FAKE_CUDA = """\

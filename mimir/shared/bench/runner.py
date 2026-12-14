@@ -151,7 +151,7 @@ def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws:
             clock.stop()
             return {**out, "status": "timeout", "log": log, "stderr_tail": tail(read_text(log)),
                     "cause": f"draw {k} ran past {timeout:.0f}s"}
-        wall = time.monotonic() - started
+        wall = getattr(proc, "wall_s", None) or time.monotonic() - started
         if (khz := clock.stop()) is not None:
             clocks.append(khz)
         text = read_text(log)

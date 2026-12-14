@@ -303,6 +303,15 @@ def _cpus() -> list[int]:
         return list(range(os.cpu_count() or 1))
 
 
+def physical_cores(root: str = _CPU_SYSFS) -> int:
+    """The physical cores among the CPUs this process may run on: hardware threads of one
+    core (SMT) count once. The CPUs themselves where sysfs gives no topology."""
+    cpus = _cpus()
+    seen = {(_sysfs(f"{root}/cpu{c}/topology/physical_package_id"), _sysfs(f"{root}/cpu{c}/topology/core_id"))
+            for c in cpus}
+    return len(seen) if all(core for _pkg, core in seen) else len(cpus)
+
+
 def busy_seconds(stat: str = "/proc/stat") -> tuple[float, int] | None:
     """``(seconds, cpus)``: how long the CPUs this process may run on have been busy since boot,
     and how many they are; None where /proc says nothing. Cores outside a job's allocation are

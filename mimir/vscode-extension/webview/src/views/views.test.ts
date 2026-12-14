@@ -132,6 +132,17 @@ describe("the Bench section", () => {
       { label: "bench", value: "kern" }, { label: "target", value: "local" }, { label: "state", value: "open" }]);
   });
 
+  it("draws a rebaseline as the base of what follows, every value on the start's scale", () => {
+    const refused = { ...point(2, "reject", null, false, 1), kind: "crashed", base: true };
+    const rebaselined = { ...point(3, "baseline", 3, true, 3), kind: "rebaseline", base: true, on_start: 1 };
+    const [section] = stateSections([state([bench("kern", { best: { trial: 4, value: 2.7, on_start: 0.9 }, points: [
+      point(0, "baseline", 2, true, 2), point(1, "accept", 1, true, 1), refused, rebaselined,
+      { ...point(4, "accept", 2.7, true, 2.7), on_start: 0.9 }] })])]);
+    expect(section.chart?.points.map((p) => [p.kind, p.value])).toEqual(
+      [["kept", 2], ["kept", 1], ["failed", null], ["rebaseline", 1], ["kept", 0.9]]);
+    expect([section.chart?.best, section.chart?.tried, section.chart?.kept]).toEqual([0.9, 2, 2]);
+  });
+
   it("says the baseline before a trial, and a trial running", () => {
     const [section] = stateSections([state([bench("kern", { running: 1, target: "slurm:gpu" })])]);
     expect(section.chart).toBeUndefined();

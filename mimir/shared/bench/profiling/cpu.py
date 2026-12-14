@@ -39,6 +39,29 @@ _LLC_EVENTS = ("LLC-loads", "LLC-load-misses")
 _perf_checked: tuple[bool, str] | None = None
 
 
+# What an admin runs to let perf profile a user's own processes here.
+PERF_ADMIN = "sudo sysctl kernel.perf_event_paranoid=1"
+
+
+def _paranoid() -> int | None:
+    try:
+        with open("/proc/sys/kernel/perf_event_paranoid") as fh:
+            return int(fh.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _root() -> bool:
+    return hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def perf_admin() -> str:
+    """The command an admin runs so that perf may profile here, when the kernel's setting
+    is what blocks it; "" otherwise."""
+    level = _paranoid()
+    return PERF_ADMIN if shutil.which("perf") and level is not None and level > 2 and not _root() else ""
+
+
 def perf_allowed() -> tuple[bool, str]:
     """Whether perf may profile here, and why not when it may not: its events opened for
     real once (a container or a seccomp filter blocks what the kernel setting allows)."""
@@ -47,16 +70,9 @@ def perf_allowed() -> tuple[bool, str]:
         return False, missing("perf")
     if _perf_checked is not None:
         return _perf_checked
-    level = None
-    try:
-        with open("/proc/sys/kernel/perf_event_paranoid") as fh:
-            level = int(fh.read().strip())
-    except (OSError, ValueError):
-        pass
-    root = hasattr(os, "geteuid") and os.geteuid() == 0
-    if level is not None and level > 2 and not root:
-        _perf_checked = (False, f"perf is blocked here (kernel.perf_event_paranoid = {level}); an admin can "
-                                "allow it with `sudo sysctl kernel.perf_event_paranoid=1`")
+    if perf_admin():
+        _perf_checked = (False, f"perf is blocked here (kernel.perf_event_paranoid = {_paranoid()}); an admin "
+                                f"can allow it with `{PERF_ADMIN}`")
         return _perf_checked
     try:
         probe = subprocess.run(["perf", "stat", "-x,", "-e", "task-clock", "--", "true"],
@@ -161,9 +177,8 @@ def attribute(stacks: list[tuple[list[Frame], int]], resolve: Callable[[str], st
     """Shares of the samples per workspace file, function and line (the deepest workspace
     frame; a function's total, and a file's ``reach``, count each stack it is on once),
     the rest per outside package or library; a native frame lands by its symbol
-    (``resolve.symbol``). A stack through the harness and not the code (``resolve.role``)
-    is counted apart as ``harness``, the other shares being of the rest; one through no
-    workspace file stays outside, as a thread pool may be the code's."""
+    (``resolve.symbol``). A stack through no workspace file stays outside, as a thread
+    pool may be the code's."""
     files: Counter = Counter()
     reach: Counter = Counter()
     own: Counter = Counter()
@@ -174,8 +189,6 @@ def attribute(stacks: list[tuple[list[Frame], int]], resolve: Callable[[str], st
     defs: dict[str, int] = {}
     total = 0
     by_symbol = getattr(resolve, "symbol", None)
-    role = getattr(resolve, "role", None)
-    harness = 0
 
     def home_of(f: Frame) -> str | None:
         home = resolve(f.where)
@@ -188,11 +201,6 @@ def attribute(stacks: list[tuple[list[Frame], int]], resolve: Callable[[str], st
     for frames, count in stacks:
         total += count
         homes = [(home, f) for f in frames if (home := home_of(f))]
-        if role and homes:
-            kinds = {role(h) for h, _ in homes}
-            if "harness" in kinds and "code" not in kinds:
-                harness += count
-                continue
         if not homes:
             out[outside(frames[-1].where if frames else "")] += count
             continue
@@ -210,26 +218,19 @@ def attribute(stacks: list[tuple[list[Frame], int]], resolve: Callable[[str], st
             under[key] += count
     if not total:
         return {"samples": 0, "files": {}, "outside": {}}
-    left = total - harness
-    apart = {"harness": round(harness / total, 4)} if round(harness / total, 4) else {}
-    if not left:
-        return {"samples": total, "files": {}, "outside": {}, **apart}
     return {"samples": total,
-            "files": {f: round(n / left, 4) for f, n in files.most_common()},
-            "reach": {f: round(n / left, 4) for f, n in reach.most_common() if n / left >= 5e-5},
-            "functions": _functions(own, under, left, {**defs, **_costliest_lines(at)}),
-            "lines": {k: round(n / left, 4) for k, n in lines.most_common(LINES_KEPT)},
-            "outside": {k: round(n / left, 4) for k, n in out.most_common(12)}, **apart}
+            "files": {f: round(n / total, 4) for f, n in files.most_common()},
+            "reach": {f: round(n / total, 4) for f, n in reach.most_common() if n / total >= 5e-5},
+            "functions": _functions(own, under, total, {**defs, **_costliest_lines(at)}),
+            "lines": {k: round(n / total, 4) for k, n in lines.most_common(LINES_KEPT)},
+            "outside": {k: round(n / total, 4) for k, n in out.most_common(12)}}
 
 
 def cprofile_files(path: str, resolve: Callable[[str], str | None]) -> dict:
     """A cProfile dump's self time per workspace file and function (with its cumulative
-    time), the rest per outside package; the harness's own self time apart (``harness``),
-    the libraries it calls left outside, which cProfile cannot tell from the code's.
+    time), the rest per outside package.
     ``reach`` bounds a file's share from above: its functions' cumulative times added."""
     stats = pstats.Stats(path).stats  # type: ignore[attr-defined]
-    role = getattr(resolve, "role", None)
-    harness = 0.0
     files: Counter = Counter()
     reach: Counter = Counter()
     own: Counter = Counter()
@@ -238,9 +239,7 @@ def cprofile_files(path: str, resolve: Callable[[str], str | None]) -> dict:
     defs: dict[str, int] = {}
     for (filename, line, func), (_cc, _nc, tottime, cumtime, _callers) in stats.items():
         home = resolve(filename) if filename and filename[0] not in "<~" else None
-        if home and role and role(home) == "harness":
-            harness += tottime
-        elif home:
+        if home:
             files[home] += tottime
             reach[home] += cumtime
             own[f"{home}::{func}"] += tottime
@@ -250,10 +249,9 @@ def cprofile_files(path: str, resolve: Callable[[str], str | None]) -> dict:
         else:
             out["built-ins" if filename == "~" else "python" if filename.startswith("<") else outside(filename)] += tottime
     total = sum(files.values()) + sum(out.values())
-    apart = {"harness": round(harness / (total + harness), 4)} if harness else {}
     if not total:
-        return {"samples": 0, "files": {}, "outside": {}, **apart}
-    return {"samples": len(stats), **apart,
+        return {"samples": 0, "files": {}, "outside": {}}
+    return {"samples": len(stats),
             "files": {f: round(t / total, 4) for f, t in files.most_common() if t / total >= 5e-5},
             "reach": {f: round(min(t / total, 1.0), 4) for f, t in reach.most_common() if t / total >= 5e-5},
             "functions": _functions(own, under, total, defs),
@@ -333,12 +331,8 @@ def bandwidth(core: str, uncore: str, elapsed_s: float, peak_gbytes_per_s: float
 def _uncore_events() -> tuple[str, ...]:
     """The memory controllers' read and write events, when perf may count the whole
     machine here (root, or kernel.perf_event_paranoid at 0 or below) and knows them."""
-    try:
-        with open("/proc/sys/kernel/perf_event_paranoid") as fh:
-            allowed = int(fh.read().strip()) <= 0
-    except (OSError, ValueError):
-        allowed = False
-    if not (allowed or (hasattr(os, "geteuid") and os.geteuid() == 0)):
+    level = _paranoid()
+    if not ((level is not None and level <= 0) or _root()):
         return ()
     try:
         listing = subprocess.run(["perf", "list"], capture_output=True, text=True, timeout=30).stdout
@@ -372,7 +366,7 @@ def sample(tool: str, target: Target, out_dir: str, resolve: Callable[[str], str
     found = _pyspy(target, out_dir, resolve, log, timeout)
     script = resolve(target.script) if target.script else None
     seen = found.get("samples", 0) / PYSPY_HZ
-    left = found.get("harness", 0) + (found.get("files") or {}).get(script or "", 0)
+    left = (found.get("files") or {}).get(script or "", 0)
     if wall_s and seen < SEEN_ENOUGH * wall_s:
         missed = (f"py-spy saw {seen:.1f} s of the run's {wall_s:.1f} s: the rest ran in a process "
                   "it cannot read (a compiled program the command starts)")
@@ -395,9 +389,8 @@ def sample(tool: str, target: Target, out_dir: str, resolve: Callable[[str], str
 
 def _workspace_s(found: dict, hz: int, but: str | None = None) -> float:
     """The seconds a sampled profile puts in the workspace's files, *but* one (the
-    harness), the harness's own samples left out."""
-    kept = found.get("samples", 0) * (1 - found.get("harness", 0))
-    return kept / hz * sum(v for k, v in (found.get("files") or {}).items() if k != but)
+    script that drives the run)."""
+    return found.get("samples", 0) / hz * sum(v for k, v in (found.get("files") or {}).items() if k != but)
 
 
 def _pyspy(target: Target, out_dir: str, resolve: Callable[[str], str | None],

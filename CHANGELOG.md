@@ -82,6 +82,26 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `wall_s`, the peaks of memory), and a `convergence_order` or `conservation_residual` the
   code prints is kept as its own metric: the bench computes neither, so it no longer
   discards them.
+  A rebaseline is a trial of the open campaign, `bench_try(rebaseline=true)`, not a new
+  campaign: the best's files measured again on another machine, with the clock or the
+  files outside the bench as they are now, checked against the campaign's reference,
+  become the base the next trials are judged on, and spend no trial of the budget; one
+  that fails its check leaves the base as it was. The gain, the curve and the code map
+  read every value on the scale where the campaign started, so the gain over a campaign
+  that moved machines is the product of each stretch's; the drawer's curve marks a
+  rebaseline with a dashed line. A rebaseline has the profile of the files it measured
+  again until it is profiled itself, so Amdahl's ceiling of an edit still reads one. `bench_setup(fields=...)` in an open campaign changes
+  how the bench builds, runs or where (the doctor, then a rebaseline, `bench.toml` put
+  back if either fails), its budget and what it keeps; what is measured or how it is
+  judged still needs a campaign of its own.
+  A scaling profile runs up to the physical cores, then once on every hardware thread,
+  and names the fastest count: a time that rises again past it is said oversubscribed,
+  Amdahl's fit no longer reads the counts past it, and its speedup cap is never below the
+  one measured. A run command that sets its own threads with `env` is given each count,
+  and one that keeps several cores busy at one thread is said to set its threads itself.
+  A measured run's wall time ends when the run ends, not when the memory sampler stops.
+  When perf is blocked by the kernel's setting, `lab_profile` names the admin command
+  that lifts it and proposes asking the user for it.
   A trial's fields are compared a block at a time, a `.npy` mapped rather than read, so
   a field of several GB never sits whole in memory. A job that left no log is said
   to have run where the nodes most likely do not see the trial.
