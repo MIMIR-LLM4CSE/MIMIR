@@ -140,7 +140,8 @@ async def bench_status(
                "its trials' curve; the one followed (selected), pick=<bench> to choose it.")
 def bench_state(args: dict) -> dict:
     """Every bench of this workspace as data (``mimir.bench/1``): each with its curve and the
-    disk it takes."""
+    disk it takes. Until its campaign holds a trial, a bench's curve is its last campaign's
+    (``previous``), and a setup that failed since says why (``setup_failed``)."""
     try:
         reply = campaign.status(_store())
     except BenchError as exc:
@@ -149,7 +150,11 @@ def bench_state(args: dict) -> dict:
     benches = []
     for row in reply.get("benches", []):
         try:
-            benches.append({**row, "points": campaign.curve(campaign.Bench.open(store, row["bench"]))[-_CURVE_MAX:],
+            b = campaign.Bench.open(store, row["bench"])
+            shown = b.active() if b.active() and b.ledger() else ""
+            held = {} if shown else campaign.previous(b)
+            cid = shown or ((held.get("previous") or {}).get("campaign") or {}).get("id", "")
+            benches.append({**row, **held, "points": campaign.curve(b, cid)[-_CURVE_MAX:],
                             "bytes": tree_bytes(store.bench(row["bench"])), "warn_bytes": campaign.WARN_BYTES})
         except BenchError:
             benches.append(row)

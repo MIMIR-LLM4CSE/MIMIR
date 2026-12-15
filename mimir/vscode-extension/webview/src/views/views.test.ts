@@ -180,4 +180,21 @@ describe("the Bench section", () => {
     expect(stateSections([state([])])).toEqual([]);
   });
 
+  it("draws the last campaign until one holds a trial, and says why its setup failed", () => {
+    const previous = { campaign: { id: "c1", status: "ended", ended: "2026-12-14T22:54:48+00:00" },
+      baseline: 2, best: { trial: 1, value: 1, on_start: 1 }, trials: 1 };
+    const [section] = stateSections([state([bench("kern", {
+      campaign: null, baseline: null, best: null, previous,
+      setup_failed: { stopped_at: "run", cause: "n224: draw 0 exited 1", stderr_tail: "all CUDA-capable devices are busy" },
+      points: [point(0, "baseline", 2, true, 2), point(1, "accept", 1, true, 1)] })])]);
+    expect([section.chart?.baseline, section.chart?.best, section.chart?.tried]).toEqual([2, 1, 1]);
+    expect(section.lines).toContainEqual({ label: "state", value: "setup failed at the run", state: "warn" });
+    expect(section.lines.find((l) => l.label === "last campaign")?.value).toMatch(/^ended \S/);
+    expect(section.detail).toBe("n224: draw 0 exited 1 — all CUDA-capable devices are busy");
+    const [measuring] = stateSections([state([bench("kern", {
+      campaign: { id: "c2", status: "measuring" }, running: 0, previous, points: [point(0, "baseline", 2, true, 2), point(1, "accept", 1, true, 1)] })])]);
+    expect(measuring.chart?.best).toBe(1);
+    expect(measuring.lines).toContainEqual({ label: "state", value: "baseline running", state: "running" });
+  });
+
 });

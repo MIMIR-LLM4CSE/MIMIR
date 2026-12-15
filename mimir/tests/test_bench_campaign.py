@@ -662,6 +662,26 @@ class ServerTests(_Bench):
             self.assertIn("error", json.loads(server_bench._trial_resource("kern", "9")))
             self.assertEqual(asyncio.run(server_bench.bench_decide(name="kern", action="end"))["status"], "ok")
 
+    def test_the_state_keeps_the_last_campaign_and_says_why_a_setup_failed_since(self) -> None:
+        # Pangea3: a setup refused by busy GPUs left no campaign open, and the drawer lost
+        # the curve of the campaign before it and said nothing of the failure.
+        from mimir.servers.bench import server_bench
+        with mock.patch("mimir.servers.bench.server_bench.BenchStore.at", return_value=self.store):
+            self.setup_bench()
+            self.kernel(cost="1.0")
+            campaign.try_trial(self.store, "kern", "halve")
+            campaign.decide(self.store, "kern", "end")
+            os.remove(os.path.join(self.real, "src", "kernel.txt"))
+            _write(os.path.join(self.real, "src", "other.txt"), "x")
+            self.assertEqual(self.setup_bench()["stopped_at"], "run")
+            row = server_bench.bench_state({})["benches"][0]
+            self.assertIsNone(row["campaign"])
+            self.assertEqual((row["previous"]["campaign"]["status"], row["previous"]["baseline"],
+                              row["previous"]["best"]["value"], row["previous"]["trials"]), ("ended", 2.0, 1.0, 1))
+            self.assertEqual([(p["trial"], p["kept"]) for p in row["points"]], [(0, True), (1, True)])
+            self.assertEqual(row["setup_failed"]["stopped_at"], "run")
+            self.assertIn("kernel.txt", row["setup_failed"]["stderr_tail"])
+
 
 if __name__ == "__main__":
     unittest.main()

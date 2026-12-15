@@ -83,6 +83,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `sbatch`, whose refusal ("Please provide a valid comment") named nothing of the cause.
   The answer names the registered host that runs the kind asked for.
 - The bench doctor's refusal of a scheduler target kept its hint.
+- **The drawer's Bench section kept its curve only while a campaign was open.** Once a
+  campaign ended, or a new setup's baseline failed (GPUs busy on the node) or was still
+  measured, the section lost the curve and said no more than the target, "no campaign" and
+  the disk. Until a campaign holds a trial, `mimir.bench/1` now carries the last campaign
+  that did (`previous`: its status, end, baseline, best, gain and trials, with its curve
+  in `points`) and, when the latest setup failed, where and why (`setup_failed`); the
+  section draws that curve under a "last campaign" line, says "setup failed at the run"
+  with its cause and the run's last error lines, "measuring the baseline" or "baseline
+  running", and an open campaign's trials against its budget.
 
 ## [2.0.0] — 2026-12-14
 

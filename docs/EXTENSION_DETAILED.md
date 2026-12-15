@@ -695,7 +695,7 @@ hollow, another machine's dashed, a run that measured nothing a red ✕ on the f
 the best so far as a step line from the dashed baseline, the room won between them
 shaded. Hovering a run's column reads it out below the plot (number, axis, value, how it
 went); otherwise the latest run is read out. The plot takes the drawer's width from a
-`ResizeObserver`, so its marks stay round. The client passes `chart` through unread.
+`ResizeObserver`, so its marks stay round. The client passes `chart` through unread. Until a campaign holds a trial, the Bench section draws the last campaign's curve (`previous`) under a "last campaign" line, and a setup that failed since says where in its state line and why in its detail.
 
 **A section may offer a pick.** A section with a `choice` (`{label, value, options}`,
 `PanelChoice`) gets a selector at its head: the Bench section offers the workspace's

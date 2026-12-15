@@ -31,7 +31,7 @@ from .metric_catalog import NOISY_METRICS
 from .metrics import evaluate_requirements
 from .profiling import PROFILE_FILE
 from .ratchet import NOISE_CEILING, RANK_MIN_DRAWS, better_by_rank, effective_repeat, objectives_verdict
-from .store import BenchStore, tree_bytes
+from .store import BenchStore, name_problem, tree_bytes
 from .workspace import Workspace
 
 STEPS = ("config", "doctor", "build", "run", "check", "reference", "baseline", "campaign")
@@ -1299,15 +1299,16 @@ def _on_start(value: float | None, factor: float) -> float | None:
     return None if value is None else round(value * factor, 6)
 
 
-def curve(b: Bench) -> list[dict]:
-    """The campaign's trials as points: each one's value as measured and on the start's
-    scale (``to_start``), verdict and kind, whether it measured the best's files (``_is_base``),
-    whether it was kept (the ratchet's verdict, or
+def curve(b: Bench, cid: str = "") -> list[dict]:
+    """The trials of campaign *cid* (the open one by default) as points: each one's value as
+    measured and on the start's scale (``to_start``), verdict and kind, whether it measured
+    the best's files (``_is_base``), whether it was kept (the ratchet's verdict, or
     the judgement that overrode it), and the best after it, on the start's scale."""
-    if not b.active():
+    cid = cid or b.active()
+    if not cid:
         return []
-    primary, best, out, scale = b.cfg.goal.metric, None, [], to_start(b)
-    for row in b.ledger():
+    primary, best, out, scale = b.cfg.goal.metric, None, [], to_start(b, cid)
+    for row in b.ledger(cid):
         value = (row.get("values") or {}).get(primary)
         on_start = _on_start(value, scale[row["trial"]])
         kept = _kept(row)
@@ -1319,14 +1320,46 @@ def curve(b: Bench) -> list[dict]:
     return out
 
 
-def _gain(b: Bench, rec: dict, best: dict) -> dict:
+def _gain(b: Bench, rec: dict, best: dict, cid: str = "") -> dict:
     """The best as measured and on the start's scale, and the gain over the campaign."""
     primary = b.cfg.goal.metric
     top = best.get("values", {}).get(primary)
-    on_start = _on_start(top, to_start(b).get(best.get("trial"), 1.0))
+    on_start = _on_start(top, to_start(b, cid).get(best.get("trial"), 1.0))
     base = (rec.get("baseline") or {}).get(primary)
     return {"best": {"trial": best.get("trial"), "value": top, "on_start": on_start},
             "gain_pct": round((base - on_start) / base * 100, 2) if base and on_start is not None else None}
+
+
+def previous(b: Bench) -> dict:
+    """What a bench whose campaign holds no trial yet (none open, or its baseline still
+    measured) last measured: the latest other campaign with trials, its baseline, best, gain
+    and trials (``previous``), and, when the latest campaign is a setup that failed, where
+    and why (``setup_failed``)."""
+    cdir = os.path.join(b.dir(), "campaigns")
+    try:
+        ids = sorted((c for c in os.listdir(cdir) if not name_problem("", c)), reverse=True)
+    except OSError:
+        return {}
+    out: dict = {}
+    latest = b.campaign(ids[0]) if ids else {}
+    if latest.get("status") == "failed":
+        held = read_json(os.path.join(b.trial_dir(0, ids[0]), "trial.json"), {}) or {}
+        tail = [line for line in str(held.get("stderr_tail") or "").splitlines() if line.strip()][-3:]
+        out["setup_failed"] = {"campaign": ids[0], "ended": latest.get("ended"),
+                               "stopped_at": held.get("stopped_at"), "cause": held.get("cause"),
+                               "stderr_tail": "\n".join(tail)[-400:]}
+    primary, active = b.cfg.goal.metric, b.active()
+    for cid in ids:
+        rows = b.ledger(cid) if cid != active else []
+        if not rows:
+            continue
+        rec, best = b.campaign(cid), b.best(cid)
+        out["previous"] = {"campaign": {"id": cid, "status": rec.get("status"), "ended": rec.get("ended")},
+                           "baseline": (rec.get("baseline") or {}).get(primary),
+                           **(_gain(b, rec, best, cid) if best else {"best": None}),
+                           "trials": sum(1 for r in rows if not _is_base(r))}
+        break
+    return out
 
 
 def _import_view(path: str) -> dict:

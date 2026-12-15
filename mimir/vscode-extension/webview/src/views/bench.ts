@@ -1,6 +1,8 @@
 // Where the benches stand (`mimir.bench/1`), as the drawer's Bench section: which bench
 // is followed, its target and campaign, the trial running, the curve of its trials and the
-// disk it takes, marked once past the size the server warns at.
+// disk it takes, marked once past the size the server warns at. Until a campaign holds a
+// trial (none open, or its baseline measured), the curve is the last campaign's, and a
+// setup that failed since says where and why.
 // The reader's pick goes back as `pick`.
 
 import type { PanelChart, PanelChoice, PanelLine, PanelSection } from "../types";
@@ -20,7 +22,16 @@ function kindOf(point: Data): string {
   return bool(point.kept) ? "kept" : "not kept";
 }
 
-function chartOf(bench: Data): PanelChart | undefined {
+/** *iso* as the drawer says a date: "14 Dec 23:54", in the reader's time. */
+function when(iso: string): string {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+/** The curve of the bench's points; *shown* is the campaign they belong to (the bench's
+ *  own, or its previous one), which carries the baseline and the best. */
+function chartOf(bench: Data, shown: Data): PanelChart | undefined {
   // Values on the scale of where the campaign started: after a rebaseline on another
   // machine, a time is not comparable with the baseline's until the server scales it.
   // A base (the start, a rebaseline) measured the best's files: it is no trial tried.
@@ -35,12 +46,30 @@ function chartOf(bench: Data): PanelChart | undefined {
   return {
     metric: str(goal.metric) || "time_s",
     goal: str(goal.direction) === "max" ? "max" : "min",
-    baseline: num(bench.baseline),
-    best: num(obj(bench.best).on_start) ?? num(obj(bench.best).value) ?? points[points.length - 1].best,
+    baseline: num(shown.baseline),
+    best: num(obj(shown.best).on_start) ?? num(obj(shown.best).value) ?? points[points.length - 1].best,
     tried: trials.length,
     kept: trials.filter((p) => p.kind === "kept").length,
     points,
   };
+}
+
+/** What the bench is doing: a trial (the baseline, trial 0) running, a campaign open, its
+ *  baseline measured, a setup that failed since its last campaign, or nothing. */
+function stateLine(bench: Data): PanelLine {
+  const running = num(bench.running);
+  if (running !== null) {
+    return { label: "state", value: running === 0 ? "baseline running" : `trial ${running} running`, state: "running" };
+  }
+  const status = str(obj(bench.campaign).status);
+  if (status === "active") return { label: "state", value: "open" };
+  if (status === "measuring") return { label: "state", value: "measuring the baseline", state: "running" };
+  const failed = obj(bench.setup_failed);
+  if (bench.setup_failed) {
+    const at = str(failed.stopped_at);
+    return { label: "state", value: at ? `setup failed at the ${at}` : "setup failed", state: "warn" };
+  }
+  return { label: "state", value: status || "no campaign" };
 }
 
 function choiceOf(data: Data): PanelChoice | undefined {
@@ -65,22 +94,30 @@ export function benchSection(data: Data): PanelSection | null {
   if (str(bench.error)) return { ...section, lines: [], ...withChoice, detail: str(bench.error) };
   const lines: PanelLine[] = choice ? [] : [{ label: "bench", value: str(bench.bench) }];
   lines.push({ label: "target", value: str(bench.target) || "local" });
-  const campaign = obj(bench.campaign);
-  const open = str(campaign.status) === "active";
-  const running = num(bench.running);
-  lines.push(running !== null
-    ? { label: "state", value: `trial ${running} running`, state: "running" }
-    : { label: "state", value: open ? "open" : str(campaign.status) || "no campaign" });
-  const chart = open ? chartOf(bench) : undefined;
-  if (open && !chart) {
-    const best = obj(bench.best);
-    lines.push({ label: "baseline", value: `${fmt(num(bench.baseline))} ${str(obj(bench.goal).metric)}` });
-    if (bench.best) lines.push({ label: "best so far", value: `${fmt(num(best.value))} (trial ${str(best.trial)})` });
+  const open = str(obj(bench.campaign).status) === "active";
+  lines.push(stateLine(bench));
+  // Until the campaign holds a trial, the curve is the last campaign's, said as such.
+  const previous = obj(bench.previous);
+  const shown = open ? bench : bench.previous ? previous : undefined;
+  if (!open && shown) {
+    const held = obj(previous.campaign);
+    lines.push({ label: "last campaign", value: [str(held.status), when(str(held.ended))].filter(Boolean).join(" ") });
   }
+  const chart = shown ? chartOf(bench, shown) : undefined;
+  if (shown && !chart) {
+    const best = obj(shown.best);
+    lines.push({ label: "baseline", value: `${fmt(num(shown.baseline))} ${str(obj(bench.goal).metric)}` });
+    if (shown.best) lines.push({ label: "best so far", value: `${fmt(num(best.value))} (trial ${str(best.trial)})` });
+  }
+  const maxTrials = num(obj(bench.budget).max_trials);
+  if (open && maxTrials !== null) lines.push({ label: "trials", value: `${num(bench.trials) ?? 0} of ${maxTrials}` });
   const bytes = num(bench.bytes), warn = num(bench.warn_bytes);
   if (bytes !== null) {
     lines.push({ label: "disk", value: size(bytes), ...(warn !== null && bytes > warn ? { state: "warn" } : {}) });
   }
+  const failed = obj(bench.setup_failed);
+  const why = bench.setup_failed
+    ? [str(failed.cause), ...str(failed.stderr_tail).split("\n")].filter(Boolean).join(" — ") : "";
   const summary = `${str(bench.bench)} · ${lines.find((l) => l.label === "state")!.value}`;
-  return { ...section, summary, lines, ...withChoice, ...(chart ? { chart } : {}) };
+  return { ...section, summary, lines, ...withChoice, ...(chart ? { chart } : {}), ...(why ? { detail: why } : {}) };
 }
