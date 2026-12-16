@@ -470,8 +470,8 @@ class ApprovedScopeInheritanceTests(unittest.TestCase):
 
     def test_the_child_starts_with_the_caller_s_scopes(self):
         agent = _FakeAgent()
-        run_tool(agent, _GrantsCtx(["bash:bash_run:make", "proxy:proxy_eval"]))
-        self.assertTrue({"bash:bash_run:make", "proxy:proxy_eval"}
+        run_tool(agent, _GrantsCtx(["bash:bash_run:make", "bench:bench_try"]))
+        self.assertTrue({"bash:bash_run:make", "bench:bench_try"}
                         <= agent.approvals.approved_scopes)
 
     def test_without_them_the_child_starts_with_none(self):
@@ -763,7 +763,7 @@ def _no_real_worktree():
     else that grant earns (its budget, its detachment) have no business creating one.
     """
     wt = {"repo": "/repo", "branch": "mimir/sub-test", "path": "/tmp/copy", "base": "b0",
-          "subdir": "", "store": "/repo/proxy_bench"}
+          "subdir": ""}
     # Where each is called from: the server cuts the copy, the run hands it back.
     with mock.patch.object(spawn, "create_worktree", return_value=(wt, "")), \
             mock.patch.object(build, "finish_worktree", return_value={"kept": True}):
@@ -1303,6 +1303,26 @@ class SubSessionTests(unittest.TestCase):
         self.assertEqual(card["state"], "finished")
         self.assertTrue(card["completed"])
 
+    def test_the_card_is_titled_by_the_caller_s_sentence_about_the_call(self):
+        from mcp.types import RequestParams
+        from mimir.client.config.models import CALLER_DOING_META
+        from mimir.shared.paths import state as state_paths
+        self.assertEqual(caller.CALLER_DOING_META, CALLER_DOING_META)
+        ctx = _GrantCtx()
+        meta = ctx.request_context.meta.model_dump()
+        meta[CALLER_DOING_META] = "  profiling the halo\n exchange  "
+        ctx.request_context.meta = RequestParams.Meta(**meta)
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(state_paths, "state_dir", return_value=tmp), \
+                 mock.patch.object(state_paths, "active_session_id", return_value="parent-1"), \
+                 _patched_agent(_FakeAgent()):
+                out = asyncio.run(spawn.spawn_agent("find X", ctx=ctx))
+                untitled = asyncio.run(spawn.spawn_agent("find Y", ctx=_GrantCtx()))
+            card, bare = (json.loads((Path(tmp) / "sessions" / o["session"] / "subagent.json")
+                                     .read_text(encoding="utf-8")) for o in (out, untitled))
+        self.assertEqual(card["title"], "profiling the halo exchange")
+        self.assertNotIn("title", bare)
+
     def test_the_card_keeps_what_the_caller_put_before_the_task(self):
         from mimir.shared.paths import state as state_paths
         agent = _FakeAgent()
@@ -1704,16 +1724,16 @@ class WorktreeTests(unittest.TestCase):
             subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
         return repo
 
-    def test_a_copy_of_another_tree_works_where_that_tree_is_and_shares_its_store(self):
-        """A proxy living elsewhere: the copy is of its repository, the child works at its
-        tree's place there, and shares its store, where the fork finds its session."""
+    def test_a_copy_of_another_tree_works_where_that_tree_is(self):
+        """Code living elsewhere: the copy is of its repository, and the child works at its
+        tree's place there; its benches stay this workspace's."""
         other = self._other_repo("elsewhere")
         tree = os.path.join(other, "proj")
         out, agent = self._spawn(root=tree)
         path = out["workspace"]["path"]
         self.assertTrue(path.startswith(worktree.copies_dir(other)))
         self.assertEqual(agent.server_env["MCP_FILES_ROOT"], os.path.join(path, "proj"))
-        self.assertEqual(agent.server_env["MIMIR_PROXY_BENCH_DIR"], os.path.join(tree, "proxy_bench"))
+        self.assertNotIn("MIMIR_STATE_DIR", agent.server_env)
         self.assertEqual(out["workspace"]["files_changed"], ["proj/solver.c"])
         branches = subprocess.run(["git", "branch", "--format=%(refname:short)"], cwd=other,
                                   capture_output=True, text=True).stdout.split()
@@ -1756,7 +1776,6 @@ class WorktreeTests(unittest.TestCase):
         self.assertFalse(path.startswith(scratch_home()))
         self.assertEqual(agent.server_env["MCP_FILES_ROOT"], path)
         self.assertEqual(agent.server_env["SEARCH_ROOT"], path)
-        self.assertTrue(agent.server_env["MIMIR_PROXY_BENCH_DIR"].startswith(self.repo))
 
     def test_a_finished_axis_is_committed_and_its_copy_kept(self):
         out, _ = self._spawn()
@@ -2379,6 +2398,27 @@ class DeclaredBudgetTests(unittest.TestCase):
         """Its read-only-ness is not an argument any more: in a read-only mode the
         caller simply has nothing writing in the table it may grant."""
         self.assertIsNone(self._descriptor().readonly_when)
+
+    def test_plan_and_ask_let_a_delegation_through(self):
+        """Dual-use with no read-only form, every call was refused there as a command
+        that runs code."""
+        from mimir.client.query_engine.readonly_guard import filter_readonly_tool_calls
+        agent = mock.Mock(tool_caps={"spawn_agent": self._descriptor()})
+        call = {"id": "1", "function": {"name": "spawn_agent",
+                                        "arguments": {"task": "map the parser"}}}
+        for mode in ("plan", "ask"):
+            with self.subTest(mode=mode):
+                messages: list[dict] = []
+                kept = filter_readonly_tool_calls([call], agent=agent, messages=messages,
+                                                  mode_label=mode)
+                self.assertEqual(kept, [call])
+                self.assertEqual(messages, [])
+
+    def test_a_delegation_is_not_sent_again_after_its_server_died(self):
+        """Twice would be two children, each with its copy and its clock."""
+        from mimir.client.tool_execution.executor import _safe_to_resend
+        registry = {"spawn_agent": self._descriptor()}
+        self.assertFalse(_safe_to_resend("spawn_agent", {"task": "t"}, registry))
 
 
 

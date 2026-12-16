@@ -100,19 +100,27 @@ class ServerDeclarationTest(unittest.TestCase):
 
     def test_a_declared_kind_round_trips(self):
         from mimir.shared import capabilities as srv
-        desc = srv.build_descriptor(kind="proxy eval")
+        desc = srv.build_descriptor(kind="bench")
         fake = types.SimpleNamespace(
-            name="proxy_eval", meta={"mimir": desc}, annotations=None, inputSchema=None,
+            name="bench_try", meta={"mimir": desc}, annotations=None, inputSchema=None,
         )
-        reg = {"proxy_eval": caps.infer_tool_caps(fake)}
-        self.assertEqual(caps.kind_for("proxy_eval", reg), "proxy eval")
+        reg = {"bench_try": caps.infer_tool_caps(fake)}
+        self.assertEqual(caps.kind_for("bench_try", reg), "bench")
 
     def test_a_kind_is_normalised_not_trusted_verbatim(self):
         from mimir.shared import capabilities as srv
-        self.assertEqual(srv.build_descriptor(kind="  Proxy   EVAL ")["kind"], "proxy eval")
+        self.assertEqual(srv.build_descriptor(kind="  Code   INTEL ")["kind"], "code intel")
         # Nothing usable is not a declaration.
         self.assertNotIn("kind", srv.build_descriptor(kind="   "))
         self.assertNotIn("kind", srv.build_descriptor())
+
+    def test_the_bench_s_and_lab_s_gated_tools_say_which_bench_a_card_is_about(self):
+        from mimir.tests.support.golden_caps import build_declared_registry
+        registry = build_declared_registry()
+        gated = [n for n, c in registry.items() if c.kind in ("bench", "lab") and caps.PLAN_BLOCKED in c.capabilities]
+        self.assertEqual(len(gated), 6)
+        for name in gated:
+            self.assertEqual(registry[name].arg_roles.get("subject"), ("name",), name)
 
 
 class WorkFamilyTest(unittest.TestCase):

@@ -32,7 +32,6 @@ export function useSessions({ dispatch, chatStateRef, scrollToBottom, redeliver,
   const activeSessionIdRef = useRef<string | null>(null);
   // True between a switch request and its session_loaded reply.
   const [sessionLoading, setSessionLoading] = useState(false);
-  const [showSessionsPanel, setShowSessionsPanel] = useState(false);
   // Cards raised by conversations the user is not reading, newest per conversation.
   // They do not belong in this thread — that is another transcript — but they cannot
   // be hidden either: each is a turn parked on a person with no timeout. Shown in a
@@ -121,7 +120,7 @@ export function useSessions({ dispatch, chatStateRef, scrollToBottom, redeliver,
 
   return {
     sessions, activeSessionId, activeSessionIdRef, renderedSeqRef,
-    sessionLoading, setSessionLoading, showSessionsPanel, setShowSessionsPanel,
+    sessionLoading, setSessionLoading,
     foreignPrompts, isForeign, rememberForeign, forgetForeign,
     noteSeq, reset, on,
   };

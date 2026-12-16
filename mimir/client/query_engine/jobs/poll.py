@@ -72,6 +72,19 @@ def first_line(value: Any) -> str:
     return text.splitlines()[0][:200] if text else ""
 
 
+# What a status answer carries that says nothing once the run is over: the call's own
+# status, the key the wake names, where the job's files are kept here, and handles to
+# poll it again.
+_NOT_AN_ENDING = frozenset({"status", "state", "job_id", "job_dir", "background_jobs",
+                            "background_job"})
+
+
+def ended_fields(payload: dict | None) -> dict:
+    """What the answer that said a run ended tells of how it ended."""
+    return {k: v for k, v in (payload or {}).items()
+            if k not in _NOT_AN_ENDING and v not in (None, "", [], {})}
+
+
 def kept_fields(payload: dict | None) -> dict:
     """The :data:`STATUS_FIELDS` a status answer carried, and nothing else."""
     return {k: (payload or {})[k] for k in STATUS_FIELDS if k in (payload or {})}
@@ -102,12 +115,13 @@ async def poll_until_terminal(
     label: str = "",
     cancel_flag: Any = None,
     wake: asyncio.Event | None = None,
+    final: dict | None = None,
 ) -> tuple[str, str]:
     """Poll *status_op* until its run is terminal; ``(state, reason)``, *reason* for "unknown".
 
-    Waits *interval* first, then 1.5× up to *max_interval*. *call_timeout*,
-    *unreadable_limit* and *max_polls* bound it; *on_tick* sees each :class:`Tick`;
-    *cancel_flag* (the user's Stop) raises ``CancelledError``; *wake* cuts a wait short.
+    Waits *interval*, then 1.5× up to *max_interval*; *call_timeout*, *unreadable_limit*,
+    *max_polls* bound it. *on_tick* sees each :class:`Tick`, *cancel_flag* (Stop) cancels,
+    *wake* cuts a wait short, *final* gets the answer that said the run was over.
     """
     status_tool = (status_op or {}).get("tool")
     if not status_tool:
@@ -150,6 +164,8 @@ async def poll_until_terminal(
             payload, answered, state = {}, False, ""
             reason = f"'{status_tool}' raised {type(exc).__name__}"
         if state in TERMINAL:
+            if final is not None:
+                final.update(payload or {})
             return state, reason
         if on_tick is not None:
             percent = (payload or {}).get("percent")

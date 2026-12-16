@@ -175,7 +175,7 @@ def read_note(path: str) -> str:
 | **Planning** | `TASK_PLANNING` | Records a task plan / todo checklist. |
 | | `CHECKLIST_STATE` | Its reply carries the whole checklist as it now stands. The system message shows the checklist as the turn started and is not rewritten within it, so the client pins the latest such reply against the history budget. |
 | **Verdict** | `JUDGE` | Records the model's reading of what a run's output showed, settling a run that owed one. The tool executes nothing — the client reads its `verdict` / `verdict_reason` / `verdict_scope` arg-roles and applies the result to the blackboard. Declare it once: with several such tools connected, the name the model is pointed at is the first in sort order. |
-| **Execution** | `CODE_EXEC` | Runs a program / shell command / code payload. Two consequences: the run is recorded as owing a **verdict** on its output (exit 0 alone never validates an execution), and it is a scoping signal for guards. Note the shell-reading guards (proxy direct-execution, out-of-workspace shell paths) key on the `command_prefix` **scope** instead — a tool that executes through structured arguments has no command line for them to parse. |
+| **Execution** | `CODE_EXEC` | Runs a program / shell command / code payload. Two consequences: the run is recorded as owing a **verdict** on its output (exit 0 alone never validates an execution), and it is a scoping signal for guards. Note the shell-reading guards (sealed execution, out-of-workspace shell paths) key on the `command_prefix` **scope** instead — a tool that executes through structured arguments has no command line for them to parse. |
 | | `BACKGROUNDABLE` | Launches a long detached run whose result may carry a `background_job` descriptor (status + summary ops), so a front-end with a worker watches it off the critical path and auto-resumes the agent on completion instead of having the model poll. |
 | | `DIVERTIBLE` | Publishes a run channel under its own name while it blocks, so the user can move the run it is waiting on to the background mid-flight (see `shared/run_channel.py`). A strict subset of `BACKGROUNDABLE`: a tool that returns as soon as it has submitted has no wait to divert. |
 | **Delegation** | `DELEGATE` | Runs a read-only sub-agent and reports back what it read. What the sub-agent opened is credited to `delegated_read_files`, which counts toward the plan-mode explore phase's evidence floor — otherwise the phase would punish the fan-out its own prompt asks for. It stays out of `read_files`, which answers the stricter question of whether *this* agent holds the lines it is about to edit. |
@@ -238,7 +238,7 @@ and strips it before your tool is called, so you neither declare it nor receive 
 When your tools serve a method one of the skills describes, name it:
 
 ```python
-@mcp.tool(**tool_caps(skill="proxy-optimize", kind="proxy eval", caps=[CODE_EXEC]))
+@mcp.tool(**tool_caps(skill="bench", kind="bench", caps=[CODE_EXEC]))
 def evaluate(op: str) -> dict:
     ...
 ```
@@ -280,7 +280,7 @@ than two that can drift apart.
 
 The approval card shows, under its header, the one argument a person reads to judge the
 call. Name it with the `subject` arg role, in order of preference:
-`tool_caps(arg_roles={"subject": ["proxy_name", "run_id"]})`. A tool that names none is
+`tool_caps(arg_roles={"subject": ["name", "trial"]})`. A tool that names none is
 read by the usual names (`command`, `path`, `name`, `url`…), then by its first string.
 
 The [`policy`](../mimir/examples/plugins/policy_example.py) and

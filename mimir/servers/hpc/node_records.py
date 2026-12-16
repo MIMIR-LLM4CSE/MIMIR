@@ -43,6 +43,23 @@ def gpu_label(gres: str) -> str:
     return " + ".join(f"{n}× {model}".strip() for model, n in gpus_of(gres))
 
 
+def gpu_request_note(types: list[dict], partition: str, gpus: int) -> str:
+    """What the scheduler's description of *partition* (the digest's node *types*) says
+    against a job asking *gpus* GPUs, else "". A fact for the caller, never a refusal."""
+    wanted = {p.strip() for p in partition.split(",")}
+    found = [t for t in types if wanted.intersection(t.get("partitions") or ())]
+    if not found:
+        return ""
+    labels = sorted({label for t in found if (label := gpu_label(t.get("gres") or ""))})
+    if labels and not gpus:
+        return (f"'{partition}' has nodes with GPUs ({', '.join(labels)}) and this job asks for none: code that "
+                "needs one finds none, whatever nvidia-smi lists there. Pass gpus= if it does.")
+    if gpus and not labels:
+        return (f"The scheduler describes no GPU on '{partition}', and this job asks for {gpus}: it may never "
+                "start, or stop at once holding none. cluster_nodes lists the partitions that have some.")
+    return ""
+
+
 # What makes two nodes "the same kind of machine". Deliberately blind to the CPU
 # model, which Slurm does not report: two generations with the same core count and
 # memory share a key, which is why a probed node profile is per node.

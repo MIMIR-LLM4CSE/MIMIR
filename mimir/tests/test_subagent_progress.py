@@ -188,6 +188,21 @@ class CallSiteTests(unittest.IsolatedAsyncioTestCase):
         # The user's "always" travels for the tools the child may be granted, only those.
         self.assertEqual(captured["meta"][APPROVED_SCOPES_META], ["srv:read_thing"])
 
+    async def test_a_delegating_call_hands_on_the_model_s_sentence_about_it(self):
+        """The sub-agent's title: the dispatch sets it around the call."""
+        from mimir.client.config.models import CALLER_DOING_META
+        from mimir.client.context.current_call import CURRENT_CALL_DOING
+        from mimir.client.tools.capabilities import DELEGATE, ToolCaps
+        delegate = {"delegate": ToolCaps(name="delegate", capabilities=frozenset({DELEGATE}))}
+        token = CURRENT_CALL_DOING.set("profiling the halo exchange")
+        try:
+            captured = await self._call("call_9", tool_caps=delegate)
+            plain = await self._call("call_10")
+        finally:
+            CURRENT_CALL_DOING.reset(token)
+        self.assertEqual(captured["meta"][CALLER_DOING_META], "profiling the halo exchange")
+        self.assertNotIn(CALLER_DOING_META, plain["meta"])
+
 
 if __name__ == "__main__":
     unittest.main()

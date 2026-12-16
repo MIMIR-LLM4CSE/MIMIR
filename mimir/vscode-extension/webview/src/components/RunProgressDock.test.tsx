@@ -34,8 +34,8 @@ describe("the run dock", () => {
   });
 
   it("keeps showing the live phase beside it", () => {
-    const html = dock(run({ kind: "proxy eval", doing: "running the kernel", phase: "building solver" }));
-    expect(html).toContain("Proxy eval · running the kernel");
+    const html = dock(run({ kind: "bench", doing: "running the kernel", phase: "building solver" }));
+    expect(html).toContain("Bench · running the kernel");
     expect(html).toContain("building solver");
   });
 

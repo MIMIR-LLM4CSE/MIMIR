@@ -34,7 +34,7 @@ from mimir.client.tool_execution.executor import run_post_tool_annotations
 from mimir.client.extensions.plugins import load_plugins
 from mimir.tests.test_policy_manager import _FakeAgent
 from mimir.client.core.turn_state import TurnState
-from mimir.tests.support.agents import fake_agent
+from mimir.tests.support.agents import fake_agent, lent
 
 
 def _block_payload(msg: str) -> str:
@@ -49,6 +49,7 @@ class _NudgeAgent:
         self.model = "dummy"
         self.tool_caps: dict = {}
         self.toggles = Toggles({"nudge": set(disabled or ())}, persist=False)
+        self.host = lent()
 
 
 class ExtensionRegistryResetMixin(unittest.TestCase):

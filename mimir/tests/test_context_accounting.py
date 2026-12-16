@@ -497,14 +497,14 @@ class PlanModeToolCatalogTests(unittest.TestCase):
     """
 
     _DESCRIPTIONS = {
-        "proxy_eval": ("Drive an iterative proxy-optimization session as a monotone "
-                       "ratchet (sensitive).\n\n    Operations (set op): init, run"),
+        "bench_try": ("Measure the edit against the best as a monotone "
+                      "ratchet (sensitive).\n\n    Operations (set op): init, run"),
         "bash_run": "Run a shell command in the workspace.",
     }
 
     def _catalog(self, **kw):
         return build_tool_catalog_for_planning(
-            {"proxy_eval": "proxy", "bash_run": "bash"}, {"proxy_eval"}, **kw)
+            {"bench_try": "bench", "bash_run": "bash"}, {"bench_try"}, **kw)
 
     def test_each_tool_carries_what_it_does(self) -> None:
         catalog = self._catalog(tool_descriptions=self._DESCRIPTIONS)
@@ -513,8 +513,8 @@ class PlanModeToolCatalogTests(unittest.TestCase):
 
     def test_the_name_and_its_server_are_still_there(self) -> None:
         catalog = self._catalog(tool_descriptions=self._DESCRIPTIONS)
-        self.assertIn("proxy_eval", catalog)
-        self.assertIn("- proxy:", catalog)
+        self.assertIn("bench_try", catalog)
+        self.assertIn("- bench:", catalog)
         self.assertIn("[sensitive]", catalog)
 
     def test_one_line_per_tool_and_no_more(self) -> None:
@@ -527,7 +527,7 @@ class PlanModeToolCatalogTests(unittest.TestCase):
 
     def test_it_degrades_to_names_when_no_description_is_known(self) -> None:
         catalog = self._catalog()
-        self.assertIn("proxy_eval", catalog)
+        self.assertIn("bench_try", catalog)
         self.assertNotIn("—", catalog)
 
 

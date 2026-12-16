@@ -1,0 +1,6 @@
+{
+  "query": "solve.py spends its time in stencil.py's `step` (`python solve.py <out dir>` writes u.npy and prints its own timer). Make it faster on a bench: measure the baseline, keep only what the bench accepts, and keep its results the same to rounding (l2_rel at most 1e-12). Then tell me the gain the bench measured.",
+  "modules": ["numpy"],
+  "max_steps": 40,
+  "level": "L2"
+}

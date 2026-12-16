@@ -95,6 +95,9 @@ source "$venv/bin/activate"
 # --- Install ----------------------------------------------------------------
 echo "==> Installing MIMIR (extras: $extras)"
 pip install --upgrade pip >/dev/null
+# setuptools builds the wheel from build/lib and only adds to it: a module deleted
+# from the checkout stays there and is installed again on every run.
+rm -rf "$here/build"
 if [ -n "$extras" ]; then
   pip install "$here[$extras]"
 else

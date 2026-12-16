@@ -34,7 +34,7 @@ export interface Request {
   summary?: string; conclusion?: string; status: string;
   /** The conversation it was put in: its study and outcome are the agent's answers there. */
   session?: string;
-  proxy?: string; metric?: string; start_value?: number | null; steps: RequestStep[];
+  bench?: string; metric?: string; start_value?: number | null; steps: RequestStep[];
   /** What the server offers to ask of it: to try what a study proposed, to drop it. */
   actions?: Ask[];
 }
@@ -134,7 +134,7 @@ export function variantRows(r: Request): { label: string; step: RequestStep | nu
   const rows = r.variants.map((v, i) => ({ label: i + 1 + ". " + v, step: r.steps.filter((s) => s.variant === i + 1).pop() ?? null }));
   const named = new Set(rows.map((x) => x.step).filter(Boolean));
   for (const s of r.steps) {
-    if (!named.has(s)) rows.push({ label: s.axis.replace(/^\s*\[R\d+(?:\.\d+)?\]\s*/, "") || "(run)", step: s });
+    if (!named.has(s)) rows.push({ label: s.axis.replace(/^\s*\[R\d+(?:\.\d+)?\]\s*/, "") || "(trial)", step: s });
   }
   return rows;
 }

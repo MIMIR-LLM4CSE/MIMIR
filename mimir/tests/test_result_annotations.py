@@ -372,19 +372,3 @@ class RepeatedBlockTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-class ShellEffectStoreTests(unittest.TestCase):
-    """What a command did is read outside the optimization server's own store."""
-
-    def test_the_store_is_left_out_of_the_tree_compared(self) -> None:
-        import subprocess
-        import tempfile
-        root = tempfile.mkdtemp()
-        subprocess.run(["git", "init", "-q", root], check=True)
-        for rel in ("src/a.py", "proxy_bench/runs/r1/metrics.json"):
-            os.makedirs(os.path.join(root, os.path.dirname(rel)), exist_ok=True)
-            with open(os.path.join(root, rel), "w") as fh:
-                fh.write("x\n")
-        by_path, _counts = be._git_state(root)
-        self.assertIn("src/a.py", by_path)
-        self.assertFalse(any(p.startswith("proxy_bench") for p in by_path), by_path)

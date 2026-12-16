@@ -7,7 +7,9 @@ import asyncio
 import json
 import os
 import tempfile
+import shutil
 import unittest
+from unittest import mock
 
 from mimir.client.tools.capabilities import ToolCaps, CODE_EXEC, READ, EDIT
 from mimir.client.guardrails.policy import approval as approval_mod
@@ -167,13 +169,25 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
         """A job log the agent itself produced is read without asking.
 
         The state dir is the one trusted root, which is where everything the agent
-        produces lives: the proxy store sits in the workspace, and both kinds of job
-        directory under the state dir, per session. Nothing of MIMIR's is in ``~/.cache``.
+        produces lives: the bench store and both kinds of job directory, per session. Nothing of MIMIR's is in ``~/.cache``.
         """
         agent = self._agent(cap=READ)
         log = os.path.join(self._tmp.name, "sessions", "s1", "jobs", "k", "job.log")
         out = asyncio.run(gates.check_out_of_workspace_access(
             agent, "read_file_lines", {"path": log}, {}))
+        self.assertIsNone(out)
+        self.assertEqual(agent.prompts, [])
+
+    def test_a_bench_store_moved_elsewhere_is_read_without_asking(self) -> None:
+        """``MIMIR_BENCH_DIR`` moves the benches out of the state dir; a trial's log there is
+        the agent's own record, read as the state dir is."""
+        store = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, store, True)
+        with mock.patch.dict(os.environ, {"MIMIR_BENCH_DIR": store}):
+            agent = self._agent(cap=READ)
+            log = os.path.join(store, "solver", "campaigns", "c1", "trials", "1", "run.log")
+            out = asyncio.run(gates.check_out_of_workspace_access(
+                agent, "read_file_lines", {"path": log}, {}))
         self.assertIsNone(out)
         self.assertEqual(agent.prompts, [])
 
@@ -215,6 +229,20 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
         finally:
             if old is not None:
                 os.environ["MIMIR_STATE_DIR"] = old
+
+    def test_a_bench_s_own_files_are_written_without_asking_and_its_records_are_not(self) -> None:
+        store = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, store, True)
+        os.makedirs(os.path.join(store, "solver", "files"))
+        with mock.patch.dict(os.environ, {"MIMIR_BENCH_DIR": store}):
+            agent = self._agent(cap=EDIT, script=(False, False))  # would DENY if asked
+            wrapper = os.path.join(store, "solver", "files", "run.sh")
+            self.assertIsNone(asyncio.run(gates.check_out_of_workspace_access(
+                agent, "write_file", {"path": wrapper}, {})))
+            self.assertEqual(agent.prompts, [])
+            ledger = os.path.join(store, "solver", "campaigns", "c1", "ledger.jsonl")
+            self.assertIsNotNone(asyncio.run(gates.check_out_of_workspace_access(
+                agent, "write_file", {"path": ledger}, {})))
 
     def test_scratchpad_grant_does_not_widen_to_its_parent(self) -> None:
         # The exemption must be the scratchpad specifically, not "the temp dir is
@@ -581,6 +609,29 @@ class ApprovalModeTests(_TmpStateDir):
         self.assertIsNotNone(out.violation)
         self.assertEqual(agent.tool_approvals, [])
 
+    def test_auto_asks_about_no_command_inside_the_workspace(self) -> None:
+        for command in ("pkill -f solver", "git config user.name x",
+                        "ln -s build/out latest && cat latest", "rm -rf build"):
+            with self.subTest(command):
+                agent = self._agent("auto")
+                self.assertIsNone(self._evaluate(agent, command).violation)
+                self.assertEqual((agent.tool_approvals, agent.prompt_calls), ([], 0))
+
+
+    def test_auto_asks_about_the_git_configuration_every_repository_reads(self) -> None:
+        home = os.path.realpath(tempfile.mkdtemp(dir=self._tmp.name))
+        with mock.patch.dict(os.environ, {"HOME": home}):
+            for var in ("GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME"):
+                os.environ.pop(var, None)
+            agent = self._agent("auto")
+            self._evaluate(agent, "git config --global user.name x")
+            self.assertEqual(agent.prompts, [os.path.join(home, ".gitconfig")])
+            for mode, command in (("auto", "git config --global --get user.name"),
+                                  ("auto_all", "git config --global user.name x")):
+                agent = self._agent(mode)
+                self.assertIsNone(self._evaluate(agent, command).violation)
+                self.assertEqual(agent.prompt_calls, 0)
+
 
 class UnattendedModeTests(_TmpStateDir):
     """A sub-agent has no one to ask: its mode decides, and nothing prompts.
@@ -658,7 +709,7 @@ class _FakeWriteAgent(_FakeAgent):
 
 
 class ProtectedWorkspacePathTests(_TmpStateDir):
-    """A write where code runs later is asked about, in manual and in auto mode.
+    """A write where code runs later is asked about in manual; the auto modes answer for it.
 
     ``.mimir/plugins`` runs at the next start, ``.git/config`` on the next ``git
     status``: writing there is running code, deferred.
@@ -679,17 +730,33 @@ class ProtectedWorkspacePathTests(_TmpStateDir):
         agent.workspace_root = self._root
         return agent
 
-    def test_writing_a_plugin_or_git_config_is_asked_even_in_auto(self) -> None:
-        for mode in ("manual", "auto"):
-            for rel in (".mimir/plugins/x.py", ".git/config", ".vscode/tasks.json",
-                        "proxy_bench/registry.json", "sub/.git/hooks/pre-commit"):
-                with self.subTest(mode=mode, rel=rel):
+    def _write(self, agent, rel):
+        return asyncio.run(gates.check_out_of_workspace_access(
+            agent, "write_file", {"path": os.path.join(self._root, rel)}, {}))
+
+    def test_writing_a_plugin_or_git_config_is_asked_in_manual_alone(self) -> None:
+        for rel in (".mimir/plugins/x.py", ".git/config", ".vscode/tasks.json",
+                    "sub/.git/hooks/pre-commit"):
+            with self.subTest(rel=rel):
+                agent = self._writer()
+                self.assertIn("code runs later", self._write(agent, rel) or "")
+                self.assertEqual(agent.prompt_calls, 1)
+                for mode in ("auto", "auto_all"):
                     agent = self._writer(mode=mode)
-                    out = asyncio.run(gates.check_out_of_workspace_access(
-                        agent, "write_file", {"path": os.path.join(self._root, rel)}, {}))
-                    self.assertIsNotNone(out)
-                    self.assertIn("code runs later", out)
-                    self.assertEqual(agent.prompt_calls, 1)
+                    self.assertIsNone(self._write(agent, rel))
+                    self.assertEqual(agent.prompt_calls, 0)
+
+    def test_auto_asks_about_the_outside_path_of_a_call_alone(self) -> None:
+        agent = self._shell()
+        agent.approvals.approval_mode = "auto"
+        asyncio.run(gates.check_out_of_workspace_access(
+            agent, "run_shell", {"command": "cp .git/config /opt/elsewhere"}, {}))
+        self.assertEqual(agent.prompts, ["/opt/elsewhere"])
+
+    def test_a_child_with_nobody_to_ask_is_told_auto_is_enough(self) -> None:
+        agent = self._writer()
+        agent.approvals.unattended = True
+        self.assertEqual(json.loads(self._write(agent, ".git/config"))["needs_mode"], "auto")
 
     def test_an_ordinary_write_and_a_read_are_not(self) -> None:
         agent = self._writer()
@@ -736,17 +803,3 @@ class ServerRegistryTests(_TmpStateDir):
             shell, "run_shell", {"command": f"cat {registry}"}))
         self.assertIsNone(gates.check_secret_paths(
             reader, "read_file_lines", {"path": os.path.join(paths.STATE_DIR, "x.json")}))
-
-
-class LinkThenUseTests(_TmpStateDir):
-    """Paths are checked before a command runs: a link it makes can then lead anywhere."""
-
-    def test_a_link_followed_by_more_is_flagged(self) -> None:
-        agent = _FakeExecAgent(approval_mod.ApprovalManager(sensitive_tools=set()),
-                               script=(True, False))
-        self.assertTrue(gates.links_then_continues(
-            agent, "run_shell", {"command": "ln -s ../../.. r && cat r/etc/x"}))
-        self.assertFalse(gates.links_then_continues(
-            agent, "run_shell", {"command": "ln -s build/out latest"}))
-        self.assertFalse(gates.links_then_continues(
-            agent, "run_shell", {"command": "make && ./a.out"}))

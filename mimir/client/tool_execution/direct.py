@@ -1,4 +1,4 @@
-"""A tool call the user made themselves (``/memory clear``, ``/proxy clean``), around the
+"""A tool call the user made themselves (``/memory clear``, ``/bench end``), around the
 guardrails: straight to the owning MCP session, with no approval, gate or tool card.
 """
 from __future__ import annotations

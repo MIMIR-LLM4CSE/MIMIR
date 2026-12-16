@@ -1,5 +1,5 @@
-// The drawers beside the chat: the sub-agents of the session and the scientific-
-// computing sections. Both read files other processes write, so the panel asks for
+// What the drawer's Sub-agents and Science tabs show: the sub-agents of the session and
+// the scientific-computing sections. Both read files other processes write, so the panel asks for
 // them rather than being pushed to — on opening, at the end of a turn, and while
 // anything is still working.
 
@@ -22,10 +22,12 @@ interface Activity {
   /** Bumped on every `ready`: the agent behind the drawer may just have come up. */
   readyCount: number;
   agentReady: boolean;
+  /** The drawer shows the Science tab: its sections are asked for while it does. */
+  showSciencePanel: boolean;
 }
 
 export function usePanels(send: (msg: ClientMessage) => void,
-                          { busy, readyCount, agentReady }: Activity) {
+                          { busy, readyCount, agentReady, showSciencePanel }: Activity) {
   // Work this session sent out, kept apart from the conversations to come back to.
   const [subAgents, setSubAgents] = useState<SubAgent[]>([]);
   const [openedSubAgent, setOpenedSubAgent] = useState<SubAgent | null>(null);
@@ -39,8 +41,6 @@ export function usePanels(send: (msg: ClientMessage) => void,
   // Whether the last report came from a conversation that has an agent: before one is
   // built there are no servers to fill the sections, and the drawer says so.
   const [panelAgentReady, setPanelAgentReady] = useState(false);
-  const [showSciencePanel, setShowSciencePanel] = useState(false);
-  const [showSubAgentsPanel, setShowSubAgentsPanel] = useState(false);
 
   const refreshSubAgents = useCallback(() => send({ type: "list_subagents" }), [send]);
   // The server answers with a fresh report; the watcher wakes the conversation.
@@ -53,7 +53,7 @@ export function usePanels(send: (msg: ClientMessage) => void,
     (call: PanelGroupCall) => send({ type: "panel_call", tool: call.tool, args: call.args }),
     [send],
   );
-  // What the reader pinned each section to (which proxy), sent with every ask and kept
+  // What the reader pinned each section to (which bench), sent with every ask and kept
   // across reloads. A ref, so the asks keep their identity: the drawer's timers are
   // keyed on them.
   const panelChoices = useRef<Record<string, string>>(readStoredRecord<string>(CHOICES_KEY));
@@ -174,8 +174,7 @@ export function usePanels(send: (msg: ClientMessage) => void,
   return {
     subAgents, openedSubAgent, runningSubAgents, subAgentLevel, panelSections, panelRuns,
     cancelRun, callPanel, choosePanel,
-    panelPending, panelAgentReady, showSciencePanel, showSubAgentsPanel,
-    setShowSciencePanel, setShowSubAgentsPanel, setOpenedSubAgent,
+    panelPending, panelAgentReady, setOpenedSubAgent,
     refreshSubAgents, refreshPanel, reloadPanel, openSubAgent, changeSubAgentLevel, openView,
     on,
   };

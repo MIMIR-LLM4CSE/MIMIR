@@ -22,7 +22,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.registerTextDocumentContentProvider("mimir-diff", diffContentProvider)
   );
 
-  const provider = new MimirAgentViewProvider(context.extensionUri, context.globalState, server);
+  const provider = new MimirAgentViewProvider(context.extensionUri, context.globalState, context.secrets, server);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("mimir.chatView", provider, {
       webviewOptions: { retainContextWhenHidden: true },

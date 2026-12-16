@@ -105,6 +105,9 @@ class _FakeWorker:
     def watched_job_keys(self):
         return []
 
+    def checkin_jobs(self):
+        return []
+
 
 def _session(active="s1", worker=None):
     store = _FakeStore()

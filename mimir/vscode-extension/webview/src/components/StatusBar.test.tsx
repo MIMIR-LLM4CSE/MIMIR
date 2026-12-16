@@ -21,9 +21,9 @@ describe("StatusBar", () => {
   });
 
   it("offers a picker only when connected to an endpoint serving several models", () => {
-    expect(bar({ servedModels: ["org/big-model", "org/small"] })).toContain("<select");
+    expect(bar({ servedModels: ["org/big-model", "org/small"] })).toContain('aria-haspopup="listbox"');
     expect(bar({ connection: "connecting", servedModels: ["org/big-model", "org/small"] }))
-      .not.toContain("<select");
+      .not.toContain('aria-haspopup="listbox"');
   });
 
   it("counts the sub-agents at work on their toggle", () => {

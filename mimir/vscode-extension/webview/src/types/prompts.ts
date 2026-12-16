@@ -30,7 +30,7 @@ export interface ApprovalMessage extends Attributed {
    *  Optional so a card from an older server still renders. */
   reversibility?: "reversible" | "recoverable" | "irreversible";
   scope: string;
-  /** Canonical human label ("Proxy exec: run"); absent for tools with no template. */
+  /** Canonical human label ("Bench: try"); absent for tools with no template. */
   label?: string;
   /** The tool's family of work, so the card carries the same icon as the activity row
    *  for this call. Absent on a card from a server that predates the field. */
@@ -45,7 +45,7 @@ export interface ApprovalMessage extends Attributed {
   /** First of `oow_paths`, kept for a card built by an older server. */
   oow_path?: string;
   /** Why `oow_paths` hold the call: "outside workspace", or "runs code later" for a
-   *  write under .mimir/, .git/, .vscode/ or the proxy registry. */
+   *  write under .mimir/, .git/ or .vscode/. */
   path_tag?: string;
 }
 

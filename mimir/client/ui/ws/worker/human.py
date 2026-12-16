@@ -272,7 +272,7 @@ class HumanBridge:
             # One answer, one prompt: a second card in the resumed step is asked live.
             self._preanswer = None
             self._drop_prompt(req_id)
-            return pre.get("response") or {}
+            return self._answered(prompt, pre.get("response") or {})
         deadline = None if timeout_secs is None else time.monotonic() + timeout_secs
         try:
             with human_pause.human_pause():
@@ -286,7 +286,7 @@ class HumanBridge:
                     if deadline is not None and time.monotonic() >= deadline:
                         return TIMED_OUT
                     try:
-                        return prompt.answer.get(timeout=0.25)
+                        return self._answered(prompt, prompt.answer.get(timeout=0.25))
                     except _queue.Empty:
                         pass
                     # Only once the queue came back empty, so an answer in hand wins. Nobody attached past
@@ -298,6 +298,17 @@ class HumanBridge:
             # Answered, cancelled, expired or raised through: this card is not waiting
             # on anyone any more, and one resent past this point would be unheld.
             self._drop_prompt(req_id)
+
+    def _answered(self, prompt: "_Prompt", response: dict) -> dict:
+        """*response*, after recording what the person answered in the transcript."""
+        self.worker.out_q.put({
+            "type": "card_answered",
+            "id": prompt.payload.get("id"),
+            "kind": prompt.payload.get("type"),
+            "session_id": prompt.payload.get("session_id"),
+            **{k: v for k, v in response.items() if v is not None},
+        })
+        return response
 
     def _record_deferral(self, prompt: "_Prompt") -> None:
         """Note the prompt being set aside, and which call it holds up.
@@ -331,7 +342,7 @@ class HumanBridge:
         server_name = agent.tool_owner.get(tool_name, "unknown")
         risk = agent.approvals.describe_risk(tool_name)
         scope_label = agent.approvals._approval_scope_label(tool_name, server_name, arguments)
-        # Canonical human label ("Proxy exec: run") so the card header matches the
+        # Canonical human label ("Bench: try") so the card header matches the
         # tool-activity row instead of showing a bare op name; None when the tool
         # declares no template, and the client falls back to server·tool.
         label = label_for(

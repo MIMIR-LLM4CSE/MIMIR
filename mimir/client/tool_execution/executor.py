@@ -13,6 +13,7 @@ from mcp.types import CONNECTION_CLOSED
 
 from ...shared.jobs import launched
 from ..config.models import (
+    CALLER_DOING_META,
     APPROVED_SCOPES_META,
     CALLER_MODE_META,
     CALLER_MODEL_META,
@@ -41,6 +42,7 @@ from ..core.ports import ExecutorAgent
 from ..protocol.event_sink import captured_emitter
 from ..guardrails.observations import record_tool_observation
 from ..guardrails.policy.approval import APPROVAL_MODE_META
+from ..context.current_call import CURRENT_CALL_DOING
 from ..guardrails.policy.engine import evaluate_tool_preconditions
 from ..guardrails.policy.readonly_exempt import is_readonly_invocation
 from ..guardrails.policy.toollist import grantable_tools, grantable_writers
@@ -398,6 +400,10 @@ async def execute_tool_call(
         call_meta[CALLER_MODE_META] = agent.mode
         call_meta[APPROVED_SCOPES_META] = agent.approvals.scopes_for(granted)
         call_meta[SUBAGENT_LEVEL_META] = agent.subagent_level
+        # The model's sentence about this call, set by the dispatch: the child's title.
+        doing = CURRENT_CALL_DOING.get()
+        if doing:
+            call_meta[CALLER_DOING_META] = doing
     try:
         result = await session.call_tool(
             tool_name, arguments, progress_callback=_make_subagent_progress_cb(call_id),
@@ -483,6 +489,10 @@ def server_gone(exc: BaseException) -> bool:
 def _safe_to_resend(tool_name: str, arguments: dict, caps: Any) -> bool:
     """Whether running *tool_name* twice changes nothing a single run would not."""
     if has_cap(tool_name, PLAN_BLOCKED, caps) or has_cap(tool_name, SENSITIVE, caps):
+        return False
+    # A delegation starts a run of its own (a copy of the repository, a clock): twice is
+    # two of them.
+    if has_cap(tool_name, DELEGATE, caps):
         return False
     if has_cap(tool_name, PLAN_READONLY, caps):
         return is_readonly_invocation(tool_name, arguments, caps)

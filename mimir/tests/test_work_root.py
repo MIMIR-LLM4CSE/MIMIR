@@ -10,12 +10,8 @@ from mimir.shared.paths import work_root
 
 
 class WorkRootEnvTests(unittest.TestCase):
-    def test_the_environment_names_the_tree_and_its_store(self) -> None:
-        self.assertEqual(work_root.work_root_env("/c"), {
-            "MCP_FILES_ROOT": "/c", "SEARCH_ROOT": "/c",
-            "MIMIR_PROXY_BENCH_DIR": "/c/proxy_bench"})
-        self.assertEqual(work_root.work_root_env("/c", "/p/proxy_bench")["MIMIR_PROXY_BENCH_DIR"],
-                         "/p/proxy_bench")
+    def test_the_environment_names_the_tree(self) -> None:
+        self.assertEqual(work_root.work_root_env("/c"), {"MCP_FILES_ROOT": "/c", "SEARCH_ROOT": "/c"})
 
 
 class PromptTests(unittest.TestCase):

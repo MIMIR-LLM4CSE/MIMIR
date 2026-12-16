@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from .quoting import (
     flatten_unquoted_newlines,
+    shield_quoted,
     unquoted_brace_expansion,
     unquoted_substitution_marker,
 )
@@ -99,9 +100,14 @@ _NESTED_COMMAND_FLAGS = frozenset({"-exec", "-execdir"})
 _EXEC_TERMINATORS = frozenset({";", "+"})
 
 
+class _Literal(str):
+    """A word holding operator characters the shell reads as text (``';'``, ``\\>``):
+    never a separator, a redirection or a terminator of its own."""
+
+
 def _tokenize(command: str) -> list[str]:
-    """Quote-aware tokens of *command*; refuses substitution, which only the quoted text
-    can show (shlex strips the quotes)."""
+    """Quote-aware tokens of *command*, a quoted operator a ``_Literal`` word; refuses
+    substitution, which only the quoted text can show (shlex strips the quotes)."""
     if not isinstance(command, str) or not command.strip():
         raise ShellParseError("empty", "Command must be a non-empty string.")
     command = flatten_unquoted_newlines(command)
@@ -113,11 +119,12 @@ def _tokenize(command: str) -> list[str]:
         raise ShellParseError(
             "brace", f"Brace expansion ({brace}) is not allowed: the words bash makes of "
             "it are not the ones checked.")
+    shielded, restore = shield_quoted(command, _OPERATOR_CHARS)
     try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer = shlex.shlex(shielded, posix=True, punctuation_chars=True)
         lexer.whitespace_split = True
         lexer.commenters = ""  # '#' is a literal char, not a comment start
-        tokens = list(lexer)
+        tokens = [_Literal(t.translate(restore)) if t.translate(restore) != t else t for t in lexer]
     except ValueError as e:
         raise ShellParseError("quoting", f"Invalid shell quoting: {e}") from e
     if not tokens:
@@ -126,7 +133,7 @@ def _tokenize(command: str) -> list[str]:
 
 
 def _is_operator(tok: str) -> bool:
-    return bool(tok) and all(ch in _OPERATOR_CHARS for ch in tok)
+    return bool(tok) and not isinstance(tok, _Literal) and all(ch in _OPERATOR_CHARS for ch in tok)
 
 
 def _operator_error(tok: str) -> ShellParseError:
@@ -163,7 +170,7 @@ class _SegmentBuilder:
             # very token whose payload has just been made inspectable.
             self.nested_argv = []
             return i + 1
-        if tok in COMMAND_SEPARATORS:
+        if _is_operator(tok) and tok in COMMAND_SEPARATORS:
             if not self.argv:
                 raise ShellParseError(
                     "separator", "A command separator must join two real commands.")
@@ -174,7 +181,7 @@ class _SegmentBuilder:
             return self._redirection(tokens, i)
         if _is_operator(tok):
             raise _operator_error(tok)
-        self.argv.append(tok)
+        self.argv.append(str(tok))
         return i + 1
 
     @staticmethod
@@ -183,17 +190,18 @@ class _SegmentBuilder:
 
     def _nested_token(self, tok: str, i: int) -> int:
         assert self.nested_argv is not None
+        if _is_operator(tok):
+            # The shell reads it as its own and ends find's command first: find's ';'
+            # is the quoted or escaped one (``\\;``, ``';'``), which find receives.
+            raise ShellParseError(
+                "separator", f"Shell operator '{tok}' inside -exec/-execdir ends the "
+                "command before its ';' or '+': write the terminator as \\; or ';'.")
         if tok in _EXEC_TERMINATORS:
             if self.nested_argv:
                 self.nested.append(ParsedSegment(self.nested_argv, [], nested=True))
             self.nested_argv = None
-        elif _is_operator(tok):
-            # The shell reads it as its own and ends find's command first.
-            raise ShellParseError(
-                "separator", f"Shell operator '{tok}' inside -exec/-execdir ends the "
-                "command before its ';' or '+'.")
         else:
-            self.nested_argv.append(tok)
+            self.nested_argv.append(str(tok))
         return i + 1
 
     def _redirection(self, tokens: list[str], i: int) -> int:
@@ -212,7 +220,7 @@ class _SegmentBuilder:
         if target is None or target in COMMAND_SEPARATORS or _is_operator(target):
             raise ShellParseError("redirect", "Redirection is missing a target.")
         if not (target == "-" or target.rstrip("-").isdigit() or target in _FD_SINKS):
-            self.redirections.append(Redirection(tok, target, writes=">" in tok))
+            self.redirections.append(Redirection(tok, str(target), writes=">" in tok))
         return i + 2
 
     def finish(self) -> list[ParsedSegment]:

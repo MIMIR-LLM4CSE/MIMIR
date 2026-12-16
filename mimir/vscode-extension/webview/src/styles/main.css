@@ -31,13 +31,13 @@
   --sp-6: 16px;
 
   /* ── Corner radii ───────────────────────────────────────────────────────── */
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
+  --radius-sm: 4px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
 
   /* ── Elevation ──────────────────────────────────────────────────────────── */
-  --shadow-1: 0 1px 3px rgba(0, 0, 0, 0.2);
-  --shadow-2: 0 4px 16px rgba(0, 0, 0, 0.4);
+  --shadow-1: 0 1px 3px rgba(0, 0, 0, 0.18);
+  --shadow-2: 0 18px 44px -14px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.18);
 
   /* ── Semantic surfaces (layered on the VS Code theme colors above) ──────── */
   --surface-1: var(--vscode-editorWidget-background, var(--bg-input));
@@ -50,8 +50,8 @@
 
   /* ── Focus & motion ─────────────────────────────────────────────────────── */
   --focus-ring: var(--vscode-focusBorder, var(--accent));
-  --motion-fast: 0.1s;
-  --motion-med: 0.2s;
+  --motion-fast: 0.12s;
+  --motion-med: 0.22s;
 
   /* ── Diff colors (follow the editor's diff theme; hex only as last resort).
      *LineBackground = full-line tint, *TextBackground = intra-line word
@@ -85,6 +85,22 @@
                     color-mix(in srgb, var(--mimir-violet) 26%, transparent) 52%,
                     color-mix(in srgb, var(--mimir-crimson) 26%, transparent) 72%,
                     color-mix(in srgb, var(--mimir-coral) 26%, transparent));
+
+  /* ── The 2.0 look: accents that read on a light theme as on a dark one, and
+     surfaces mixed from the theme's own foreground, so they follow any theme. ── */
+  --ui-blue: #6c8cff;
+  --ui-violet: #b57bff;
+  --ui-cyan: #22c3d4;
+  --ui-coral: #ff9447;
+  --ui-green: #34c88a;
+  --ui-red: #f0646e;
+  --ui-yellow: #e2b13c;
+  --ui-line: color-mix(in srgb, var(--fg) 11%, transparent);
+  --ui-card: linear-gradient(180deg, color-mix(in srgb, var(--fg) 5.5%, transparent),
+                                 color-mix(in srgb, var(--fg) 2%, transparent));
+  --ui-hover: color-mix(in srgb, var(--fg) 7%, transparent);
+  --ui-ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --radius-xl: 14px;
 }
 
 /* ── Agent-mode colour identity ───────────────────────────────────────────────
@@ -133,28 +149,242 @@ body {
   position: relative;
 }
 
-/* ── Sessions panel ─────────────────────────────────────────────────────────── */
+/* ── The drawer ───────────────────────────────────────────────────────────────
+   One drawer beside the chat, its tabs the history, the sub-agents and the
+   scientific-computing sections. It sits beside the chat while the chat keeps
+   CHAT_MIN_WIDTH (drawerUtils), over it otherwise, behind a light scrim. Its accents are
+   mid tones that read on a light theme and a dark one; its surfaces are the theme's own
+   foreground mixed in, so they follow whatever theme VS Code has. */
+.drawer {
+  --tab-accent: var(--ui-blue);
 
-.sessions-panel {
   display: flex;
   flex-direction: column;
-  /* The starting width only: the component sets its own, remembered per drawer, and
-     the resizer at its right edge is how the reader changes it. The ceiling is in
-     panelWidthUtils (a share of the window) rather than here, because a drawer has to
-     be clamped against the window it is actually in. */
-  width: 220px;
-  min-width: 180px;
+  /* The starting width only: the component sets its own, remembered, and the resizer
+     at its right edge is how the reader changes it (clamped in panelWidthUtils). */
+  width: 300px;
+  min-width: 240px;
   height: 100vh;
-  border-right: 1px solid var(--border);
-  background: var(--vscode-sideBar-background, var(--bg));
   flex-shrink: 0;
-  overflow: hidden;
   position: relative;
+  overflow: hidden;
+  container-type: inline-size;
+  border-right: 1px solid var(--ui-line);
+  background:
+    radial-gradient(420px 260px at 0% 0%, color-mix(in srgb, var(--tab-accent) 10%, transparent), transparent 70%),
+    radial-gradient(360px 260px at 100% 100%, color-mix(in srgb, var(--ui-violet) 7%, transparent), transparent 70%),
+    var(--vscode-sideBar-background, var(--bg));
+  animation: drawer-in 0.26s var(--ui-ease);
+}
+.drawer.is-sessions { --tab-accent: var(--ui-blue); }
+.drawer.is-subagents { --tab-accent: var(--ui-violet); }
+.drawer.is-science { --tab-accent: var(--ui-cyan); }
+
+/* Over the chat: lifted off it, the chat keeping its whole width underneath. */
+.drawer.is-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 40;
+  box-shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.55);
 }
 
-/* The grab edge of a drawer. Six pixels of hit area over the one-pixel border, lit on
-   hover so it can be found, and never in the flow — a drawer's content is laid out
-   against its full width. */
+.drawer-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 39;
+  background: color-mix(in srgb, var(--vscode-editor-background, #000) 45%, transparent);
+  animation: drawer-fade 0.2s ease;
+}
+
+@keyframes drawer-in {
+  from { opacity: 0; transform: translateX(-14px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes drawer-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes drawer-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: none; }
+}
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 9px 8px 7px 12px;
+  flex-shrink: 0;
+}
+
+.drawer-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.drawer-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--tab-accent);
+  box-shadow: 0 0 9px var(--tab-accent);
+  transition: background var(--motion-med), box-shadow var(--motion-med);
+}
+
+.drawer-btn {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-dim);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+.drawer-btn:hover { background: var(--ui-hover); color: var(--fg); }
+
+/* The tabs: a segmented control whose lit segment slides to the tab shown. */
+.drawer-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0 10px 8px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-hover);
+  flex-shrink: 0;
+}
+
+.drawer-tab-indicator {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: 7px;
+  background: var(--vscode-editor-background, var(--bg));
+  box-shadow: 0 2px 8px -3px rgba(0, 0, 0, 0.45), inset 0 0 0 1px var(--ui-line);
+  transform: translateX(calc(var(--tab, 0) * 100%));
+  transition: transform 0.3s var(--ui-ease);
+}
+.drawer-tab-indicator::after {
+  content: "";
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--tab-accent);
+  box-shadow: 0 0 8px var(--tab-accent);
+  transition: background var(--motion-med);
+}
+
+.drawer-tab {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 2px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: color var(--motion-med);
+}
+.drawer-tab:hover { color: var(--fg); }
+.drawer-tab.is-active { color: var(--fg); font-weight: 600; }
+.drawer-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.drawer-tab-count {
+  flex-shrink: 0;
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 9.5px;
+  line-height: 15px;
+  font-weight: 700;
+  text-align: center;
+  color: #fff;
+  background: linear-gradient(135deg, var(--ui-blue), var(--ui-violet));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ui-violet) 60%, transparent);
+}
+
+.drawer-tab-alert {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ui-coral);
+  box-shadow: 0 0 8px var(--ui-coral);
+  animation: science-pulse 1.6s ease-in-out infinite;
+}
+
+.drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: drawer-reveal 0.22s var(--ui-ease);
+}
+
+/* A chevron drawn, not typed, so it turns rather than swaps: right when closed, down
+   when what it heads is open. */
+.drawer-chevron {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 0 2px;
+  border-right: 1.5px solid var(--fg-dim);
+  border-bottom: 1.5px solid var(--fg-dim);
+  transform: rotate(-45deg);
+  transition: transform 0.25s var(--ui-ease, ease), border-color var(--motion-fast);
+}
+[aria-expanded="true"] > .drawer-chevron { transform: rotate(45deg); }
+button:hover > .drawer-chevron { border-color: var(--fg); }
+
+/* A bar: how full something is, in the accent of what it belongs to. */
+.drawer-meter {
+  position: relative;
+  display: block;
+  height: 5px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.drawer-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--meter-from, var(--ui-blue)), var(--meter-to, var(--ui-cyan)));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--meter-to, var(--ui-cyan)) 55%, transparent);
+  transition: width 0.4s var(--ui-ease, ease);
+}
+
+/* The grab edge of the drawer. Six pixels of hit area over the one-pixel border, lit on
+   hover so it can be found, and never in the flow — the content is laid out against its
+   full width. */
 .panel-resizer {
   position: absolute;
   top: 0;
@@ -169,17 +399,17 @@ body {
 
 .panel-resizer:hover,
 .panel-resizer:focus-visible {
-  background: var(--vscode-focusBorder, var(--accent, #4aa3ff));
+  background: linear-gradient(180deg, transparent, var(--tab-accent, var(--focus-ring)), transparent);
   outline: none;
 }
 
-/* While a drawer is dragged nothing else animates. */
+/* While the drawer is dragged nothing else animates. */
 body.is-resizing { cursor: col-resize; user-select: none; }
 body.is-resizing * { transition: none !important; }
 
 /* A press whose answer takes a second: the glyph turns until it lands, because a
    button that changes nothing on screen reads as a button that does nothing. */
-.sessions-toggle-btn.is-busy {
+.drawer-btn.is-busy {
   animation: panel-refresh-spin 0.9s linear infinite;
   pointer-events: none;
 }
@@ -189,39 +419,12 @@ body.is-resizing * { transition: none !important; }
   to   { transform: rotate(360deg); }
 }
 
-.sessions-panel-header {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px 6px;
-  flex-shrink: 0;
-}
-
-/* The brand ribbon, one pixel, in place of the plain rule. */
-.sessions-panel-header::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: var(--mimir-gradient);
-  opacity: 0.7;
-}
-
-.sessions-panel-title {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--fg);
-}
-
 .sessions-list {
   flex: 1;
   overflow-y: auto;
-  padding: 6px 6px 12px;
+  padding: 2px 10px 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) transparent;
 }
 
 .sessions-empty {
@@ -231,49 +434,100 @@ body.is-resizing * { transition: none !important; }
   text-align: center;
 }
 
+/* The History tab's search. */
+.drawer-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 2px 0 4px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-line);
+  background: var(--vscode-input-background, var(--bg-input));
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+.drawer-search:focus-within {
+  border-color: color-mix(in srgb, var(--tab-accent) 60%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tab-accent) 15%, transparent);
+}
+.drawer-search-icon { display: flex; color: var(--fg-dim); }
+.drawer-search-icon svg { width: 13px; height: 13px; }
+.drawer-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--vscode-input-foreground, var(--fg));
+  font: inherit;
+  font-size: 12px;
+}
+
+.session-group-label {
+  margin: 12px 4px 5px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+  opacity: 0.8;
+}
+.session-group:first-of-type .session-group-label { margin-top: 6px; }
+
 .session-item {
   position: relative;
   display: flex;
-  align-items: center;
-  padding: 6px 8px 6px 10px;
-  margin-bottom: 1px;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 6px 8px 10px;
+  margin-bottom: 2px;
+  border-radius: 10px;
   cursor: pointer;
-  gap: 6px;
-  border-radius: var(--radius-md);
-  min-height: 44px;
-  transition: background var(--motion-fast);
+  transition: background var(--motion-fast), box-shadow var(--motion-med);
 }
-.session-item:hover {
-  background: var(--vscode-list-hoverBackground, rgba(255,255,255,0.05));
-}
-.session-item:hover .session-delete-btn {
-  visibility: visible;
-}
+.session-item:hover { background: var(--ui-hover); }
+.session-item:hover .session-delete-btn { opacity: 1; }
 .session-item.active {
-  background: var(--vscode-list-activeSelectionBackground, rgba(255,255,255,0.08));
+  background: var(--ui-card);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-blue) 38%, transparent);
 }
-/* The active conversation: a short accent bar, inset from the row's rounded edge. */
+/* The conversation on screen: a lit bar at the row's edge. */
 .session-item.active::before {
   content: "";
   position: absolute;
-  left: 2px;
-  top: 8px;
-  bottom: 8px;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
   width: 3px;
   border-radius: 2px;
-  background: var(--accent, var(--vscode-focusBorder));
+  background: linear-gradient(var(--ui-blue), var(--ui-violet));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--ui-blue) 70%, transparent);
 }
+
+/* What the conversation is doing, as a dot: lit and pulsing when it needs a look. */
+.session-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fg-dim) 45%, transparent);
+}
+.session-dot.is-running { background: var(--ui-blue); box-shadow: 0 0 9px var(--ui-blue); animation: science-pulse 2s ease-in-out infinite; }
+.session-dot.is-parked { background: var(--ui-coral); box-shadow: 0 0 9px var(--ui-coral); animation: science-pulse 1.4s ease-in-out infinite; }
+.session-dot.is-queued { background: var(--ui-yellow); }
 
 .session-item-body {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 2px;
+  gap: 3px;
 }
 
 .session-title {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--fg);
   /* A description sentence, not a one-word title: clamp to two lines. */
   display: -webkit-box;
@@ -292,26 +546,29 @@ body.is-resizing * { transition: none !important; }
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: 10.5px;
   color: var(--fg-dim);
   font-variant-numeric: tabular-nums;
 }
 
 .session-delete-btn {
-  visibility: hidden;
+  opacity: 0;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
   background: none;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: 6px;
   cursor: pointer;
   color: var(--fg-dim);
-  font-size: 16px;
-  padding: 0 4px;
-  line-height: 1.2;
-  flex-shrink: 0;
+  font-size: 15px;
+  line-height: 1;
+  transition: opacity var(--motion-fast), background var(--motion-fast), color var(--motion-fast);
 }
+.session-delete-btn:focus-visible { opacity: 1; }
 .session-delete-btn:hover {
-  color: var(--error-fg, var(--vscode-errorForeground));
-  background: var(--vscode-toolbar-hoverBackground, rgba(255,255,255,0.08));
+  color: var(--ui-red);
+  background: color-mix(in srgb, var(--ui-red) 16%, transparent);
 }
 
 .session-rename-input {
@@ -319,8 +576,8 @@ body.is-resizing * { transition: none !important; }
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   border: 1px solid var(--accent, var(--vscode-focusBorder));
-  border-radius: 2px;
-  padding: 1px 4px;
+  border-radius: 4px;
+  padding: 2px 5px;
   width: 100%;
   outline: none;
 }
@@ -392,20 +649,6 @@ body.is-resizing * { transition: none !important; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.model-picker {
-  font: inherit;
-  font-weight: 500;
-  color: var(--fg);
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 2px 6px;
-  max-width: 180px;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  transition: border-color var(--motion-fast);
-}
-.model-picker:hover { border-color: var(--focus-ring); }
 /* ── Other conversations waiting on the user ─────────────────────────────────── */
 
 /* Above the thread, not in it: the card belongs to another transcript. Deliberately
@@ -477,43 +720,26 @@ body.is-resizing * { transition: none !important; }
 /* ── Session activity: what each conversation is doing right now ──────────────── */
 
 /* A turn running in a conversation nobody is reading is invisible otherwise, and one
-   parked on a card is worse than invisible — it waits for ever. */
+   parked on a card is worse than invisible — it waits for ever. A pill in the state's
+   colour, its text mixed toward the theme's so it reads on light and dark alike. */
 .session-activity {
+  --pill: var(--fg-dim);
   flex-shrink: 0;
-  font-size: 10px;
-  padding: 1px 5px;
-  border-radius: 8px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0 7px;
+  line-height: 15px;
+  border-radius: 999px;
   white-space: nowrap;
+  color: color-mix(in srgb, var(--pill) 78%, var(--fg));
+  background: color-mix(in srgb, var(--pill) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pill) 38%, transparent);
 }
-
-.session-activity.running {
-  background: var(--vscode-badge-background);
-  color: var(--vscode-badge-foreground);
-}
-
-.session-activity.running::before {
-  content: "";
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin-right: 4px;
-  border-radius: 50%;
-  background: currentColor;
-  vertical-align: 1px;
-  animation: science-pulse 2s ease-in-out infinite;
-}
-
-.session-activity.parked {
-  background: var(--vscode-inputValidation-warningBorder,
-               var(--vscode-editorWarning-foreground));
-  color: var(--vscode-editor-background);
-}
-
-.session-activity.queued {
-  background: transparent;
-  color: var(--vscode-descriptionForeground);
-  border: 1px solid var(--vscode-widget-border, var(--vscode-descriptionForeground));
-}
+.session-activity.running { --pill: var(--ui-blue, #6c8cff); }
+.session-activity.parked { --pill: var(--ui-coral, #ff9447); }
+.session-activity.queued { --pill: var(--ui-yellow, #e2b13c); }
 
 /* ── Chat thread ────────────────────────────────────────────────────────────── */
 
@@ -845,24 +1071,9 @@ body.is-resizing * { transition: none !important; }
 .connect-field-error {
   color: var(--vscode-testing-iconFailed);
 }
-.connect-select {
-  padding: 5px 8px;
-  background: var(--vscode-dropdown-background);
-  color: var(--vscode-dropdown-foreground);
-  border: 1px solid var(--vscode-dropdown-border, var(--border));
-  border-radius: var(--radius-md);
-  font-size: 12px;
-  width: 100%;
-  text-overflow: ellipsis;
-  transition: border-color var(--motion-fast);
-}
-.connect-select:focus,
 .connect-input:focus {
   outline: none;
   border-color: var(--focus-ring);
-}
-.connect-select:disabled {
-  opacity: 0.6;
 }
 /* Address input + its refresh button share one line. */
 .connect-row {
@@ -974,29 +1185,147 @@ body.is-resizing * { transition: none !important; }
     linear-gradient(var(--mode-tint), var(--mode-tint)), var(--user-bubble);
 }
 
-.message-editor { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 260px; }
-.message-editor__input {
-  width: 100%; box-sizing: border-box; resize: vertical;
-  font: inherit; color: var(--fg); background: var(--bg);
-  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--sp-3);
+/* Being edited: the bubble becomes a card the width of the thread, ringed in the mode's
+   colour, and what follows it in the thread is dimmed — sending removes it. */
+.chat-message.user .message-body--editing {
+  width: 100%;
+  max-width: 100%;
+  padding: 10px 12px 10px;
+  border: 1px solid color-mix(in srgb, var(--mode-accent) 55%, transparent);
+  border-radius: var(--radius-xl, 14px);
+  border-right-width: 1px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--mode-accent) 10%, transparent),
+                            color-mix(in srgb, var(--mode-accent) 4%, transparent)),
+    var(--vscode-editorWidget-background, var(--user-bubble));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mode-accent) 14%, transparent),
+              0 16px 36px -22px var(--mode-accent);
+  animation: editor-open 0.22s var(--ui-ease, ease) both;
 }
-.message-editor__input:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+@keyframes editor-open {
+  from { opacity: 0.6; transform: scale(0.985); }
+  to   { opacity: 1; transform: none; }
+}
+.chat-thread > :has(.message-body--editing) ~ * {
+  opacity: 0.35;
+  filter: saturate(0.4);
+  transition: opacity var(--motion-med), filter var(--motion-med);
+  pointer-events: none;
+}
 
-.rewind-card { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 260px; font-size: 12px; }
-.rewind-card--busy { color: var(--fg-dim); font-style: italic; }
-.rewind-card__title { font-weight: 600; font-size: 13px; }
-.rewind-card__note, .rewind-card__row { color: var(--fg-dim); }
-.rewind-card__section-title { font-weight: 600; margin-top: var(--sp-2); }
-.rewind-card__section--warn .rewind-card__section-title { color: var(--warn, #d29922); }
-.rewind-card__section ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-5); }
-.rewind-card__section li { font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
-.rewind-card__actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-2); }
-.rewind-btn {
-  background: var(--bg-hover); color: var(--fg); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 3px 10px; cursor: pointer; font-size: 12px;
+.message-editor, .rewind-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+.message-editor__head { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 11.5px; }
+.message-editor__icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: var(--mode-accent);
+  background: color-mix(in srgb, var(--mode-accent) 16%, transparent);
 }
-.rewind-btn--primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
-.rewind-btn:disabled { opacity: 0.5; cursor: default; }
+.message-editor__icon svg { width: 12px; height: 12px; }
+.message-editor__title { flex-shrink: 0; font-weight: 650; color: var(--fg); }
+.message-editor__note {
+  min-width: 0;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.message-editor__note::before { content: "· "; }
+
+/* The text itself: the chat's size, no frame of its own, as tall as it is. */
+.message-editor__input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  min-height: 2.6em;
+  padding: 2px 2px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: var(--chat-font-size);
+  line-height: 1.55;
+  scrollbar-width: thin;
+}
+
+.message-editor__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-line, var(--border));
+}
+.message-editor__keys {
+  margin-right: auto;
+  min-width: 0;
+  font-size: 10.5px;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.message-editor__keys kbd {
+  font-family: var(--font);
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--ui-line, var(--border));
+  background: var(--ui-hover, var(--bg-hover));
+}
+
+.rewind-card { font-size: 12px; }
+.rewind-card--busy { flex-direction: row; align-items: center; gap: 8px; color: var(--fg-dim); }
+.rewind-card__row { color: var(--fg-dim); }
+.rewind-card__section {
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-line, var(--border));
+  background: var(--ui-hover, var(--bg-hover));
+}
+.rewind-card__section-title { font-weight: 600; font-size: 11.5px; }
+.rewind-card__section--warn {
+  border-color: color-mix(in srgb, var(--ui-yellow, #d29922) 40%, transparent);
+  background: color-mix(in srgb, var(--ui-yellow, #d29922) 8%, transparent);
+}
+.rewind-card__section--warn .rewind-card__section-title { color: var(--ui-yellow, var(--warn)); }
+.rewind-card__section ul { margin: 4px 0 0; padding-left: 16px; }
+.rewind-card__section li { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+
+.rewind-btn {
+  padding: 5px 12px;
+  border: 1px solid var(--ui-line, var(--border));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background var(--motion-fast), filter var(--motion-fast);
+}
+.rewind-btn:hover:not(:disabled) { background: var(--ui-hover, var(--bg-hover)); }
+.rewind-btn--primary {
+  border-color: transparent;
+  color: #fff;
+  font-weight: 600;
+  background: linear-gradient(135deg, var(--mode-accent), color-mix(in srgb, var(--mode-accent) 55%, var(--ui-violet, #b57bff)));
+  box-shadow: 0 8px 18px -10px var(--mode-accent);
+}
+.rewind-btn--primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--mode-accent), color-mix(in srgb, var(--mode-accent) 55%, var(--ui-violet, #b57bff)));
+  filter: brightness(1.1);
+}
+.rewind-btn:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-message.user .message-body--editing { animation: none; }
+}
 
 /* ── Attached context inside a sent message ───────────────────────────────────
    An "@"-mention is the part of a message the user comes back to, so it is drawn
@@ -4341,52 +4670,92 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
   opacity: 0.9;
 }
 
-/* ── Sub-agents panel ──────────────────────────────────────────────────────
-   Same drawer as the session list, under the session that spawned them. */
-.subagents-panel .sessions-list { padding: 6px 8px 12px; }
-
+/* ── Sub-agents tab ────────────────────────────────────────────────────────────
+   A card per sub-agent, its state's colour on its top edge: the task, then what it was
+   given. Opened: how far its checklist got, and the steps it took as a timeline. */
 .subagent-row {
+  --state-color: var(--fg-dim);
+  position: relative;
   margin-bottom: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface-1);
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-card);
+  overflow: hidden;
+  transition: border-color var(--motion-med), box-shadow var(--motion-med);
 }
-
-.subagent-row.open { border-color: color-mix(in srgb, var(--focus-ring) 45%, var(--border)); }
+.subagent-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--state-color);
+  opacity: 0.8;
+}
+.subagent-row:hover { border-color: color-mix(in srgb, var(--state-color) 35%, var(--ui-line)); }
+.subagent-row.open {
+  border-color: color-mix(in srgb, var(--state-color) 45%, var(--ui-line));
+  box-shadow: 0 12px 28px -20px color-mix(in srgb, var(--state-color) 80%, transparent);
+}
+.subagent-row.state-running,
+.subagent-state.state-running { --state-color: var(--ui-blue, #6c8cff); }
+.subagent-row.state-finished,
+.subagent-state.state-finished { --state-color: var(--ui-green, #34c88a); }
+.subagent-row.state-failed,
+.subagent-state.state-failed { --state-color: var(--ui-red, #f0646e); }
+.subagent-row.state-abandoned,
+.subagent-state.state-abandoned { --state-color: var(--ui-coral, #ff9447); }
 
 .subagent-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "task chevron" "meta meta";
+  row-gap: 5px;
   width: 100%;
+  padding: 10px 8px 9px 11px;
   background: none;
   border: none;
-  padding: 0;
   text-align: left;
   color: var(--fg);
   font: inherit;
   cursor: pointer;
 }
+.subagent-head .drawer-chevron { grid-area: chevron; margin-top: 5px; }
+
+/* The task is what the card is: two lines, never cut mid-word, at any width. */
+.subagent-task {
+  grid-area: task;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.subagent-meta {
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
 
 /* The state as a small pill, tinted by what it means. */
 .subagent-state {
-  --state-color: var(--fg-dim);
+  flex-shrink: 0;
   font-size: 9.5px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  flex-shrink: 0;
-  padding: 1px 6px;
+  padding: 0 7px;
+  line-height: 15px;
   border-radius: 999px;
-  color: var(--state-color);
+  color: color-mix(in srgb, var(--state-color) 78%, var(--fg));
   background: color-mix(in srgb, var(--state-color) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-color) 38%, transparent);
 }
-
-.subagent-state.state-running { --state-color: var(--vscode-charts-blue, #4aa3ff); }
-.subagent-state.state-finished { --state-color: var(--ok); }
-.subagent-state.state-failed { --state-color: var(--vscode-charts-red, #e06c6c); }
-.subagent-state.state-abandoned { --state-color: var(--vscode-charts-orange, #d99a4e); }
 
 .subagent-state.state-running::before {
   content: "";
@@ -4395,123 +4764,124 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
   height: 5px;
   margin-right: 4px;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--state-color);
+  box-shadow: 0 0 6px var(--state-color);
   vertical-align: 1px;
   animation: science-pulse 2s ease-in-out infinite;
 }
 
-/* A status row is the loop explaining itself between two tool calls — present so the
-   gap is readable, recessed so it never competes with the calls themselves. */
-.subagent-step.step-note { opacity: 0.7; font-style: italic; }
-
-.subagent-task {
-  flex: 1 1 auto;
-  font-size: 12px;
-  font-weight: 500;
-}
-
 .subagent-grant,
 .subagent-model {
-  font-size: 10px;
+  font-size: 10.5px;
   color: var(--fg-dim);
-  margin-top: 3px;
 }
+.subagent-model { margin-top: 3px; }
 
 .subagent-detail {
-  margin-top: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
+  padding: 0 11px 11px;
+  animation: drawer-reveal 0.22s var(--ui-ease, ease);
 }
+
+.subagent-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 10.5px;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+}
+.subagent-progress .drawer-meter { flex: 1 1 auto; }
 
 .subagent-todo {
   list-style: none;
-  margin: 6px 0;
+  margin: 8px 0 4px;
   padding: 0;
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: 11.5px;
+  line-height: 1.55;
 }
+.subagent-todo li { display: flex; gap: 7px; }
+.subagent-todo-mark { flex-shrink: 0; width: 10px; color: var(--fg-dim); text-align: center; }
+.subagent-todo li.done .subagent-todo-mark { color: var(--ui-green, var(--ok)); }
+.subagent-todo li.done > span:last-child { color: var(--fg-dim); text-decoration: line-through; }
 
-.subagent-todo li.done { color: var(--fg-dim); text-decoration: line-through; }
 
-.subagent-prompt {
-  margin-top: 4px;
-  font-size: 11px;
-}
 
-.subagent-prompt > summary {
-  cursor: pointer;
-  color: var(--fg-dim);
-}
 
-.subagent-answer {
-  margin-top: 6px;
-  padding: 6px 8px;
-  border-radius: var(--radius-md);
-  background: var(--bg);
-  font-size: 11px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  max-height: 220px;
-  overflow-y: auto;
-}
-
-/* ── Scientific-computing panel ────────────────────────────────────────────
-   The drawer that gathers what is specific to this work: the optimisation in
-   progress, the clusters this workspace reaches, the machine, and the runs still
-   going outside the current turn. */
-.science-panel .sessions-list { padding: 6px 8px 12px; }
-
+/* ── Science tab ───────────────────────────────────────────────────────────────
+   A card per section: the bench followed and its campaign, the clusters this workspace
+   reaches, the machine, and the runs still going outside the current turn. Each has its
+   accent on its top edge and its glyph, and a line under its title that says the gist. */
 .science-section {
-  --section-accent: var(--mimir-violet);
-  margin-bottom: 8px;
-  padding: 10px 10px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface-1);
+  --section-accent: var(--ui-violet);
+  position: relative;
+  margin-bottom: 9px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-card);
+  overflow: hidden;
+  transition: border-color var(--motion-med), box-shadow var(--motion-med);
+}
+.science-section::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--section-accent);
+  opacity: 0.8;
+}
+.science-section:hover { border-color: color-mix(in srgb, var(--section-accent) 35%, var(--ui-line)); }
+.science-section:not(.is-folded) {
+  border-color: color-mix(in srgb, var(--section-accent) 40%, var(--ui-line));
+  box-shadow: 0 12px 28px -20px color-mix(in srgb, var(--section-accent) 80%, transparent);
 }
 
 .science-section-title {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 9px;
   width: 100%;
-  padding: 0;
+  padding: 10px 8px 9px 10px;
   border: none;
   background: none;
   font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--fg);
   text-align: left;
   cursor: pointer;
-  margin-bottom: 6px;
 }
 
-/* Folded, the card is its title alone. */
-.science-section.is-folded { padding-bottom: 10px; }
-.science-section.is-folded .science-section-title { margin-bottom: 0; }
-
-.science-section-label { flex: 1 1 auto; }
-
-.science-section-chevron {
-  font-size: 1.1em;
-  opacity: 0.6;
+.science-section-icon {
   flex-shrink: 0;
-  transition: opacity var(--motion-fast);
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--section-accent);
+  background: color-mix(in srgb, var(--section-accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--section-accent) 30%, transparent);
+}
+.science-section-icon svg { width: 14px; height: 14px; }
+
+.science-section-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.science-section-label { font-size: 12.5px; font-weight: 600; }
+.science-section-summary {
+  font-size: 10.5px;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.science-section-title:hover .science-section-chevron { opacity: 1; }
-
-/* The section's accent, as a short bar ahead of its title. */
-.science-section-title::before {
-  content: "";
-  width: 3px;
-  height: 11px;
-  border-radius: 2px;
-  background: var(--section-accent);
-  flex-shrink: 0;
+.science-section-body {
+  padding: 0 11px 10px;
+  animation: drawer-reveal 0.22s var(--ui-ease, ease);
 }
 
 .science-line {
@@ -4526,7 +4896,7 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 
 .science-line-label { color: var(--fg-dim); flex: 0 1 auto; max-width: 55%; }
 
-/* Which of the section's subjects it shows (the Optimisation section's proxy). The arrow
+/* Which of the section's subjects it shows (the Bench section's bench). The arrow
    is drawn here, with room kept for it: the native one sat over the end of the name. A
    narrow drawer puts the box under its label. */
 .science-choice {
@@ -4645,20 +5015,22 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 
 /* A view the section opens in an editor tab (the code map). */
 .science-open {
-  margin-top: 6px;
-  padding: 3px 10px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  color: var(--accent-fg);
+  margin-top: 8px;
+  padding: 5px 12px;
+  border: 1px solid color-mix(in srgb, var(--section-accent, var(--accent)) 50%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--section-accent, var(--accent)) 14%, transparent);
+  color: var(--fg);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+  transition: background var(--motion-fast);
 }
-.science-open:hover { background: var(--accent-hover); }
+.science-open::after { content: " →"; }
+.science-open:hover { background: color-mix(in srgb, var(--section-accent, var(--accent)) 24%, transparent); }
 
-/* A section's curve (the optimisation's runs): the best and what it won on top, then the
-   runs in the order they settled, the best so far stepping down (or up) from the baseline. */
+/* A section's curve (a bench's trials): the best and what it won on top, then the
+   trials in the order they settled, the best so far stepping down (or up) from the baseline. */
 .science-curve {
   --curve-best: var(--section-accent);
   --curve-good: var(--vscode-charts-green, #3fb950);
@@ -4692,6 +5064,8 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 .science-curve-point.is-elsewhere { fill: none; stroke: var(--fg-dim); stroke-width: 1.25; stroke-dasharray: 2 1.5; }
 .science-curve-point.is-failed { fill: none; stroke: var(--danger); stroke-width: 1.5; }
 .science-curve-point.is-active { stroke: var(--fg); stroke-width: 1.5; }
+.science-curve-rebaseline { stroke: var(--curve-best); stroke-opacity: .55; stroke-width: 1; stroke-dasharray: 2 3; }
+.science-curve-rebaseline.is-active { stroke-opacity: 1; }
 .science-curve-hit { fill: transparent; cursor: crosshair; }
 
 .science-curve-readout {
@@ -4711,6 +5085,7 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 .science-curve-key.is-failed { border-radius: 0; width: 8px; height: 2px; background: var(--danger); transform: rotate(45deg); }
 .science-curve-key.is-best { width: 12px; height: 2px; border-radius: 1px; background: var(--curve-best); }
 .science-curve-key.is-baseline { width: 12px; height: 0; border-radius: 0; border-top: 1px dashed var(--fg-dim); }
+.science-curve-key.is-rebaseline { width: 0; height: 10px; border-radius: 0; border-left: 1px dashed var(--curve-best); }
 
 /* A section's small map (the code's components): cards in bands by tier, the links drawn
    over them in one SVG once the cards are placed. */
@@ -4755,16 +5130,18 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 @media (prefers-reduced-motion: reduce) {
   .science-line-value.is-running::before,
   .science-badge.is-running::before,
-  .session-activity.running::before,
   .subagent-state.state-running::before,
-  .science-skeleton span { animation: none; }
+  .science-skeleton span,
+  .drawer, .drawer-scrim, .drawer-body, .drawer-tab-alert,
+  .session-dot, .subagent-detail, .science-section-body, .science-group-body,
+  .subagent-step-mark { animation: none; }
+  .drawer-tab-indicator, .drawer-chevron, .drawer-meter > span { transition: none; }
 }
 
 /* ── The tree inside a panel section ──────────────────────────────────────────
    A scheduler, the kinds of machine on it, what a probe found on one — and the
-   runs in flight, as badges on the machine each is running on. The glyph is
-   swapped rather than rotated (the row's state lives in React, not in a
-   `[open]` attribute), so the chevron needs no transition of its own. */
+   runs in flight, as badges on the machine each is running on. The chevron is the
+   drawer's own, turned by the row's aria-expanded. */
 .science-group {
   /* Set per level by the component; the indent is the only thing depth changes. */
   padding-left: calc(var(--sp-2, 6px) * var(--depth, 0));
@@ -4788,18 +5165,8 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
   transition: background var(--motion-fast);
 }
 
-.science-group-row:hover { background: var(--bg-hover); }
-
-.science-group-chevron {
-  font-size: 0.9em;
-  opacity: 0.6;
-  flex-shrink: 0;
-}
-
-.science-group-row.is-open .science-group-chevron {
-  opacity: 1;
-  color: var(--section-accent, inherit);
-}
+.science-group-row:hover { background: var(--ui-hover, var(--bg-hover)); }
+.science-group-row .drawer-chevron { align-self: center; margin: 0 2px; }
 
 .science-group-label {
   flex: 0 1 auto;
@@ -4819,9 +5186,10 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 
 /* A tree guide down the open row's children. */
 .science-group-body {
-  margin: 2px 0 6px 11px;
+  margin: 2px 0 6px 9px;
   padding: 2px 0 4px 10px;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--ui-line, var(--border));
+  animation: drawer-reveal 0.22s var(--ui-ease, ease);
 }
 
 .science-group-nodes {
@@ -5006,6 +5374,44 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 /* Runs no machine claimed sit directly under their title, not indented as a row's. */
 .science-badges.is-flat { padding-left: 0; }
 
+/* A row's parts as bars (a scheduler's partitions): the name and its figures, then how
+   full it is. A full one turns warm. */
+.science-meters { display: flex; flex-direction: column; gap: 9px; margin: 4px 0 8px; }
+.science-meter-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.science-meter-label { flex: 0 0 auto; font-weight: 600; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.science-meter-caption {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  font-size: 11px;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.science-meter .drawer-meter { --meter-from: var(--ui-blue); --meter-to: var(--ui-cyan); }
+.science-meter.is-warn .drawer-meter { --meter-from: var(--ui-yellow); --meter-to: var(--ui-coral); }
+
+/* A running badge says how far it is along its bottom edge, when its server says. */
+.science-badge { position: relative; overflow: hidden; }
+.science-badge[style*="--progress"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: var(--progress);
+  background: var(--run-color, var(--section-accent));
+  box-shadow: 0 0 6px var(--run-color, var(--section-accent));
+}
+
 .subagent-badge {
   font-size: 9px;
   margin-left: 2px;
@@ -5015,26 +5421,68 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
   color: var(--vscode-editor-background, #000);
 }
 
-.subagent-step {
-  display: flex;
-  gap: 6px;
-  font-size: 10.5px;
-  line-height: 1.5;
-  padding: 1px 0;
+/* The steps a sub-agent took, as a timeline: a mark per step on a rail in the tab's
+   accent, done in green, in flight in blue and pulsing, failed in red. */
+.subagent-steps {
+  position: relative;
+  margin: 6px 0 4px;
+  padding-left: 16px;
+}
+.subagent-steps::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(color-mix(in srgb, var(--tab-accent, var(--fg-dim)) 70%, transparent), transparent);
 }
 
-.subagent-step-mark { flex-shrink: 0; width: 10px; text-align: center; color: var(--fg-dim); }
-.subagent-step.step-ok .subagent-step-mark { color: var(--ok); }
-.subagent-step.step-running .subagent-step-mark { color: var(--vscode-charts-blue, #4aa3ff); }
-.subagent-step.step-error .subagent-step-mark { color: var(--vscode-charts-red, #e06c6c); }
-.subagent-step-label { flex: 1 1 auto; }
-.subagent-step-detail { color: var(--fg-dim); margin-left: auto; flex: 0 1 auto; max-width: 45%; }
+.subagent-step {
+  position: relative;
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 2px 0;
+}
+
+.subagent-step-mark {
+  --mark: var(--fg-dim);
+  position: absolute;
+  left: -16px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--mark);
+  background: var(--vscode-sideBar-background, var(--bg));
+}
+.subagent-step.step-ok .subagent-step-mark { --mark: var(--ui-green, var(--ok)); }
+.subagent-step.step-running .subagent-step-mark {
+  --mark: var(--ui-blue, #6c8cff);
+  background: var(--mark);
+  box-shadow: 0 0 8px var(--mark);
+  animation: science-pulse 1.6s ease-in-out infinite;
+}
+.subagent-step.step-error .subagent-step-mark { --mark: var(--ui-red, var(--danger)); }
+.subagent-step.step-note .subagent-step-mark { width: 6px; height: 6px; left: -14px; top: 8px; border-width: 0; background: var(--fg-dim); }
+.subagent-step-label { flex: 0 1 auto; }
+.subagent-step-detail {
+  color: var(--fg-dim);
+  margin-left: auto;
+  flex: 0 1 auto;
+  max-width: 50%;
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
 
 /* ── Text in the drawers ─────────────────────────────────────────────────────────────────────
    Never a word cut in two. Narrow: one line and an ellipsis, the full text on hover.
    Wide: values and titles wrap at word boundaries, clamped to two lines; labels stay
    on one line so rows keep the same shape. */
-.sessions-panel { container-type: inline-size; }
 
 .science-line-label,
 .science-line-value,
@@ -5042,7 +5490,6 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 .science-group-value,
 .science-group-nodes,
 .science-badge,
-.subagent-task,
 .subagent-grant,
 .subagent-model,
 .subagent-step-label,
@@ -5057,7 +5504,6 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
   .science-line-value,
   .science-group-label,
   .science-group-value,
-  .subagent-task,
   .subagent-grant,
   .subagent-model,
   .subagent-step-label {
@@ -5075,3 +5521,489 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
   100% { box-shadow: 0 0 0 2px transparent; }
 }
 @media (prefers-reduced-motion: reduce) { [data-msg-id].is-revealed > * { animation: none; } }
+
+/* ══ The 2.0 look, across the chat ═════════════════════════════════════════════════
+   The drawer's language carried over to everything else: surfaces mixed from the
+   theme's own foreground (--ui-card), one-pixel lines (--ui-line), rounder corners, an
+   accent per thing shown as a tint, a lit edge or a glow, and short eased motion. Last
+   in the sheet, so it settles what the sections above leave open; colours stay the
+   theme's, and the mode keeps its own (--mode-accent). */
+
+/* The reading area: a faint glow of the mode's colour in its corner, as the drawer has. */
+.main {
+  background:
+    radial-gradient(520px 320px at 100% 0%, color-mix(in srgb, var(--mode-accent) 7%, transparent), transparent 70%),
+    radial-gradient(480px 340px at 0% 100%, color-mix(in srgb, var(--ui-violet) 5%, transparent), transparent 70%);
+}
+
+/* ── Status bar: icon buttons in a row, the open one tinted ─────────────────────── */
+.status-bar { padding: 6px 10px; gap: 4px; }
+.status-bar .sessions-toggle-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 15px;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+.status-bar .sessions-toggle-btn:hover { background: var(--ui-hover); }
+.status-bar .sessions-toggle-btn.active {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--ui-blue) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-blue) 30%, transparent);
+}
+.status-bar .sessions-toggle-btn .ui-icon { width: 16px; height: 16px; }
+.subagent-badge {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  min-width: 14px;
+  height: 14px;
+  margin: 0;
+  padding: 0 3px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  background: linear-gradient(135deg, var(--ui-blue), var(--ui-violet));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ui-violet) 70%, transparent);
+}
+.connection-dot { filter: drop-shadow(0 0 4px currentColor); }
+.model-name {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-line);
+  color: var(--fg-dim);
+}
+
+/* ── Conversations waiting on the user: a coral card, not a warning strip ──────── */
+.foreign-prompts { gap: 6px; padding: 8px 10px 0; }
+.foreign-prompt {
+  border: 1px solid color-mix(in srgb, var(--ui-coral) 40%, transparent);
+  border-left-width: 1px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--ui-coral) 9%, transparent);
+  color: var(--fg);
+  box-shadow: 0 10px 24px -18px var(--ui-coral);
+}
+.foreign-prompt-btn { border-radius: 7px; }
+
+/* ── Messages ───────────────────────────────────────────────────────────────────── */
+.chat-message.user .message-body {
+  border-radius: 14px 14px 4px 14px;
+  border: 1px solid color-mix(in srgb, var(--mode-accent) 32%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--mode-accent) 16%, transparent),
+                                      color-mix(in srgb, var(--mode-accent) 9%, transparent)),
+              var(--user-bubble);
+  box-shadow: 0 10px 26px -20px var(--mode-accent);
+}
+
+.error-card {
+  border: 1px solid color-mix(in srgb, var(--danger) 38%, transparent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+.error-card__retry { border-radius: 7px; border-color: var(--ui-line); }
+
+/* Code: a card of its own, its header a quiet strip. */
+.code-block { border-color: var(--ui-line); border-radius: var(--radius-lg); }
+.code-block-wrap { border-radius: var(--radius-lg); }
+.code-block-header { border-color: var(--ui-line); }
+.markdown-body table { border-radius: var(--radius-md); overflow: hidden; }
+
+/* ── Tool calls: each a card, its head a row inside it ─────────────────────────────── */
+.tool-card > .tool-row {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-lg);
+  background: var(--ui-card);
+  transition: border-color var(--motion-med);
+}
+.tool-card > .tool-row:hover { border-color: color-mix(in srgb, var(--fg) 20%, transparent); }
+.tool-row-head { padding: 6px 9px; border-radius: 9px; }
+.tool-row-head:not([aria-disabled="true"]):hover { background: var(--ui-hover); }
+.tool-children { border-left-color: var(--ui-line); margin-left: 14px; }
+.tool-origin { border-radius: 999px; padding: 0 6px; border-color: var(--ui-line); }
+
+/* ── Approval cards: lifted, in the colour of the risk ───────────────────────────── */
+.ap-row {
+  border: 1px solid color-mix(in srgb, var(--card-accent) 40%, var(--ui-line));
+  border-left-width: 1px;
+  border-radius: var(--radius-xl);
+  background: var(--ui-card);
+  padding: 11px 13px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 14px 30px -22px var(--card-accent);
+}
+.ap-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--card-accent);
+  opacity: 0.85;
+}
+.ap-btn { border-radius: 8px; padding: 5px 12px; border-color: var(--ui-line); }
+.ap-btn--allow {
+  background: linear-gradient(135deg, var(--ui-blue), var(--ui-violet));
+  color: #fff;
+  box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--ui-violet) 90%, transparent);
+}
+.ap-btn--allow:hover { background: linear-gradient(135deg, var(--ui-blue), var(--ui-violet)); filter: brightness(1.08); }
+
+/* The editing card and the batch review: cards with the same edge. */
+.edit-card { border-color: var(--ui-line); border-radius: var(--radius-lg); background: var(--ui-card); }
+.brb {
+  margin: 0 10px 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-lg);
+  background: var(--ui-card), var(--vscode-sideBar-background, var(--bg));
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+.brb-btn, .brb-file-btn { border-radius: 7px; }
+.brb-btn--accept { box-shadow: 0 6px 16px -10px var(--ui-green); }
+.plan-bar { border-bottom-color: var(--ui-line); background: transparent; }
+.plan-bar-progress-track { border-radius: 999px; overflow: hidden; }
+.plan-bar-progress-fill {
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--mode-accent), var(--ui-cyan));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ui-cyan) 55%, transparent);
+}
+
+/* ── The composer ─────────────────────────────────────────────────────────────── */
+.input-area { border-top-color: var(--ui-line); }
+.input-row { padding: 10px 12px 10px; }
+.chat-input-wrap { border-radius: var(--radius-xl); }
+.chat-input {
+  border-radius: var(--radius-xl);
+  border-color: var(--ui-line);
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.chat-input-mirror { padding-top: 10px; padding-bottom: 10px; }
+.chat-input:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mode-accent, var(--accent)) 16%, transparent),
+              0 10px 28px -18px var(--mode-accent, var(--accent));
+}
+.send-btn {
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--mode-accent), color-mix(in srgb, var(--mode-accent) 55%, var(--ui-violet)));
+  box-shadow: 0 8px 20px -10px var(--mode-accent);
+}
+.send-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--mode-accent), color-mix(in srgb, var(--mode-accent) 55%, var(--ui-violet)));
+  filter: brightness(1.1);
+}
+.send-btn:disabled { background: transparent; box-shadow: inset 0 0 0 1px var(--ui-line); filter: none; }
+.stop-btn { border-radius: 12px; }
+.active-file-chip { border-radius: 999px; border-color: var(--ui-line); }
+.settings-btn { border-radius: 8px; height: 26px; }
+.settings-btn:hover, .settings-btn[aria-expanded="true"] { background: var(--ui-hover); }
+.detach-btn { border-radius: 8px; }
+
+/* ── Menus: the popovers and the "@" and "/" lists ─────────────────────────────── */
+.settings-popover,
+.mention-popup {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-xl);
+  background:
+    radial-gradient(260px 160px at 0% 0%, color-mix(in srgb, var(--ui-blue) 9%, transparent), transparent 70%),
+    var(--ui-card),
+    var(--vscode-editorWidget-background, var(--surface-1));
+  box-shadow: var(--shadow-2);
+  backdrop-filter: blur(10px);
+}
+.settings-popover { padding: 13px; animation: menu-in 0.2s var(--ui-ease) both; transform-origin: bottom left; }
+.settings-popover.approval-popover { transform-origin: bottom right; }
+.mention-popup { animation: menu-in 0.18s var(--ui-ease) both; transform-origin: bottom center; }
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+.mention-list { padding: 5px; }
+.mention-item { border-radius: 8px; padding: 6px 9px; transition: background var(--motion-fast); }
+.mention-item.active, .mention-item:hover { background: var(--ui-hover); }
+.mention-item.active { box-shadow: inset 2px 0 0 var(--ui-blue); }
+.settings-row { border-radius: 10px; padding: 3px; background: var(--ui-hover); border: 1px solid var(--ui-line); }
+.settings-option-btn { border-radius: 7px; }
+.settings-mode-btn { border-left: none; border-radius: 10px; padding: 7px 10px; position: relative; }
+.settings-mode-btn::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--row-accent) 55%, transparent);
+}
+.settings-mode-btn.active::before { background: var(--row-accent); box-shadow: 0 0 8px var(--row-accent); }
+.settings-mode-btn:hover { background: var(--ui-hover); }
+.toggles-row { border-radius: 8px; }
+.toggles-row:hover { background: var(--ui-hover); }
+
+/* ── Cards that ask: the question, the plan approval ──────────────────────────── */
+.resume-modal,
+.uq-modal {
+  border: 1px solid color-mix(in srgb, var(--card-accent, var(--ui-blue)) 38%, var(--ui-line));
+  border-radius: var(--radius-xl);
+  background: var(--ui-card), var(--vscode-editorWidget-background, var(--surface-1));
+  box-shadow: var(--shadow-2), 0 0 0 1px color-mix(in srgb, var(--card-accent, var(--ui-blue)) 10%, transparent);
+  position: relative;
+  overflow: hidden;
+}
+.uq-modal::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--card-accent, var(--ui-blue));
+}
+.uq-option { border-radius: 9px; border-color: var(--ui-line); }
+.uq-option:hover { background: var(--ui-hover); }
+.uq-option--active { box-shadow: inset 0 0 0 1px var(--card-accent, var(--ui-blue)); }
+.resume-btn { border-radius: 8px; }
+.uq-other { border-radius: 8px; }
+
+/* ── Before a conversation: the name in the ribbon's colours, the form a glass card ── */
+.empty-state { position: relative; }
+.empty-state::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(360px 260px at 50% 30%, color-mix(in srgb, var(--ui-blue) 12%, transparent), transparent 70%),
+    radial-gradient(300px 220px at 70% 55%, color-mix(in srgb, var(--ui-violet) 9%, transparent), transparent 70%);
+}
+.empty-state > * { position: relative; }
+.empty-text {
+  font-weight: 800;
+  background: linear-gradient(90deg, var(--ui-blue), var(--ui-violet) 45%, var(--ui-cyan) 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.connect-form {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-xl);
+  background: var(--ui-card), var(--vscode-editorWidget-background, var(--surface-1));
+  box-shadow: var(--shadow-2);
+  padding: 16px;
+  gap: 12px;
+}
+.connect-input, .connect-refresh { border-radius: 8px; padding-top: 6px; padding-bottom: 6px; }
+.connect-input:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-blue) 18%, transparent);
+}
+.connect-btn {
+  border-radius: 10px;
+  padding: 8px 18px;
+  font-weight: 650;
+  color: #fff;
+  background: linear-gradient(135deg, var(--ui-blue), var(--ui-violet));
+  box-shadow: 0 10px 26px -12px color-mix(in srgb, var(--ui-violet) 90%, transparent);
+}
+.connect-btn:hover { background: linear-gradient(135deg, var(--ui-blue), var(--ui-violet)); filter: brightness(1.08); }
+.cancel-connect-btn { background: transparent; color: var(--fg); box-shadow: none; border-color: var(--ui-line); font-weight: 400; }
+.cancel-connect-btn:hover { background: var(--ui-hover); filter: none; }
+.loading-track { height: 3px; border-radius: 3px; }
+
+/* Rounded thumbs, as the drawer's. */
+::-webkit-scrollbar-thumb { border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-popover, .mention-popup { animation: none; }
+}
+
+/* ── A picker: a button and its list, drawn like the other menus ─────────────── */
+.picker { position: relative; min-width: 0; }
+.picker-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 9px 5px 11px;
+  border: 1px solid var(--ui-line);
+  border-radius: 9px;
+  background: var(--ui-hover);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--motion-fast), background var(--motion-fast), box-shadow var(--motion-fast);
+}
+.picker-btn:hover { border-color: color-mix(in srgb, var(--fg) 22%, transparent); }
+.picker-btn[aria-expanded="true"],
+.picker-btn:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--ui-blue) 60%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-blue) 16%, transparent);
+}
+.picker-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-caret {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin: -3px 2px 0 0;
+  border-right: 1.5px solid var(--fg-dim);
+  border-bottom: 1.5px solid var(--fg-dim);
+  transform: rotate(45deg);
+  transition: transform 0.22s var(--ui-ease);
+}
+.picker-btn[aria-expanded="true"] .picker-caret { transform: translateY(3px) rotate(-135deg); }
+
+.picker-menu {
+  position: absolute;
+  left: 0;
+  z-index: 120;
+  min-width: 100%;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 5px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background:
+    radial-gradient(240px 140px at 0% 0%, color-mix(in srgb, var(--ui-blue) 10%, transparent), transparent 70%),
+    var(--ui-card),
+    var(--vscode-editorWidget-background, var(--surface-1));
+  box-shadow: var(--shadow-2);
+  animation: menu-in 0.18s var(--ui-ease) both;
+}
+.picker-menu.is-down { top: calc(100% + 5px); transform-origin: top left; }
+.picker-menu.is-up { bottom: calc(100% + 5px); transform-origin: bottom left; }
+.picker-filter {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 5px;
+  padding: 6px 9px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--vscode-input-background, var(--bg-input));
+  color: var(--vscode-input-foreground, var(--fg));
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.picker-filter:focus { border-color: color-mix(in srgb, var(--ui-blue) 60%, transparent); }
+.picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  outline: none;
+  scrollbar-width: thin;
+}
+.picker-option {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 7px;
+  padding: 6px 9px 6px 7px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--fg);
+  cursor: pointer;
+}
+.picker-option.is-active { background: var(--ui-hover); box-shadow: inset 2px 0 0 var(--ui-blue); }
+.picker-option[aria-selected="true"] { font-weight: 600; }
+.picker-check { color: var(--ui-blue); font-size: 11px; text-align: center; }
+.picker-label, .picker-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-sub { grid-column: 2; font-size: 10.5px; font-weight: 400; color: var(--fg-dim); font-family: var(--mono); }
+.picker-empty { padding: 8px 10px; font-size: 12px; color: var(--fg-dim); }
+
+/* In the status bar: a pill like the model's name it stands in for. */
+.status-bar .model-picker { flex: 0 1 auto; max-width: 220px; }
+.status-bar .model-picker .picker-btn { padding: 2px 8px 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 500; }
+.status-bar .model-picker .picker-menu { min-width: 220px; }
+.connect-picker .picker-btn { padding-top: 7px; padding-bottom: 7px; border-radius: 8px; }
+
+/* ── A sub-agent's task and handoff, as cards in its opened row ─────────────── */
+.subagent-text {
+  --text-accent: var(--ui-violet);
+  margin-top: 8px;
+  border: 1px solid var(--ui-line);
+  border-left: 2px solid color-mix(in srgb, var(--text-accent) 70%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--text-accent) 5%, transparent);
+  overflow: hidden;
+}
+.subagent-text.is-answer { --text-accent: var(--ui-green); }
+.subagent-row.state-failed .subagent-text.is-answer,
+.subagent-row.state-abandoned .subagent-text.is-answer { --text-accent: var(--ui-coral); }
+.subagent-text-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px 0;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+.subagent-text-icon { color: var(--text-accent); font-size: 11px; letter-spacing: 0; }
+.subagent-text-title { flex: 1 1 auto; }
+.subagent-text-toggle {
+  padding: 1px 7px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: none;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 500;
+  cursor: pointer;
+}
+.subagent-text-toggle:hover { color: var(--fg); background: var(--ui-hover); }
+/* Folded to a few lines with a fade; opened, it scrolls past half the window. */
+.subagent-text-body {
+  position: relative;
+  max-height: 7.8em;
+  overflow: hidden;
+  padding: 3px 9px 7px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.subagent-text.is-open .subagent-text-body { max-height: 50vh; overflow-y: auto; }
+.subagent-text.is-clipped .subagent-text-body::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.2em;
+  background: linear-gradient(transparent, var(--vscode-sideBar-background, var(--bg)));
+  pointer-events: none;
+}
+.subagent-text-body .markdown-body,
+.subagent-text-body > * { font-size: inherit; }
+.subagent-text-body p { margin: 0.25em 0; }
+.subagent-text-body ul, .subagent-text-body ol { margin: 0.25em 0; padding-left: 1.3em; }
+.subagent-text-body .code-block-wrap { margin: 4px 0; }
+
+/* ── An opened sub-agent never takes the whole place: past a height, it scrolls ── */
+.subagent-detail {
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.tool-children {
+  max-height: min(45vh, 360px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.subagent-text-body h1, .subagent-text-body h2, .subagent-text-body h3,
+.subagent-text-body h4 { font-size: 12px; font-weight: 650; margin: 0.4em 0 0.2em; border: none; padding: 0; }

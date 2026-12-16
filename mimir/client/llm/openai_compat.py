@@ -70,6 +70,11 @@ class Endpoint:
         return base_url, api_key
 
 
+# How a failure reason of `probe_models` starts when the endpoint answered, and turned the
+# request away for want of a key it accepts.
+ACCESS_REFUSED = "access refused"
+
+
 def probe_models(config: tuple[str, str]) -> tuple[list[dict], str]:
     """``(model objects, failure reason)`` from GET <base_url>/v1/models; reason "" on success.
 
@@ -85,6 +90,8 @@ def probe_models(config: tuple[str, str]) -> tuple[list[dict], str]:
     try:
         with httpx.Client(trust_env=False, timeout=5.0, verify=endpoint_verify()) as client:
             resp = client.get(url, headers=headers)
+            if resp.status_code in (401, 403):
+                return [], f"{ACCESS_REFUSED}: HTTP {resp.status_code}"
             resp.raise_for_status()
             data = resp.json()
     except Exception as exc:

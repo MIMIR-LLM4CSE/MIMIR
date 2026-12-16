@@ -1,5 +1,5 @@
 import React from "react";
-import type { PanelGroup, PanelGroupCall, PanelTable, WatchedRun } from "../types";
+import type { PanelGroup, PanelGroupCall, PanelMeter, PanelTable, WatchedRun } from "../types";
 import { badgeDetailRows, badgeKey, badgeLabel, kindLabel, originKind, originLabel } from "./panelGroupUtils";
 
 interface Props {
@@ -42,9 +42,7 @@ export const PanelGroupList: React.FC<Props> = ({
             aria-controls={bodyId}
             onClick={() => onToggle(group.id)}
           >
-            <span className="science-group-chevron" aria-hidden="true">
-              {isOpen ? "▾" : "▸"}
-            </span>
+            <span className="drawer-chevron" aria-hidden="true" />
             <span className="science-group-label" title={group.label}>{group.label}</span>
             {group.value && (
               <span
@@ -74,7 +72,9 @@ export const PanelGroupList: React.FC<Props> = ({
 
           {isOpen && (
             <div className="science-group-body" id={bodyId} role="group">
-              {group.table && group.table.rows.length > 0 && (
+              {group.meters && group.meters.length > 0 ? (
+                <PanelMeters meters={group.meters} />
+              ) : group.table && group.table.rows.length > 0 && (
                 <PanelTableView table={group.table} />
               )}
               {(group.lines ?? []).map((line, i) => (
@@ -114,6 +114,33 @@ export const PanelGroupList: React.FC<Props> = ({
       );
     })}
   </>
+);
+
+/** A bar per part of a row: how full it is, and its figures beside the name. */
+export const PanelMeters: React.FC<{ meters: PanelMeter[] }> = ({ meters }) => (
+  <div className="science-meters">
+    {meters.map((m) => {
+      const share = m.total > 0 ? Math.max(0, Math.min(1, m.used / m.total)) : 0;
+      return (
+        <div className={`science-meter${m.state ? ` is-${m.state}` : ""}`} key={m.label}>
+          <div className="science-meter-head">
+            <span className="science-meter-label" title={m.label}>{m.label}</span>
+            <span className="science-meter-caption" title={m.caption}>{m.caption}</span>
+          </div>
+          <span
+            className="drawer-meter"
+            role="meter"
+            aria-label={`${m.label}: ${m.used} of ${m.total} busy`}
+            aria-valuemin={0}
+            aria-valuemax={m.total}
+            aria-valuenow={m.used}
+          >
+            <span style={{ width: `${Math.round(share * 100)}%` }} />
+          </span>
+        </div>
+      );
+    })}
+  </div>
 );
 
 /** A server's table: its header, then its rows; the first column names the row. */
@@ -159,6 +186,9 @@ export const RunBadge: React.FC<{
   <>
     <button
       className={`science-badge is-${originKind(run)}${run.state === "running" ? " is-running" : ""}`}
+      style={typeof run.percent === "number"
+        ? { ["--progress" as any]: `${Math.max(0, Math.min(100, run.percent))}%` }
+        : undefined}
       aria-expanded={open}
       title={`${run.kind || "run"} — ${badgeLabel(run)} — ${originLabel(run.origin)}`}
       onClick={onToggle}

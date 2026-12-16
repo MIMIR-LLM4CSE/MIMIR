@@ -7,12 +7,12 @@ import * as vscode from "vscode";
 import { ServerConnection } from "./connection";
 import { copilotAuthEnv } from "./copilotAuth";
 import { openDiff, openFile, openPatch, openPreview } from "./editors";
+import { EndpointKeys } from "./endpointKeys";
 import {
   ADDRESSED_BACKENDS, REMEMBERED_KEY, validRemembered, type RememberedEndpoint,
 } from "./endpoints";
 import { LocalServer, type SpawnRequest } from "./localServer";
-import { fetchModels, type DiscoverableBackend } from "./modelList";
-import { ModelProbe } from "./modelProbe";
+import { ModelProbe, type Listing } from "./modelProbe";
 import { Notifier } from "./notifications";
 import { serverChannel } from "./serverChannel";
 import { findLiveServer, readEntry, tokenFor, type ServerEntry } from "./serverRegistry";
@@ -45,7 +45,10 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
    * bar's model picker needs that list. Replayed on `get_config` rather than posted
    * once, because the React app usually does not exist yet when the probe answers.
    */
-  private autoConnectModels: { backend: string; models: string[] } | undefined;
+  private autoConnectModels: ({ backend: string } & Pick<Listing, "models" | "key">) | undefined;
+  /** Bumped by each connect and disconnect, so one waiting on the secret storage knows
+   *  it has been overtaken. */
+  private connectSeq = 0;
 
   private readonly connection = new ServerConnection({
     post: (m) => this.post(m),
@@ -57,7 +60,8 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
     },
     serverStarting: () => this.server.childRunning,
   });
-  private readonly models = new ModelProbe((m) => this.post(m));
+  private readonly keys: EndpointKeys;
+  private readonly models: ModelProbe;
   private readonly files = new WorkspaceFiles();
   private readonly notifier = new Notifier(
     () => (this.view?.visible ?? false) && vscode.window.state.focused,
@@ -70,8 +74,15 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly memento: vscode.Memento,
+    secrets: vscode.SecretStorage,
     private readonly server: LocalServer,
-  ) {}
+  ) {
+    this.keys = new EndpointKeys(secrets, (problem) => {
+      serverChannel().appendLine(problem);
+      void showToast("warn", problem);
+    });
+    this.models = new ModelProbe((m) => this.post(m), this.keys);
+  }
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
@@ -103,9 +114,9 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
   }
 
   /**
-   * Reconnect to the remembered address (opted into in the connect form; never a key),
-   * once per window at activation, if its model list answers. An unreachable address
-   * just leaves the form up, pre-filled.
+   * Reconnect to the remembered address (opted into in the connect form), with its key if
+   * it has one, once per window at activation, if its model list answers. An unreachable
+   * address just leaves the form up, pre-filled.
    */
   async maybeAutoConnect(): Promise<void> {
     if (this.autoConnectStarted || this.autoConnectProbing) return;
@@ -121,26 +132,22 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
     const saved = this.remembered();
     if (!saved) return;
 
-    const verifySsl = vscode.workspace.getConfiguration("mimir").get<boolean>("vllmVerifySsl", true);
     this.autoConnectProbing = true;
+    let apiKey: string;
     try {
-      // Longer than the form's own probe: nothing waits on this (the connect form is
-      // already usable), and the address is one that worked before, so a slow VPN or a
-      // still-starting node is worth waiting out.
-      const models = await fetchModels(
-        saved.backend as DiscoverableBackend, saved.baseUrl, verifySsl, 30000);
-      this.autoConnectModels = { backend: saved.backend, models };
-    } catch {
-      // Endpoint not up — leave the user on the connect form. The attempt is not
-      // marked as started, so opening the chat panel later probes once more: at
-      // VS Code startup the network (VPN, compute node) is often not up yet.
-      return;
+      const { models, key, failure } = await this.models.list(saved.backend, saved.baseUrl);
+      // Endpoint not up, or its key refused — leave the user on the connect form. The
+      // attempt is not marked as started, so opening the chat panel later probes once
+      // more: at VS Code startup the network (VPN, compute node) is often not up yet.
+      if (failure !== undefined) return;
+      this.autoConnectModels = { backend: saved.backend, models, key };
+      apiKey = await this.keys.recall(saved.backend, saved.baseUrl);
     } finally {
       this.autoConnectProbing = false;
     }
-    // The user can have been impatient and connected by hand while we probed
-    // (the server spawns before the socket exists, so check both).
-    if (this.connection.active || this.server.childRunning) return;
+    // The user can have been impatient and connected by hand while we probed: a connect
+    // claims this first, then spawns, then opens the socket.
+    if (this.autoConnectStarted || this.connection.active || this.server.childRunning) return;
     this.autoConnectStarted = true;
 
     // Replayed on the webview's `get_config` until the socket is up, because the
@@ -154,7 +161,7 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
     // Startup connect: don't pop the server log over whatever the user opened.
     void this.startServerAndConnect({
       model: saved.model, backend: saved.backend, baseUrl: saved.baseUrl,
-      anthropicApiKey: "", silent: true,
+      apiKey, silent: true,
     }).catch((err) => {
       // Reported rather than swallowed: a rejection here leaves the panel on
       // "connecting" with nothing said about why.
@@ -442,7 +449,7 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
     },
     get_config: () => this.onWebviewMounted(),
     fetch_models: (m) => void this.models.probe(m.backend ?? DEFAULT_BACKEND, m.baseUrl ?? "", m.apiKey ?? ""),
-    connect: (m) => this.connect(m),
+    connect: (m) => void this.connect(m),
     ws_send: (m) => this.forwardToServer(m.payload),
     open_code_map: () => openCodeMap(this.extensionUri, this.mapActions),
     show_code_map: (m) => showCodeMap(m.map, m.session, m.focus, this.extensionUri, this.mapActions),
@@ -457,6 +464,7 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
   }
 
   private disconnect(): void {
+    this.connectSeq++;
     this.connection.close();
     // A detached server is not this window's to end: disconnecting leaves it running.
     this.server.release();
@@ -471,33 +479,34 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
     this.resumeAutoConnect();
   }
 
-  private connect(m: HostMessageOf<"connect">): void {
+  private async connect(m: HostMessageOf<"connect">): Promise<void> {
     const model = m.model ?? "";
     const backend = m.backend ?? DEFAULT_BACKEND;
     const baseUrl = m.baseUrl ?? DEFAULT_OPENAI_URL;
-    // The Claude API key stays in-process: it reaches the server through its
-    // environment, never a CLI arg, a setting or the disk.
-    const anthropicApiKey = m.anthropicApiKey ?? "";
     // The addressed endpoints resolve the served model themselves.
     if (!model && (backend === "anthropic" || backend === "copilot")) {
       showToast("error", "MIMIR: select a model before connecting.");
       return;
     }
-    // "Remember this address": the endpoint (never the key), for the next window.
-    if (m.remember === true && ADDRESSED_BACKENDS.includes(backend)) {
-      void this.memento.update(REMEMBERED_KEY, { backend, baseUrl, model });
-    } else {
-      void this.memento.update(REMEMBERED_KEY, undefined);
+    // "Remember this address", for the next window. Rejoining a server says nothing of it
+    // (undefined), and leaves what is remembered alone.
+    const remember = m.remember && ADDRESSED_BACKENDS.includes(backend);
+    if (remember !== undefined) {
+      void this.memento.update(REMEMBERED_KEY, remember ? { backend, baseUrl, model } : undefined);
     }
     // A hand-typed connect supersedes any auto-connect still being replayed.
     this.pendingAutoConnect = undefined;
     this.autoConnectModels = undefined;
     this.autoConnectStarted = true;
+    // The key stays out of the settings and the command line: it reaches the server through
+    // its environment, and the disk only as a secret VS Code keeps, when remembered.
+    const seq = ++this.connectSeq;
+    const apiKey = m.apiKey?.trim() || await this.keys.recall(backend, baseUrl);
+    await this.keys.keep(backend, baseUrl, apiKey, remember);
     // Copilot signs in with the VS Code GitHub account, asked here: the consent is a click away.
-    const authEnv = backend === "copilot" ? copilotAuthEnv() : Promise.resolve({});
-    void authEnv
-      .then((env) => this.startServerAndConnect({
-        model, backend, baseUrl, anthropicApiKey, authEnv: env, silent: false }))
+    const authEnv = backend === "copilot" ? await copilotAuthEnv() : {};
+    if (seq !== this.connectSeq) return;
+    void this.startServerAndConnect({ model, backend, baseUrl, apiKey, authEnv, silent: false })
       .catch((err) => {
         serverChannel().appendLine(
           `Starting the server failed: ${err instanceof Error ? err.message : String(err)}`);

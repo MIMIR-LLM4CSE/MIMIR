@@ -59,6 +59,8 @@ class Watch:
     progress: tuple = ("", None)
     # Set to read the run's status now rather than at the end of the current wait.
     wake: asyncio.Event = field(default_factory=asyncio.Event)
+    # The agent stopped it itself (its ``cancel_op``): its ending is no failure to look into.
+    stopped: bool = False
 
 
 class RunWatcher:
@@ -213,6 +215,17 @@ class RunWatcher:
         if watch is not None:
             watch.wake.set()
 
+    def note_stopped(self, job_key: str) -> bool:
+        """Remember that the agent stopped *job_key* itself, and read its state at once.
+        False when nothing holds it."""
+        with self._lock:
+            watch = self.watches.get(job_key)
+        if watch is None or watch.task.done():
+            return False
+        watch.stopped = True
+        watch.wake.set()
+        return True
+
     def watched_job_keys(self) -> list[str]:
         """Keys of the runs still in flight."""
         with self._lock:
@@ -293,14 +306,18 @@ class RunWatcher:
             if self._checkin_task is asyncio.current_task():
                 self._checkin_task = None
 
-    def _emit_checkin(self, session_id: str | None) -> bool:
-        """Send a bulletin if it says something the last one did not. False: no live run."""
+    def checkin_jobs(self) -> list[dict]:
+        """What a bulletin says of each run still in flight: its kind, server and last status."""
         with self._lock:
-            jobs = [
+            return [
                 {"job_key": key, "kind": w.descriptor.get("kind"),
                  "server": w.descriptor.get("server"), **w.status}
                 for key, w in self.watches.items() if not w.task.done()
             ]
+
+    def _emit_checkin(self, session_id: str | None) -> bool:
+        """Send a bulletin if it says something the last one did not. False: no live run."""
+        jobs = self.checkin_jobs()
         if not jobs:
             return False
         fingerprint = _checkin_fingerprint(jobs)
@@ -360,6 +377,7 @@ class RunWatcher:
             self.on_tick(job_key, watch, tick, session_id)
             self.on_runs_changed()
 
+        last: dict = {}
         state, reason = await poll.poll_until_terminal(
             run_tool, status_op,
             interval=self.first_interval, max_interval=self.max_interval,
@@ -367,10 +385,18 @@ class RunWatcher:
             unreadable_limit=(self.unreadable_limit if self.unreadable_limit is not None
                               else poll.UNREADABLE_POLL_LIMIT),
             on_tick=_tick, label=job_key, cancel_flag=self.cancel_flag(),
-            wake=held.wake if held is not None else None)
+            wake=held.wake if held is not None else None, final=last)
         summary = await poll.read_summary(run_tool, summary_op, call_timeout=call_timeout,
                                           label=job_key)
+        if not summary_op.get("tool"):
+            # A run with no result of its own (a batch job): the answer that said it
+            # ended is its result — the scheduler's word, the log and its last lines —
+            # so the model reads it in the wake instead of asking again.
+            summary = poll.ended_fields(last)
         logger.info("background job %r of session %s finished (%s)",
                     job_key, session_id, state)
-        self.deliver(job_complete(descriptor, state, session_id=session_id,
-                                  summary=summary, reason=reason))
+        event = job_complete(descriptor, state, session_id=session_id,
+                             summary=summary, reason=reason)
+        if held is not None and held.stopped:
+            event["stopped"] = True
+        self.deliver(event)

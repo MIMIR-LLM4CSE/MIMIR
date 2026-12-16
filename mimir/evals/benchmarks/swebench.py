@@ -102,15 +102,18 @@ class SWEBench:
         """The bare clone of *repo* under *work_dir*, cloned once, *commit* fetched into it
         when it lacks it."""
         path = self.work_dir / "repos" / (repo.replace("/", "__") + ".git")
+        # Named by --git-dir, not found from the cwd: git refuses a bare repository it
+        # discovers when safe.bareRepository is 'explicit'.
+        bare = ("--git-dir", str(path))
         if not path.is_dir():
             path.parent.mkdir(parents=True, exist_ok=True)
             _git("clone", "--quiet", "--bare", self.repo_url.format(repo=repo), str(path))
             # The workspaces fetch a commit by its id, which no branch may name.
-            _git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=path)
-        has = subprocess.run(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=path,
+            _git(*bare, "config", "uploadpack.allowAnySHA1InWant", "true")
+        has = subprocess.run(["git", *bare, "cat-file", "-e", f"{commit}^{{commit}}"],
                              capture_output=True)
         if has.returncode != 0:
-            _git("fetch", "--quiet", "origin", commit, cwd=path)
+            _git(*bare, "fetch", "--quiet", "origin", commit)
         return path
 
     def checkout(self, repo: str, commit: str, workspace: str) -> None:

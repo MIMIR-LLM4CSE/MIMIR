@@ -36,13 +36,13 @@ const KIND_LABEL: Record<string, string> = {
   "not kept": "not kept",
   failed: "failed",
   elsewhere: "other machine",
-  retired: "retired: no longer meets the constraints",
+  rebaseline: "measured again",
 };
 
 /**
- * The optimisation as a curve: every run's value in the order it settled, the best so far
- * as a step line from the baseline, and the room won between them shaded. A run that
- * measured nothing sits on the floor as a cross. Hovering a run reads it out below.
+ * A bench's campaign as a curve: every trial's value in the order it settled, the best so
+ * far as a step line from the baseline, and the room won between them shaded. A trial that
+ * measured nothing sits on the floor as a cross. Hovering a trial reads it out below.
  */
 export const PanelCurve: React.FC<Props> = ({ chart }) => {
   const root = useRef<HTMLDivElement>(null);
@@ -147,6 +147,13 @@ export const PanelCurve: React.FC<Props> = ({ chart }) => {
             return (
               <path key={p.run || i} className={`science-curve-point is-failed${active ? " is-active" : ""}`}
                 d={`M${cx - 3},${cy - 3} L${cx + 3},${cy + 3} M${cx - 3},${cy + 3} L${cx + 3},${cy - 3}`} />
+            );
+          }
+          if (p.kind === "rebaseline") {
+            // The best measured again: a mark across the plot, the base of what follows.
+            return (
+              <line key={p.run || i} className={`science-curve-rebaseline${active ? " is-active" : ""}`}
+                x1={cx} x2={cx} y1={PAD.top} y2={floor} />
             );
           }
           const cls = p.kind === "kept" ? "is-kept" : p.kind === "elsewhere" ? "is-elsewhere" : "is-not-kept";

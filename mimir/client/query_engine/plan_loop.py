@@ -306,6 +306,10 @@ class PlanLoop(StepLoop):
         if plan_evidence_ready(self.ec):
             self.exploring = False
             emit(notice("plan", phase="explored"))
+            # The bar is one file read: the document is unlocked, and whether that is
+            # enough to write it is the model's to judge. Pressing for it at once would say
+            # "stop reading" right after the exploration reminder said "keep reading".
+            self.last_nudged["plan_todo"] = self.step
         elif self.explore_turns >= PLAN_EXPLORE_MAX_TURNS:
             self.exploring = False
             emit(notice("plan", phase="explore_thin"))

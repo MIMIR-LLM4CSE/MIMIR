@@ -51,6 +51,9 @@ class _Worker:
     def watched_job_keys(self) -> list[str]:
         return list(self.watched)
 
+    def checkin_jobs(self) -> list[dict]:
+        return [{"job_key": k, "state": "running"} for k in self.watched]
+
     def drain(self) -> list:
         out = []
         while not self.out_q.empty():

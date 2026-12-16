@@ -49,7 +49,7 @@ export function storeRecord<T>(key: string, record: Record<string, T>): void {
 
 /**
  * Whether a section has anything to read: a line or a row. A detail alone is the server
- * saying there is nothing here ("no optimisation session"), which is not worth a card.
+ * saying there is nothing here ("no bench in this workspace"), which is not worth a card.
  */
 export function isFilled(section: PanelSection): boolean {
   return section.lines.length > 0 || (section.groups?.length ?? 0) > 0;

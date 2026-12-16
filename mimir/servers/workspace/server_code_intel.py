@@ -575,7 +575,7 @@ def code_map(detail: str = "summary", root: str = "") -> dict:
     Args:
         detail: "summary" (default) for counts, tiers, rule breaks, cycles and the most
             coupled modules; "full" for every file and edge (large: for tooling).
-        root: The tree to map (a proxy's living elsewhere); empty, the workspace.
+        root: The tree to map (code living elsewhere); empty, the workspace.
     """
     tree = os.path.abspath(os.path.expanduser(root)) if root else SEARCH_ROOT
     if not os.path.isdir(tree):

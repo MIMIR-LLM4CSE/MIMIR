@@ -35,13 +35,246 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   leaves out those your organization disables. Session titles run on an included model
   (`MIMIR_COPILOT_SIDE_MODEL`). SETUP says how to keep the ~230 MB runtime download off a
   small home quota.
-- **A reference is sealed on the compute node.** `proxy_cluster(op='reference')` and
-  `op='benchmark_create'` run `proxy_exec`'s job on the node: the proxy is built there
-  and its output sealed with the node's numbers. That is the route when the host
-  running MIMIR has no GPU, or another CPU, than the nodes the session measures on.
-  The job is read like a local one: its status, its cancel and the resume when it ends.
+- **A bench lives where a scheduler's nodes see it, moved from the session.** On a
+  cluster whose nodes do not mount MIMIR's state (Pangea3: `/appli_RD`), a bench's jobs
+  died without a log, and the only way out was `MIMIR_BENCH_DIR`, a variable of the
+  server's own environment. `bench_setup(name=..., store_dir=...)` now keeps the bench in
+  `<store_dir>/<name>`, its trials' jobs, plans, logs and outputs with it; an existing
+  bench moves once its campaign is closed. The store's index names where each bench is,
+  and its directory is read without approval like the store.
+- **A probe's log goes where it is told.** `cluster_probe_node(log_dir=...)` writes the
+  probe's log (its results travel in it) in a directory the nodes write to. Over ssh it
+  otherwise landed where the job was submitted, which the nodes may not see: the probe
+  ran and left nothing. A probe over ssh now also checks, from the node, the paths a
+  bench sends as they are (the workspace, the bench store, MIMIR's state), and whether
+  the node compiles a two-line C program (`cc` in its profile).
+- **`search_text`, a fast search of a whole tree.** ripgrep when the machine has it, else
+  `git grep` over a repository's tracked files, else a walk that skips build trees,
+  binaries and large files; bounded in time and matches, and saying when either cut the
+  answer. Explorers ran `grep -rn` over 417 MB on Lustre and hit the shell's 60 s
+  timeout four times in one session.
 
 ### Changed
+- **A job that ran to its end without its log is filed as evidence.** The directory it
+  was to write in, and the filesystem it is on, are recorded as unseen by that
+  partition's nodes: the next job there (`cluster_submit`, over ssh too) and the next
+  bench setup's doctor are refused before they wait in a queue, with what to move and
+  how. A job cancelled in its queue proves nothing and files nothing; a log that does
+  appear there later lifts the refusal. Over ssh, whether the log is there is asked on
+  that host (a relative path, resolved on the far side, is no longer reported missing).
+- **A batch job's wake says how it ended.** It said "read its state with
+  cluster_job_status", and the model did, then read the log: the wake now carries the
+  scheduler's word, the log and its last lines (or that it is missing).
+- **A check-in on runs still in their queue starts no turn.** Six turns of "the job is
+  pending, nothing to act on" in one session; its start, an alert or a line of output
+  makes the next bulletin worth one, and its end wakes the conversation anyway. A
+  check-in answered in a line, with no tool call, no longer carries the verification
+  ledger of the whole task.
+- **A question nobody answered in time goes on with the option the agent recommends**,
+  not with whichever it listed first. The five-minute wall is unchanged.
+- **Plan mode may look at a cluster's login host.** `ssh <one of the workspace's
+  schedulers> '<command>'` is read-only when the command only looks (`ls`, `which`,
+  `module avail`, `df`, a `grep`, `head` or `tail` filtering a pipe), asks the host or
+  its scheduler (`hostname`, `uname`, `nvidia-smi`'s queries, `bjobs`, `lsload`,
+  `sinfo`, `scontrol show`, a tool's `--version`), or loads a module for that one
+  command, and ssh's options are inert (`-o BatchMode`, `ConnectTimeout`, ...). A file
+  read there, a redirection that writes, a setter, a forward, `-F` or any other `-o` is
+  still a run.
+- **The bench doctor refuses a build on nodes a probe found unable to compile** (the
+  system headers missing, as on a minimal container image), before the job queues.
+- **A run the agent stopped itself is not woken as a crash.** A job it cancelled with
+  `cluster_cancel` (any watched run's own stop) woke it as "crashed", and it had to say
+  the crashes were its own cancellations: such an ending now takes no turn, and a
+  sub-agent is told the run "ended after you stopped it". The panel's Cancel still
+  wakes the conversation, which did not ask for it.
+
+### Fixed
+- **A bench trial on LSF that ran was settled as a GPU preflight stop.** LSF copies the
+  job's script into its log, the preflight's `echo "[mimir] gpu preflight: ..."` line
+  with it, and the bench read that line as the job's own: a baseline that ran both cases
+  on its GPU failed with "1 GPU(s) asked, $_mimir_gpus allocated". Only a line the
+  preflight printed counts, and only when the plan never started.
+- **An LSF `constraint` written for LSF is taken as it is.** `select[ncpus=144]` became
+  `select[select[ncpus=144]]`, which bsub refused, and `ncpus>=144&&ngpus>0` was refused
+  as "a Slurm feature expression"; `<`, `>` and an `&&` are accepted.
+- **`target.scheduler = "lsf"` on a host running Slurm is refused with the reason.** It
+  was read as "this host's scheduler", whatever it is, and the bench went through
+  `sbatch`, whose refusal ("Please provide a valid comment") named nothing of the cause.
+  The answer names the registered host that runs the kind asked for.
+- The bench doctor's refusal of a scheduler target kept its hint.
+- **The drawer's Bench section kept its curve only while a campaign was open.** Once a
+  campaign ended, or a new setup's baseline failed (GPUs busy on the node) or was still
+  measured, the section lost the curve and said no more than the target, "no campaign" and
+  the disk. Until a campaign holds a trial, `mimir.bench/1` now carries the last campaign
+  that did (`previous`: its status, end, baseline, best, gain and trials, with its curve
+  in `points`) and, when the latest setup failed, where and why (`setup_failed`); the
+  section draws that curve under a "last campaign" line, says "setup failed at the run"
+  with its cause and the run's last error lines, "measuring the baseline" or "baseline
+  running", and an open campaign's trials against its budget.
+
+## [2.0.0] — 2026-12-14
+
+### Added
+- **A search in the chat history.** The History tab filters the conversations as you type,
+  and groups them by the day each was last touched (Today, Yesterday, Earlier).
+- **A bench server: measure a piece of code and keep only what makes it better.** Four
+  tools. `bench_setup` writes `bench.toml` (the files a trial may change, the build, the
+  run with its cases, the check, the goal), checks the machine and measures the baseline
+  in one call, its outputs kept as the reference. `bench_try` measures the files as they
+  are now and judges them against the best: accepted, rejected, a tradeoff, or not
+  comparable when the machine or a file outside the bench changed, with the reason.
+  `bench_decide` reverts, keeps, applies a trial's edit or ends; `bench_status` reads it
+  all back. Everything a bench keeps lives under MIMIR's state (`MIMIR_STATE_HOME`, or
+  `MIMIR_BENCH_DIR` to put it elsewhere), never in the project. It runs on this machine
+  or on a scheduler's nodes: there the baseline and every trial are jobs, the verdict
+  comes when the job ends, a job that holds fewer GPUs than asked stops at once with that
+  reason, nothing but a shell runs on the node, and a `[budget]` (trials, node-hours) is
+  required. It replaces the proxy server (see *Removed*).
+- **A lab server around the bench.** `lab_profile` says where the time goes in the code
+  as it stands, without measuring it; a counters profile gives its memory traffic as a
+  share of `[target] peak_bandwidth_gbytes_per_s`, and a profile asked of another
+  sampler runs again rather than answering with the one on file. `lab_map` keeps the requests put to the agent, and a
+  trial whose note starts with a request's tag (`[R3]`) belongs to it. `lab_fork` sets a
+  bench up again in a sub-agent's copy for one axis, and `lab_merge` brings the forks'
+  kept edits back one at a time, each merged into the files and measured as a trial; a
+  conflict waits for its resolution, and a fork whose gain is lost in the merge is named.
+  The code map draws it: the files two forks both change, the conflicts and how they
+  were resolved, each fork's gain in the merge beside its gain alone; and a rejected
+  trial as a near miss or a regression against the best it was measured on.
+- **The bench in the chat and the drawer.** `/bench list`, `/bench status <name>`,
+  `/bench usage`, `/bench end <name>`, `/bench clean <name>` (the closed campaigns but
+  the last), `/bench delete <name>` and `/bench doctor <name>` read, check, close and
+  clear benches without asking the model. The drawer has a Bench section: the bench followed (a pick when there are
+  several), its target, a trial running, the curve of its trials against the
+  baseline, and the disk it takes. `@bench:<name>` and `@trial:<name>/<n>` attach a bench or one of its trials
+  to a message.
+- **Skills for the bench.** `bench` (set one up and keep only what beats the best),
+  `lab-merge` (merge the forks' gains, each measured) and `lab-map` (a request studied or
+  tried, its trials tagged). A sub-agent working an axis forks the bench in its copy
+  (`lab_fork`), and the lead merges the forks with `lab_merge`. A new optimisation starts
+  on a bench; `run-on-cluster` and `parallelize-kernel` say how. The scientific eval has a
+  task kept by a bench, whose answer must give the gain the bench measured.
+- **A bench guards what it measures.** One timed measure runs at a time on a machine,
+  whichever project or session asks: a trial or a profile waits its turn, and says how
+  long and behind what (`MIMIR_MEASURE_LOCK_DIR` places the queue). The doctor refuses
+  to time a local target on a cluster's login node unless `[target] on_login = true`.
+  A trial whose goal is a time is not comparable once the machine's power state changed
+  since the baseline. A trial must beat the best by more than the best's own draws move,
+  each objective on its own: from four draws, the spread of their middle half, so one
+  draw slowed by another process does not widen the margin, which follows the best as
+  trials are kept. What the bench's build or run writes outside `code.paths` (objects or
+  a binary git tracks) is compared with what the last run left, so it does not make the
+  next trial incomparable. Each draw records the cores the run and the other processes
+  kept busy, among those the run may use; the answer gives the clock's settings with
+  the machine. Answers warn about other processes taking cores under the draws, a clock
+  that moved under the draws, an accepted
+  gain that costs a quarter more memory (every MPI rank counted, the harness's regions
+  first), a build that costs more than the measure, and reference outputs over 2 GB.
+  With no rule on a norm, a trial's fields are held to `l2_rel` 1e-10, loosened to what
+  their float type keeps and to ten times the baseline's own run-to-run spread, measured
+  by checking its last draw against its first; `of_baseline` and `precision_floor`
+  loosen an upper bound in the same way. `[check] raw = { "*.bin" = "<f8" }` declares
+  the raw binary fields a code writes, compared as `.npy` fields are.
+  A bench's commands may name `{bench.dir}`, its own folder in MIMIR's store, where a
+  wrapper or a conversion it runs is written without approval and never in the project
+  (a fork takes its parent's). The doctor checks the script an interpreter runs, and the
+  overview marks a bench whose commands lost what they name `broken`; a build naming
+  `{harness.dir}` no longer fails it. A goal names what a trial records (`time_s`,
+  `wall_s`, the peaks of memory), and a `convergence_order` or `conservation_residual` the
+  code prints is kept as its own metric: the bench computes neither, so it no longer
+  discards them.
+  A rebaseline is a trial of the open campaign, `bench_try(rebaseline=true)`, not a new
+  campaign: the best's files measured again on another machine, with the clock or the
+  files outside the bench as they are now, checked against the campaign's reference,
+  become the base the next trials are judged on, and spend no trial of the budget; one
+  that fails its check leaves the base as it was. The gain, the curve and the code map
+  read every value on the scale where the campaign started, so the gain over a campaign
+  that moved machines is the product of each stretch's; the drawer's curve marks a
+  rebaseline with a dashed line. A rebaseline has the profile of the files it measured
+  again until it is profiled itself, so Amdahl's ceiling of an edit still reads one. `bench_setup(fields=...)` in an open campaign changes
+  how the bench builds, runs or where (the doctor, then a rebaseline, `bench.toml` put
+  back if either fails), its budget and what it keeps; what is measured or how it is
+  judged still needs a campaign of its own.
+  A scaling profile runs up to the physical cores, then once on every hardware thread,
+  and names the fastest count: a time that rises again past it is said oversubscribed,
+  Amdahl's fit no longer reads the counts past it, and its speedup cap is never below the
+  one measured. A run command that sets its own threads with `env` is given each count,
+  and one that keeps several cores busy at one thread is said to set its threads itself.
+  A measured run's wall time ends when the run ends, not when the memory sampler stops.
+  When perf is blocked by the kernel's setting, `lab_profile` names the admin command
+  that lifts it and proposes asking the user for it.
+  A trial's fields are compared a block at a time, a `.npy` mapped rather than read, so
+  a field of several GB never sits whole in memory. A job that left no log is said
+  to have run where the nodes most likely do not see the trial.
+- **A GPU job that holds no GPU says so at once.** `cluster_submit` with `gpus` starts by
+  checking that the job holds them, as a bench's trials do, and stops with the reason in
+  its log when it holds fewer. The check no longer takes the GPUs `nvidia-smi` lists on
+  the node for the job's, nor Slurm's `NoDevFiles` for a device, and it reads AMD devices.
+  Where the scheduler states no allocation at all, the job goes on, and its log and the
+  bench's answer say it is not verified. A `gpu_note` says when a request and its
+  partition disagree, and that the GPUs of a node profile are the node's.
+- **The connect form asks for an API key when a vLLM or Ray Serve address needs one.** A
+  401 or 403 from the address opens an **API key** field under it, and the model list
+  fills once the key is accepted; a key refused is said to be. Any other answer without a
+  model list (an empty one, a 404, a sign-in page) opens it too, since some gateways turn
+  a request away without saying why. **Remember this address** remembers its key too, in
+  VS Code's secret storage, and the next window reconnects with it; unticking it and
+  connecting forgets both. A key is sent to the address it was given for and no other.
+  Without one typed or kept, an exported `VLLM_API_KEY` or `RAY_API_KEY` is tried once
+  the address has refused: the form used to report that refusal although the server would
+  have connected.
+
+### Changed
+- **One drawer beside the chat, which never squeezes it.** The chat history, the
+  sub-agents and the scientific-computing panel are the tabs of one drawer: opening a
+  second one swaps the tab instead of adding a column. The drawer sits beside the chat
+  while the chat keeps 420 px, and over it otherwise, so the window no longer has to be
+  resized to read the conversation; a click beside it or Escape closes it. Its width is
+  kept, from 240 px.
+- **A new look across the panel and the code map.** Cards with a lit edge in their colour,
+  states as tinted pills, rounder corners, lifted menus that open with a short rise, line
+  icons on the status bar, and the user's messages and the send button in the mode's
+  colour; the code map's MIMIR skin takes the night page of the harness map. The
+  Science tab shows each section with a glyph and a summary line under its title, a
+  cluster's partitions as bars filled by their busy nodes, and a running job's progress
+  on its badge; an opened sub-agent shows how far its checklist got and its steps as a
+  timeline. Everything follows VS Code's light or dark theme, and stops moving for whoever
+  asked for reduced motion.
+- **Editing a sent message shows the message.** The bubble opens as a card the width of the
+  chat, the text at the chat's size and as tall as it is (it was a two-line box that cut
+  it), with the keys that send or cancel under it; what follows the message is dimmed, since
+  sending removes it, and the confirmation of what going back undoes takes the same card.
+- **The model and backend pickers match the rest.** They were the system's own drop-down
+  lists; they are now menus drawn like the others, with the model's full name under its
+  short one and a filter once an endpoint serves more than eight.
+- **A sub-agent is named by a short title, not by its brief.** The panel used the first
+  line of the task, which is the whole prompt the sub-agent was given; it now names it by
+  the sentence the agent wrote about the call that started it (the one the call's row
+  shows), kept on the sub-agent's card, and falls back to the task's first sentence.
+- **A sub-agent's task and handoff read as cards.** Opened in the drawer, a sub-agent shows
+  what it was asked and what it handed back as Markdown, folded to a few lines with **Show
+  all**; an opened sub-agent, in the drawer as under its call in the chat, scrolls past a
+  height instead of taking the whole place.
+- The agent is told to write in your language throughout, to answer a message you send
+  while it works before its next call, and to say a departure from a plan you approved
+  before making it.
+- A file whose last edit failed is brought up once at the end of a turn, not twice, and
+  the reminder no longer calls one failure "repeated" nor assumes the change is missing.
+- **`auto` asks about nothing inside the workspace, `auto_all` about nothing at all.** A
+  command that made a link and went on, and a write under `.git/`, `.mimir/` or
+  `.vscode/`, were still asked about in `auto`. Leaving the workspace asks as before, and
+  `git config --global` or `--system`, which writes a file outside it, now counts as that.
+- "Always" on `pkill` or `killall` covers that exact command, not every one of them.
+- **One way to submit a batch job.** `cluster_submit`, the node probes and the bench
+  submit through the same code, which checks the paths against what the nodes were
+  seen to reach and files the job where the client finds it.
+- **MIMIR's calls to a remote scheduler share one ssh connection per host.** A tool
+  reading a cluster behind `ssh` makes several round trips, each paying the whole
+  handshake (seconds, to a login node behind a gateway). A connection is now
+  kept open per host, ten minutes past its last use, and the calls go through it.
+  Commands the model runs over `ssh` are unchanged. `MIMIR_SSH_MULTIPLEX=0` turns it off.
+- **A batch job's log is `job-<id>.log`.** It was `slurm-<id>.log` whatever the
+  scheduler, LSF included.
 - **MIMIR installs for vLLM only; every other backend is an extra.** vLLM is the default
   backend and the base install carries what it needs. The `ollama` package leaves the
   base install for an `ollama` extra, and `install.sh` no longer adds the `anthropic`
@@ -58,11 +291,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   by `mimir://machine` (`mimir.machine/1`). Then the code: `code_map_panel_report` is
   replaced by `mimir://architecture`, and the map tab reads `mimir://code_map` rather than
   calling the model's `code_map` tool; the `CODE_MAP` capability is gone. Then the
-  optimisation: `proxy_panel_report` and `proxy_code_map_steps` are replaced by
-  `mimir://optimisation` (the sessions to follow and the one followed: state, best,
-  machine, runs with the best after each, hottest file) and `mimir://optimisation.steps`
-  (what the map tab draws), and `CODE_MAP_STEPS` is gone: the proxy sends the model nine
-  tools. The reader's pick of proxy travels as the state's `pick`. Then the cluster:
+  benches: `mimir://bench` (each bench, its campaign and its curve, the one followed) and
+  `mimir://bench.map` (what the map tab draws), and `CODE_MAP_STEPS` is gone. The
+  reader's pick of bench travels as the state's `pick`. Then the cluster:
   `hpc_panel_report` is replaced by `mimir://cluster` (`mimir.cluster/1`: the user's jobs
   by state, each scheduler with its room, partitions and node kinds). What a state offers
   to do is an action (`forget`, a call the client runs only if offered; `probe`, a request
@@ -76,76 +307,132 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and its facts), which the thread draws as a quiet rule or a warning. They used to be
   terminal lines the extension dropped. The terminal keeps its sentences, and a
   sub-agent's activity shows the same notices.
-- **The code map's requests are worded by the proxy server.** Profile, Merge, a request
+- **The code map's requests are worded by the lab server.** Profile, Merge, a request
   from the form, Try it and Drop used to be messages the tab wrote, tool calls included.
-  The proxy server now publishes them as MCP prompts (`profile_session`,
-  `merge_proxies`, `open_request`, `try_request`, `drop_request`) and its map state offers
+  The lab server now publishes them as MCP prompts (`profile_bench`,
+  `merge_benches`, `open_request`, `try_request`, `drop_request`) and its map state offers
   them; the tab sends what the reader chose, the harness asks only what was offered, and
   the chat sends the server's text as before. A button the server does not offer is not
   drawn.
-- **A state says when it changed.** A proxy tool that settles a run, reads a background
-  run's results, records a request or moves a merge now tells the client which states it
+- **A state says when it changed.** A bench or lab tool that settles a trial, takes a
+  profile, records a request or moves a merge now tells the client which states it
   changed (MCP's `notifications/resources/updated`); the map tab maps the code again and
   an open drawer reads its sections again, the drawer no longer waiting for its next
   timer. The `CODE_MAP_MOVES` capability and its `map_moves_when` are gone: a server that
   declared them announces through `shared.state.announces` instead.
 - **An approval card says what the call is about as the tool says it.** A tool names
   the argument a person reads to judge it with the `subject` arg role
-  (`tool_caps(arg_roles={"subject": [...]})`), which the card carries; the proxy's gated
-  tools declare theirs, and the extension no longer lists their argument names. A
+  (`tool_caps(arg_roles={"subject": [...]})`), which the card carries; the bench's and
+  lab's gated tools declare theirs, and the extension no longer lists their argument names. A
   refused shell command is quoted by the call's declared family, no longer by a guess on
   the tool's name.
-- **The proxy store stays out of the project's commits.** Once MIMIR writes a project's
-  `proxy_bench/`, it adds it to the repository's own `.git/info/exclude`, which no commit
-  carries and every worktree reads (a sub-agent's copy included). The project's
-  `.gitignore` is left alone, and nothing is written when it already ignores the store.
-  A store git already tracks stays tracked: a merge still refuses it and says how to
-  untrack it.
-- **A reference holds its machine.** Sealing builds the proxy first, as a run does, and
-  records the machine that sealed it (its config's `machine`), with a note when it is
-  a login node. An error to a reference (`l2_rel`, `linf_rel`, `l2_abs`, `linf_abs`)
-  bounded by an absolute threshold is no longer compared on another machine than the
-  reference's: the run is `incomparable` (`unjudged: reference machine`), the baseline
-  included, and the next step names the seal on the node or a bound `of_baseline`. A
-  local run says it before it is spent. References sealed before keep working as they did.
-- **The measurement is pinned with the baseline.** The harness, the suite's cases, how the
-  proxy is built and run, and the references compared to are pinned when the baseline is
-  measured. A run measured otherwise is refused before it is spent, saying what changed,
-  until it is put back or the session rebaselined; a gain can no longer come from a smaller
-  problem or an edited harness. Build options to optimise go in a file of `optimize_paths`.
-- **`proxy_runs` is part of `proxy_get`.** Its operations are `proxy_get`'s `runs`,
-  `run_status`, `logs`, `diff`, `compare` and `aggregate`: one reader for the registry and
-  the runs outside a session, `proxy_eval_status` for the session. A watcher left by a job
-  submitted before the update names `proxy_runs` and finds nothing: read the job with
-  `proxy_get(op='run_status')`.
-- **The build's placement is declared once, at registration.** `proxy_cluster` no longer
-  takes `build_partition`, `build_constraint`, `build_cpus_per_task`, `build_mem`,
-  `build_wall_time` and `build_gpus`, nor `background` (it always detached): the build job
-  takes the registration's `build_*` metadata, and no GPU. These fields are checked when registered,
-  since they become scheduler directives; a newline or a malformed resource is refused.
-- The proxy tools' descriptions are shorter (`root` in one line); the model reads about a
-  tenth less of them.
-- **Each rule of the optimisation loop is said in one place.** The `proxy-optimize` skill
-  keeps the principles and the contracts (the spec, fidelity as a constraint, the bound,
-  the harness and its measured region, the invariants of the loop, the verdicts and when
-  to stop), about a third of its former length; what each verdict asks for is in the
-  run's reply, how to read a profile in the profile's, and the compute nodes in
-  `run-on-cluster`. A run's reply says how to read `where_time_goes`
-  (`where_time_goes_read`: never the harness's share; on a GPU, idle first, then copies,
-  then the costliest kernel). An `incomparable` run on another machine asks for the
-  original to be restored before a rebaseline, so the gains are not folded into it.
+### Removed
+- **The proxy server, replaced by `bench` and `lab`.** Its nine tools (`proxy_get`,
+  `proxy_eval_status`, `proxy_manage`, `proxy_exec`, `proxy_eval`, `proxy_cluster`,
+  `proxy_judge`, `proxy_request`, `proxy_merge`), the `/proxy` command, the states
+  `mimir://optimisation` and `mimir://optimisation.steps`, the resources `run://` and
+  `proxy://`, the skills `proxy-optimize`, `proxy-merge` and `map-request`, and
+  `MIMIR_PROXY_BENCH_DIR` are gone. A project's `proxy_bench/` is left as it is:
+  `/bench import` (or `bench_status(what='import')`) says what each proxy becomes as a
+  bench, and `bench_setup(from_proxy=...)` sets it up, copies its sessions' records into
+  the bench's `lab/history` and measures its baseline; once the directory is deleted, the
+  line MIMIR added to the repository's `.git/info/exclude` goes at the next setup. A
+  bench keeps nothing in the project, and the code map no longer reads a `proxy_bench/`
+  left in it. The region helpers a harness marks its measured
+  region with are reached from a bench's commands as `{harness.dir}` rather than copied
+  into the project, the spec's secondary objectives are `[goal] also`, and Amdahl's
+  ceiling of an edit is a warning on the trial rather than a refusal before it. Compute
+  nodes no longer need a Python for an optimisation: a trial on a node is a shell script.
 
 ### Fixed
+- **The SWE-bench adapter works where git refuses a bare repository it finds.** With
+  `safe.bareRepository = explicit`, which hardened setups and some editors set, every
+  checkout failed at its mirror (`fatal: not in a git directory`): the mirror is now named
+  by `--git-dir`.
+- **A quoted or escaped shell operator is a word.** `grep ';' f` read as two commands,
+  `grep` and `f`, and `echo '>' out` as a write to `out`: the parser now tells an operator
+  the shell acts on from one it reads as text. `find … -exec … ;` with the `;` unquoted is
+  refused, as bash ends the command there and runs what follows on its own; `\;` or `';'`
+  ends the payload.
+- **A `sleep` that opens a command is refused only while a run is watched.** With nothing
+  watched it is the only way to wait, and the refusal said a run was watched that was not.
+- **The scratchpad the system prompt names is there.** It was made by the first write
+  into it, so a `cd` or an `ls` there failed before.
+- **The built-in check reads one branch of an `#if`.** Two branches that each open the
+  same block (`void f(int a) {` under `#ifdef`, `void f() {` under `#else`) read as a
+  brace never closed, and an `#if 0` body was checked as code.
+- **`install.sh` no longer installs modules deleted from the checkout.** setuptools
+  builds the wheel from `build/lib`, which it only adds to, so every module ever removed
+  from the source (the old `query_engine/backends`, `ws_server.py`, `event_sink.py`…) was
+  installed again by each run. `install.sh` now empties `build/` before installing.
+- **A node probe sent over `ssh` brings its result back when the node does not share
+  the login node's home.** It wrote its files under `$HOME` as the node sees it and
+  read them back under `$HOME` as the login node sees it, and its log path held a
+  variable the scheduler does not expand. It now works in a directory of the node's own
+  and hands its results back in its log, which the scheduler places where the job was
+  submitted. The profile also says which Python ran it and what the others lacked.
+- **A node probe finds a Python on the compute node.** It tried a fixed list of
+  interpreters, so on a node where none of them was 3.10 or later it stopped at once
+  ("no Python >= 3.10"). It now also tries the site's environment modules that provide a
+  Python, and when none fits, the log lists each candidate and what it lacked.
+- **A job whose command reads a file the nodes do not have is refused before it queues.**
+  Only its working directory was checked: a script left in the scratchpad or in `/tmp`,
+  each node having its own, was found missing once the job started. The node probe checks
+  the scratchpad too, and a path on this host's temporary disk nobody checked is noted.
+- **The transcript records what you answered to a card**: the option chosen or the text
+  written, for a question, a plan or an approval. It only said that the tool had run.
+- **A turn that ends to wait for a run is no longer sent back to its checklist.** The
+  agent was told to end its turn while a job was watched, then told its checklist had open
+  steps, twice, and its answer was reported as incomplete. The open steps are looked at
+  again in the turn the job's end opens. A file that fails its check still sends the answer
+  back. With no run left, the open steps are said once, not twice.
+- In plan mode, the reminder to write the plan came the turn after the first file read
+  and said the exploration was "already done", just after another reminder had asked to
+  read more. It waits now, and says to write the plan once what was read names the files
+  and symbols the change touches.
+- A call naming an argument its tool does not take was run without it and answered `ok`,
+  having done nothing of what that argument asked. It is refused now, with the arguments the tool takes. A refused or blocked call's notice
+  also says what the call was (the command, the path), in the terminal and in VS Code.
+- A check-in held back while the agent worked was delivered as it stood when held: it
+  left out the runs started meanwhile. It is read again from the live runs when it goes out.
+- The end-of-run reminder about jobs nothing watches named every job of the user's queue
+  without a record in this workspace, another project's campaign included, and asked the
+  model to adopt it. It names only the jobs a command of this session submitted.
+- A `pass` naming a run that did not complete, or one already judged, credited another
+  run: an older one its scope also matched, or the newest outstanding one. It credits
+  nothing now, and a notice names the run and why.
+- A search ending a command and finding nothing was read as a failure when something
+  printed before it (`./build.sh | tail -3; ldd bin/x | grep cuda`) or when it ran over
+  `ssh host "…"`: the run stood as "did not complete" and the model re-ran a variant to
+  get exit 0. Its exit 1 is the search's "nothing found" there too; after `&&` it may be
+  the earlier command's, and only an empty output settles it.
+- A call refused before it ran (a watched run's state asked again, a repeated failure, a
+  call cut at the output limit) opened a tool row that never received its result and
+  stayed "running". It is said by its notice alone.
+- A node probe (`cluster_probe_node`) was reported as a job nothing watches, while its
+  own watcher held it, and asking its state was refused as "already watched": the probe
+  never filed its job id. It does now, like every submission.
+- In plan and ask modes, every `spawn_agent` call was refused as a command that runs code:
+  the tool was still marked dual-use, with no read-only form since the `role` argument went
+  away. It now runs there. A caller in those modes has nothing writing or running to hand
+  over, the shell included, so its sub-agents only explore. A delegation is no longer sent
+  again when its server dies, because that would start a second sub-agent.
 - A tool parameter documented over several lines lost its description to the next line
-  when that line read `word: ...`: `proxy_eval`'s `requirements` took the end of `spec`'s.
+  when that line read `word: ...`: a parameter took the end of the one before it.
   The `Args:` reader now takes a line deeper than the entries for a continuation.
-- Every verdict's next step told the model to edit the harness (`proxy_source_path`), the
-  one file a session never changes; it names the `optimize_paths` files.
 - The chat's list of changed files named a file from the server's cwd, as written: a path
   through a link to the workspace (a `/home` linked to the shared file system) read
   `../../home/…`. The list, the edit diffs, the previews and the rewind name a file
   relative to the session's work root, links resolved, and an outside file by its
   absolute path; keeping or reverting one file takes that name back.
+- Rejoining the server a workspace already has forgot the remembered address when nothing
+  had been connected in that window before.
+- A server started on an endpoint that refuses its API key said the endpoint did not
+  answer. It says access was refused, and which variable holds the key.
+- **`mimir --mode plan` is refused instead of choosing a model named `plan`.** The option
+  does not exist, SETUP documented it, and the terminal client read it as a short form of
+  `--model`. Options are now spelled in full; the mode is chosen at the prompt with
+  `/mode plan`.
 
 ## [1.30.0] — 2026-12-07
 

@@ -33,7 +33,7 @@ reconnect and holds the others:
 | `workspaceFiles.ts`, `fileIndex.ts` | the "@" autocomplete's file list and its ranking |
 | `notifications.ts` | native notifications while the chat is not in front of the user; `showToast`, which every MIMIR notification goes through, hides them after `mimir.notifications.duration` |
 | `editors.ts`, `patch.ts`, `planPreview.ts` | opening files, diffs and patches; the plan panel |
-| `endpoints.ts` | the endpoint remembered for unattended reconnects |
+| `endpoints.ts`, `endpointKeys.ts` | the endpoint remembered for unattended reconnects, and its API key |
 
 After changing any file under `webview/src/` run:
 ```bash
@@ -79,24 +79,46 @@ any server exists:
 |---|---|---|
 | `get_config` | webview → host | Send the connect form its starting values |
 | `config` | host → webview | Those values: `backend`, `vllmBaseUrl`, `rayBaseUrl`, `ollamaBaseUrl`, `anthropicModels`, `copilotModels`, `remembered` |
-| `fetch_models` | webview → host | `{backend, baseUrl}` — read the model list from that endpoint |
-| `models` | host → webview | `{backend, models, error?}` — the result, or why it failed |
-| `connect` | webview → host | `{model, backend, baseUrl, anthropicApiKey?, remember?}` — start the WS server and attach; for `copilot`, the host first asks VS Code for the GitHub account's token (`copilotAuth.ts`) and gives it to the server as `COPILOT_GITHUB_TOKEN` |
+| `fetch_models` | webview → host | `{backend, baseUrl, apiKey?}` — read the model list from that endpoint |
+| `models` | host → webview | `{backend, models, error?, key?}` — the result, or why it failed; `key` is what the endpoint said of an API key (`KeyState`), never the key |
+| `connect` | webview → host | `{model, backend, baseUrl, apiKey?, remember?}` — start the WS server and attach; without `remember`, what is remembered is left alone; for `copilot`, the host first asks VS Code for the GitHub account's token (`copilotAuth.ts`) and gives it to the server as `COPILOT_GITHUB_TOKEN` |
 | `auto_connect` | host → webview | `{backend, baseUrl, model}` — the host reconnected on its own; show "connecting" |
 | `file_search` | webview → host | `{query}` — the workspace files matching what has been typed after an "@" |
 | `file_results` | host → webview | `{query, files}` — the ranked workspace-relative paths, with the query they answer |
+
+### The API key of an endpoint
+
+`ModelProbe.list` finds out whether a vLLM or Ray Serve address needs a key by asking it for
+its models: a 401 or 403 is a key missing, or the one sent refused. Any other answer without
+a model list (an empty one, another status, a page that is not JSON) is `unclear`: some
+gateways turn a request away without naming the key. The form opens its **API key** field on
+all of these, and not when nothing answered. Both the form and the startup reconnect go
+through it, with the key typed, else the one given for this address before
+(`EndpointKeys.recall`), else the backend's variable (`API_KEY_ENV` in `shared/apiKey.ts`),
+which names no address and is therefore sent only once a request without a key has been
+refused. A gateway that lists its models to anyone and guards the chat alone is not
+detected: export the variable there.
+
+`EndpointKeys` gives a key back only for the backend and address it was given for, and the form
+clears the field when either changes, so a key never follows the user to another host. The
+key last connected with is held in memory for Reconnect; a remembered one is the secret
+`mimir.rememberedEndpointKey` (`vscode.SecretStorage`, on the user's own machine under
+Remote-SSH). The webview is told a key's state, never a stored key. The server receives it
+in its environment, never on its command line or in the output channel.
 
 ### Remembering an address
 
 The connect form's **Remember this address** checkbox is what makes MIMIR come back on
 its own. Ticked, `connect` carries `remember: true` and the host stores
 `{backend, baseUrl, model}` under `mimir.rememberedEndpoint` in `globalState` — an
-address and a model name, never the Claude API key or a GitHub token, which is why the
-checkbox is hidden for the Anthropic and Copilot backends. Unticking it and connecting forgets the stored one.
+address and a model name. The endpoint's API key, when it has one, goes to VS Code's secret
+storage instead (see below). The Claude API key and a GitHub token are never stored, which is
+why the checkbox is hidden for the Anthropic and Copilot backends. Unticking it and connecting forgets the stored address
+and its key.
 
 The extension activates on `onStartupFinished` and probes that entry there, once per
-window, with the same `/v1/models` (or `/api/tags`) request the form makes, on a 3 s
-timeout. Only a reply starts the server; an address that doesn't answer — laptop off the
+window, with the same `/v1/models` (or `/api/tags`) request the form makes, key and 30 s
+timeout included. Only a reply starts the server; an address that doesn't answer — laptop off the
 VPN, compute node released — leaves the user on the connect form, pre-filled with the
 remembered values and nothing spawned. This is the one path that connects without a
 click, and it stays deliberate: no probe, no server.
@@ -186,8 +208,8 @@ webview/src/
 │   │                           rejoin, cancel
 │   ├── useAgentSettings.ts   ← mode, reasoning depth, streaming, context, enforcement,
 │   │                           temperature, approvals: each change sent as its command
-│   ├── usePanels.ts          ← the drawers (sub-agents, scientific computing) and their
-│   │                           polling
+│   ├── usePanels.ts          ← what the drawer's Sub-agents and Science tabs show, and
+│   │                           their polling
 │   ├── useComposer.ts        ← the message box: draft, "@" and "/" dropdowns, history,
 │   │                           keys, what Enter sends
 │   ├── useSessions.ts        ← the conversations: the list, the one on screen, the cards
@@ -226,7 +248,8 @@ webview/src/
 ├── approvalSubject.ts        ← what an approval is about (`subjectOf`: the tool's `subject`
 │                               arg role first) and whether it runs a shell (`isShell`, by kind)
 └── components/
-    ├── StatusBar.tsx          ← the bar above the chat: drawer toggles, connection, model
+    ├── StatusBar.tsx          ← the bar above the chat: the drawer's tabs as toggles,
+    │                            connection, model
     ├── Composer.tsx           ← the message box and the controls beside it
     ├── ChatThread.tsx         ← the scrolling transcript
     ├── ChatMessage.tsx        ← one message (text / thinking / approval / tools / error)
@@ -253,24 +276,33 @@ webview/src/
     ├── ModeSwitcher.tsx       ← mode button and picker; the active mode colours the chat
     ├── UserQuestion.tsx       ← a structured question the agent asked (elicitation)
     ├── PlanBar.tsx            ← plan-mode progress bar above the input
-    ├── SessionsPanel.tsx      ← session list (switch / rename / delete); each row shows a
-    │                            model-generated one-sentence description, and a hand-picked
-    │                            rename wins over it
+    ├── Drawer.tsx             ← the one drawer beside the chat: its tabs (History,
+    │                            Sub-agents, Science), beside the chat or over it
+    ├── drawerUtils.ts         ← where the drawer goes, and the History tab's days and
+    │                            search (unit-tested)
+    ├── SessionsPanel.tsx      ← the History tab: sessions by day, a search, switch /
+    │                            rename / delete; each row shows a model-generated
+    │                            one-sentence description, and a hand-picked rename wins
+    │                            over it
     ├── TogglesPanel.tsx       ← server / skill / nudge toggles
-    ├── SubAgentsPanel.tsx     ← the sub-agents this session started, one open at a time;
-    │                            opening a card is also what fetches its detail
+    ├── SubAgentsPanel.tsx     ← the Sub-agents tab: the sub-agents this session started,
+    │                            one open at a time (its checklist's progress, its steps as
+    │                            a timeline); opening a card is also what fetches its detail
     ├── subAgentLevels.ts      ← the rung a sub-agent may be given (unit-tested); read by
     │                            the settings popover, since it is an agent setting
     ├── subAgentPanelUtils.ts  ← what a sub-agent card says, by its state (unit-tested)
-    ├── SciencePanel.tsx       ← the scientific-computing drawer: each server's own
-    │                            section, nearest machine first
+    ├── SciencePanel.tsx       ← the Science tab: each server's own section as a card,
+    │                            nearest machine first
     ├── PanelGroups.tsx        ← a section's nested half, rendered without being read:
     │                            scheduler → kind of machine → what a probe found, with
     │                            the runs in flight as badges on the machine each is on
     ├── panelGroupUtils.ts     ← opening a row, and what a badge says (unit-tested)
-    ├── PanelResizer.tsx       ← the grab edge of a drawer: its width is the reader's, and
-    │                            remembered per drawer
+    ├── PanelResizer.tsx       ← the grab edge of the drawer: its width is the reader's,
+    │                            and remembered
     ├── panelWidthUtils.ts     ← clamping and storing that width (unit-tested)
+    ├── Picker.tsx             ← a choice drawn like the other menus (a button and a
+    │                            listbox, the keys a select has, a filter past 8): the
+    │                            model in the status bar, the backend and model to connect
     ├── AgentSettings.tsx      ← the settings popover
     ├── ConnectForm.tsx        ← connection form (backend · address · model)
     ├── ContextBar.tsx         ← context-window usage
@@ -369,9 +401,9 @@ goes to the chat reducer, whose handlers are grouped by family in `state/reducer
 |---|---|
 | `useEndpoint` | `connection`, `agentReady`, `model`, the endpoint addresses, `endpointModels`, `remembered`, `runningServer` |
 | `useAgentSettings` | `agentMode`, `thinkingLevel`, `thinkingProfile`, `streaming`, `contextMode`, `enforcement`, `temperature`, `approvalMode` |
-| `usePanels` | the sub-agents, `panelSections`, `panelPending`, `panelAgentReady`, which drawer is open |
+| `usePanels` | the sub-agents, `panelSections`, `panelPending`, `panelAgentReady`; told whether the Science tab is shown |
 | `useComposer` | the draft, the `@` and `/` dropdowns, the sent-message history, the active editor chip |
-| `useSessions` | `sessions`, `activeSessionId`, `sessionLoading`, the sessions drawer, the foreign cards, how far each journal has been rendered |
+| `useSessions` | `sessions`, `activeSessionId`, `sessionLoading`, the foreign cards, how far each journal has been rendered |
 | `useTranscriptSync` | what the server was last sent of the transcript |
 | `useWorkspaceState` | `todos`, `batchFiles`, the server, skill and nudge toggles, `contextUsage` |
 | `useUserQuestion` | the question card the turn on screen is parked on |
@@ -390,21 +422,64 @@ The chat reducer's state (`state/chatState.ts`):
 
 ---
 
-## The side drawers, and their width
+## The look
 
-Three drawers share `.sessions-panel`: the session list, the sub-agents, and the
-scientific-computing panel. Each sets its own width through `usePanelWidth(key)` and
-renders a `PanelResizer` at its right edge — drag, or arrow keys once focused
-(`shift` for a bigger step). The width is clamped against the live window
-(`clampPanelWidth`: a 180px floor, a 0.8-of-the-window ceiling, re-applied on resize)
-and stored per drawer in `localStorage`, once per drag rather than once per move. During
-the drag the element is sized once per animation frame, outside React; the chat's width
-is frozen and its pointer events are off until release, and the release always cleans up.
+One visual language across the panel, written once in `main.css`'s tokens and applied by its
+last section (*The 2.0 look, across the chat*): accents that read on a light theme as on a
+dark one (`--ui-blue`, `--ui-violet`, `--ui-cyan`, `--ui-coral`, `--ui-green`, `--ui-red`,
+`--ui-yellow`); surfaces and lines mixed from the theme's own foreground (`--ui-card`,
+`--ui-hover`, `--ui-line`), so they follow whatever theme VS Code has; rounder corners
+(`--radius-sm` to `--radius-xl`) and one easing (`--ui-ease`). The mode keeps its own colour
+(`--mode-accent`): the reading area glows faintly with it, the user's bubbles are tinted with
+it, and the send button is drawn in it. Tool calls, approval cards, the batch review and the
+questions the agent asks are cards with a lit edge in their colour; the menus (the popovers,
+the `@` and `/` lists) are lifted, and open with a short rise; the status bar's toggles are
+line icons. The code map's tab has its own sheet (`codemap/style.ts`) in the same language.
+A reader who asked the system for reduced motion gets none of the motion.
 
-The widths are the reader's because the content is longer than any fixed one: a node
-kind's feature list, a CPU model, a sub-agent's task. Text is never cut mid-word: a
-narrow drawer shows one line with an ellipsis and the full text on hover; past 360px,
-values and titles wrap at word boundaries, clamped to two lines, while labels stay on one.
+---
+
+## The drawer, and its width
+
+One drawer sits beside the chat (`Drawer`), its tabs the session list (History), the
+sub-agents and the scientific-computing sections (Science). `App` holds which tab is
+shown, or none; the status bar's three toggles open their tab, or close the drawer when
+that tab is already shown. One drawer rather than one per view, so opening a second
+view swaps the tab instead of adding a column the chat pays for.
+
+It sits beside the chat while the chat keeps `CHAT_MIN_WIDTH` (420px) next to it
+(`drawerDocks`), and over the chat otherwise, behind a scrim: in a narrow view (VS Code's
+side bar, say) opening it never squeezes the conversation, and nothing has to be
+resized to read either. Over the chat, a click on the scrim or Escape closes it; beside
+it, Escape closes it from inside. Opening it slides it in, switching tabs fades the new
+one in, and an opened card or row reveals its body; a reader who asked the system for
+reduced motion gets none of it.
+
+Its width is the reader's (`usePanelWidth("drawer")`, with a `PanelResizer` at its right
+edge — drag, or arrow keys once focused, `shift` for a bigger step). It is clamped against
+the live window (`clampPanelWidth`: a 240px floor, where its three tabs still read, and a
+0.8-of-the-window ceiling, re-applied on resize) and stored in `localStorage`, once per drag
+rather than once per move. During the drag the element is sized once per animation frame,
+outside React; the chat's width is frozen and its pointer events are off until release,
+and the release always cleans up.
+
+The look is the whole panel's (see *The look* below): cards, an accent per tab and per
+section (a glyph, a lit top edge), states as tinted pills, bars for what fills up. Text is never cut mid-word: a narrow drawer shows
+one line with an ellipsis and the full text on hover; past 360px, values and titles wrap at
+word boundaries, clamped to two lines, while labels stay on one. A sub-agent's task is
+always two lines.
+
+**History** groups the sessions by the day each was last touched (Today, Yesterday,
+Earlier) and filters them as the reader types, on what a row shows and on its title
+(`groupSessions`); Escape in the search clears it. A dot says what each conversation is
+doing (running, waiting on you, queued), and the History tab itself carries a dot when
+another conversation waits on the reader. **Sub-agents** counts those at work on its tab
+and names each by its `title` (`taskTitle`: the caller's sentence about the call that
+started it, else the task's first sentence cut at a word);
+an opened card shows how far its checklist got as a bar, its steps as a timeline, and what
+it was asked and handed back as Markdown cards folded to a few lines (**Show all** opens
+one). An opened card scrolls past `min(60vh, 520px)`, as a delegating call's rows do in the
+chat past `min(45vh, 360px)`, so neither takes the whole place.
 
 ---
 
@@ -433,7 +508,11 @@ A user bubble that opened a turn carries `opensTurn` and the id its query was se
 bubble). A double-click on it (or Enter once it has focus) opens `MessageEditor` in place
 of the text; a deeper tint on hover is what says it can be, and the right edge keeps the
 colour of the mode the turn was asked in. Selecting a word on the double-click is
-prevented, since the editor replaces the text at once. `useRewind` asks for
+prevented, since the editor replaces the text at once. Being edited, the bubble becomes a
+card the width of the thread, ringed in the mode's colour: the text at the chat's size,
+growing with it up to half the window, the keys under it, and everything after the message
+in the thread dimmed (`.chat-thread > :has(.message-body--editing) ~ *`), since sending
+removes it. The confirmation takes the same card. `useRewind` asks for
 `rewind_preview` as the editor opens, so the plan is usually there by the time the edit
 is. Sending the edit shows `RewindConfirm`: the files put back or removed,
 the runs stopped, the turn in flight stopped, and the files left because someone else
@@ -537,10 +616,12 @@ summary (`chat_session.format_ledger_summary`, `/ledger` to expand).
 
 ## The scientific-computing panel
 
-A drawer beside the session list, opened with the `⚗` button. Its sections are the
+The drawer's Science tab, opened with the atom button of the status bar. Each section is a card with its
+glyph and a `summary` line under its title (the host and its CPU, the clusters and the
+user's jobs, the bench and where it stands, the code's size), read folded or open. Its sections are the
 states the servers publish (`mimir://<name>`, data of a versioned schema), drawn by
 `webview/src/views/`: one adapter per schema words and lays it out (`machine`, `cluster`,
-`architecture`, `optimisation`), the drawer's order is decided there (`orderSections`),
+`architecture`, `bench`), the drawer's order is decided there (`orderSections`),
 and a schema it does not know is shown by its fields (`generic`), which is what lets a
 plugin server add a section with no change here. The sub-agent rung is not here: how far
 delegation may go is an agent setting, and it sits in the settings popover beside
@@ -566,8 +647,9 @@ drawer costs the longest of those waits, not their sum — the same reason the c
 state reaches every registered scheduler concurrently.
 
 A section may be a tree as well as lines. `groups` is recursive
-(`{id, label, value?, lines?, table?, nodes?, detail?, groups?, action?, call?, badges?}`, a
-`table` being `{columns, rows}` of strings, drawn above the lines) and
+(`{id, label, value?, lines?, table?, meters?, nodes?, detail?, groups?, action?, call?, badges?}`, a
+`table` being `{columns, rows}` of strings, drawn above the lines, and `meters` a bar per
+part, `{label, used, total, caption, state?}`, drawn in the table's place when given) and
 `PanelGroupList` renders any depth of it. The Cluster section is `views/cluster.ts`'s
 reading of `mimir.cluster/1`: the schedulers this workspace reaches, the kinds of node on
 each, and what a probe read on one of them, with the ids rows are kept open by
@@ -587,8 +669,9 @@ that never answered may not be a cluster at all. Each remote one offers **Forget
 cluster**, `cluster_schedulers(forget=…)`, which drops it from the registry with its digest,
 the panel's cache of it and its node profiles; it comes back the next time a Slurm command
 succeeds over ssh to it. The scheduler's row says what is free now — cores and GPUs no
-job holds, a node whose memory is all allocated giving none — and opens onto a table, one
-row per partition in the site's order: `Idle nodes` (running no job / in service),
+job holds, a node whose memory is all allocated giving none — and opens onto a bar per
+partition in service, in the site's order, filled by its busy nodes and warm once the
+partition is full, its caption the figures of the partition's table row: `Idle nodes` (running no job / in service),
 `Free CPUs` and `Free GPUs` (held by no job, the spare cores of partly used nodes
 included, `–` where the partition has no GPU) and `Waiting`, the jobs `squeue` lists
 for it over every user, pending on Resources or Priority (`?` when squeue did not
@@ -604,7 +687,7 @@ machines. Which rows are open lives in `SciencePanel`, keyed on the servers' own
 the answer survives a refresh; native `<details>` would lose it, since the drawer
 re-renders on every `panel_report`.
 
-**A section may draw a curve.** A section answering a `chart` (the Optimisation section)
+**A section may draw a curve.** A section answering a `chart` (the Bench section)
 gets `PanelCurve` at its head: the best value large, its change over the baseline as a
 pill (green when it goes the way the goal points, with the factor won), tried and kept;
 then every run in the order it settled — kept filled in the section's accent, not kept
@@ -612,16 +695,18 @@ hollow, another machine's dashed, a run that measured nothing a red ✕ on the f
 the best so far as a step line from the dashed baseline, the room won between them
 shaded. Hovering a run's column reads it out below the plot (number, axis, value, how it
 went); otherwise the latest run is read out. The plot takes the drawer's width from a
-`ResizeObserver`, so its marks stay round. The client passes `chart` through unread.
+`ResizeObserver`, so its marks stay round. The client passes `chart` through unread. Until a campaign holds a trial, the Bench section draws the last campaign's curve (`previous`) under a "last campaign" line, and a setup that failed since says where in its state line and why in its detail.
 
 **A section may offer a pick.** A section with a `choice` (`{label, value, options}`,
-`PanelChoice`) gets a selector at its head: the Optimisation section offers every proxy
-with a session, those living in the user's other trees too, named with their root, when
-there is a choice to make (`""` asks for a pick; no run moves it). The pick is the reader's: `usePanels` keeps it per
-section (`choosePanel`, in `localStorage` across reloads) and sends it with every
-`list_panel` as the state's read (`readsFor`: the Optimisation pick is
-`reads.optimisation.pick`); the client keeps the last reads for the reports it serves on
-its own. The state echoes the pick as `selected`, `""` when it is no longer a session.
+`PanelChoice`) gets a selector at its head: the Bench section offers the workspace's
+benches when there are two or more (`""` asks for a pick; no trial moves it). The pick is
+the reader's: `usePanels` keeps it per section (`choosePanel`, in `localStorage` across
+reloads) and sends it with every `list_panel` as the state's read (`readsFor`: the Bench
+pick is `reads.bench.pick`); the client keeps the last reads for the reports it serves on
+its own. The state echoes the bench it follows as `selected` (the pick, else the only
+bench, else the only one with an open campaign) and draws its trials, the baseline first,
+a trial running on a scheduler said as such, and the disk the bench takes, marked once past
+the size its answers warn at.
 
 **A section may offer a view.** A section with `open: "code_map"` (the Architecture
 section) may also send a small `map` of it — components and the links between them —
@@ -650,16 +735,17 @@ the answer sets *mapped at* with the time, and an answer with no map (no agent c
 tests are folded away until **Tests** is pressed: they depend on everything, and their
 edges would bury the code's own architecture.
 
-When the workspace has an optimisation session, the tab opens with it across the top
-(`codemap/session.ts`): a chart drawn to the strip's width, with the metric's axis, the
-baseline dashed, the best value as the session went, and a dot per run (filled green when
-kept, hollow when ruled out, ringed when shown, its axis and metric in its tooltip); under
-it a chip per run with its change against the incumbent; and **This step / Since baseline**.
+When the workspace has a bench with trials, the tab opens with its campaign across the top
+(`codemap/session.ts`), from the lab's state `bench.map`: a chart drawn to the strip's
+width, with the metric's axis, the baseline dashed, the best value as the campaign went,
+and a dot per trial (filled green when kept, hollow when ruled out, ringed when shown, its
+note and metric in its tooltip); under it a chip per trial with its change against the
+incumbent; and **This step / Since baseline**.
 A dot or a chip shows that step. On the map, the files a step changed outline their
 modules in green (paler for earlier kept steps), a pill names the step and its delta,
 the dependencies it added are green and the ones it removed long grey dashes. The
 dependencies drawn are today's code; the marks are what the step's own snapshot changed.
-← → move through the steps. When the runs were profiled, each module carries a coral bar,
+← → move through the steps. When the trials were profiled (`lab_profile`), each module carries a coral bar,
 its share of the baseline's time from the profile of the step shown (else of the last
 kept step before it, else of the baseline, always named), hatched where a kept step saved
 time against the profile it improved on. When the profile kept its functions, the header's
@@ -671,11 +757,14 @@ over the whole code, and for the module or file selected — a double-click open
 its line. The card lists where the step's time goes, its costliest functions too, or
 offers **Profile the code as it is now** on the latest step when the state offers a
 `profile`, which asks the agent (see *What the map asks* below). Its MIMIR skin follows the VS Code
-theme, the Light one is fixed, and the choice is kept in the tab's state.
+theme, the Light one is fixed, and the choice is kept in the tab's state. The MIMIR skin is
+the night page of the harness map (its glows and faint grid), the side pane's cards glass
+with a lit edge in their part's colour, the actions in the ribbon's blue to violet; the
+Light skin has the same shapes on a white page.
 
 **What the map asks.** The tab words no request to the agent. The steps' state offers
 prompts as actions, `{id, prompt, args}` (`codemap/asks.ts`): `request`, `profile` and
-`merge` at its top, `try` and `drop` on a request, `merge` on a forecast with its proxies.
+`merge` at its top, `try` and `drop` on a request, `merge` on a forecast with its benches.
 A button carries its offer (`askAttr`), the reader's args added under the ones the server
 fixed; the tab posts `prompt` to the host, which forwards `panel_prompt {name, args}` to
 the harness. The harness asks only a prompt a state offered, every fixed arg unchanged,
@@ -705,10 +794,11 @@ pane under the map), pulses it once and puts the cursor in its idea; the header'
 stays pressed while the whole code's analysis is open. The draft is kept in the tab's state. **Send to the agent** asks the state's `request`
 offer (and is disabled while there is none) with the draft as its args (`request.requestArgs`: each target with its share of the
 baseline's time, a refactor's findings): the server's message has the agent record it with
-`proxy_request(op='open', token=…)` and follow the map-request skill, every tool with its
-own approval. The tab writes nothing itself.
+`lab_map(op='open', token=…)` and follow the lab-map skill (with no bench for the code, the
+bench skill first), every tool with its own approval. The tab writes nothing itself.
 
-The requests come back with the session's steps (`session.requests`). A **Requests**
+The requests come back with the campaign's steps (`session.requests`), a trial belonging
+to one when its note heads with its tag (`[R3]`, `[R3.2]` for a variant). A **Requests**
 section heads the pane (those sent and not yet recorded marked *sent*, by their token);
 a request opens on its status and its variants side by side against the start, a row
 selecting its step. What the agent found is its answer in the chat, not a copy in the map:
@@ -720,69 +810,69 @@ agent's last answer in the turn the request's message opened, marking it a momen
 for one at work), the request's id fixed by the server. Each module a request targets carries an `R3` pill coloured by
 status, and the strip's chips name a step's request (`R3.2`).
 
-**The tab follows the session on its own.** A proxy tool that writes what the map draws
-says so (`state.announces`: a run settled, a background run's results read, a request
-recorded, a merge moved; a status poll while a run goes says nothing), as MCP's
+**The tab follows the bench on its own.** A bench or lab tool that writes what the map
+draws says so (`state.announces`: a trial settled, a profile taken, a request recorded, a
+merge moved; a status poll while a trial goes says nothing), as MCP's
 `notifications/resources/updated` naming the state. The harness passes the names on
 (`state_changed`), the chat's `usePanels` sends the host `code_map_stale` when the map's
 own states are among them (`codeMapStale`), and an open tab maps the code again with its
-own pick of proxy, as ⟳ does and saying so; an open drawer reads the states it draws again.
-A sub-agent's servers are its own: its run says nothing to this window (a detached one
-not even to its parent), so the open tab also watches `proxy_bench/`'s ledgers, profiles,
-frozen sessions (`history`) and `requests.json` (`BENCH_GLOB`), and the store it draws when
-that is outside the workspace (`STORE_FILES` under the answer's `store`), and calls `codeMapStale` when one is written. A burst of calls is one re-map (1.5 s), a tab out of sight waits until
-it is seen, and no event, no scan: nothing polls. The host answers a refresh without
-revealing the tab, so nothing takes the focus. An edit to the code outside a session
-step is not one of these: ⟳ maps it.
+own pick of bench, as ⟳ does and saying so; an open drawer reads the states it draws again.
+A sub-agent's servers are its own: its trial says nothing to this window (a detached one
+not even to its parent), so the open tab also watches the bench store it draws, under
+MIMIR's state and outside the workspace (`STORE_FILES` under the answer's `store`: the
+campaigns' ledgers, the lab's profiles, `requests.json` and `merge.json`), and calls
+`codeMapStale` when one is written. A burst of calls is one re-map (1.5 s), a tab out of
+sight waits until it is seen, and no event, no scan: nothing polls. The host answers a
+refresh without revealing the tab, so nothing takes the focus. An edit to the code outside
+a trial is not one of these: ⟳ maps it.
 
-With sessions on more than one proxy, a picker in the header chooses whose steps are
-drawn (`picker.ts`, the list's HTML and the `Picker` that holds the pick, the ticks and the answer's proxies): a list grouped as running, merges and frozen, each line with its
-branch, its runs, its gain so far and its badges (active, merge, why it was frozen),
-from the answer's `proxies_meta`; a merge's line, and the button while it is picked, say
-what it merges ("of pa + pb"). A click on a name draws that proxy alone, "Every
-proxy, together" draws them all, and two ticks or more draw the ticked ones together.
-The box on "Every proxy" ticks or unticks them all, the one on a group's title that
-group's (half-ticked when some are). The button keeps one width and sits last in the
-header, and the list keeps its scroll as it is rebuilt: a tick moves nothing under the
-cursor. Escape and a click outside close the list, the arrows move through it. The pick
-(`""`, a name, `*`, or the ticked names joined by commas) is kept in the tab's state and
-sent with its `refresh` (`proxy`, `combined` or `proxies`), which the host forwards on
-the `code_map` message; it never moves what the agent works on. **Merge** under the
-list, with two proxies ticked or more, asks the state's `merge` offer with the ticked
-proxies (`PickerHost.merge`): the server's message has the agent plan the merge with the
-proxy-merge skill, on a branch of its own in the workspace, which comes back to the
-user's branch once measured; what cannot be merged is the agent's to say.
+With more than one bench, a picker in the header chooses whose steps are drawn
+(`picker.ts`, the list's HTML and the `Picker` that holds the pick, the ticks and the
+answer's benches): a list grouped as running, merges and closed (a bench whose campaign
+ended, with how), each line with its trials and its gain so far, from the answer's `benches_meta`; a merge's line, and the button while it is picked, say what it merges
+("of solver.a + solver.b"). A click on a name draws that bench alone, "Every bench,
+together" draws them all, and two ticks or more draw the ticked ones together. The box on
+"Every bench" ticks or unticks them all, the one on a group's title that group's
+(half-ticked when some are). The button keeps one width and sits last in the header, and
+the list keeps its scroll as it is rebuilt: a tick moves nothing under the cursor. Escape
+and a click outside close the list, the arrows move through it. The pick (`""`, a name,
+`*`, or the ticked names joined by commas) is kept in the tab's state and sent with its
+`refresh` (`bench`, `combined` or `benches`), which the host forwards on the `code_map`
+message; it never moves what the agent works on. **Merge** under the list, with two
+benches ticked or more, asks the state's `merge` offer with the ticked benches
+(`PickerHost.merge`): the server's message has the agent plan the merge with
+`lab_merge(op='plan')` and follow the lab-merge skill, each fork's kept edit put on the
+bench it was forked from and measured as a trial of its own; what cannot be merged is the
+agent's to say.
 
-**Other trees.** A proxy lives in its root, wherever that is (a copy on `$WORK`, another
-project). Under the proxies the picker lists the user's other trees the answer offers
-(`trees`: the workspace's, by name, and every one holding proxies, with their count); a
-click moves the map there (`Picker.leave`), its code and its proxies: the tree is kept in
-the tab's state with the pick and sent as `root` with every `refresh`, and the button
-names it beside the pick. An answer drawing another tree than the one asked for is asked
-again once, as a pick is; a tree that can no longer be mapped (`unmapped`) takes the tab
-back to the workspace's. The picker shows as soon as there is another tree, even with one
-proxy or none here.
-Above the strip, `merge.ts` draws a merge: each proxy's gain alone, the files two of them
+**Other trees.** A bench lives in its root, wherever that is (a sub-agent's copy, a copy on
+a shared filesystem, another project). Under the benches the picker lists the trees the
+answer offers (`trees`: the workspace's, by name, and every one holding benches, with
+their names); a click moves the map there (`Picker.leave`), its code and its benches: the
+tree is kept in the tab's state with the pick and sent as `root` with every `refresh`, and
+the button names it beside the pick. An answer drawing another tree than the one asked for
+is asked again once, as a pick is; a tree that can no longer be mapped (`unmapped`) takes
+the tab back to the workspace's. The picker shows as soon as there is another tree, even
+with one bench or none here.
+Above the strip, `merge.ts` draws a merge: each fork's gain alone, the files two of them
 share as arcs (a conflict dashed red until it is resolved, then green with its resolution
-in its tooltip), a link to the whole coloured by what the proxy's worst kernel did in it
-(better or worse than alone), and the whole: the total time of every case, measured
-against the copy untouched. While it runs, the summary says where it stands (the copy
-untouched being measured, merging n of m, the conflict it stopped on, the question it
-waits on); measured, which proxies lost gain and which were taken back out. For proxies
-ticked and not merged it draws the server's `forecast` the same way, unmeasured, with
-the conflicts to resolve and its own **Merge** for every proxy ticked. Its title names
-the proxies ("Merge of pa + pb"). A merge has no step until the whole is measured: until
-then the map outlines the files of the proxies merged so far, and fainter those still to
-merge (`mergeFiles` in `merge.ts`). Two proxies that ran at the same time in one tree (`together`) are named in the summary
-("ran together") and their arc's tooltip says why it matters. The legend names
-only what the graph draws. A merge frozen before merges were git's is read through
-`tab.merge_view` as done. The tab watches `merge.json` with the ledgers (`BENCH_GLOB`),
-so a conflict, its resolution or a pause in a sub-agent's merge shows at once. An answer
-that holds other steps than the pick (the drawer's **Open map** asks for the latest
-session's) is asked again once with the pick. Every proxy at once lays the steps out in
-the order they settled, each named with its proxy and valued as a multiple of its
-proxy's baseline: the strip draws the dots without a best-so-far line and sums up each
-proxy apart, and **Since baseline** marks every proxy's kept changes together.
+in its tooltip), and the whole: the bench's gain once every kept edit is measured. While
+it runs, the summary says where it stands (merging n of m, the conflict it stopped on, the
+question it waits on); measured, which forks lost gain in the merge and which were taken
+back out. A fork measured in the merge carries its gain there beside its gain alone
+(`kernels`, over every case), its box coloured by how they compare. For benches ticked and not merged it draws the server's `forecast` the same way,
+unmeasured, with the files they share and its own **Merge** for every bench ticked; a
+bench that kept nothing beyond its baseline is named as refused. Its title names the
+benches ("Merge of solver.a + solver.b"). A merge has no step until a trial measures it:
+until then the map outlines the files of the forks merged so far, and fainter those still
+to merge (`mergeFiles` in `merge.ts`). The legend names only what the graph draws. The tab
+watches `merge.json` with the ledgers (`STORE_FILES`), so a conflict, its resolution or a
+pause in a sub-agent's merge shows at once. An answer that holds other steps than the pick
+(the drawer's **Open map** asks for the latest bench's) is asked again once with the pick.
+Every bench at once lays the steps out in the order they settled, each named with its bench
+and valued as a multiple of its bench's baseline: the strip draws the dots without a
+best-so-far line and sums up each bench apart, and **Since baseline** marks every bench's
+kept changes together.
 
 A redraw (⟳, a re-map, a pick) keeps the page where it was scrolled, the map and the
 charts sideways and the pane's lists while their selection stays (`keepScroll`): the map
@@ -858,7 +948,7 @@ family gets one derived from its capabilities (`kind_for`), so a third-party ser
 still lands on a sensible glyph without the client knowing anything about it.
 
 The declared value is lower case — that is what the servers write, the wire carries and
-the icon table is keyed on — and the row writes it with a capital: `Bash`, `Proxy eval`.
+the icon table is keyed on — and the row writes it with a capital: `Bash`, `Code intel`.
 The first letter only, since a family is a phrase in sentence case and not a title, with
 `KIND_LABELS` holding the one brand whose capital is not its first letter (`GitHub`).
 

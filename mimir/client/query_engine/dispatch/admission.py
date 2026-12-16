@@ -8,7 +8,6 @@ on a run a watcher already holds.
 """
 from __future__ import annotations
 
-import logging
 import os
 import shlex
 from dataclasses import dataclass, field
@@ -25,9 +24,7 @@ from ...protocol.notices import notice
 from ...protocol.tool_call import DOING_ARG, UNPARSED_ARGUMENTS, as_dict, normalize_arguments
 from ...protocol.tool_result import json_error_payload
 from ...tool_execution.normalizer import make_hashable
-from ...tools.display import clip_doing
-
-logger = logging.getLogger(__name__)
+from ...tools.display import clip_doing, tool_arg_preview
 
 
 @dataclass
@@ -94,6 +91,19 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
             emit(notice("call_refused", tool=call.name, why="args_cut"))
             admission.calls.append(call)
             continue
+        unknown, known = _unknown_arguments(agent, call)
+        if unknown:
+            # A server drops what its schema does not name and answers ok: the model
+            # then believes a setting was applied that never reached the tool.
+            call.refused = json_error_payload(
+                f"{call.name} has no parameter {', '.join(unknown)}: the call was not run.",
+                hint=(f"Its parameters: {', '.join(known)}. Issue the call again with "
+                      "those only." if known else "It takes no parameters."),
+            )
+            emit(notice("call_refused", tool=call.name, why="unknown_args",
+                        args=unknown, detail=_detail(call)))
+            admission.calls.append(call)
+            continue
         key = call.key
         # Not run, yet answered under its own id — left without one, the history repair
         # paired it by position with the next unanswered result, and the model read
@@ -114,7 +124,8 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
             # Hard backstop: an identical non-write call that already failed this often
             # gets feedback instead of spinning to the step ceiling.
             call.refused = _repeat_blocked_payload(call.name, lc.call_fails[key])
-            emit(notice("call_refused", tool=call.name, why="repeated_failure"))
+            emit(notice("call_refused", tool=call.name, why="repeated_failure",
+                        detail=_detail(call)))
         # A run a watcher is already holding answers both of these on its own: asking
         # whether it is done, and spending the turn waiting for it. Refused rather than
         # nudged — the fact is a lookup, not a judgement. Outside the write/non-write
@@ -124,30 +135,43 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
             watched_key = _asks_whether_a_watched_run_is_done(agent, call.name, call.args)
             if watched_key:
                 call.refused = _watched_poll_blocked_payload(watched_key)
-                emit(notice("call_refused", tool=call.name, why="already_watched"))
+                emit(notice("call_refused", tool=call.name, why="already_watched",
+                            detail=_detail(call)))
             elif _waits_by_blocking_the_turn(agent, call.name, call.args):
                 call.refused = _blocking_wait_payload()
-                emit(notice("call_refused", tool=call.name, why="in_turn_wait"))
+                emit(notice("call_refused", tool=call.name, why="in_turn_wait",
+                            detail=_detail(call)))
         admission.calls.append(call)
     return admission
 
 
+def _detail(call: Call) -> str | None:
+    """What a refused call was about, for whoever reads the notice; None when nothing stands out."""
+    return tool_arg_preview(call.name, call.args) or None
+
+
+def _unknown_arguments(agent: DispatchAgent, call: Call) -> tuple[list[str], list[str]]:
+    """``(unknown, known)``: the arguments of *call* its tool's schema does not name, and
+    the names it does. Nothing unknown for a tool without a schema of named parameters,
+    or one that admits more (``additionalProperties``)."""
+    for tool in agent.tools or ():
+        fn = tool.get("function") if isinstance(tool, dict) else None
+        if not isinstance(fn, dict) or fn.get("name") != call.name:
+            continue
+        params = fn.get("parameters")
+        if not isinstance(params, dict):
+            return [], []
+        props = params.get("properties")
+        if not isinstance(props, dict) or params.get("additionalProperties"):
+            return [], []
+        known = [name for name in props if name != DOING_ARG]
+        return sorted(k for k in call.args if k not in props), known
+    return [], []
+
+
 # ── Guards for a run something else is already watching ───────────────────────
-# Both read the live watchers through the host's watcher, when it lends one. In the dispatch, the model's path, not in a policy gate: the watcher's own probes
-# call ``agent.run_tool`` directly and must not be refused.
-
-
-def _watched_jobs(agent: DispatchAgent) -> list[dict]:
-    """Descriptors of the runs a watcher is holding right now. Best-effort, never raises."""
-    watcher = agent.host.watcher
-    if watcher is None:
-        return []
-    try:
-        jobs = watcher.watched() or []
-    except Exception:
-        logger.debug("_watched_jobs: a best-effort step failed and was skipped", exc_info=True)
-        return []
-    return [d for d in jobs if isinstance(d, dict)]
+# Both read the runs the host's watcher holds. In the dispatch, the model's path, not in a
+# policy gate: the watcher's own probes call ``agent.run_tool`` directly and must not be refused.
 
 
 def _asks_whether_a_watched_run_is_done(
@@ -158,7 +182,7 @@ def _asks_whether_a_watched_run_is_done(
     Compared with the descriptor's ``status_op`` by containment; its ``summary_op`` (a
     progress read) is always allowed.
     """
-    for descriptor in _watched_jobs(agent):
+    for descriptor in agent.host.watched():
         if _op_matches(descriptor.get("summary_op"), name, args):
             return None            # progress, not "are we there yet" — always allowed
         if _op_matches(descriptor.get("status_op"), name, args):
@@ -187,7 +211,7 @@ def reads_progress_of_a_watched_run(agent: DispatchAgent, name: str, args: dict)
 
     Allowed, but the result reminds the model to end its turn rather than poll.
     """
-    for descriptor in _watched_jobs(agent):
+    for descriptor in agent.host.watched():
         if _op_matches(descriptor.get("summary_op"), name, args):
             return job_key_of(descriptor) or "?"
     return None
@@ -204,14 +228,21 @@ def watched_progress_note(job_key: str) -> str:
     )
 
 
-def _waits_by_blocking_the_turn(agent: DispatchAgent, name: str, args: dict) -> bool:
-    """True when this call's command opens with ``sleep`` and then only looks (fail-open).
+def stops_a_watched_run(agent: DispatchAgent, name: str, args: dict) -> str | None:
+    """The job_key this call stops, when it is a watched run's ``cancel_op``; else None."""
+    for descriptor in agent.host.watched():
+        if _op_matches(descriptor.get("cancel_op"), name, args):
+            return job_key_of(descriptor) or None
+    return None
 
-    A wait followed by reads (``sleep 60; tail build.log``) is the turn spent watching a
-    run the watcher already holds; ``sleep 2 && curl localhost`` waits for work of its own.
-    """
+
+def _waits_by_blocking_the_turn(agent: DispatchAgent, name: str, args: dict) -> bool:
+    """True when a watcher holds a run and this call's command opens with ``sleep`` and
+    then only looks (fail-open): ``sleep 60; tail build.log`` is the turn spent on the run
+    the watcher holds. With nothing watched it is the only way to wait, and ``sleep 2 &&
+    curl localhost`` waits for work of its own."""
     command_args = shell_command_args(name, agent.tool_caps)
-    if command_args is None:
+    if command_args is None or not agent.host.watched():
         return False
     for arg in command_args:
         command = args.get(arg)

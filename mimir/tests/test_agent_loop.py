@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import json
 import os
+import shutil
 import tempfile
 import types
 import unittest
@@ -233,6 +234,7 @@ class CommitmentTests(unittest.TestCase):
         owed = empty_turn_retry_message(self._started())
         self.assertNotIn("or write the answer", owed)
         self.assertIn("do the next piece of the work", owed)
+        self.assertIn("or write the answer", empty_turn_retry_message(self._started(), waiting=True))
         free = empty_turn_retry_message(build_execution_context())
         self.assertIn("or write the answer", free)
 
@@ -374,6 +376,25 @@ class FinalizeAnswerTests(unittest.TestCase):
             )
         )
         self.assertEqual(result, "Nothing changed.")
+
+    def test_a_checkin_answered_in_a_line_carries_no_ledger(self) -> None:
+        # Pangea3: "job pending, nothing to act on" came back six times, each under the
+        # whole task's ledger. A check-in that acted keeps it.
+        from mimir.client.query_engine.jobs.wakes import CHECKIN_HEAD
+        agent, _ = self._agent()
+        query = f"{CHECKIN_HEAD} Still running in this conversation:\n- '56450' (batch-job): running"
+        opening = {"role": "user", "content": query}
+        agent.turn.opening_message = opening
+        ec = build_execution_context(dirty_written_files={"a.py"})
+        said = [{"role": "system", "content": "S"}, opening, {"role": "assistant", "content": "Running."}]
+        result = asyncio.run(loop_base_module.finalize_answer(agent, query, "Running.", ec, said, logger=None))
+        self.assertEqual(result, "Running.")
+        acted = [{"role": "system", "content": "S"}, opening,
+                 {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]},
+                 {"role": "tool", "tool_call_id": "1", "content": "{}"},
+                 {"role": "assistant", "content": "OOM: resubmitted."}]
+        result = asyncio.run(loop_base_module.finalize_answer(agent, query, "OOM.", ec, acted, logger=None))
+        self.assertIn("Verification ledger", result)
 
     def test_no_memory_is_written_on_the_models_behalf(self) -> None:
         """Writing memory is the model's call, made during the run.
@@ -990,6 +1011,29 @@ class RunPlanModeTests(unittest.TestCase):
         # The same tool list went out at every step.
         self.assertEqual(len({json.dumps(c["tools"]) for c in backend.calls}), 1)
 
+    def test_the_unlock_does_not_press_for_the_document(self) -> None:
+        # One read flips the phase. Asking for the plan at once read as "stop reading"
+        # one step after the exploration reminder said "keep reading": whether the
+        # reading is enough is the model's call, and the document is merely unlocked.
+        backend = ScriptedBackend([
+            {"content": "looking", "tool_calls": [_tool_call("read_file_lines")]},
+            {"content": "looking", "tool_calls": [_tool_call("read_file_lines", '{"p": 2}')]},
+            {"content": "looking", "tool_calls": [_tool_call("read_file_lines", '{"p": 3}')]},
+            {"content": "planning", "tool_calls": [_tool_call("todo_set_plan")]},
+            {"content": "Here is the plan."},
+        ])
+        agent = fake_agent(model="m", tools=[], tool_caps=dict(_CHECKLIST_CAPS))
+        query = "refactor the solver in the repo"
+        messages = [{"role": "system", "content": "S"}, {"role": "user", "content": query}]
+
+        result, _ = self._explore_phase_run(
+            backend=backend, query=query, agent=agent, messages=messages,
+            reads=("a.py", "b.py", "c.py"),
+        )
+
+        self.assertEqual(result, "Here is the plan.")
+        self.assertEqual(_reminder_calls(backend, nudge_messages.PLAN_TODO_NUDGE_EARLY), [])
+
     def test_a_plan_before_the_reading_is_refused_not_recorded(self) -> None:
         backend = ScriptedBackend([
             {"content": "planning", "tool_calls": [_tool_call("todo_set_plan")]},
@@ -1139,7 +1183,7 @@ class RunAgentQueryNonInteractiveTests(unittest.TestCase):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(
                 turn_module.run_agent_query(agent=agent, query="do a thing", max_steps=5)
             )
@@ -1183,7 +1227,7 @@ class ModelCallOffTheLoopTests(RunAgentQueryNonInteractiveTests):
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(_both())
 
         self.assertEqual(result, "final answer")
@@ -1218,7 +1262,7 @@ class SkillResolutionTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(
                 turn_module.run_agent_query(agent=agent, query=query, max_steps=5)
             )
@@ -1300,7 +1344,7 @@ class LiveMessagesExposureTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _snapshot), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             asyncio.run(turn_module.run_agent_query(agent=agent, query="do a thing", max_steps=5))
 
         self.assertEqual(len(seen), 1)
@@ -1351,7 +1395,7 @@ class ChecklistTickHoldsThePrefixTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             asyncio.run(turn_module.run_agent_query(agent=agent, query="do a thing", max_steps=8))
 
         systems = [call["messages"][0]["content"] for call in backend.calls]
@@ -1426,7 +1470,7 @@ class SteerInjectionInLoopTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(
                 turn_module.run_agent_query(agent=agent, query="do a thing", max_steps=5)
             )
@@ -1487,7 +1531,7 @@ class SteerInjectionInLoopTests(RunAgentQueryNonInteractiveTests):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             asyncio.run(turn_module.run_agent_query(agent=agent, query="do a thing", max_steps=5))
 
         tail = backend.calls[1]["messages"][-1]
@@ -1525,7 +1569,7 @@ class EvidenceHandbackTests(RunAgentQueryNonInteractiveTests):
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
              patch.object(m, "maybe_append_nudge", lambda **k: False), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: ec_holder.append(ec) or True):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: ec_holder.append(ec) or True):
             result = asyncio.run(
                 turn_module.run_agent_query(agent=agent, query="fix the solver", max_steps=5)
             )
@@ -1547,6 +1591,76 @@ class EvidenceHandbackTests(RunAgentQueryNonInteractiveTests):
         self.assertTrue(result.startswith("Edited solver.f90"))
         self.assertIn(COMPLETION_MARKER, result)
         self.assertIn("Edited solver.f90", result)
+
+
+class OpenStepsAtTheEndOfATurnTests(RunAgentQueryNonInteractiveTests):
+    """A checklist left open: said once when the turn concludes, not at all when a run
+    that resumes the work is still going."""
+
+    def _run(self, host, *, rejected: str = ""):
+        """A turn that ticks a step, then answers three times over; (model calls, the
+        reminders' categories, the answer)."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        todo = os.path.join(d, "todo_list.md")
+        with open(todo, "w", encoding="utf-8") as fh:
+            fh.write("- [x] submit the run\n- [ ] read its result\n")
+        agent = self._query_agent()
+        agent.todo_file = lambda: todo
+        agent.host = host
+        backend = ScriptedBackend([
+            {"content": "", "tool_calls": [_tool_call("noop")]},
+            *({"content": f"Waiting for the run ({k})."} for k in range(3)),
+        ])
+
+        async def _work(tool_calls, agent, messages, execution_context, **k):
+            execution_context.plan.todo_written = True
+            if rejected:
+                execution_context.edits.code_mutation_started = True
+                execution_context.edits.dirty_written_files.add(rejected)
+
+        async def _noop_async(*a, **k):
+            return None
+
+        events: list[dict] = []
+        with capture_events(events.append), \
+             patch.object(streaming_module, "get_backend", lambda: backend), \
+             patch.object(loop_base_module, "dispatch_tool_calls", _work), \
+             patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
+             patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
+             patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None):
+            answer = asyncio.run(turn_module.run_agent_query(agent=agent, query="measure it", max_steps=9))
+        said = [e["category"] for e in events if e.get("type") == "nudge_injected"]
+        return len(backend.calls), said, answer
+
+    def test_a_turn_waiting_on_a_run_ends_as_it_was_told_to(self):
+        calls, said, answer = self._run(lent(watched=lambda: [{"job_key": "7"}], resumes=True))
+        self.assertEqual((calls, said), (2, []))
+        self.assertTrue(answer.startswith("Waiting for the run (0)."))
+        self.assertNotIn("Checklist incomplete", answer)
+
+    def test_a_concluding_turn_hears_of_its_open_steps_once(self):
+        for what, host in {
+            "no run left": lent(watched=lambda: [], resumes=True),
+            "nothing resumes the work": lent(watched=lambda: [{"job_key": "7"}]),
+            "a watcher that cannot be read": lent(watched=lambda: 1 / 0, resumes=True),
+            "no watcher": lent(),
+        }.items():
+            with self.subTest(what):
+                calls, said, answer = self._run(host)
+                self.assertEqual((calls, said), (3, ["unfinished_plan"]))
+                self.assertIn("Checklist incomplete: 1 step(s) unchecked", answer)
+
+    def test_waiting_excuses_the_checklist_and_nothing_else(self):
+        broken = os.path.join(tempfile.mkdtemp(), "broken.py")
+        self.addCleanup(shutil.rmtree, os.path.dirname(broken), True)
+        with open(broken, "w", encoding="utf-8") as fh:
+            fh.write("def f(:\n")
+        _calls, said, answer = self._run(
+            lent(watched=lambda: [{"job_key": "7"}], resumes=True), rejected=broken)
+        self.assertIn("validation", said)
+        self.assertNotIn("unfinished_plan", said)
+        self.assertIn("broken.py", answer)
 
 
 class NormalizeModeTests(unittest.TestCase):
@@ -1602,7 +1716,7 @@ class AskModeInLoopTests(RunAgentQueryNonInteractiveTests):
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
              capture_events(lambda ev: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(turn_module.run_agent_query(agent=agent, query="how does X work?", mode="ask"))
         return result, backend, dispatched
 
@@ -1682,7 +1796,7 @@ class MidQueryModeSwitchTests(RunAgentQueryNonInteractiveTests):
             patch.object(history_module, "_trim_tool_history", lambda *a, **k: None),
             patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None),
             capture_events(lambda ev: emitted.append(ev)),
-            patch.object(m, "needs_incomplete_finalization", lambda ec: False),
+            patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False),
             *extra_patches,
         ]
         with contextlib.ExitStack() as stack:
@@ -1774,7 +1888,7 @@ class MidQueryModeSwitchTests(RunAgentQueryNonInteractiveTests):
         m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              capture_events(lambda ev: emitted.append(ev)), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(
                 turn_module.run_agent_query(agent=agent, query="q", mode="ask", max_steps=5)
             )
@@ -1800,7 +1914,7 @@ class EmptyTurnTests(unittest.TestCase):
         m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              capture_events(lambda ev: emitted.append(ev)), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(turn_module.run_agent_query(agent=agent, query="q", max_steps=8))
         return result, backend, emitted
 
@@ -1833,7 +1947,7 @@ class ProviderStopTests(unittest.TestCase):
         m = agent_loop_module
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              capture_events(lambda ev: emitted.append(ev)), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(turn_module.run_agent_query(agent=agent, query="q", max_steps=8))
         return result, backend, emitted
 
@@ -1977,6 +2091,63 @@ class ForceFitToWindowTests(unittest.TestCase):
         self.assertEqual(msgs, snapshot)  # unchanged
 
 
+class UnknownArgumentGuardTests(unittest.TestCase):
+    """A call naming a parameter its tool does not have is refused, not run.
+
+    A server drops what its schema does not name and answers ok: in a session, a
+    bench's ``python_executable`` "updated" this way was never stored.
+    """
+
+    def _run(self, args: str, schema: dict | None):
+        ran: list[dict] = []
+
+        async def run_tool(name, a, execution_context=None, run_auto_validation=True, call_id=""):
+            ran.append(a)
+            return '{"status": "ok"}'
+
+        approvals = types.SimpleNamespace(batch=types.SimpleNamespace(
+            record_snapshot=lambda p: None, snapshots={}))
+        agent = fake_agent(
+            tool_caps={"bench_setup": ToolCaps(name="bench_setup")},
+            get_tool_file_targets=lambda n, a: [], approvals=approvals, run_tool=run_tool,
+            rewrite_tool_for_context=lambda n, a: (n, a), turn=TurnState())
+        agent.tools = [{"type": "function", "function": {
+            "name": "bench_setup", "parameters": schema}}] if schema is not None else []
+        msgs: list[dict] = []
+        emitted: list[dict] = []
+        with capture_events(emitted.append):
+            asyncio.run(dispatch_module.dispatch_tool_calls(
+                [_tool_call("bench_setup", args)], agent, msgs, build_execution_context(),
+                bound=list))
+        return ran, msgs, emitted
+
+    _SCHEMA = {"type": "object", "properties": {"op": {}, "name": {}, "doing": {}}}
+
+    def test_an_unknown_argument_is_refused_with_the_known_ones(self) -> None:
+        ran, msgs, emitted = self._run(
+            '{"op": "update", "name": "p", "python_executable": "/x/python"}', self._SCHEMA)
+        self.assertEqual(ran, [])
+        payload = json.loads(msgs[0]["content"])
+        self.assertEqual(payload["status"], "error")
+        self.assertIn("python_executable", payload["error"])
+        self.assertIn("op, name", payload["hint"])
+        refused = [e for e in emitted if e.get("notice") == "call_refused"]
+        self.assertEqual(refused[0]["why"], "unknown_args")
+        self.assertEqual(refused[0]["args"], ["python_executable"])
+
+    def test_known_arguments_and_the_description_run(self) -> None:
+        ran, _, _ = self._run('{"op": "update", "name": "p", "doing": "x"}', self._SCHEMA)
+        self.assertEqual(ran, [{"op": "update", "name": "p"}])
+
+    def test_a_schema_that_admits_more_is_not_judged(self) -> None:
+        ran, _, _ = self._run('{"anything": 1}', {**self._SCHEMA, "additionalProperties": True})
+        self.assertEqual(len(ran), 1)
+
+    def test_a_tool_without_a_known_schema_is_not_judged(self) -> None:
+        ran, _, _ = self._run('{"anything": 1}', None)
+        self.assertEqual(len(ran), 1)
+
+
 class RepeatedFailingCallGuardTests(unittest.TestCase):
     """The dispatch-level guard for repeated identical FAILING non-write calls.
 
@@ -2030,8 +2201,14 @@ class RepeatedFailingCallGuardTests(unittest.TestCase):
         executed_before = calls["n"]
 
         # 4th attempt: hard-blocked — the tool is NOT executed, a synthetic error is returned.
-        msgs = self._dispatch(agent, ec)
+        emitted: list[dict] = []
+        with capture_events(emitted.append):
+            msgs = self._dispatch(agent, ec)
         self.assertEqual(calls["n"], executed_before)            # no further execution
+        # Said by its notice, never as a row: a row opened for a call that never runs
+        # gets no result, and stays on screen as running.
+        self.assertEqual([e["type"] for e in emitted if e["type"].startswith("tool_")], [])
+        self.assertIn("call_refused", [e.get("notice") for e in emitted])
         self.assertEqual(len(msgs), 1)
         self.assertEqual(msgs[0]["role"], "tool")
         self.assertIn("blocked", msgs[0]["content"].lower())
@@ -2266,7 +2443,7 @@ class HeldDraftTests(RunAgentQueryNonInteractiveTests):
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
              patch.object(m, "nudge_pending", lambda **k: pending), \
              patch.object(m, "maybe_append_nudge", _nudge), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(
                 turn_module.run_agent_query(
                     agent=agent,

@@ -56,6 +56,20 @@ describe("the Cluster section", () => {
     expect(row.detail).toContain("all users");
   });
 
+  it("fills a bar per partition in service with its busy nodes, a full one marked", () => {
+    const full = { ...ROOM, idle: 0, cpus_free: 0, gpus_free: 0 };
+    const down = { ...ROOM, nodes: 0, idle: 0 };
+    const row = host({ load: { ...scheduler().load, partitions: [
+      { name: "gpu", room: ROOM, waiting: 3 },
+      { name: "big", room: full, waiting: 0 },
+      { name: "old", room: down, waiting: 0 },
+    ] } });
+    expect(row.meters).toEqual([
+      { label: "gpu", used: 7, total: 9, caption: "2 / 9 idle · 160 CPUs · 10 GPUs free · 3 waiting" },
+      { label: "big", used: 9, total: 9, caption: "0 / 9 idle · full", state: "warn" },
+    ]);
+  });
+
   it("says what it leaves out, and why", () => {
     expect(values(host()).hidden).toBe(
       "3 nodes outside your partitions (admin: root only) · 1 node down, drained or reserved");

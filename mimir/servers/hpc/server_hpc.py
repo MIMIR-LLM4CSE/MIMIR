@@ -13,6 +13,7 @@ import socket
 
 
 from mcp.server.fastmcp import FastMCP
+from ...shared.cluster import commands
 from ...shared.capabilities import (
     tool_caps,
     PLAN_BLOCKED,
@@ -23,27 +24,26 @@ from ...shared.capabilities import (
 from ...shared import state
 from ...shared.responses import err, ok
 from ...shared.cluster import site as cluster_site
-from ...shared.cluster import shared_roots
+from ...shared.cluster import shared_roots, submit
 from . import cluster_reads
-from .node_records import aggregate_node_types, out_of_service, usable_nodes
+from .node_records import aggregate_node_types, gpu_request_note, out_of_service, usable_nodes
 from ...shared.cluster.script import validate_target
 from ...shared.cluster import cpu_facts as cpu_facts
 from . import cli
 from .cli import (
     TIMEOUT_ALLOC,
-    TIMEOUT_READ,
     chosen_host,
     no_scheduler_hint,
     validate_comment,
-    validate_mem,
-    validate_time,
 )
+from ...shared.cluster.commands import TIMEOUT_READ
+from ...shared.cluster.script import validate_mem, validate_time
 from . import jobs
 from .jobs import (
     JOB_ID_RE,
-    LOG_NAME,
     interactive_argv,
 )
+from ...shared.cluster.submit import LOG_NAME
 from . import node_profiles, panel
 from .node_profiles import (
     FULL_PROFILE_TYPES,
@@ -104,9 +104,9 @@ def cluster_schedulers(add: str = "", forget: str = "") -> dict:
         if not cluster_site.valid_host(host):
             return err(f"{host!r} is not a host name: a scheduler is a name, an address "
                        "or user@host, and cannot start with \"-\". Nothing was recorded.")
-        probe = cli.run_bash("command -v sbatch >/dev/null && echo slurm && exit; "
-                             "command -v bsub >/dev/null && echo lsf && exit; exit 1",
-                             TIMEOUT_READ, host=host)
+        probe = commands.run_bash("command -v sbatch >/dev/null && echo slurm && exit; "
+                                  "command -v bsub >/dev/null && echo lsf && exit; exit 1",
+                                  TIMEOUT_READ, host=host)
         kind = (probe.get("stdout") or "").strip().splitlines()[-1:] or [""]
         if probe.get("status") != "ok" or kind[0] not in ("slurm", "lsf"):
             return err(f"No Slurm or LSF on {host}: {probe.get('stderr') or probe.get('error') or 'neither sbatch nor bsub answered'}",
@@ -358,7 +358,9 @@ def cluster_queue(user_only: bool = True, states: str = "", scheduler: str = "")
     # Per row above, by array here: eight task rows name one descriptor to write, and
     # listing them one by one would ask for eight calls that all land on "already
     # recorded".
-    missing = cluster_site.unwatched(ids, host=host)
+    # Only what this session submitted: the user's other runs are not its to adopt.
+    missing = cluster_site.unwatched(cluster_site.submitted_here(TIMEOUT_READ, host=host) or [],
+                                     host=host)
     if missing:
         payload["unwatched"] = missing
         payload["unwatched_hint"] = cluster_site.unwatched_hint({host: missing})
@@ -442,7 +444,7 @@ def cluster_allocate(
                         "completion.",
                    command=preview)
 
-    result = cli.run_argv(argv, max(5, min(timeout_seconds, 120)), host=host)
+    result = commands.run_argv(argv, max(5, min(timeout_seconds, 120)), host=host)
     if result["status"] == "ok":
         return ok({
             "command": preview,
@@ -587,13 +589,16 @@ def cluster_submit(
     the kind of node it is for (``constraint``/``nodelist``) with ``exclusive=True``:
     a neighbour's job on the same node is measured along with the code. The job's
     output lands in ``log`` and is not recorded as a measurement: a timing meant to
-    count goes through ``srun``/``blaunch`` in the shell or through ``proxy_cluster``.
+    count goes through ``srun``/``blaunch`` in the shell or through a bench (``bench_try``).
 
     Args:
-        command: The shell command line to run inside the batch job.
+        command: The shell command line to run inside the batch job. What it reads must
+            be where the nodes see it: under work_dir or the workspace, not the scratchpad
+            or /tmp, which are often this host's own disk.
         partition: Partition, or LSF queue (required).
         cpus_per_task: CPU cores to allocate (default 1).
-        gpus: GPUs per node (0 = CPU-only).
+        gpus: GPUs per node (0 = CPU-only). Code that needs a GPU needs this: the job then
+            stops at once, exit 79 and the reason in its log, when it holds fewer.
         mem: Memory in Slurm format (e.g. '8G'); empty = scheduler default.
         wall_time: Wall-clock limit HH:MM:SS or D-HH:MM:SS (default '01:00:00').
         account: Account to charge — LSF's project (optional).
@@ -604,7 +609,7 @@ def cluster_submit(
         nodes: Nodes to allocate (0 = scheduler default).
         ntasks: Tasks to run, e.g. MPI ranks (0 = scheduler default).
         constraint: Feature expression selecting the kind of node ('a&b', 'a|b'; LSF:
-            host resources, as a select[]).
+            host resources, the select[] or what goes inside it, 'ncpus>=144&&ngpus>0').
         nodelist: Specific node(s), as a Slurm hostlist ('n[01-04]'), for LSF too.
         exclusive: Reserve whole nodes (for timings).
         work_dir: Where the job runs and writes its output (default: the workspace).
@@ -665,15 +670,6 @@ def cluster_submit(
                    "output there.",
                    hint="Pass work_dir as a directory you can write and the compute "
                         "nodes share — the run's own tree, or a scratch filesystem.")
-    # Whether the node sees it is another matter: an automount this host has and the
-    # nodes lack is a job that dies before its first line. Local paths only.
-    notice = ""
-    if not host:
-        refused, hint, notice = shared_roots.submission_check(
-            cluster_site.name_of(host), [partition], [work_dir])
-        if refused:
-            return err(refused, hint=hint)
-
     try:
         header = cluster_site.scheduler_for(host).header(
             job_name=job_name, partition=partition, cpus_per_task=cpus_per_task,
@@ -684,10 +680,20 @@ def cluster_submit(
         )
     except ValueError as e:
         return err(str(e))
-    submitted = jobs.submit_batch(host, work_dir, command, header,
-                                  partition=partition, comment=comment)
-    if notice and submitted.get("status") == "ok":
-        submitted["node_view"] = notice
+    # Whether the node sees it is another matter: an automount this host has and the
+    # nodes lack is a job that dies before its first line, which submit checks.
+    script = "\n".join([*submit.gpu_preflight_lines(gpus), command])
+    submitted = submit.submit(host, work_dir, script, header, partition=partition, comment=comment,
+                              hint="Check partition, account/qos, and requested resources. "
+                                   + no_scheduler_hint(host), reached=[work_dir])
+    if submitted.get("status") == "ok":
+        # The other moment the model holds job ids: what else of the user's is running
+        # unaccounted for can be acted on in the same turn.
+        jobs.add_unwatched(submitted)
+        digest = cluster_reads.cached_cluster_digest(host)
+        if digest["source"] and not digest["degraded"]:
+            if note := gpu_request_note(digest["node_types"], partition, gpus):
+                submitted["gpu_note"] = note
     return submitted
 
 
@@ -703,7 +709,7 @@ def cluster_submit(
     label="Node probe",
 ))
 def cluster_probe_node(partition: str, constraint: str = "", nodelist: str = "",
-                     account: str = "", scheduler: str = "",
+                     account: str = "", scheduler: str = "", log_dir: str = "",
                      confirm: bool = False) -> dict:
     """Read a compute node's full profile ON the node, with a short batch job.
 
@@ -729,6 +735,10 @@ def cluster_probe_node(partition: str, constraint: str = "", nodelist: str = "",
         scheduler: Which scheduler to submit to; name it when the workspace reaches
             more than one. The profile is filed under that scheduler, because a node
             name means nothing without the cluster it is on.
+        log_dir: An absolute directory the nodes write to, for the probe's log (its
+            results travel in it). By default it lands in MIMIR's state, or for a
+            scheduler over ssh where it was submitted: when the nodes see neither, the
+            probe runs and leaves nothing, and this is the way out.
         confirm: Must be True to submit.
     """
     if not partition.strip():
@@ -743,7 +753,9 @@ def cluster_probe_node(partition: str, constraint: str = "", nodelist: str = "",
         return err("Submission not confirmed.",
                    hint="Set confirm=True only after user approval.")
 
-    return node_profiles.submit_probe(host, partition, constraint, nodelist, account)
+    if log_dir and not os.path.isabs(os.path.expanduser(log_dir)):
+        return err(f"log_dir must be an absolute path: {log_dir!r}.")
+    return node_profiles.submit_probe(host, partition, constraint, nodelist, account, log_dir)
 
 
 @mcp.tool(**tool_caps(skill="run-on-cluster", kind="cluster"))
@@ -760,7 +772,7 @@ def cluster_node_profile(partition: str = "", node: str = "",
     says so; probe one with the node-probe tool. When MIMIR runs inside an allocation,
     the node it runs on is profiled on the spot.
 
-    `paths_seen` is what the probes found of the workspace, the proxy store, MIMIR and
+    `paths_seen` is what the probes found of the workspace, the bench store, MIMIR and
     the usual shared directories, by partition: rw, ro, or no (the nodes lack it).
 
     `matches_this_host` says whether a node differs from the host MIMIR runs on in

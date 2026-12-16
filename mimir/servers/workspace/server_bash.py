@@ -30,7 +30,7 @@ from ...shared.jobs import shell_descriptor
 from ...shared.cluster.site import (
     SCHEDULER_COMMANDS,
     scheduler_from_ssh,
-    queued_by_host,
+    submitted_here_by_host,
     record_host,
     unwatched_by_host,
     unwatched_hint,
@@ -202,7 +202,7 @@ def _note_scheduler(segments: list[list[str]], result: dict) -> None:
     # Asked of every scheduler this workspace reaches, through the same seam the
     # cluster tools use, so one answer and not two. A cluster that does not reply
     # contributes nothing rather than having its jobs reported as unwatched.
-    by_host = unwatched_by_host(queued_by_host())
+    by_host = unwatched_by_host(submitted_here_by_host())
     if not by_host:
         return
     result["unwatched"] = [job_id for ids in by_host.values() for job_id in ids]

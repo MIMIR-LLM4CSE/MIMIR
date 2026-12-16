@@ -450,7 +450,8 @@ class StepLoop:
             return await self.finalize(self.EMPTY_TURNS_ANSWER)
         emit(notice("empty_turn_retry", attempt=self.empty_turns, of=AGENT_EMPTY_TURN_RETRIES))
         inject_reminder(self.messages,
-                        empty_turn_retry_message(self.ec, attempt=self.empty_turns),
+                        empty_turn_retry_message(self.ec, attempt=self.empty_turns,
+                                                 waiting=self.agent.host.awaits_run()),
                         category="empty_turn", tagged=False,
                         execution_context=self.ec, step=self.step)
         return None

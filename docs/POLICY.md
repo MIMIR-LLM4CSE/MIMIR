@@ -33,14 +33,14 @@ babysit reasoning and are tuned by the dial.
 
 | Nudge | Layer | Fires on | `strict` | `light` | `off` |
 |---|---|---|:--:|:--:|:--:|
-| `error_recovery` | verification | an edit to a file failed and the file is still failing | ✅ | ✅ | ✅ |
+| `error_recovery` | verification | the turn concludes with a file's last edit failed and none since — said once, until an edit of it goes through | ✅ | ✅ | ✅ |
 | `stuck_repair` | verification | one command has failed `STUCK_REPAIR_AFTER` times — said once, as a fact | ✅ | ✅ | ✅ |
 | `validation` | verification | the built-in check rejected a file | ✅ | ✅ | ✅ |
 | `regression` | verification | an edited source has a test on disk, never run | ✅ | ✅ | ✅ |
 | `unexercised` | verification | everything checked, nothing ever run | ✅ | ✅ | ✅ |
 | `unfinished_plan` | verification | the checklist still has open steps | ✅ | ✅ | ✅ |
 | `env_cleanup` | guidance | the environment was mutated, the run is concluding | ✅ | ✅ | ❌ |
-| `unwatched_run` | guidance | a scheduler listed work of the user's that no descriptor covers, and the run is concluding | ✅ | ✅ | ❌ |
+| `unwatched_run` | guidance | a scheduler listed work this session submitted that no descriptor covers, and the run is concluding | ✅ | ✅ | ❌ |
 
 A nudge states a fact the model cannot see, or one it would only see too late. What to
 do about it — where a repeated failure comes from, whether a change needs its callers
@@ -96,19 +96,23 @@ Gates run in this fixed order. The first one that objects stops the call.
 | 2 | secret path | names the server's registry, which holds its connection token | blocks | blocks | blocks |
 | 3 | pack `pre_mutation` | application rules, before the built-ins | blocks | blocks | blocks |
 | 4 | cluster-submit | holds a cluster job while a file written this session fails the built-in check | blocks | blocks | blocks |
-| 5 | sealed-exec | forbids running directly a file a server sealed (the proxy under optimisation) | blocks | blocks | blocks |
+| 5 | sealed-exec | forbids running directly a file a server sealed (the program a bench campaign measures) | blocks | blocks | blocks |
 | 6 | write policy | read-before-overwrite, delete evidence, anti-thrashing | blocks | blocks | blocks |
 | 7 | pack `pre_approval` | application rules, just before the prompt | blocks | blocks | blocks |
 | 8 | out-of-workspace | any path outside the workspace root | **asks** | **asks** | granted |
+| | *same gate* | a write inside it where code runs later (`.git`, `.mimir`, `.vscode`) | **asks** | granted | granted |
 | 9 | sensitive approval | anything not `reversible` | **asks** | granted | granted |
 
 The command spells the last mode `all` (`/approvals manual|auto|all`); the stored value is
 `auto_all`.
 
+`auto` answers for everything inside the workspace and `auto_all` for the outside too: that
+is the whole difference between them, and no command is an exception to it.
+
 An auto mode removes the **question**, never the policy. Gates 1–7 are unaffected, and so
 are the bash denylist and the servers' own path and redirection validation. A card that is
-already on screen when the user switches mode is still answered by the user: "auto" does
-not mean "auto, starting after you clear this one". A refusal the denial ladder has
+already on screen when the user switches mode is answered by the switch when the new mode
+covers it: "auto" does not mean "auto, starting after you clear this one". A refusal the denial ladder has
 already settled stays refused in every mode — auto decides what is *asked*, not what was
 already answered.
 
@@ -123,7 +127,7 @@ without it. The parent gets the list back in `blocked_by_mode`.
 
 It also starts with the parent's **"always"** grants for the tools it may be granted
 (`_meta` key `mimir/approved_scopes`, `ApprovalManager.scopes_for`): the same person gave
-them, so a child working an axis does not ask again for `proxy_eval`, and one that cannot
+them, so a child working an axis does not ask again for `bench_try`, and one that cannot
 ask is not refused it. A grant a child is given stays with that child.
 
 ### What each session mode changes
@@ -191,7 +195,7 @@ flowchart TD
     D -- yes --> X
     D -- ok --> F{"Launching a costly cluster job<br/>before checking locally?"}
     F -- yes --> X
-    F -- ok --> P{"Running the proxy<br/>behind its own harness?"}
+    F -- ok --> P{"Running a bench's program<br/>behind its back?"}
     P -- yes --> X
     P -- ok --> G{"A file that keeps<br/>failing its check?"}
     G -- yes --> X
@@ -549,8 +553,8 @@ A copy of the project made where the compute nodes see it (the `run-on-cluster` 
 is made with the shell, under the same gates as any command that writes outside the
 workspace; the work comes back as a branch pushed to the original repository, whose
 working tree is never written. The session's workspace stays where it was opened: the
-gates above judge "inside the workspace" against it, and a proxy in the copy is reached
-through its `root`.
+gates above judge "inside the workspace" against it, and a bench in the copy is reached
+through the `root` it was set up with.
 
 ---
 
@@ -652,7 +656,9 @@ checkers cover.
   construction: no PATH lookup, no subprocess.
 - a **structural scan** for every other text file — unbalanced delimiters, an unterminated
   block comment, a leftover conflict marker → tier `structural`. A per-extension table
-  drives it, so adding a language is adding a line.
+  drives it, so adding a language is adding a line. In the C family it reads what one
+  configuration compiles: the first branch of each `#if` … `#endif`, never an `#if 0`
+  body, since two branches often open the same block each.
 
 Two parsers decline rather than answer, and fall through to the structural scan: XML that
 declares entities (the stdlib parser expands internal ones, so checking a billion-laughs
@@ -817,7 +823,7 @@ Matching is a case-insensitive substring, tried **both ways round**, against the
    so it is usually *shorter* than anything the model would write.
 
 The second direction was added after a session in which every scope matched nothing: told
-`run="proxy_eval"`, the model wrote the more informative `proxy_eval(op='run') OMP=64`, so
+`run="bench_try"`, the model wrote the more informative `bench_try(name='solver') OMP=64`, so
 the key sat inside the scope rather than the other way round. **The more exactly the model
 named its run, the wider the damage** — thirteen runs were wrongly failed.
 
@@ -834,6 +840,15 @@ The asymmetry survives the fallback, because the direction is what matters:
 
 A scoped `pass` that *does* match settles **every run it matched**, which may be more than
 one.
+
+Except when the scope's **newest** match, among every run of the query, is a run a `pass`
+or `rejected` cannot reach: one that did not complete, or one already judged. Then nothing
+is credited, neither an older run the scope also matches nor the newest outstanding one,
+and a `verdict_scope` notice names the run and why (`not_completed`, `settled`). A model
+judging the output of a run that exited non-zero (an `ldd | grep` meant to find nothing)
+was otherwise crediting the earlier build that matched the same fragment, a build whose
+script had failed behind `| tail`. No reminder follows: a run that did not complete owes
+nothing, and a judged one is settled, so the statement is not asked for again.
 
 Other rules on this axis:
 
@@ -889,9 +904,9 @@ tier is raised monotonically and retracted whenever `validated_files` is, since 
 about one revision.
 
 `measured` has a single route: a server that ran the file itself and *records* which file
-it ran. Attribution is what normally keeps a run off the check axis, and a proxy
-optimisation session is the one place where it is not a guess, because the session config
-names a single source. It is demanded nowhere, and it still says nothing about the
+it ran. Attribution is what normally keeps a run off the check axis, and a bench
+campaign is the one place where it is not a guess, because its `code.paths` name the files
+its trials measure. It is demanded nowhere, and it still says nothing about the
 *result* — only that the file was exercised and measured.
 
 The tier is **report-only**: it gates nothing, blocks nothing, fires no nudge. Every tier
@@ -979,39 +994,37 @@ by declaring the capability.
 
 ## Sealed-execution guard
 
-A server may seal files for a conversation: they run only through its own tools. The
-proxy server seals the proxy under optimisation, its source and its executable: during
-a session it improves only by editing the source and going through
-`proxy_eval(op='run')`, and a direct `python proxy.py` would bypass reference sealing,
-the numerical invariants and the ratchet, and let a hand-run be reported as a win.
+A server may seal files: they run only through its own tools. The bench server seals the
+program a campaign's run command names: while the campaign is open, the code improves only
+by editing it and going through `bench_try`, and a direct `./solver` would bypass the
+reference, the checks and the ratchet, and let a hand-run be reported as a win.
 
 The seal is a file the server writes, `<global state>/seals/<key>.json`
-(`shared/exec_seals`; the proxy's key is its store and its name): the paths, the files its
-runs measure, and the refusal and hint the client returns. A proxy belongs to no
-conversation, so neither does its seal: it holds while the proxy's optimisation is open,
-in every session, and whichever calls `end` lifts it. The client knows no domain:
+(`shared/exec_seals`; a bench's key is its workspace and its name): the paths, the files its
+trials measure (its `code.paths`), and the refusal and hint the client returns. A bench
+belongs to no conversation, so neither does its seal: it holds while its campaign is open,
+in every session, and whichever ends it lifts it. The client knows no domain:
 `gates.check_sealed_exec` runs right after the cluster-submit guard and reads every seal; the
-evidence reads the measured files (a run the server records raises them to `measured`,
+evidence reads the measured files (a trial the server records raises them to `measured`,
 and the report names one edited and never measured).
 
 - Scoped by the **`command_prefix` scope** — the tools taking a raw shell command — not by
   `CODE_EXEC`, which also marks tools executing through structured arguments. Reading
-  those as shell would take the bare `proxy_name` for a program in command position and
+  those as shell would take a bench's bare name for a program in command position and
   block the sanctioned route. A tool with no such scope abstains without touching disk.
-- With an optimisation open, the guard blocks only when a string argument *executes* the
-  proxy **in command position**. The command is parsed the same way `bash_classify`
-  segments it. Read-only inspection (`cat`/`grep`/`ls proxy.py`) never matches: the proxy
-  is an argument there, not the executed program.
+- With a campaign open, the guard blocks only when a string argument *executes* the
+  sealed program **in command position**. The command is parsed the same way
+  `bash_classify` segments it. Read-only inspection (`cat`/`grep`/`ls solver`) never
+  matches: the program is an argument there, not the executed one.
 - Blocking returns the seal's own refusal and hint, which name the route
-  (`proxy_eval(op='run')`) and how to lift it.
-- The proxy server rewrites its seal whenever the store changes what it covers (the
-  session's start, its configuration, the registered executable); `proxy_eval(op='end')`
-  removes it and lifts the guard. `reset`/`reset_to_best` are mid-loop reverts and do
-  not end it.
+  (`bench_try(name=...)`) and how to lift it.
+- The bench server writes its seal when a campaign opens (the baseline measured), and
+  `bench_decide(action='end')` removes it and lifts the guard. `revert` and `keep` are
+  moves within the campaign and do not end it.
 
 A hard anti-bypass block, so **never** enforcement-tiered, capability-driven, and
 **fail-open** on any internal error — an unreadable seal or a parse failure yields "no
-opinion", never a wedged pipeline. Residual gap: pasting the proxy's body inline into a fresh script is not
+opinion", never a wedged pipeline. Residual gap: pasting the program's body inline into a fresh script is not
 detected; the server-side reserved-metrics guard still prevents forging a result.
 
 ---
@@ -1048,7 +1061,8 @@ previewable write cannot slip past it.
 **every path a shell command names**. It resolves each to a realpath and drops:
 
 - paths under the workspace root;
-- **reads** under the trusted read roots (proxy/HPC caches, the state dir), defined once in
+- **reads** under the trusted read roots (the state dir, and the bench store when
+  `MIMIR_BENCH_DIR` moves it elsewhere), defined once in
   `shared/paths/trusted_read_roots.py` and mirrored client-side so gate and servers
   cannot drift. They *did* drift once, in the one direction nothing tested: the servers
   admitted the state dir, the gate prompted for it, and the agent could not read back its
@@ -1064,12 +1078,12 @@ result is one fetch away from whoever would drive the agent with it.
 One kind of path **inside** the workspace is kept instead, for a call that writes: a path
 whose contents run later (`mimir/shared/paths/protected.py`). `.mimir` holds the plugins and
 servers MIMIR loads at its next start, `.git` the configuration and hooks git runs (its
-fsmonitor setting fires on a plain `git status`), `.vscode` what the editor applies, and
-the registry under `proxy_bench` the command `proxy_exec` runs. Writing there is running code,
-deferred, so it gets the same card, tagged `runs code later`, and asks in `auto` as leaving
-the workspace does. A file tool that writes, or a shell command that is not read-only,
+fsmonitor setting fires on a plain `git status`), and `.vscode` what the editor
+applies. Writing there is running code,
+deferred, so in `manual` it gets the same card, tagged `runs code later`; in `auto`, which
+answers for everything inside the workspace, it asks nothing. A file tool that writes, or a shell command that is not read-only,
 counts as writing; reading those files asks nothing. MIMIR's own git calls in a workspace
-repository (a sub-agent's commit, a proxy merge) pass `protected_paths.GIT_INERT`,
+repository (a sub-agent's commit, a bench reading what changed outside its code) pass `protected_paths.GIT_INERT`,
 so a `.git/config` that slipped through still runs no hook and no fsmonitor.
 
 Behaviour:
@@ -1113,6 +1127,10 @@ read. The gate still parses *around* a bare `$VAR`, since a command mixing
 `gcc -I$CUDA_HOME/include` with a genuine outside operand must reach the user. Command
 substitution stays opaque on both sides, because it runs code.
 
+`git config --global` and `--system` write a file no argument names, outside any workspace,
+so the extraction names it (`operands.shared_git_config_written`) and it asks like any
+other. One that only reads (`--get`, a name alone) names nothing.
+
 `cd` deserves a word, because it is the one target that is not itself an access. Moving the
 shell is side-effect-free, so a `cd` **inside** the workspace never reaches this gate.
 Stepping **outside** changes what every later relative path resolves to, so the destination
@@ -1121,7 +1139,8 @@ segments exactly as the server does, so `cd /etc && cat passwd` surfaces `/etc` 
 `/etc/passwd` it reaches — then asks only about `/etc`, the grant that covers both.
 
 **Scope.** This gate sees the paths a call *names*, not what an executed program then
-opens. `python -c "open('/etc/passwd')"` reaches outside with no path in any argument. It
+opens. Nor does it see through a link the same command makes: paths are resolved before it
+exists (`ln -s / r && cat r/etc/x`), which in `auto` runs unasked. `python -c "open('/etc/passwd')"` reaches outside with no path in any argument. It
 is not the only line: the sensitive-tool gate below stops **every** execution, in or out of
 the workspace, so nothing runs unasked. The user therefore controls *whether* something
 runs; neither gate controls *what it does* once it does. That needs process-level isolation
@@ -1160,6 +1179,12 @@ consent and let a stale sidecar revoke the scratchpad. The grant covers the scra
 
 The grant is the scratchpad specifically, not "outside is fine now". The temp dir itself, a
 same-named sibling, and the state dir all still prompt; `/etc/passwd` is still refused.
+
+`standing_roots()` grants one more kind of folder: each bench's own files
+(`<bench store>/<bench>/files`, which its commands name as `{bench.dir}`), where a wrapper
+or a conversion the bench runs belongs rather than in the user's project. The bench's
+records beside it (its ledger, its trials, its reference) are not granted: a write there
+still prompts, so the agent cannot rewrite what the ratchet judged.
 
 Every server that resolves a path admits the grant: the file tools, the shell, and the read
 and code-navigation tools. A file the agent may write must be readable back. When the read
@@ -1226,6 +1251,14 @@ wrote. The message offers **two** valid exits — do the steps, or say in the fi
 that a step is out of scope and leave it unchecked. A nudge with only one acceptable answer
 is a loop.
 
+**Silent while the turn waits on a run.** A turn that started a watched run is told to end,
+and the run's ending opens the next one: the steps left open are that turn's, so nothing
+sends this one back for them. `AgentHost.awaits_run()` says when: the host opens a turn when
+a run ends (`resumes`, the WebSocket worker alone) and its watcher holds one. A sub-agent is
+not resumed and the CLI watches nothing, so both hear it as ever. Only the checklist is set
+aside: a file that owes a check and a hand-back block as before. A run that never ends, a
+server for one, keeps it silent while it runs.
+
 The same predicate also **blocks** finalization, and is tested first, before either
 validation shortcut: validating the two files you wrote is no evidence about the three steps
 you never started. That is why `## Planning & todo` sits in the core system prompt rather
@@ -1276,7 +1309,9 @@ site launcher, a submission script or a shell on another host writes no descript
 nothing polls it, no wake is owed when it ends, and the server stops on its idle TTL with
 the run still going. The queue is what knows those jobs exist and the disk is what knows
 nothing covers them, so the HPC server answers both (`cluster_queue` marks each row
-`watched`) and the observer records the set. Deliberately not a pattern over the command
+`watched`) and the observer records the set — among the jobs a command of this session
+submitted, since the user's queue also holds other projects' runs, which are not this
+session's to adopt. Deliberately not a pattern over the command
 text: that fires on a `grep sbatch` and misses every wrapper. Its message names the ids and
 both ways to hand one over — `cluster_watch(job_id)` for a scheduler job, `bash_watch(pid)`
 for a process on this host — and leaves the exit for work that is genuinely somebody
@@ -1341,12 +1376,11 @@ netloc), `basename`, `packages` (sorted set), `lang_target`, `value` (the argume
 for a choice among a few: a memory's scope). An argless or kindless spec is
 dropped, and a tool without one keeps the coarse `server:tool` scope. A shell command
 whose first two words do not say what it runs is its own scope: a chain (`pytest -q &&
-curl … | sh`) or an inline program (`python3 -c "…"`), so *always* on it covers that
-command alone, and `python3 -m X` is X's family (`python3 -m pytest`, three words), not
-every module's. In `auto`, a command that makes a link and goes on (`ln -s … && cat …`)
-is still asked: its paths were checked before the link existed
-(`gates.links_then_continues`). This lets the user
-grant "always for *this* command family" without re-approving every unrelated call.
+curl … | sh`), an inline program (`python3 -c "…"`) or a pattern of processes to stop
+(`pkill -f …`), so *always* on it covers that command alone, and `python3 -m X` is X's
+family (`python3 -m pytest`, three words), not every module's. This lets the user grant
+"always for *this* command family" without re-approving every unrelated call.
+
 The grant is read by the policy gate itself (`ApprovalManager.granted`), before any card,
 so it holds whichever front-end gave it.
 
@@ -1511,7 +1545,8 @@ Rules worth knowing:
 
 1. **open non-optional checklist steps**, once the turn committed to something — tested
    first, because the check axis concludes from validation alone, and validating the
-   two files you wrote is no evidence about the three steps you never started;
+   two files you wrote is no evidence about the three steps you never started. Set aside
+   while the turn [waits on a run](#unfinished_plan) that resumes the work;
 2. refusals that reached the hand-back: the work they block is left undone;
 3. a modified file that still owes a check.
 

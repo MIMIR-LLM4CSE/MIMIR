@@ -27,6 +27,10 @@ describe("the Machine section", () => {
     expect(section.detail).toContain("2026-12-08T10:00:00Z");
   });
 
+  it("sums itself up under its title: the host and its CPU", () => {
+    expect(stateSections([machine()])[0].summary).toBe("login01 · EPYC 9654 × 192");
+  });
+
   it("names the architecture when the CPU has no model, and a GPU it could not list by vendor", () => {
     const [section] = stateSections([machine({
       cpu: { model: "", arch: "aarch64", logical_cpus: 72 },
@@ -70,8 +74,8 @@ describe("a state of a schema unknown here", () => {
 describe("the drawer's order", () => {
   const s = (section: string): PanelSection => ({ section, title: section, lines: [] });
   it("reads from the machine outwards, a section of no known place last", () => {
-    const ordered = orderSections([s("Optimisation"), s("Weather"), s("Cluster"), s("Machine"), s("Architecture")]);
-    expect(ordered.map((x) => x.section)).toEqual(["Machine", "Cluster", "Architecture", "Optimisation", "Weather"]);
+    const ordered = orderSections([s("Bench"), s("Weather"), s("Cluster"), s("Machine"), s("Architecture")]);
+    expect(ordered.map((x) => x.section)).toEqual(["Machine", "Cluster", "Architecture", "Bench", "Weather"]);
   });
 });
 
@@ -108,73 +112,89 @@ describe("the Architecture section", () => {
   });
 });
 
-describe("the Optimisation section", () => {
-  const run = (n: number, verdict: string, value: number | null, best: number, over = {}) =>
-    ({ n, run_id: `r${n}`, axis: `axis${n}`, value, verdict, feasible: true, retired: false, neutral: false, best, ...over });
-  const opt = (session: Record<string, unknown> | null, over: Record<string, unknown> = {}) =>
-    entry("optimisation", "mimir.optimisation/1", {
-      schema: "mimir.optimisation/1",
-      sessions: [{ name: "solver", root: "/w", here: true, pick: "solver" }],
-      selected: session ? "solver" : "", pinned: false,
-      ...(session ? { session: { name: "solver", root: "/w", here: true, state: "done", metric: "time_s",
-        goal: "min", benchmark: "bench", baseline: 10, best: { run_id: "r1", value: 8 }, machine: null,
-        hottest: null, runs: [], ...session } } : {}),
-      ...over,
-    });
+describe("the Bench section", () => {
+  const point = (trial: number, verdict: string, value: number | null, kept: boolean, best: number, note = "") =>
+    ({ trial, verdict, kind: "", value, kept, best, note });
+  const bench = (name: string, over: Record<string, unknown> = {}) => ({
+    bench: name, target: "local", goal: { metric: "time_s", direction: "min" },
+    campaign: { id: "c1", status: "active" }, baseline: 2, best: { trial: 0, value: 2 }, trials: 0,
+    running: null, points: [point(0, "baseline", 2, true, 2)], ...over,
+  });
+  const state = (benches: Record<string, unknown>[], over: Record<string, unknown> = {}) =>
+    entry("bench", "mimir.bench/1", { benches, selected: benches.length === 1 ? benches[0].bench : "",
+      pinned: false, ...over });
 
-  it("draws the runs as a curve, the best after each, and opens the map", () => {
-    const [section] = stateSections([opt({ runs: [run(1, "accept", 8, 8), run(2, "reject", 9, 8),
-      run(3, "incomparable", 7, 8), run(4, "reject", null, 8, { feasible: false }), run(5, "accept", 7.5, 7.5, { retired: true })] })]);
-    expect(section.chart?.points.map((p) => p.kind)).toEqual(["kept", "not kept", "elsewhere", "failed", "retired"]);
-    expect([section.chart?.baseline, section.chart?.best, section.chart?.tried, section.chart?.kept]).toEqual([10, 8, 5, 1]);
-    expect(section.open).toBe("code_map");
+  it("draws the trials as a curve, the baseline first and the best after each", () => {
+    const [section] = stateSections([state([bench("kern", { best: { trial: 1, value: 1 }, points: [
+      point(0, "baseline", 2, true, 2), point(1, "accept", 1, true, 1, "halve"),
+      point(2, "reject", 1.5, false, 1), point(3, "reject", null, false, 1), point(4, "incomparable", 0.9, false, 1)] })])]);
+    expect(section.section).toBe("Bench");
+    expect(section.chart?.points.map((p) => p.kind)).toEqual(["kept", "kept", "not kept", "failed", "elsewhere"]);
+    expect([section.chart?.baseline, section.chart?.best, section.chart?.tried, section.chart?.kept]).toEqual([2, 1, 4, 1]);
+    expect(section.chart?.points[1].axis).toBe("halve");
     expect(section.lines).toEqual([
-      { label: "proxy", value: "solver" },
-      { label: "state", value: "done", state: "" },
-      { label: "benchmark", value: "bench" },
-    ]);
+      { label: "bench", value: "kern" }, { label: "target", value: "local" }, { label: "state", value: "open" }]);
   });
 
-  it("says the metric and the best before any run has settled", () => {
-    const [section] = stateSections([opt({ state: "running" })]);
+  it("draws a rebaseline as the base of what follows, every value on the start's scale", () => {
+    const refused = { ...point(2, "reject", null, false, 1), kind: "crashed", base: true };
+    const rebaselined = { ...point(3, "baseline", 3, true, 3), kind: "rebaseline", base: true, on_start: 1 };
+    const [section] = stateSections([state([bench("kern", { best: { trial: 4, value: 2.7, on_start: 0.9 }, points: [
+      point(0, "baseline", 2, true, 2), point(1, "accept", 1, true, 1), refused, rebaselined,
+      { ...point(4, "accept", 2.7, true, 2.7), on_start: 0.9 }] })])]);
+    expect(section.chart?.points.map((p) => [p.kind, p.value])).toEqual(
+      [["kept", 2], ["kept", 1], ["failed", null], ["rebaseline", 1], ["kept", 0.9]]);
+    expect([section.chart?.best, section.chart?.tried, section.chart?.kept]).toEqual([0.9, 2, 2]);
+  });
+
+  it("says the baseline before a trial, and a trial running", () => {
+    const [section] = stateSections([state([bench("kern", { running: 1, target: "slurm:gpu" })])]);
     expect(section.chart).toBeUndefined();
-    expect(section.lines).toContainEqual({ label: "state", value: "running", state: "running" });
-    expect(section.lines).toContainEqual({ label: "best so far", value: "8 (r1)" });
+    expect(section.lines).toContainEqual({ label: "state", value: "trial 1 running", state: "running" });
+    expect(section.lines).toContainEqual({ label: "target", value: "slurm:gpu" });
+    expect(section.lines).toContainEqual({ label: "baseline", value: "2 time_s" });
   });
 
-  it("warns before the run that this host is not the session's machine", () => {
-    const [section] = stateSections([opt({ machine: { host: "node042", here: "different" } })]);
-    expect(section.lines).toContainEqual({ label: "measured on", value: "node042" });
-    expect(section.lines.find((l) => l.label === "here")).toMatchObject({ state: "warn" });
-    const [same] = stateSections([opt({ machine: { host: "node042", here: "same" } })]);
-    expect(same.lines).toContainEqual({ label: "measured on", value: "node042 (this machine)" });
+  it("sums itself up under its title: the bench followed and where it stands", () => {
+    expect(stateSections([state([bench("kern", { running: 1 })])])[0].summary).toBe("kern · trial 1 running");
+    expect(stateSections([state([bench("kern")])])[0].summary).toBe("kern · open");
   });
 
-  it("names where the best run spends its time", () => {
-    const [section] = stateSections([opt({ hottest: { file: "src/solver/kernel.cpp", share: 0.41, kernel: "stencil", kernel_share: 0.6 } })]);
-    expect(section.lines).toContainEqual({ label: "hottest", value: "kernel.cpp · 41% of the best run · GPU stencil · 60%" });
+  it("says the disk a bench takes, marked past the size the server warns at", () => {
+    const [small] = stateSections([state([bench("kern", { bytes: 340 * 1024 ** 2, warn_bytes: 5 * 1024 ** 3 })])]);
+    expect(small.lines).toContainEqual({ label: "disk", value: "340 MB" });
+    const [big] = stateSections([state([bench("kern", { bytes: 6 * 1024 ** 3, warn_bytes: 5 * 1024 ** 3 })])]);
+    expect(big.lines).toContainEqual({ label: "disk", value: "6.0 GB", state: "warn" });
   });
 
-  it("offers the proxies to follow, one living elsewhere named with its root", () => {
-    const sessions = [{ name: "a", root: "/w", here: true, pick: "a" },
-      { name: "far", root: "/home/ada/scratch/p", here: false, pick: "far@/home/ada/scratch/p" }];
-    const [none] = stateSections([opt(null, { sessions })]);
-    expect(none.detail).toBe("Pick the proxy to follow.");
-    expect(none.choice?.options).toEqual([{ value: "", label: "pick one" }, { value: "a", label: "a" },
-      { value: "far@/home/ada/scratch/p", label: "far · ~/scratch/p" }]);
-    const [far] = stateSections([opt({ name: "far", root: "/home/ada/scratch/p", here: false },
-      { sessions, selected: "far@/home/ada/scratch/p", pinned: true })]);
-    expect(far.choice?.value).toBe("far@/home/ada/scratch/p");
-    expect(far.lines[0]).toEqual({ label: "lives in", value: "/home/ada/scratch/p" });
+  it("offers the benches to follow, and sends the pick back", () => {
+    const [none] = stateSections([state([bench("a"), bench("b")])]);
+    expect(none.detail).toBe("Pick the bench to follow.");
+    expect(none.choice?.options.map((o) => o.value)).toEqual(["", "a", "b"]);
+    const [b] = stateSections([state([bench("a"), bench("b")], { selected: "b", pinned: true })]);
+    expect(b.choice?.value).toBe("b");
+    expect(readsFor({ Bench: "b" })).toEqual({ bench: { pick: "b" } });
   });
 
-  it("says when there is no session at all", () => {
-    const [section] = stateSections([opt(null, { sessions: [] })]);
-    expect(section.choice).toBeUndefined();
-    expect(section.detail).toBe("No optimisation session in this workspace.");
+  it("is not drawn in a workspace without a bench", () => {
+    expect(stateSections([state([])])).toEqual([]);
   });
 
-  it("sends the reader's pick back as the state's read", () => {
-    expect(readsFor({ Optimisation: "far@/x", Cluster: "y" })).toEqual({ optimisation: { pick: "far@/x" } });
+  it("draws the last campaign until one holds a trial, and says why its setup failed", () => {
+    const previous = { campaign: { id: "c1", status: "ended", ended: "2026-12-14T22:54:48+00:00" },
+      baseline: 2, best: { trial: 1, value: 1, on_start: 1 }, trials: 1 };
+    const [section] = stateSections([state([bench("kern", {
+      campaign: null, baseline: null, best: null, previous,
+      setup_failed: { stopped_at: "run", cause: "n224: draw 0 exited 1", stderr_tail: "all CUDA-capable devices are busy" },
+      points: [point(0, "baseline", 2, true, 2), point(1, "accept", 1, true, 1)] })])]);
+    expect([section.chart?.baseline, section.chart?.best, section.chart?.tried]).toEqual([2, 1, 1]);
+    expect(section.lines).toContainEqual({ label: "state", value: "setup failed at the run", state: "warn" });
+    expect(section.lines.find((l) => l.label === "last campaign")?.value).toMatch(/^ended \S/);
+    expect(section.detail).toBe("n224: draw 0 exited 1 — all CUDA-capable devices are busy");
+    const [measuring] = stateSections([state([bench("kern", {
+      campaign: { id: "c2", status: "measuring" }, running: 0, previous, points: [point(0, "baseline", 2, true, 2), point(1, "accept", 1, true, 1)] })])]);
+    expect(measuring.chart?.best).toBe(1);
+    expect(measuring.lines).toContainEqual({ label: "state", value: "baseline running", state: "running" });
   });
+
 });

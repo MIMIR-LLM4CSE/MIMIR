@@ -34,6 +34,9 @@ APPROVED_SCOPES_META = "mimir/approved_scopes"
 # the same call, because the server that spawns the child cannot read a preference
 # that lives in the client's state dir and changes mid-session.
 SUBAGENT_LEVEL_META = "mimir/subagent_level"
+# The caller's own sentence about a delegation call (the `doing` every call carries, taken
+# out of its arguments): the sub-agent's title, where the task is the whole brief.
+CALLER_DOING_META = "mimir/doing"
 
 VALID_MODES: tuple[str, ...] = ("agent", "plan", "ask")
 

@@ -364,6 +364,13 @@ class GrantTests(unittest.TestCase):
         # Another module is another family.
         self.assertFalse(manager.granted("bash_run", "bash", {"command": "python3 -m pip install x"}))
 
+    def test_always_on_a_pattern_covers_that_pattern_alone(self) -> None:
+        manager = _manager()
+        one = {"command": "pkill -f solver"}
+        manager.approved_scopes.add(manager._approval_scope("bash_run", "bash", one))
+        self.assertTrue(manager.granted("bash_run", "bash", one))
+        self.assertFalse(manager.granted("bash_run", "bash", {"command": "pkill -f python"}))
+
     def test_the_policy_gate_reads_the_grant_without_asking(self) -> None:
         from unittest import mock
         from mimir.client.guardrails.policy import engine
@@ -379,17 +386,16 @@ class GrantTests(unittest.TestCase):
         agent.request_tool_approval.side_effect = lambda *a, **k: (asked.append(a[0]), (False, "no"))[1]
         policy_call = mock.MagicMock(agent=agent, tool_name="bash_run", arguments=call,
                                      oow_targets=[], execution_context=None)
-        with mock.patch.object(engine, "is_readonly_invocation", return_value=False), \
-             mock.patch.object(engine, "links_then_continues", return_value=False):
+        with mock.patch.object(engine, "is_readonly_invocation", return_value=False):
             self.assertIsNone(asyncio.run(engine._approval_gate(policy_call)))
         self.assertEqual(asked, [])
 
     def test_a_child_is_handed_the_scopes_of_the_tools_it_may_be_granted(self) -> None:
         manager = _manager()
-        manager.approved_scopes.update({"proxy:proxy_eval", "bash:bash_run:make",
+        manager.approved_scopes.update({"bench:bench_try", "bash:bash_run:make",
                                         "*:grep_files", "web:fetch_url:example.org"})
-        self.assertEqual(manager.scopes_for({"proxy_eval", "bash_run", "grep_files"}),
-                         ["*:grep_files", "bash:bash_run:make", "proxy:proxy_eval"])
+        self.assertEqual(manager.scopes_for({"bench_try", "bash_run", "grep_files"}),
+                         ["*:grep_files", "bash:bash_run:make", "bench:bench_try"])
         self.assertEqual(manager.scopes_for(set()), [])
 
     def _unattended_gate(self, granted: bool):
@@ -407,7 +413,6 @@ class GrantTests(unittest.TestCase):
         policy_call = mock.MagicMock(agent=agent, tool_name="bash_run", arguments=call,
                                      oow_targets=[], execution_context=None)
         with mock.patch.object(engine, "is_readonly_invocation", return_value=False), \
-             mock.patch.object(engine, "links_then_continues", return_value=False), \
              mock.patch.object(engine, "mode_denied_payload", return_value="denied"):
             return asyncio.run(engine._approval_gate(policy_call)), agent
 

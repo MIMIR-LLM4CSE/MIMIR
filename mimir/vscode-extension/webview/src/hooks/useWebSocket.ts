@@ -24,8 +24,8 @@ export interface UseWebSocketOptions {
 export interface UseWebSocketResult {
   send: (msg: ClientMessage) => void;
   close: () => void;
-  connect: (model: string, backend: string, baseUrl: string, anthropicApiKey?: string, remember?: boolean) => void;
-  fetchModels: (backend: string, baseUrl: string) => void;
+  connect: (model: string, backend: string, baseUrl: string, apiKey?: string, remember?: boolean) => void;
+  fetchModels: (backend: string, baseUrl: string, apiKey?: string) => void;
   disconnect: () => void;
   getConfig: () => void;
   createSession: () => void;
@@ -89,8 +89,8 @@ export function useWebSocket({
   }, []);
 
   const connect = useCallback(
-    (model: string, backend: string, baseUrl: string, anthropicApiKey?: string, remember?: boolean) => {
-      _vscode?.postMessage({ type: "connect", model, backend, baseUrl, anthropicApiKey, remember });
+    (model: string, backend: string, baseUrl: string, apiKey?: string, remember?: boolean) => {
+      _vscode?.postMessage({ type: "connect", model, backend, baseUrl, apiKey, remember });
     },
     [],
   );

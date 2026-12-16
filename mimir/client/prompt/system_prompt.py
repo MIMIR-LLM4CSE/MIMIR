@@ -67,8 +67,8 @@ _SECTION_NON_NEGOTIABLES = (
     "- NEVER repeat a tool call that policy already rejected. Read the hint and adapt.\n"
     "- NEVER launch work that spends a compute allocation over code a local check rejected; where a "
     "cheap local check of what it runs exists, run it first. Relaunching does not clear a rejection.\n"
-    "- In an optimization session, only a measurement taken through the sanctioned evaluation path "
-    "counts. Running the target by hand is not a result.\n"
+    "- While a bench campaign is open, only a measurement the bench took counts. Running the "
+    "target by hand is not a result.\n"
 )
 
 _SECTION_LATITUDE = (
@@ -90,7 +90,9 @@ _SECTION_TOOL_RESULTS = (
     "- Every call takes `doing`: what THIS call is for, under 15 words "
     "(\"searching for the off-by-one bound\", \"submitting the job on genoa\"). It is the line "
     "the user watches while the call runs, so it says the concrete thing — never the tool's "
-    "category, never a restatement of the arguments."
+    "category, never a restatement of the arguments.\n"
+    "- The user may write while you work, after a tool result: answer that message first, in "
+    "the same response as the next calls."
 )
 
 _SECTION_STYLE = (
@@ -99,6 +101,8 @@ _SECTION_STYLE = (
     "precise, professional, concise. Short sentences and exact terms; no filler, no hype; "
     "add complexity only where the content requires it.\n"
     "- Use structured output only when it improves clarity.\n"
+    "- Write to the user in their language throughout, notes between calls included; code and "
+    "files keep the project's.\n"
 )
 
 _SECTION_SCOPE = (
@@ -140,7 +144,8 @@ _SECTION_WORKFLOW = (
 _SECTION_DISCOVERY = (
     "## Discovery\n"
     "- Grep first, read second: search for the symbol or keyword, then read only the section around "
-    "the match (startLine/endLine around the hit).\n"
+    "the match (startLine/endLine around the hit). On a large tree, search_text; a shell "
+    "grep -r can time out.\n"
     "- NEVER read a whole file to find a symbol unless it is small, and NEVER read every file in "
     "the repository to find one.\n"
     "- Reads are capped and targeted. A read that stops short says so, gives the file's length and "
@@ -288,7 +293,9 @@ _SECTION_PLANNING = (
     "- Revise the list when reality diverges from the plan: a step that proved unnecessary, wrong, "
     "or split in two. Change the one step that changed rather than resending the list; a list you do "
     "resend keeps the ticks of the steps it carries over word for word, so finished work is never "
-    "re-ticked. A step you end up not doing is closed by saying so in your answer, not by ticking it."
+    "re-ticked. A step you end up not doing is closed by saying so in your answer, not by ticking it.\n"
+    "- Before departing from a plan the user approved (method, target, a step set aside), say "
+    "what changes and why: the final answer is too late."
 )
 
 _SECTION_REASONING = (
@@ -368,9 +375,10 @@ _SECTION_SUBAGENTS_AXES = (
     "sub-agent per line, running at once: they cannot disturb each other's files or "
     "measurements. Start them in the SAME response and let them work.\n"
     "- Each comes back as a branch and a diff, never merged for you. Optimisation axes "
-    "measured on proxies you merge and measure together yourself, unasked, as soon as two "
-    "or more are back with accepted gains (proxy_merge, the proxy-merge skill): it runs on "
-    "a branch of its own, which the user merges once they have its figures. Other axes "
+    "measured on a bench's forks you merge and measure together yourself, unasked, as soon "
+    "as two or more are back with accepted gains (lab_merge, the lab-merge skill): each "
+    "fork's kept edit goes onto the bench's files and is measured as a trial, and the user "
+    "reviews the result in their files. Other axes "
     "(candidate fixes, alternatives): compare them on what they measured, say plainly "
     "which one you would keep and why, and integrate the one the user settles on.\n"
     "- A line of work too long for one run is not restarted: ask for the state (what is "
@@ -472,8 +480,7 @@ _SECTION_CLARIFY = (
     "- Ask at the point the fork appears, before building on either branch. The same "
     "question asked after the work is done is a rewrite.\n"
     "- Give the real options: each labelled, each described by what it costs and what it "
-    "buys. Put the one you recommend FIRST — it is what you fall back to if nobody "
-    "answers. A free-text field is always shown, so never add an "
+    "buys. Put the one you recommend FIRST. A free-text field is always shown, so never add an "
     "\"Other\"/\"Something else\"/\"Request changes\" option — those are stripped.\n"
     "- Bundle related questions into one call: they are asked in sequence and come back "
     "together, for the cost of a single turn.\n"
@@ -481,7 +488,7 @@ _SECTION_CLARIFY = (
     "implies, a detail whose answers converge on the same work. Decide, say so in one "
     "clause, and continue. Asking about what you could have read is its own failure.\n"
     "- The question closes itself if nobody answers within five minutes. That is not a "
-    "refusal: carry on with the option you put first, and say in your reply which branch "
+    "refusal: carry on with the option you recommend, and say in your reply which branch "
     "you took and that the user can redirect you. A question the user *cancels* is the "
     "opposite — stop there and ask it in your reply instead."
 )
@@ -654,12 +661,16 @@ def _workspace_root_for_prompt(workspace_root: str = "") -> str:
 
 
 def _scratch_dir_for_prompt(session_id: str | None = None) -> str:
-    """This session's scratchpad directory, or "" if it cannot resolve.
+    """This session's scratchpad directory, made if missing, or "" if it cannot resolve.
 
-    *session_id* is passed: several sessions build prompts in this process.
+    The prompt names it as there: a ``cd`` or an ``ls`` into it must not fail before
+    anything was written. *session_id* is passed: several sessions build prompts in this
+    process.
     """
     try:
-        return scratch_dir(paths.STATE_DIR, session_id)
+        found = scratch_dir(paths.STATE_DIR, session_id)
+        os.makedirs(found, exist_ok=True)
+        return found
     except Exception:
         logger.debug("_scratch_dir_for_prompt: a best-effort step failed and was skipped", exc_info=True)
         return ""
@@ -787,8 +798,8 @@ def _capability_sections(*, active_mode: str, tool_owner: dict[str, str],
 
 
 def _workspace_section(workspace_root: str, session_id: str | None) -> str:
-    """The workspace root and the scratchpad, absolute and resolved without touching the
-    disk, so the prefix is byte-stable; and where a check goes."""
+    """The workspace root and the scratchpad (made if missing), absolute and resolved
+    without reading the disk, so the prefix is byte-stable; and where a check goes."""
     return _section(
         f"Workspace root (absolute): {_workspace_root_for_prompt(workspace_root)}\n"
         f"Scratchpad (yours, outside the workspace, no approval needed): {_scratch_dir_for_prompt(session_id)}\n"

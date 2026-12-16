@@ -707,7 +707,7 @@ class ClientHelperTests(unittest.TestCase):
              patch.object(loop_base_module, "post_dispatch_inject", _noop_async), \
              patch.object(history_module, "_trim_tool_history", lambda *a, **k: None), \
              patch.object(history_module, "_maybe_compact_intra_query", lambda *a, **k: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False), \
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False), \
              patch.object(loop_base_module, "finalize_answer", _fake_finalize):
             asyncio.run(run_agent(
                 agent=agent,
@@ -2022,6 +2022,20 @@ class ClientHelperTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertIn("Workspace root (absolute):", content)
                 self.assertIn("Scratchpad", content)
+
+    def test_the_scratchpad_the_prompt_names_is_there(self) -> None:
+        import re
+        import shutil
+        import tempfile
+        home = os.path.join(tempfile.mkdtemp(), "scratch")
+        self.addCleanup(shutil.rmtree, os.path.dirname(home), True)
+        with patch.dict(os.environ, {"MIMIR_SCRATCH_DIR": home}):
+            content = context_builder_module.build_system_content(
+                active_mode="agent", tool_owner={}, sensitive_tools=set(),
+            )
+        named = re.search(r"Scratchpad \(yours[^)]*\): (\S+)", content).group(1)
+        self.assertTrue(named.startswith(home), named)
+        self.assertTrue(os.path.isdir(named))
 
     def test_build_system_content_plan_mode_requires_own_exploration(self) -> None:
         content = context_builder_module.build_system_content(

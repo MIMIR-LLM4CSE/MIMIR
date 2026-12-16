@@ -3,6 +3,7 @@ harness passes the name on, and whatever draws the state reads it again."""
 from __future__ import annotations
 
 import asyncio
+import os
 import inspect
 import types
 
@@ -52,20 +53,30 @@ def test_a_write_is_announced_and_a_read_or_a_failure_is_not():
 
 
 def test_a_tool_stays_as_it_was_for_its_callers():
-    from mimir.servers.proxy import server_proxy
-    assert not inspect.iscoroutinefunction(server_proxy.proxy_request)
-    assert inspect.iscoroutinefunction(server_proxy.proxy_eval)
+    from mimir.servers.lab import server_lab
+    assert inspect.iscoroutinefunction(server_lab.lab_map)
+    assert not inspect.iscoroutinefunction(server_lab.map_state)
     # Outside a call there is no one to tell, and nothing breaks.
     assert _server()._tool_manager.get_tool("write").fn(op="open")["status"] == "ok"
 
 
-def test_the_proxy_says_a_request_recorded_changed_the_map_s_steps(tmp_path, monkeypatch):
+def test_the_lab_says_a_request_recorded_changed_the_map(tmp_path, monkeypatch):
+    from mimir.shared.bench.store import BenchStore
     monkeypatch.setenv("MCP_FILES_ROOT", str(tmp_path))
-    from mimir.servers.proxy.server_proxy import mcp
-    told = _told(mcp, [("proxy_request", {"op": "list"}),
-                       ("proxy_request", {"op": "open", "mode": "study", "kind": "method", "idea": "fft",
-                                          "targets": [{"all": True}]})])
-    assert told == [[], ["optimisation.steps"]]
+    monkeypatch.setenv("MIMIR_BENCH_DIR", str(tmp_path / "benches"))
+    (tmp_path / "k.py").write_text("x = 1\n")
+    config = BenchStore.at().config_path("kern")
+    os.makedirs(os.path.dirname(config))
+    with open(config, "w") as fh:
+        fh.write('name = "kern"\n[code]\npaths = ["k.py"]\n[run]\ncmd = "python k.py"\n'
+                 '[goal]\nminimize = "time_s"\n')
+    from mimir.servers.lab.server_lab import mcp
+    opened = {"op": "open", "name": "kern", "mode": "study", "kind": "method", "idea": "fft",
+              "targets": [{"all": True}]}
+    told = _told(mcp, [("lab_map", {"op": "list", "name": "kern"}), ("lab_map", opened),
+                       ("lab_map", {**opened, "name": "nope"})])
+    # A list writes nothing; an open on a bench that is not there fails and says nothing.
+    assert told == [[], ["bench.map"], []]
 
 
 def test_the_harness_passes_the_name_on_unread():
@@ -76,10 +87,10 @@ def test_the_harness_passes_the_name_on_unread():
     def updated(uri: str):
         return mcp_types.ServerNotification(mcp_types.ResourceUpdatedNotification(
             method="notifications/resources/updated", params=mcp_types.ResourceUpdatedNotificationParams(uri=uri)))
-    asyncio.run(handler(updated("mimir://optimisation.steps")))
+    asyncio.run(handler(updated("mimir://bench.map")))
     asyncio.run(handler(updated("file:///tmp/x")))
     asyncio.run(handler(RuntimeError("a transport error")))
-    assert seen == [["optimisation.steps"]]
+    assert seen == [["bench.map"]]
     # A front-end that draws nothing lends no hook.
     asyncio.run(_make_message_handler(types.SimpleNamespace(host=types.SimpleNamespace(states_changed=None)))(
-        updated("mimir://optimisation")))
+        updated("mimir://bench")))

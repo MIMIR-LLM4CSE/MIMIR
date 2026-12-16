@@ -82,9 +82,16 @@ class TestGrantableTools:
             granted = grantable_tools(_agent(mode=mode))
             assert "write_file" not in granted
             assert "read_file_lines" in granted
-            # The dual-use shell stays: its exec use is judged per command, and the
-            # child inherits the same read-only mode.
-            assert "bash_run" in granted
+            # Nor the dual-use shell: a child granted one works, whatever the caller's
+            # mode. An exploring child still has its own, gated per command.
+            assert "bash_run" not in granted
+
+    def test_a_readonly_caller_at_build_has_nothing_running_to_give(self):
+        from mimir.client.guardrails.policy.toollist import grantable_writers
+        for mode in ("plan", "ask"):
+            agent = _agent(mode=mode, level="build")
+            assert grantable_writers(agent) == []
+            assert "cluster_submit" not in grantable_tools(agent)
 
     def test_a_working_caller_may_give_what_it_uses(self):
         granted = grantable_tools(_agent())

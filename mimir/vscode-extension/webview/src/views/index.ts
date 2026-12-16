@@ -4,10 +4,10 @@
 
 import type { PanelSection, StateEntry } from "../types";
 import { architectureSection } from "./architecture";
+import { benchSection } from "./bench";
 import { clusterSection } from "./cluster";
 import { genericSection } from "./generic";
 import { machineSection } from "./machine";
-import { optimisationSection } from "./optimisation";
 import type { Data } from "./read";
 
 export { placeRuns } from "./runs";
@@ -19,12 +19,12 @@ const ADAPTERS: Record<string, Adapter> = {
   "mimir.machine/1": machineSection,
   "mimir.cluster/1": clusterSection,
   "mimir.architecture/1": architectureSection,
-  "mimir.optimisation/1": optimisationSection,
+  "mimir.bench/1": benchSection,
 };
 
 /** What a section's choice is read back as: the state it reads and the argument. */
 const CHOICE_READS: Record<string, [string, string]> = {
-  Optimisation: ["optimisation", "pick"],
+  Bench: ["bench", "pick"],
 };
 
 /** The args each state is read with, from the reader's pick per section. */
@@ -38,11 +38,11 @@ export function readsFor(choices: Record<string, string>): Record<string, Record
 }
 
 /** The states drawn elsewhere than in the drawer (the map tab's), never read for it. */
-export const DRAWN_ELSEWHERE = ["code_map", "optimisation.steps"];
+export const DRAWN_ELSEWHERE = ["code_map", "bench.map"];
 
-/** Nearest first: this host, the clusters it reaches, the code, what is optimised in it.
- *  The optimisation is last: it is the section a workspace most often has none of. */
-const ORDER = ["machine", "cluster", "architecture", "optimisation"];
+/** Nearest first: this host, the clusters it reaches, the code, what is measured and
+ *  optimised in it, the sections a workspace most often has none of. */
+const ORDER = ["machine", "cluster", "architecture", "bench"];
 
 /** The drawer's sections for *entries*, a state with nothing to show left out. */
 export function stateSections(entries: StateEntry[]): PanelSection[] {

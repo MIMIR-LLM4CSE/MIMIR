@@ -111,6 +111,7 @@ async def run_sub_agent(
     ask_session=None,
     ask_loop=None,
     approved_scopes: frozenset[str] = frozenset(),
+    title: str = "",
 ) -> dict:
     """Async implementation: create MimirAgent, wire tools, run query.
 
@@ -132,10 +133,9 @@ async def run_sub_agent(
     agent.server_env = {"MIMIR_SESSION_ID": session} if session else {}
     if worktree:
         # Its own root: the servers it starts read the copy, and the client-side gates
-        # judge "inside the workspace" against it too. The proxy store is the copied
-        # tree's (``worktree.create_worktree``).
+        # judge "inside the workspace" against it too.
         agent.workspace_root = work_tree(worktree)
-        agent.server_env.update(work_root_env(agent.workspace_root, worktree["store"]))
+        agent.server_env.update(work_root_env(agent.workspace_root))
     # Its journal, kept as a conversation's is (``session/journal``): the task, every
     # event of its run, its answer. What audits a conversation reads a child too.
     journal = TranscriptLog()
@@ -170,6 +170,10 @@ async def run_sub_agent(
         # later reclaim tells that from a child that really is still working.
         "pid": os.getpid(),
     }
+    if title:
+        # What the panel names it by: the caller's sentence about the call, where the task
+        # is the whole brief.
+        record["title"] = title
     if continues:
         record["continues"] = os.path.basename(continues.get("session") or "")
     if worktree is not None:

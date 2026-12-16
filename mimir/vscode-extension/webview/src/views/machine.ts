@@ -26,7 +26,8 @@ export function machineSection(data: Data): PanelSection {
   }
   // No scheduler line: where work runs is the Cluster section's, and the login node's CPU
   // must not read as the cluster's.
+  const summary = [str(data.host), lines[1].value].filter(Boolean).join(" · ");
   let detail = "The host MIMIR runs on.";
   if (bool(obj(data.scheduler).here)) detail += " Submitted work runs on the cluster's nodes, not here — see Cluster.";
-  return { ...base, lines, detail: `${detail} Probed ${str(data.probed_at) || "?"}.` };
+  return { ...base, summary, lines, detail: `${detail} Probed ${str(data.probed_at) || "?"}.` };
 }

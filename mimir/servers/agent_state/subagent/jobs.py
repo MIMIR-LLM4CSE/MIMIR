@@ -173,6 +173,7 @@ def entry_from_card(job_key: str) -> dict | None:
         "ended": card_epoch(card.get("ended_at")) or None,
         "budget": card.get("budget_secs", limits.SUBAGENT_EXPLORE_BUDGET_SECS),
         "task": card.get("task", ""),
+        "title": card.get("title", ""),
         "session": card.get("session", ""),
         "model": card.get("model", ""),
         "tools": card.get("tools", []),

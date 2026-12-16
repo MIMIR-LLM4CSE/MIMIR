@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mimir-agent"
-version = "1.30.0"
+version = "2.0.0"
 description = "MIMIR — a local AI agent over MCP tool servers, from math to HPC."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -30,6 +30,8 @@ dependencies = [
     "numpy>=1.24.0",
     "sympy>=1.12",
     "psutil>=5.9.0",
+    # bench.toml is read with tomllib, in the standard library from 3.11.
+    "tomli>=1.1.0; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
@@ -91,8 +93,9 @@ mimir = [
     "requirements.txt",
     "servers/**/*.py",
     "servers/**/*.json",
-    "servers/proxy/region/*.h",
-    "servers/proxy/region/*.f90",
+    "shared/bench/harness/*.h",
+    "shared/bench/harness/*.f90",
+    "shared/bench/node/*.sh",
     "skills/**/*.md",
     "client/config/*.json",
     "examples/*.md",

@@ -113,14 +113,14 @@ Optional extras (declared in `pyproject.toml`):
   (`cmake`/`ctest`) for C/C++/CUDA projects. These are system/CLI tools, not Python
   packages, and all of them are optional: the agent names an optional check as unrun when
   its tool is absent, and the required one never depends on them.
-- **Profilers (optional).** An optimisation session profiles its baseline and kept runs
-  with what it finds where the run runs: `py-spy` (`pip install py-spy`; it also sees the
+- **Profilers (optional).** `lab_profile` profiles a bench's code, at a trial or as it
+  stands, with what it finds where the bench runs: `py-spy` (`pip install py-spy`; it also sees the
   C/C++ frames of a Python process and the Python processes it starts) or the built-in
   `cProfile` for a Python command, and `perf` for a compiled one, or for a Python harness
   whose code runs in a compiled program it starts. `perf` needs `kernel.perf_event_paranoid` at 2 or below
   (`sudo sysctl kernel.perf_event_paranoid=1`); many desktop distributions set 4, and
-  the profile then says it was blocked rather than failing the run. `perf stat` gives the
-  hardware counters `proxy_eval(op='profile', level='counters')` reads. A run that uses a
+  the profile then says it was blocked rather than failing. `perf stat` gives the
+  hardware counters `lab_profile(level='counters')` reads. A run that uses a
   GPU is also traced: NVIDIA's Nsight Systems (`nsys`) and, for one kernel on request,
   Nsight Compute (`ncu`), both shipped with the CUDA toolkit; AMD's `rocprofv3`, shipped
   with ROCm 6.2 and later. On a cluster, load the module that provides them in the job's
@@ -203,7 +203,8 @@ export VLLM_API_KEY=EMPTY      # leave as EMPTY unless your endpoint requires au
 ```
 
 The address is used exactly as given. If the endpoint is on the same machine,
-`http://127.0.0.1:8000` is fine.
+`http://127.0.0.1:8000` is fine. In VS Code, an endpoint started with `--api-key` needs no
+variable: the Connect form asks for the key when the address requires one.
 
 > **HTTPS behind a private CA.** Internal routes often carry a certificate the
 > system trust store doesn't know. Certificate verification is on by default: an
@@ -420,6 +421,10 @@ most of the others from its settings ([6d](#6d-optional-settings)).
 | `MIMIR_COPILOT_HOME` | `COPILOT_HOME`, else `~/.copilot` | The Copilot runtime's directory: its sign-in and the sessions MIMIR opens |
 | `MIMIR_WS_TOKEN` | *(generated)* | The token a client must present to the WebSocket server. Set it for a server another machine reaches, with the same value in `mimir.wsToken`; at least 32 characters (`python -c 'import secrets; print(secrets.token_urlsafe(32))'`), or the server does not start; otherwise each server generates its own and writes it to `<STATE_DIR>/server.json` (mode `0600`) |
 | `MIMIR_PYTHON` | *(none)* | Interpreter the VS Code extension starts the WS server with, when `~/.mimir/python` is absent or wrong |
+| `MIMIR_BENCH_DIR` | *(unset)* | Where the benches live: their configuration, snapshots, references, trials and lab. Unset, under the state home (`MIMIR_STATE_HOME`), per workspace; never in the workspace. Set it to a filesystem with room, or one the compute nodes see |
+| `MIMIR_BENCH_WARN_GB` | `5` | The size a bench reaches before a trial's answer warns about it, and says how to move or clean the store |
+| `MIMIR_MEASURE_LOCK_DIR` | *(a private directory in the temp dir)* | Where the measure queue's lock lives: one timed measure at a time among every project and session of yours on a machine. Keep it on a node-local filesystem, so two nodes never wait on each other |
+| `MIMIR_SSH_MULTIPLEX` | *(on)* | `0` stops sharing one ssh connection per scheduler host between MIMIR's own calls (a master kept 10 minutes after its last use). Set it where the cluster's sshd refuses sessions over a shared connection |
 | `MIMIR_MAX_LIVE_SESSIONS` | `3` | How many conversations may hold an agent at once. The constraint is processes — each agent spawns some nineteen MCP servers — so lower it on a shared login node. Past the cap a turn waits for a slot and is told its place in line; conversations you only open or read cost nothing |
 | `MIMIR_SESSION_IDLE_TTL` | `600` | Seconds a conversation's agent may sit unused before it is released, servers included (minimum 30). Never one that is busy, parked on a question, watching a background job, or on screen |
 | `MIMIR_INIT_TIMEOUT` | `600` | Seconds to wait for a conversation's agent to come up — the LLM backend first, then its servers. A cold vLLM (model load plus `torch.compile`) can exceed three minutes |
@@ -471,11 +476,11 @@ mimir                             # console command (after `pip install .`)
 > Not installed as a package? The module form still works from the repo root:
 > `python -m mimir.client.ui.cli.main`.
 
-Useful flags:
+The model can be chosen at start; the mode is chosen at the prompt:
 
 ```bash
 mimir --model nemotron-3-super:120b
-mimir --mode plan                 # reasoning-only, no tool calls
+/mode plan                        # typed in MIMIR: read-only tools, ends in a plan to approve
 ```
 
 Type `/help` at the prompt for the in-session commands (`/mode`, `/think`,
@@ -564,7 +569,9 @@ Open the MIMIR panel, and in the Connect form:
 
 1. **Backend** — vLLM, Ray Serve, Ollama, Anthropic (Claude), or GitHub Copilot.
 2. **Address** — where that server is running, e.g. `http://10.0.0.4:8000`. The
-   model dropdown fills itself from it; the ⟳ button re-reads it.
+   model dropdown fills itself from it; the ⟳ button re-reads it. When a vLLM or Ray
+   Serve address requires an API key, or answers without a model list, a field opens
+   under it for the key.
 3. **Model** — one of the models the endpoint reports. For Anthropic, an API key
    field replaces the address. GitHub Copilot needs neither: it signs in with the GitHub
    account you use in VS Code (VS Code asks once for consent), and offers the models of
@@ -574,8 +581,9 @@ Open the MIMIR panel, and in the Connect form:
    panel is open: the extension probes the address first and only connects when
    it answers, so an endpoint that is down just leaves you on this form,
    pre-filled. Untick and connect again to forget it.
-   The address and model are stored; an Anthropic key or a GitHub token never is,
-   which is why the box only appears for the backends you give an address for.
+   The address and model are stored, and the address's API key, when it has one, in
+   VS Code's secret storage. An Anthropic key or a GitHub token never is, which is why the box only
+   appears for the backends you give an address for.
 5. **Connect** — the extension starts the WS server locally and attaches to it.
 
 That is the whole configuration: a working setup needs **no `.vscode/settings.json`**.
@@ -643,7 +651,8 @@ install an extension, or open your home to the agent. The state directory
 | Advanced | `mimir.server.env` | any variable, as `{"NAME": "value"}`; wins over the settings above. User settings only, never a workspace |
 
 API keys have no setting, so they never sit in plain text in your VS Code settings: the
-Claude key goes through the Connect form, the others through your environment.
+Claude key and the key of a vLLM or Ray Serve address go through the Connect form, or
+through your environment like the others.
 
 **Which Python runs the server.** The extension starts it with `bash -c`, which is
 neither a login nor an interactive shell: it sources no `.bashrc`, no `.bash_profile`,
@@ -690,19 +699,18 @@ does not know a node's CPU model, SIMD flags or native `-march`. MIMIR reads the
 the node with a short job (a few seconds, one approval). It keeps the result until
 Slurm's description of that node changes.
 
-The job, and the proxy's batch runs, need a Python 3.10 or later that starts on the
-node. They try, in order: `~/.mimir/bin/python` (the launcher `install.sh` writes),
-then `.venv-<os>-<arch>` in the checkout, then the server's own interpreter, then the
-`python3.X` and `python3` on the job's `PATH` (a `module load` before MIMIR starts
-reaches the job, which inherits the environment). Without one, the probe still reads
-CPU, `-march`, GPU and OS through the shell, but not toolchains or Python environments.
+The probe job needs a Python 3.10 or later that starts on the node. It looks for one
+there: MIMIR's own (`~/.mimir/bin/python`, the checkout's `.venv-<os>-<arch>`, the
+server's interpreter), the `python3.X` and `python3` on the job's `PATH`, then the site's
+environment modules that provide a Python (`module -t avail`). When none fits, the job's
+log lists each candidate and why it did not. Without one, the probe still reads CPU, `-march`, GPU and OS
+through the shell, but not toolchains or Python environments.
 
-The proxy's batch runs do not need the nodes to see MIMIR's installation. What runs on
-the node needs the standard library alone, so each submission runs a copy of MIMIR's
-node-side code (the `mimir` package without the extension and the tests, about ten
-megabytes), staged in the proxy store under `.mimir-runtime/`, which the job writes
-into anyway. A copy is made once per content of the package, and a queued job keeps the
-code it was submitted with when MIMIR is updated meanwhile.
+A bench's trials on the nodes need nothing of MIMIR there: each job runs a shell script
+(`trial.sh`, written with its plan in the bench's store) that builds, runs every case and
+its checks, and records each step's exit code, time and peak memory. What the build and
+the run need on the node (modules, environment) is the bench's `[build] env` and commands.
+MIMIR reads the outputs back and checks them against the reference here.
 
 A `srun` that MIMIR runs from a login node counts as a job submission. It asks for
 approval, and waits until a local check has passed if MIMIR edited code this session.
@@ -715,7 +723,7 @@ MIMIR recognises LSF the same way: `bjobs` on the `PATH` makes a host `login`, a
 `execution_context` says `scheduler: lsf`.
 
 From a login node, the agent submits to LSF through the same tools as to Slurm.
-`proxy_cluster` sends the optimization loop's runs, and `cluster_submit` sends any
+`bench_try` sends a bench's trials, and `cluster_submit` sends any
 other command. Both write a `#BSUB` script and pass it to `bsub`. `cluster_job_status`,
 `cluster_watch` and `cluster_cancel` follow the job with `bjobs` and `bhist`, and cancel
 it with `bkill`. The arguments keep Slurm's names: `partition` is the queue,
@@ -743,8 +751,8 @@ python -m mimir.client.ui.ws.server.main --port 8765 --cwd <workspace>
 
 From your machine, `ssh -J <login> -L 8765:localhost:8765 <node>` (the server stays
 bound to the node's loopback), then point `mimir.wsUrl` at `ws://localhost:8765` and
-`mimir.wsToken` at the token. There, `proxy_eval(op='run')` measures on the node. A
-session keeps its baseline across allocations as long as the nodes have the same
+`mimir.wsToken` at the token. There, a bench with a `local` target measures on the node.
+A campaign keeps its baseline across allocations as long as the nodes have the same
 hardware: it compares the machine signature, not the host name.
 
 ### Sub-agents on the cluster
@@ -767,20 +775,21 @@ A workspace on an automount only the login nodes have (`/appli_RD/...` mounted b
 `autofs`) is one no job can start from: the job dies before writing its log. MIMIR
 does not give up there:
 
-1. `cluster_probe_node` records, from a node, whether the workspace, the proxy store,
+1. `cluster_probe_node` records, from a node, whether the workspace, the bench store,
    MIMIR's installation and the usual shared directories (`mimir.hpc.sharedDir`, `$WORK`,
    `$STORE`, `$SCRATCH` and their per-site names, `$HOME`) are there;
    `cluster_node_profile` reports it (`paths_seen`). A batch submission a probe showed the
-   nodes cannot start is refused before the queue wait: the workspace or the proxy store
-   out of their sight. MIMIR's installation out of their sight is no obstacle to the
-   proxy's runs, which take their copy of MIMIR along in the store.
+   nodes cannot start is refused before the queue wait: the workspace or the bench store
+   out of their sight (`MIMIR_BENCH_DIR` moves the store to a filesystem they see).
+   MIMIR's installation out of their sight is no obstacle to a bench's trials, which run
+   nothing of MIMIR's on the node.
 2. The refusal points the agent to the `run-on-cluster` skill, which says how to move
    the work: it picks a directory the nodes see with room for the project (it tells you
    where; the site's quota tool says what is left) and copies the project there with
    the shell, a git clone on a branch of its own carrying the uncommitted changes and
-   untracked files, without the proxy store.
+   untracked files.
 3. The work is done in the copy. An optimisation runs from the current session: the
-   proxy is defined in the copy (`root=<the copy>` on every proxy tool), and its runs and
+   bench is set up in the copy (`bench_setup(root=<the copy>, ...)`), and its trials and
    batch jobs work there. Other work there is a new MIMIR session's, opened in the copy;
    the agent first writes the copy a MIMIR.md, read at start, with the work to
    continue, so that session does not begin from zero.

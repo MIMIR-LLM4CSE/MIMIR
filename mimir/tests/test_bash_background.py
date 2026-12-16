@@ -785,16 +785,16 @@ class LearnedSchedulersTests(unittest.TestCase):
              queued: list[str] | None = None) -> dict:
         """Run one parsed command past the learner, and answer with its payload."""
         result = {"status": "ok" if ok else "error", "returncode": 0 if ok else 1}
-        orig = server_bash.queued_by_host
+        orig = server_bash.submitted_here_by_host
         # Every reachable scheduler is asked, and each answers for itself; the tests
         # here have one host in play, so one entry says it.
-        server_bash.queued_by_host = lambda *_a, **_k: {
+        server_bash.submitted_here_by_host = lambda *_a, **_k: {
             host: queued for host in (cluster_site.hosts() or [""])}
         server_bash._QUEUE_ASKED_AT = 0.0
         try:
             server_bash._note_scheduler([argv], result)
         finally:
-            server_bash.queued_by_host = orig
+            server_bash.submitted_here_by_host = orig
         return result
 
     def _host_after(self, argv: list[str], *, ok: bool = True) -> str:
@@ -942,12 +942,12 @@ class LearnedSchedulersTests(unittest.TestCase):
         first = self._ran(["squeue"], queued=["99"])
         self.assertEqual(first["unwatched"], ["99"])
         second = {"status": "ok", "returncode": 0}
-        orig = server_bash.queued_by_host
-        server_bash.queued_by_host = lambda *_a, **_k: {"": ["99"]}
+        orig = server_bash.submitted_here_by_host
+        server_bash.submitted_here_by_host = lambda *_a, **_k: {"": ["99"]}
         try:
             server_bash._note_scheduler([["squeue"]], second)
         finally:
-            server_bash.queued_by_host = orig
+            server_bash.submitted_here_by_host = orig
         self.assertNotIn("unwatched", second)
 
 

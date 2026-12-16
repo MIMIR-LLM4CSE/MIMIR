@@ -4,8 +4,8 @@ import type { ChatMessage, ToolActivity } from "../types";
 
 function tool(over: Partial<ToolActivity> & { id: string }): ToolActivity {
   return {
-    name: "proxy_eval",
-    label: "Proxy eval: run",
+    name: "bench_try",
+    label: "Bench: try",
     detail: "",
     status: "running",
     startedAt: 0,

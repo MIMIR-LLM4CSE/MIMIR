@@ -82,12 +82,3 @@ def write_json(path: str, data: Any, *, trailing_newline: bool = False,
     text = json.dumps(data, **dump_kwargs)
     write_text(path, text + "\n" if trailing_newline else text)
 
-
-def replace_symlink(link: str, target: str) -> None:
-    """Point *link* at *target*, replacing whatever *link* was, in one rename."""
-    directory = os.path.dirname(os.path.abspath(link))
-    tmp = os.path.join(directory, f".{os.path.basename(link)}.{os.getpid()}.tmp")
-    if os.path.lexists(tmp):
-        os.unlink(tmp)
-    os.symlink(target, tmp)
-    os.replace(tmp, link)

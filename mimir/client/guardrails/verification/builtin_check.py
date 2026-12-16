@@ -164,11 +164,42 @@ _REGEX_KEYWORDS = frozenset({
 })
 
 
+_CONDITIONAL_RE = re.compile(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)")
+_IF_ZERO_RE = re.compile(r"\s*0\s*(?:$|//|/\*)")
+
+
+def _one_branch(text: str) -> str:
+    """*text* as one configuration compiles it: of each ``#if`` … ``#endif``, the first
+    branch alone, the others blanked to empty lines; an ``#if 0`` body never, its
+    ``#elif`` or ``#else`` read instead. Two branches often open the same block each
+    (``void f(int a) {`` and ``void f() {``), and a disabled one holds anything."""
+    out: list[str] = []
+    # Per open conditional: whether the branch now read is on, and whether one was.
+    frames: list[list[bool]] = []
+    for line in text.split("\n"):
+        found = _CONDITIONAL_RE.match(line)
+        if found:
+            word, rest = found.groups()
+            if word in ("if", "ifdef", "ifndef"):
+                on = not (word == "if" and _IF_ZERO_RE.match(rest))
+                frames.append([on, on])
+            elif frames and word in ("elif", "else"):
+                frames[-1] = [not frames[-1][1], True]
+            elif frames and word == "endif":
+                frames.pop()
+            out.append(line)
+            continue
+        out.append(line if all(on for on, _ in frames) else "")
+    return "\n".join(out)
+
+
 def _structural_scan(text: str, profile: _Profile) -> str:
     """Return a one-line diagnostic, or "" when nothing structural is wrong."""
     for line_no, line in enumerate(text.splitlines(), 1):
         if line.startswith(_CONFLICT_MARKERS):
             return f"line {line_no}: leftover merge conflict marker"
+    if profile.skip_preproc:
+        text = _one_branch(text)
 
     stack: list[tuple[str, int]] = []
     line_no = 1

@@ -12,6 +12,7 @@ from ..protocol.messages import reconcile_tool_pairs
 from ..guardrails.verification.ledger import build_ledger, render_ledger
 from ..context.execution_context import ExecutionContext
 from ..core.ports import FinalizeAgent
+from .jobs.wakes import CHECKIN_HEAD
 
 
 def _annotate_answer_with_changes(answer: str, execution_context: ExecutionContext) -> str:
@@ -33,10 +34,22 @@ async def finalize_answer(
     """Annotate the answer, save the carry context, record the turn; return the answer."""
     # Asked where the ledger is built, for the case it reports: code written, nothing run.
     record_exercise_obstacle(execution_context, lambda: exercise_route(agent, execution_context)[1])
-    answer = _annotate_answer_with_changes(answer, execution_context)
+    if not _a_checkin_said_in_a_line(agent, query, messages):
+        answer = _annotate_answer_with_changes(answer, execution_context)
     agent.carry.update(execution_context)
     record_turn(agent, messages)
     return answer
+
+
+def _a_checkin_said_in_a_line(agent: FinalizeAgent, query: str, messages: list[dict]) -> bool:
+    """A check-in on runs in flight answered without a tool call: a line saying they look
+    healthy, under which the ledger of the whole task would repeat itself at every
+    bulletin. A check-in that acted (an alert looked into) keeps its ledger."""
+    if not str(query or "").startswith(CHECKIN_HEAD):
+        return False
+    start = _turn_start_index(agent, messages)
+    turn = messages[start + 1:] if start is not None else messages[1:]
+    return not any(m.get("role") == "tool" or m.get("tool_calls") for m in turn if isinstance(m, dict))
 
 
 def record_turn(agent: FinalizeAgent, messages: list[dict], *, repair: bool = True) -> None:

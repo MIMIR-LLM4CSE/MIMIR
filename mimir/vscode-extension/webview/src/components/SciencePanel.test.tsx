@@ -34,7 +34,7 @@ function render(sections: PanelSection[]): string {
   const none = () => undefined;
   return renderToStaticMarkup(
     <SciencePanel sections={sections} runs={[]} onCancelRun={none} onCall={none} onChoose={none} onRefresh={none}
-      onReload={none} refreshing={false} agentReady onPrompt={none} onOpenView={none} />,
+      agentReady onPrompt={none} onOpenView={none} />,
   );
 }
 
@@ -59,7 +59,7 @@ describe("the optimisation's curve", () => {
   const optimisation: PanelSection = {
     section: "Optimisation",
     title: "Optimisation",
-    lines: [{ label: "proxy", value: "solver" }],
+    lines: [{ label: "bench", value: "solver" }],
     open: "code_map",
     chart: {
       metric: "time_s", goal: "min", baseline: 10, best: 8, tried: 3, kept: 1,
@@ -99,7 +99,7 @@ describe("the optimisation's curve", () => {
     const html = render([{
       ...optimisation,
       choice: {
-        label: "proxy", value: "b",
+        label: "bench", value: "b",
         options: [{ value: "", label: "pick one" }, { value: "a", label: "a" },
                   { value: "b", label: "b" }],
       },

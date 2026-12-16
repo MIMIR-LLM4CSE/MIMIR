@@ -3,7 +3,7 @@
 // machine. The rows keep the ids they always had (`host:<name>`, `host:<name>/kinds`,
 // the kind's own), so what the reader opened stays open across refreshes.
 
-import type { PanelGroup, PanelGroupAction, PanelGroupCall, PanelLine, PanelSection, PanelTable } from "../types";
+import type { PanelGroup, PanelGroupAction, PanelGroupCall, PanelLine, PanelMeter, PanelSection, PanelTable } from "../types";
 import { arr, bool, num, obj, str, type Data } from "./read";
 
 const TABLE_COLUMNS = ["Partition", "Idle nodes", "Free CPUs", "Free GPUs", "Waiting"];
@@ -94,6 +94,23 @@ function partitionTable(load: Data): PanelTable {
     ];
   });
   return { columns: TABLE_COLUMNS, rows };
+}
+
+/** One bar per partition in service: its busy nodes of those in service, with what is
+ *  free on it and what waits for it beside the bar. A full partition is marked. */
+function partitionMeters(load: Data): PanelMeter[] {
+  return arr(load.partitions).map(obj).flatMap((p) => {
+    const room = obj(p.room);
+    const nodes = num(room.nodes) ?? 0;
+    if (!nodes) return [];
+    const idle = num(room.idle) ?? 0;
+    const waiting = num(p.waiting);
+    const caption = [`${idle} / ${nodes} idle`, freeLabel(room)];
+    if (waiting) caption.push(`${waiting} waiting`);
+    const meter: PanelMeter = { label: str(p.name), used: nodes - idle, total: nodes, caption: caption.join(" · ") };
+    if (freeLabel(room) === "full") meter.state = "warn";
+    return [meter];
+  });
 }
 
 /** What the drawer does not show, and why: a missing node reads as left out, not unseen. */
@@ -230,6 +247,7 @@ function schedulerGroup(scheduler: Data): PanelGroup {
     const privateJobs = bool(scheduler.private_jobs);
     group.value = freeLabel(obj(load.room));
     group.table = partitionTable(load);
+    group.meters = partitionMeters(load);
     if (privateJobs && bool(load.queue_read)) {
       group.lines!.push({ label: "waiting", state: "warn",
         value: "your own jobs only: this cluster hides other users' jobs (PrivateData=jobs)" });
@@ -271,8 +289,9 @@ export function clusterSection(data: Data): PanelSection | null {
   const line = jobsLine(data.jobs ? obj(data.jobs) : null);
   const groups = arr(data.schedulers).map(obj).map(schedulerGroup);
   if (!line && !groups.length) return null;
+  const summary = [groups.map((g) => g.label).join(", "), line?.value].filter(Boolean).join(" · ");
   return {
-    section: "Cluster", title: "Cluster", lines: line ? [line] : [], groups,
+    section: "Cluster", title: "Cluster", summary, lines: line ? [line] : [], groups,
     detail: "Where submitted work runs — not the host MIMIR runs on.",
   };
 }

@@ -25,7 +25,9 @@ reading further is cost, not evidence.
 
 ## How to read
 
-Search for the symbol first, then read the section around the match. Never page through
+Search for the symbol first (`search_text`, with a `glob` to narrow it: a recursive
+`grep -rn` over a large tree on a shared filesystem outlasts the shell's timeout and
+returns nothing), then read the section around the match. Never page through
 a whole file to find one definition, and never read every file in a tree to find one.
 A read that stops short tells you the file's length, the line to resume from, and the
 symbols it holds with their line numbers — use that map to jump, rather than walking the

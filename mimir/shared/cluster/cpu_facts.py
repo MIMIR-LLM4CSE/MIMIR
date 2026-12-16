@@ -1,5 +1,5 @@
-"""What a machine is, parsed the same way by the platform server, a Slurm probe and the
-proxy runner, so profiles and timings of the same hardware agree.
+"""What a machine is, parsed the same way by the platform server, a Slurm probe and a
+bench's trial, so profiles and timings of the same hardware agree.
 
 Pure parsers, except the ``local_*`` helpers.
 """
@@ -227,6 +227,37 @@ def lsf_hosts(env: Mapping[str, str]) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+# ── GPUs of the allocation ────────────────────────────────────────────────────
+
+# What a scheduler or a runtime sets to the devices a process may use, and the values
+# that name none (Slurm writes ``NoDevFiles`` in a job given no GPU).
+GPU_VISIBILITY_VARS = ("CUDA_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES")
+NO_DEVICE = frozenset({"", "-1", "NoDevFiles"})
+# Every variable :func:`gpus_allocated` reads; a trial's job records them.
+GPU_ALLOCATION_VARS = (*GPU_VISIBILITY_VARS, "SLURM_GPUS_ON_NODE", "SLURM_JOB_GPUS", "SLURM_JOB_ID")
+
+
+def _devices(value: str) -> int:
+    return sum(1 for d in value.split(",") if d.strip() not in NO_DEVICE)
+
+
+def gpus_allocated(env: Mapping[str, str]) -> int | None:
+    """The GPUs the environment *env* gives this process on its node, or None when nothing
+    states it: the devices ``nvidia-smi`` lists are the node's, not evidence of a share.
+
+    A Slurm job always states its GPUs, so one that names none holds none.
+    ``submit.gpu_preflight_lines`` is the same rule in shell.
+    """
+    stated = [_devices(env[v]) for v in GPU_VISIBILITY_VARS if v in env]
+    if stated:
+        return max(stated)
+    if count := re.search(r"\d+$", env.get("SLURM_GPUS_ON_NODE", "")):
+        return int(count.group())
+    if "SLURM_JOB_GPUS" in env:
+        return _devices(env["SLURM_JOB_GPUS"])
+    return 0 if env.get("SLURM_JOB_ID") else None
+
+
 # ── machine signature ─────────────────────────────────────────────────────────
 
 def machine_signature(arch: str, cpu: dict, gpu_names: list[str]) -> str:
@@ -270,6 +301,34 @@ def _cpus() -> list[int]:
         return sorted(os.sched_getaffinity(0))
     except (AttributeError, OSError):
         return list(range(os.cpu_count() or 1))
+
+
+def physical_cores(root: str = _CPU_SYSFS) -> int:
+    """The physical cores among the CPUs this process may run on: hardware threads of one
+    core (SMT) count once. The CPUs themselves where sysfs gives no topology."""
+    cpus = _cpus()
+    seen = {(_sysfs(f"{root}/cpu{c}/topology/physical_package_id"), _sysfs(f"{root}/cpu{c}/topology/core_id"))
+            for c in cpus}
+    return len(seen) if all(core for _pkg, core in seen) else len(cpus)
+
+
+def busy_seconds(stat: str = "/proc/stat") -> tuple[float, int] | None:
+    """``(seconds, cpus)``: how long the CPUs this process may run on have been busy since boot,
+    and how many they are; None where /proc says nothing. Cores outside a job's allocation are
+    left out: what runs there does not compete with it."""
+    allowed = {f"cpu{c}" for c in _cpus()}
+    busy, seen = 0, 0
+    for line in (read_text(stat) or "").splitlines():
+        fields = line.split()
+        if not fields or fields[0] not in allowed:
+            continue
+        ticks = [int(v) for v in fields[1:9] if v.isdigit()]
+        if len(ticks) < 5:
+            continue
+        # The 4th and 5th are idle and iowait; guest time is already counted in user.
+        busy += sum(ticks) - ticks[3] - ticks[4]
+        seen += 1
+    return (busy / os.sysconf("SC_CLK_TCK"), seen) if seen else None
 
 
 def power_state(root: str = _CPU_SYSFS) -> dict:

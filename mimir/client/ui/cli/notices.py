@@ -21,6 +21,7 @@ _REFUSED = {
     "repeated_failure": "⛔ Blocking repeated failing call: {tool}",
     "already_watched": "⛔ Already watching that run — you will be resumed when it ends",
     "in_turn_wait": "⛔ Not waiting in-turn — a watcher already holds that run",
+    "unknown_args": "⛔ Not running {tool}: it has no parameter {args}",
 }
 
 _SKILL = {"loaded": "⊕ Skill loaded: {skill}", "joined": "⊕ Skill joined: {skill}",
@@ -64,8 +65,14 @@ def _blocked(n: dict) -> str:
     if n.get("why") == "arg":
         return f"⚠ Blocked '{tool}' ({n.get('arg')}={n.get('value') or 'unset'}) in {mode} mode"
     if n.get("why") == "exec":
-        return f"⚠ Blocked exec command in {mode} mode: {tool}"
+        return f"⚠ Blocked exec command in {mode} mode: {tool}" + (
+            f" — {n['detail']}" if n.get("detail") else "")
     return f"⚠ Blocked '{tool}' in {mode} mode"
+
+
+def _listed(value) -> str:
+    """A list field said as its items; any other value as itself."""
+    return ", ".join(map(str, value)) if isinstance(value, list) else str(value or "")
 
 
 def _fmt(table: dict[str, str], key: str) -> Callable[[dict], str]:
@@ -100,7 +107,8 @@ _WORDS: dict[str, Callable[[dict], Any]] = {
         f"⚠ The reply reached the output limit inside a tool call; {n.get('calls')} call(s) "
         "not run, the model is asked to split it."),
     "blocked": _blocked,
-    "call_refused": _fmt(_REFUSED, "why"),
+    "call_refused": lambda n: _fmt(_REFUSED, "why")({**n, "args": _listed(n.get("args"))}) + (
+        f" ({n['detail']})" if n.get("detail") else ""),
     "interrupted": lambda n: ["⚠ Query ended early — state left behind: " + str(n.get("summary") or ""),
                               *(f"  · {row}" for row in n.get("rows") or [])],
     "mode_switched": lambda n: f"↻ Switched to {n.get('mode')} mode mid-run",
@@ -108,6 +116,9 @@ _WORDS: dict[str, Callable[[dict], Any]] = {
     "background_run": lambda n: (f"background job {n['job_key']}: {n.get('state')}" if n.get("job_key")
                                  else f"background run: {n.get('state')}"),
     "verdict_scope": lambda n: (
+        f"⚠ Verdict scope '{n.get('scope')}' names `{n.get('named')}`, which "
+        + ("did not complete" if n.get("why") == "not_completed" else "is already judged")
+        + " — no run credited." if n.get("why") else
         f"⚠ Verdict scope '{n.get('scope')}' matched no outstanding run — applied to all of them. "
         f"Outstanding: {', '.join(n.get('outstanding') or []) or 'none'}"),
     "plan": _fmt(_PLAN, "phase"),

@@ -12,7 +12,7 @@ import tempfile
 import time
 import unittest
 
-from mimir.servers.proxy._lib import proc_run
+from mimir.shared.bench import proc_run
 
 
 def _forking_script(marker: str) -> str:
@@ -132,3 +132,19 @@ class MeasuredRunTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MeasuredWallTests(unittest.TestCase):
+    def test_the_wall_time_ends_when_the_run_is_reaped_not_when_the_watchers_stop(self) -> None:
+        slow = proc_run.SessionMemory.sample
+
+        def sample(self) -> None:
+            slow(self)
+            time.sleep(0.3)
+        from unittest import mock
+        with mock.patch.object(proc_run.SessionMemory, "sample", sample):
+            started = time.monotonic()
+            done = proc_run.run(["sleep", "0.05"], rusage=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            outside = time.monotonic() - started
+        self.assertGreaterEqual(done.wall_s, 0.05)
+        self.assertLess(done.wall_s, outside - 0.1, (done.wall_s, outside))

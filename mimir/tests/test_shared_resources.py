@@ -1,7 +1,7 @@
 """Shared resources under concurrent sessions: no single-slot pointer, no
 test-then-create, no unlocked read-modify-write or truncating write.
 
-Memory, environments, the module catalogue and the proxy store stay per workspace.
+Memory, environments, the module catalogue and the benches stay per workspace.
 """
 from __future__ import annotations
 

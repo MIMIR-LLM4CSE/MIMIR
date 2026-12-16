@@ -178,11 +178,11 @@ readers:
 | Reader | Modules |
 |---|---|
 | **The client and the servers**: the contract between them, and what both run | `paths/state` (the on-disk layout), `checklist` (the task checklist's file, read and written by both ends, and its one rendering), `exec_seals` (the files a server seals, for every conversation, which the guardrails refuse to run directly), `jobs` (the run contract), `run_channel` (the divert channel), `capabilities` (the vocabulary a server declares with), `responses` (the shape of a tool answer), `shell/` (how a command line is read: `vocabulary`, `quoting`, `syntax`, `operands`), `paths/trusted_read_roots`, `paths/extensions`, `paths/protected`, `tls`, `locks`, `diff_text`, `skill_file`, `launcher`, `atomic`, `processes`, `embed`, `code_map` (a workspace's code read as a map, and the arguments the `code_map` tool answers it whole to), `state` (how a server publishes its state as data for a frontend), `user_question` (how long a question to the user stays open), `memory_refs` (the files a memory names, recorded by the memory server and checked by the prompt) |
-| **The servers only**: what two domains or more share | `cluster/` (`site`, `schedulers`, `script`, `cpu_facts`, `module_env`), `shell_activity`, `build_progress`, `paths/approved_roots`, `clock` |
+| **The servers only**: what two domains or more share | `bench/` (what a bench is and how it is measured: `config`, `workspace`, `store`, `snapshots`, `build`, `proc_run`, `metrics`, `ratchet`, `profiling`, `lab`, …), `cluster/` (`site`, `commands`, `submit`, `schedulers`, `script`, `cpu_facts`, `module_env`), `shell_activity`, `build_progress`, `paths/approved_roots`, `clock` |
 
 ## The servers
 
-`mimir/servers/` is a package: each domain (`workspace`, `agent_state`, `hpc`, `proxy`,
+`mimir/servers/` is a package: each domain (`workspace`, `agent_state`, `hpc`, `bench`,
 …) imports `mimir.shared` and its siblings by package. A bundled server runs as a module
 through `servers/_launch.py` (`shared/launcher.launch_argv`), which keeps the user's
 workspace off `sys.path`; a server of `.mimir/servers/` still starts by its path.
@@ -214,7 +214,8 @@ Beside the client and the servers, two packages drive the agent without a person
   sections and the constant messages, reworded by id) and compares the reports with
   intervals, so a wording is changed on a measured gap. The adapters sit in
   `evals/benchmarks`: `scientific`, local tasks of MIMIR's own on keeping an invariant,
-  respecting a tolerance and claiming no more than was measured, each scorer itself
+  respecting a tolerance, keeping only what a bench accepted and claiming no more than was
+  measured, each scorer itself
   tested; `swebench` (a `BatchAdapter`: the diff, graded by SWE-bench's harness in Docker)
   and `scicode` (each sub-step against SciCode's expected values), published benchmarks
   whose rows `_hub` loads from Hugging Face. `evals/meter` relays the calls to the served models and

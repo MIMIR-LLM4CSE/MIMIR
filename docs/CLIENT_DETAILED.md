@@ -73,7 +73,7 @@ an error — and each front-end renders it (`ui/cli/chat_commands.render_text`;
 | `/subagents explore\|build` | both | how far a sub-agent may go |
 | `/backend ollama\|vllm\|ray` | both | switch the LLM backend (process-wide) |
 | `/memory list\|clear\|delete <name>` | both | the memory store |
-| `/proxy list\|clean <name>` | both | name the proxies; delete one's runs, state and snapshots, and say what was kept |
+| `/bench list\|status <name>\|usage\|end <name>\|clean <name>\|delete <name>\|doctor <name>\|import [path]` | both | each bench against its baseline, one bench, the disk the benches take, close a campaign, drop a bench's closed campaigns but the last, remove a bench once no campaign is open, its doctor's checks, what each proxy of a `proxy_bench/` becomes as a bench (`bench_setup(from_proxy=...)` sets it up) |
 | `/modules [refresh\|<term>]` | both | module-catalogue status, rebuild, or search. Status never builds |
 | `/trust <tool>`, `/untrust <tool>` | CLI | session-wide trust for one tool |
 | `/servers`, `/skills`, `/nudges` | CLI | list or toggle, persisted in `preferences.json` (the webview has a panel) |
@@ -200,7 +200,9 @@ types into while a turn runs, and where to say a state changed (`states_changed`
 terminal lends a person only (`TerminalHuman`, `CliHuman`); the WebSocket worker lends its
 `HumanBridge`, its `JobWatcher`, its steer queue, and its outbox for `state_changed
 {names}`, which the journal does not keep; the sub-agent server lends the relay to the
-delegating session, its `ChildWatcher` and that watcher's steers.
+delegating session, its `ChildWatcher` and that watcher's steers. `watched()` reads the runs
+the watcher holds, [] when there is none or it cannot be read; `awaits_run()` is true when
+one is held and the host opens a turn at its end (`resumes`, the WebSocket worker only).
 
 ---
 
@@ -279,7 +281,7 @@ directory. `Checkpoints.of(session_id)` hands every writer in the process the sa
 
 A file past `CHECKPOINT_MAX_FILE_BYTES`, or a dirty file past
 `CHECKPOINT_SHELL_DIRTY_MAX_FILES`, is recorded as one whose original is not known.
-The global memory, the proxy server's own state and anything that left the machine are
+The global memory, the bench store and anything that left the machine are
 not covered.
 
 **The plan** (`Checkpoints.plan`). Going back to message *k* needs, per file, the content
@@ -465,8 +467,8 @@ query with the referenced content prepended.
 
 - Two attach kinds: **MCP resources** (read-only, URI-addressed data a server exposes —
   `@memory://all`, or the `@memory` shorthand; the registry is populated at connect time,
-  resource templates included: `@run://bench/r7`, or `@run:bench/r7`, is an instance of
-  the proxy's `run://{proxy}/{run_id}` and is read from it, `template_match` reading each
+  resource templates included: `@trial://solver/7`, or `@trial:solver/7`, is an instance of
+  the bench's `trial://{name}/{number}` and is read from it, `template_match` reading each
   `{part}` as one path segment)
   and **workspace files** (`@src/foo.py`, or a slice `@src/foo.py:10-20`, read locally — no
   server needed).
@@ -785,7 +787,10 @@ the loop sends live in `nudges/messages.py`.
   ledger is injected as a user turn so the model rewrites its summary having *seen* it.
   "Successfully implemented, complete and correct" printed above "Modified files never
   checked" is a missing fact at the moment the prose is written, not a rhetoric problem to
-  police afterwards.
+  police afterwards. The checklist's open steps are left out (`checklist=False`) when
+  `unfinished_plan` said them this turn or while the turn waits on a run, and with nothing
+  else to say there is no hand-back. `agent_loop._owed_handback` decides it, for the answer
+  and for whether a draft is held back.
 
 ### `observations/`
 
@@ -893,10 +898,10 @@ frontend words and lays them out; this end never reshapes them.
 
 `Panel.code_map()` serves the map tab: it reads the state
 `mimir://code_map` (`read_state`, below) and returns its data as the map, for the
-`code_map` message; the state `mimir://optimisation.steps` is read at the same time,
-with the message's `proxy`, `combined` and `proxies` as `proxy_name`, `combined` and
-`proxies`, and its data rides along as `session`. A message
-naming another tree (`root`, a proxy living elsewhere) passes it to both; a map that tree
+`code_map` message; the lab's state `mimir://bench.map` is read at the same time,
+with the message's `bench`, `combined` and `benches` as `bench_name`, `combined` and
+`benches`, and its data rides along as `session`. A message
+naming another tree (`root`, a sub-agent's copy) passes it to both; a map that tree
 cannot give answers `{"unmapped": root}`, which the tab reads as the tree gone, apart from
 no map at all.
 
@@ -937,7 +942,8 @@ The full per-nudge table, with what each fires on and which survive at each leve
   through `guidance_enabled` inside each guidance predicate.
 - `needs_incomplete_finalization()` blocks on the check axis, a hand-back, and open
   non-optional checklist steps — the last checked **first**, because the check axis concludes
-  from validation alone, which is no evidence about steps the model never started. It reads
+  from validation alone, which is no evidence about steps the model never started, and set
+  aside while the turn waits on a run that resumes the work (`waiting`). It reads
   `workflow_state` nowhere: that condition made the *recommended* axes mandatory, since a
   failed run sends the state machine back to `edit`.
 
@@ -990,8 +996,9 @@ format in [POLICY.md](POLICY.md#verification-ledger).
 - **Setup** — reset the per-query tool cache, build a fresh `ExecutionContext`, apply the
   carry context, assemble the system prompt.
 - **`stream_chat()`** — iterative streaming backend calls, retrying transient failures with exponential backoff and jitter, cancel-aware. Thinking
-  blocks stream for live display but are **excluded from history**: reasoning is never
-  re-fed. UI events go through `emit()`. A failure is judged by its HTTP status when it
+  blocks stream for live display, and the reasoning stays on its step's message (`reasoning`):
+  the next steps of the turn read it back, and `finalize.record_turn` strips it from the
+  turns before the one that ends. UI events go through `emit()`. A failure is judged by its HTTP status when it
   carries one (408, 409, 429 and 5xx are tried again, any other 4xx is not), else by its
   text; an error of MIMIR's own code (`TypeError`, `AttributeError`, `NameError`,
   `ImportError`) is never retried, and a call given up is logged with its traceback. The
@@ -1018,7 +1025,11 @@ format in [POLICY.md](POLICY.md#verification-ledger).
   arguments first (the client adds that parameter to every tool's schema; no server declares
   or receives it), *before* the dedup key, so two identical calls with reworded descriptions
   stay one call instead of walking past the repeat guards. Then dedups `(name, args)` within
-  a step, and across steps for writes. Reads run concurrently through `asyncio.gather`; **writes are serialized**, so two
+  a step, and across steps for writes. A call naming an argument its tool's schema does
+  not declare is refused before it runs (`call_refused`, `why: unknown_args`), with the
+  names the tool takes: a server's MCP layer drops unknown fields and answers `ok`, so the
+  model would believe a setting it never made. A schema that sets `additionalProperties`,
+  or a tool without named parameters, is not judged. Reads run concurrently through `asyncio.gather`; **writes are serialized**, so two
   edits to one file, or a read racing a write, cannot interleave. Each call is wrapped in
   `asyncio.wait_for` with the wall `capabilities.timeout_for` resolves — the tool's own
   `timeout_secs` if it declared one, else `TOOL_CALL_TIMEOUT_SECS`, clamped by
@@ -1202,9 +1213,7 @@ dispatch and `observe()` after (the rewind's originals, then `report()`), both o
 thread: git and file reads stay off the event loop. The repository after the command is read
 once, and the rewind and the report share it. The trigger is `bash_command_is_readonly` being **false**,
 never the classified kind. Detection is a git delta, or a bounded scan outside a repo —
-never a parse of the command, which is the guess the module exists to avoid. The proxy
-store (`proxy_bench/`) is left out: every measure writes there, and it is the
-optimization server's record, not the command's effect. See
+never a parse of the command, which is the guess the module exists to avoid. See
 [POLICY.md](POLICY.md#what-a-shell-command-changed).
 
 ### `validation.py`
@@ -1444,8 +1453,8 @@ anyway.
 
 **A check-in says only what is new.** A scheduled point whose bulletin matches the last
 one sent, clock and log excepted (`_checkin_fingerprint`, ignoring `_CHECKIN_VOLATILE`), is
-skipped. And the schedule is not the only trigger: the status ops of running bash, Slurm
-and proxy jobs carry `log_tail`, the run's last five lines, which the watcher scans on each
+skipped. And the schedule is not the only trigger: the status ops of running bash and
+Slurm jobs carry `log_tail`, the run's last five lines, which the watcher scans on each
 poll (`jobs.poll.log_alerts`) for a non-finite value, an overflow, a traceback, a fatal
 signal or running out of memory. A category not yet seen on that job triggers a check-in
 at once; each is reported once per job.
@@ -1464,9 +1473,11 @@ carries "nothing to report", and steering that in makes the agent answer about t
 instead of the question it was asked — while the silence it exists to break is not there at
 all with the user watching it work. So an owner that is busy, or parked on a card a person
 has to answer, gets nothing then: the bulletin waits in `Conversation.held_checkin`, one slot
-per conversation so the next one replaces it, and goes out after the answer lands. It is dropped
-rather than delivered if the runs have since finished — their wakes say more — or if a wake
-of that conversation is itself pending.
+per conversation so the next one replaces it, and goes out after the answer lands, its runs
+read again from the watcher (`checkin_jobs`) rather than as they stood when it was held: the
+turn that held it may have launched a run since, which the held text left out. It is dropped
+rather than delivered if no run is left — their wakes say more — or if a wake of that
+conversation is itself pending.
 
 **And a check-in leaves no bubble.** A wake's notice is transcript — a run ended, and the
 reader wants that where it happened. A bulletin is plumbing: the client is sent the
@@ -1552,7 +1563,9 @@ had every delta, and sending the aggregate as well would print the paragraph twi
 pump journals it and does not fan it out. A replay feeds it to the webview's reducer as a
 `token`, which is what makes a turn read back after an absence lay out the way it would have
 been watched — the same draft-and-boundary logic decides where the block sits relative to the
-cards that followed. Reasoning is still not kept: it is the one thing a replay deliberately
+cards that followed. `card_answered` is replay-only too: what the person answered to a card
+(an approval's `choice`, a question's or a plan's `answers`), with the card's `id`, so the
+transcript says what was decided and not only that the tool ran. Reasoning is still not kept: it is the one thing a replay deliberately
 sacrifices, and the one the aggregate is not worth paying for.
 
 **Who writes a finished turn down: the pool, always.** There is one copy of a conversation
@@ -1577,7 +1590,10 @@ journals a `job_wake`, and starts a turn of the conversation that launched the r
 conversation's own agent — then settles the run. A busy or parked conversation gets the
 wake steered into its running turn instead, kept pending until the loop says it read it
 (`steer_injected`); a bulletin is held rather than steered, because "nothing to report"
-must not make the agent answer about the job instead of the work. Whether a turn started
+must not make the agent answer about the job instead of the work. Two make no turn at all:
+a bulletin whose runs are all still queued (`nothing_to_judge`), and the end of a run the
+agent stopped with its own `cancel_op` (`stops_a_watched_run` marks the watch, the event
+carries `stopped`, `stopped_as_asked` settles it), whose stop already answered it. Whether a turn started
 travels to the sockets in the extras (`_started`), which is what lets the chat mark itself
 busy for a turn nobody pressed send for.
 
@@ -1739,8 +1755,8 @@ state — so a parent would announce a healthy build as lost on its first poll. 
 takes that directory and admits it when it is inside the reading session's own state
 directory, which grants exactly this session's runs and its children's.
 
-**Some runs name their own watcher.** A proxy run that submits to Slurm is a job of this
-workspace and that server's state machine both, so it is filed among the Slurm descriptors
+**Some runs name their own watcher.** A bench trial that runs on a scheduler's nodes is a
+job of this workspace and that server's state machine both, so it is filed among the Slurm descriptors
 — otherwise every reader asking "is anything watching this id" says no, and the remedy they
 offer puts a second watcher on it. But the watcher put back here has to be *its* watcher:
 re-armed with the stock `cluster_job_status` poll instead, the run would be held twice under

@@ -1,6 +1,6 @@
 ---
 name: parallelize-kernel
-description: Use when the work is to parallelize or vectorize code — threads, OpenMP, SIMD, MPI ranks, a GPU — keeping the result correct and proving the speedup is real; inside a proxy session, together with proxy-optimize.
+description: Use when the work is to parallelize or vectorize code — threads, OpenMP, SIMD, MPI ranks, a GPU — keeping the result correct and proving the speedup is real; on a bench, together with the bench skill.
 disable-model-invocation: false
 ---
 
@@ -17,10 +17,9 @@ to — and a speedup quoted against your own first parallel attempt is not a spe
 
 Then find where the time actually goes. The loop that looks expensive and the loop that
 is expensive are different loops often enough that guessing costs more than measuring.
-If a proxy is registered for this code, run the loop through `proxy-optimize` instead:
-it profiles the baseline and every kept run (`where_time_goes`, by source file, down to
-the function and the line with `op='profile', level=...`), and
-the ratchet already owns the baseline, the accept/reject margin and the snapshotting,
+If a bench is set up for this code, run the loop through it (the `bench` skill):
+`lab_profile` says where the time goes, by source file, down to the function and the
+line with `level=...`, and the ratchet already owns the baseline, the accept/reject margin and the snapshotting,
 and doing that bookkeeping by hand is how an unreproducible 2% gain gets accepted.
 
 Decide the correctness contract **now**, before the first edit: is the parallel result
@@ -64,10 +63,12 @@ every measurement after that is noise.
   measurement at full width hides a plateau at four, which is the thing you most need to
   see, and the shape of the curve names the limit — flat from the start is a dependency
   or a lock, a plateau is bandwidth or sharing, a decline past a point is
-  oversubscription or communication. In an optimisation session,
-  `proxy_eval(op='profile', level='scaling')` runs the sweep for you on the longest case
-  and fits Amdahl's serial fraction to it; a plateau with little serial fraction is the
-  shared bandwidth, which `level='counters'` confirms.
+  oversubscription or communication. On a bench,
+  `lab_profile(name, level='scaling')` runs the sweep for you on the first case, up to
+  the physical cores and once on every hardware thread, names the fastest count
+  (`best_count`, `oversubscribed` when the time rises past it) and fits Amdahl's serial
+  fraction up to it; a plateau with little serial fraction is the shared bandwidth,
+  which `level='counters'` confirms.
 - **Median of repeats, never the best.** The minimum of several draws improves with the
   number of draws whatever the code does. Measure the spread first: when the run-to-run
   spread is 3%, a 2% gain is not a gain, and no amount of re-running makes it one.

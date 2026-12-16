@@ -60,11 +60,15 @@ def untested_edited_sources(execution_context: ContextView) -> list[tuple[str, s
     return pairs
 
 
-def needs_incomplete_finalization(execution_context: ContextView) -> bool:
+def needs_incomplete_finalization(execution_context: ContextView, *, waiting: bool = False) -> bool:
+    """Whether an answer given now leaves the work unfinished.
 
+    *waiting*: a run still going resumes the work when it ends, so the steps left open
+    are the next turn's, not a gap of this one. Every other gap counts as it stands.
+    """
     # Open steps on the model's own checklist first, once the turn has started on it:
     # validation alone says nothing about steps never started.
-    if unhonoured_commitments(execution_context):
+    if not waiting and unhonoured_commitments(execution_context):
         return True
 
     # The user's refusals reached the hand-back: the work they block is left undone.
@@ -83,10 +87,10 @@ def needs_incomplete_finalization(execution_context: ContextView) -> bool:
 
 
 def first_failing_edit_path(execution_context: ContextView) -> str | None:
-    """First path with at least one recorded consecutive edit failure, else None.
+    """The first file whose last edit failed, else None.
 
-    Keyed on the per-file failure streak (any patch), so it reflects a model that keeps
-    trying differently-anchored edits on the same file, not just identical retries.
+    One failure is enough: it is read when the model concludes, with nothing since to
+    say the change was made.
     """
     return next((path for path, failures in execution_context.edits.edit_failures.items()
                  if failures.streak >= 1), None)
@@ -106,7 +110,7 @@ def should_nudge_validation(execution_context: ContextView) -> bool:
 
 
 def should_nudge_error_recovery(execution_context: ContextView) -> bool:
-    """Budget left and at least one file is stuck in a repeated edit failure."""
+    """Budget left, and the turn concludes while a file's last edit stands failed."""
     return (
         nudge_count(execution_context, "error_recovery") < NUDGE_MAX_ERROR_RECOVERY
         and first_failing_edit_path(execution_context) is not None
@@ -132,14 +136,16 @@ def should_nudge_stuck_repair(execution_context: ContextView) -> bool:
     )
 
 
-def should_nudge_unfinished_plan(execution_context: ContextView) -> bool:
+def should_nudge_unfinished_plan(execution_context: ContextView, *, waiting: bool = False) -> bool:
     """Budget left, the turn committed to something, and its checklist has open steps.
 
     Verification layer: the evidence is ``- [ ]`` lines the model wrote. False with no
-    checklist, and never on a discovery-only turn.
+    checklist, never on a discovery-only turn, nor while *waiting* on a run that resumes
+    the work: the model was told to end its turn there.
     """
     return (
-        nudge_count(execution_context, "unfinished_plan") < NUDGE_MAX_UNFINISHED_PLAN
+        not waiting
+        and nudge_count(execution_context, "unfinished_plan") < NUDGE_MAX_UNFINISHED_PLAN
         and unhonoured_commitments(execution_context)
     )
 

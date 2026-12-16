@@ -77,8 +77,8 @@ describe("the settings the server takes as environment", () => {
   it("let the free-form variables win over a setting", () => {
     userSettings = {
       "sessions.maxLive": 2,
-      [EXTRA_ENV_SETTING]: { MIMIR_MAX_LIVE_SESSIONS: "5", MIMIR_PROXY_BENCH_DIR: "/scratch" },
+      [EXTRA_ENV_SETTING]: { MIMIR_MAX_LIVE_SESSIONS: "5", MIMIR_BENCH_DIR: "/scratch" },
     };
-    expect(settingsEnv()).toEqual({ MIMIR_MAX_LIVE_SESSIONS: "5", MIMIR_PROXY_BENCH_DIR: "/scratch" });
+    expect(settingsEnv()).toEqual({ MIMIR_MAX_LIVE_SESSIONS: "5", MIMIR_BENCH_DIR: "/scratch" });
   });
 });

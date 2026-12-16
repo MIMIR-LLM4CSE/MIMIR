@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from ....protocol.events import DURABLE_EVENTS
 from ....session.conversation import Conversation
 from ....session.jobs_on_disk import mark_wakes_reported, wake_reported
-from ....query_engine.jobs.wakes import checkin_text, wake_text
+from ....query_engine.jobs.wakes import checkin_text, nothing_to_judge, stopped_as_asked, wake_text
 from ..worker.worker import AgentWorker
 
 if TYPE_CHECKING:
@@ -59,6 +59,12 @@ class WakeRouter:
             logger.info("wake for job %r of session %s already delivered; dropping the "
                         "re-announcement", job_key, conversation.id)
             return False
+        if stopped_as_asked(ev):
+            # The agent stopped it and was answered then: a turn would only repeat that.
+            mark_wakes_reported([ev])
+            logger.info("job %r of session %s ended as its stop asked; no wake",
+                        job_key, conversation.id)
+            return False
         if job_key and any(i["ev"].get("job_key") == job_key
                            for i in conversation.pending_wakes):
             logger.info("wake for job %r of session %s already pending; dropping the "
@@ -91,6 +97,10 @@ class WakeRouter:
             logger.warning("check-in for session %s dropped: it has no agent",
                            conversation.id)
             return False
+        if nothing_to_judge(ev):
+            # Every run still in a queue: a turn would only say so. Not held either, so
+            # it cannot replace a held bulletin that does say something.
+            return False
         if self._occupied(conversation.id):
             conversation.held_checkin = ev
             return False
@@ -99,6 +109,8 @@ class WakeRouter:
     def _deliver_checkin(self, conversation: Conversation, worker: "AgentWorker",
                          ev: dict) -> bool:
         conversation.held_checkin = None
+        if nothing_to_judge(ev):
+            return False
         text = checkin_text(ev)
         if not self.pool.writer.submit_turn(conversation, worker, text):
             return False
@@ -200,16 +212,19 @@ class WakeRouter:
             return started_steer
         held = conversation.held_checkin
         if held is not None:
-            # Dropped rather than delivered when the runs it described have since
-            # finished: their completion wakes say everything it would, and better.
+            # Said as the runs stand now, not as they stood when it was held: the turn
+            # that held it may have launched a run since, and those it named may have
+            # moved on. Dropped when none is left: their completion wakes say
+            # everything it would, and better.
             try:
-                still_running = bool(worker.watched_job_keys())
+                jobs = worker.checkin_jobs()
             except Exception:
-                still_running = False
-            if not still_running:
+                logger.debug("after_turn: the live check-in could not be read", exc_info=True)
+                jobs = []
+            if not jobs:
                 conversation.held_checkin = None
             elif not self._occupied(conversation.id):
-                self._deliver_checkin(conversation, worker, held)
+                self._deliver_checkin(conversation, worker, {**held, "jobs": jobs})
         return started_steer
 
     def _occupied(self, session_id: str) -> bool:

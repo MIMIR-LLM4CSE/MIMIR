@@ -7,7 +7,8 @@ from pathlib import Path
 
 _SERVERS = Path(__file__).resolve().parents[1] / "servers"
 
-from mimir.servers.hpc import cli, cluster_reads, node_records, slurm_nodes
+from mimir.shared.cluster import commands as cluster_commands
+from mimir.servers.hpc import cluster_reads, node_records, slurm_nodes
 from mimir.tests.support.stubs import stub_attr
 from mimir.shared.cluster import site as cluster_site
 
@@ -72,7 +73,7 @@ class _DigestTestCase(unittest.TestCase):
     def setUp(self):
         self.capture = _Capture()
         capture = self.capture
-        stub_attr(self, cli, "capture", lambda script, timeout, *, host="": capture(script, host, timeout))
+        stub_attr(self, cluster_commands, "capture", lambda script, timeout, *, host="": capture(script, host, timeout))
         cluster_reads.forget_cluster_digest()
         self.addCleanup(cluster_reads.forget_cluster_digest)
         local_slurm(self)

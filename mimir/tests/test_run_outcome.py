@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 
-from mimir.servers.proxy._lib.store import Store
+from mimir.shared import exec_seals
 from mimir.client.tools.capabilities import (
     CODE_EXEC,
     PLAN_BLOCKED,
@@ -34,7 +34,7 @@ from mimir.client.guardrails.observations import Call
 from mimir.client.core.turn_state import TurnState
 from mimir.tests.support.agents import fake_agent
 
-# The shape server_proxy declares, restated here so a change to it fails a test rather
+# The shape a server running code declares, restated here so a change to it fails a test rather
 # than silently redefining what these assertions mean.
 OUTCOME = {
     "id":            "run_dir",
@@ -160,15 +160,16 @@ class MeasuredTierTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.st = Store(self._tmp.name, self._tmp.name)
-        state = mock.patch.dict(os.environ, {"MIMIR_STATE_DIR": os.path.join(self._tmp.name, "state")})
+        state = mock.patch.dict(os.environ, {"MIMIR_STATE_DIR": os.path.join(self._tmp.name, "state"),
+                                             "MIMIR_GLOBAL_STATE_DIR": os.path.join(self._tmp.name, "global")})
         state.start()
         self.addCleanup(state.stop)
         self.source = os.path.join(self._tmp.name, "solver.py")
         with open(self.source, "w") as fh:
             fh.write("x = 1\n")
-        os.makedirs(self.st.opt_session_runs_dir("p"), exist_ok=True)
-        self.st.save_opt_config({"proxy_name": "p", "proxy_source_path": self.source})
+        # A bench whose trials measure the source seals its run program and names it.
+        exec_seals.seal("bench", "bench-p", [os.path.join(self._tmp.name, "run.sh")],
+                        refusal="sealed", hint="bench_try", measured=[self.source])
         self.agent = _runner_agent()
         self.agent.tool_caps["bash_run"] = ToolCaps(
             "bash_run", frozenset({PLAN_READONLY, CODE_EXEC}),

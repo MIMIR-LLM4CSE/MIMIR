@@ -3,7 +3,7 @@
   "publisher": "mimir",
   "displayName": "MIMIR Chat",
   "description": "A chat panel for the MIMIR agent: plan, edit, run and verify code with the model server you already run (vLLM, Ray Serve, Ollama or Claude).",
-  "version": "1.30.0",
+  "version": "2.0.0",
   "license": "LGPL-2.1-only",
   "repository": { "type": "git", "url": "https://github.com/MIMIR-LLM4CSE/MIMIR.git", "directory": "mimir/vscode-extension" },
   "bugs": { "url": "https://github.com/MIMIR-LLM4CSE/MIMIR/issues" },
@@ -487,7 +487,7 @@
             },
             "default": {},
             "scope": "machine",
-            "markdownDescription": "Extra environment variables for the server, for anything without a setting of its own, e.g. `{\"MIMIR_PROXY_BENCH_DIR\": \"/scratch/bench\"}`. They go last and win over the settings above. User settings only: a workspace cannot set them.",
+            "markdownDescription": "Extra environment variables for the server, for anything without a setting of its own, e.g. `{\"MIMIR_BENCH_DIR\": \"/scratch/bench\"}`. They go last and win over the settings above. User settings only: a workspace cannot set them.",
             "order": 1
           }
         }

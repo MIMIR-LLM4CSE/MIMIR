@@ -25,7 +25,6 @@ from ...shared.capabilities import (
     BACKGROUNDABLE,
     DELEGATE,
     MAIN_ONLY,
-    PLAN_READONLY,
     REVERSIBLE,
     tool_caps,
 )
@@ -63,11 +62,13 @@ _TOOLS_DESCRIPTION = (
 # ── Tool ──────────────────────────────────────────────────────────────────────
 
 @mcp.tool(**tool_caps(kind="agent",
-    caps=[DELEGATE, PLAN_READONLY, BACKGROUNDABLE],
+    # Not dual-use (PLAN_READONLY): no argument makes a call read-only. In a read-only
+    # mode the caller has nothing writing or running to grant (toollist.grantable_tools),
+    # so every child it starts explores, and the call is allowed there as it is.
+    caps=[DELEGATE, BACKGROUNDABLE],
     # Reversible, hence not approval-gated: a card in front of every exploration is a
     # card in front of the behaviour this tool exists to make cheap. A writing child
-    # is gated by its own approval layer — and in a read-only mode there is nothing
-    # writing to grant it, because the caller's own tool surface has none.
+    # is gated by its own approval layer.
     reversibility=REVERSIBLE,
     # BACKGROUNDABLE: a child the caller detached returns a background_job handle
     # instead of an answer, and the client's watcher resumes the caller when it lands —
@@ -135,9 +136,9 @@ async def spawn_agent(
                     tool; refused while the earlier one is still running or is already
                     being continued. ``task`` says what to do next.
         root:       For a sub-agent given a writing or running tool: the tree it works a
-                    copy of, when it is not this workspace — the root of a proxy that
-                    lives elsewhere, whose axis it forks there. Its copy is of the git
-                    repository holding that tree, and it shares that tree's proxy store.
+                    copy of, when it is not this workspace — code that lives elsewhere,
+                    whose bench it forks there. Its copy is of the git repository
+                    holding that tree; its benches are this workspace's.
                     Empty: this workspace. Not with continue_from, whose copy keeps the
                     repository it was cut from.
     Returns:
@@ -204,7 +205,8 @@ async def spawn_agent(
             return err(refusal, **NO_ANSWER)
 
     run.start(
-        task=task, context=context, grantable=grantable, max_steps=max_steps,
+        task=task, title=caller.title(ctx), context=context, grantable=grantable,
+        max_steps=max_steps,
         approval_mode=caller.approval_mode(ctx), level=level,
         approved_scopes=caller.approved_scopes(ctx),
         # The long-lived MCP session (one per stdio connection), read on this loop:

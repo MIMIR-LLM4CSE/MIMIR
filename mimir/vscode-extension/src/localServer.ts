@@ -11,6 +11,7 @@ import { serverChannel } from "./serverChannel";
 import type { ServerConnection } from "./connection";
 import { findLiveServer, logPath, stateDir, waitForServer, type ServerEntry } from "./serverRegistry";
 import { configuredServerEnv, mimirServerEnv, noProxyFor, resolvePython, settingsEnv } from "./serverEnv";
+import { API_KEY_ENV } from "./shared/apiKey";
 import { workspaceRoot } from "./workspace";
 import { showToast } from "./notifications";
 
@@ -19,8 +20,9 @@ export interface SpawnRequest {
   model: string;
   backend: string;
   baseUrl: string;
-  /** Reaches the server through its environment only, never its command line. */
-  anthropicApiKey: string;
+  /** The endpoint's key, "" for none. Reaches the server through its environment only,
+   *  never its command line. */
+  apiKey: string;
   /** Variables that sign a hosted backend in (Copilot's token): environment only, likewise. */
   authEnv?: Record<string, string>;
   /** A startup connect: the log channel is not brought to the front. */
@@ -142,11 +144,10 @@ export class LocalServer {
     // An HTTP proxy silently swallows requests to an on-prem endpoint, so
     // ws_server would hang on model resolution before ever binding its port.
     const noProxyEnv = HOSTED_BACKENDS.includes(backend) ? {} : noProxyFor(baseUrl);
-    // Only override ANTHROPIC_API_KEY when the webview actually supplied one;
-    // otherwise inherit whatever is already exported (so users who set the key in
-    // their shell don't have to retype it in the form).
-    const anthropicEnv =
-      backend === "anthropic" && req.anthropicApiKey ? { ANTHROPIC_API_KEY: req.anthropicApiKey } : {};
+    // The backend's key variable is set only when the connect carries a key; otherwise
+    // whatever is exported is inherited, so a key set in the shell needs no retyping.
+    const keyName = API_KEY_ENV[backend];
+    const keyEnv = keyName && req.apiKey ? { [keyName]: req.apiKey } : {};
     // Our own child supersedes any attached pid.
     this.attachedPid = undefined;
     // Anchor the agent's per-workspace state dir (.mimir) and the file-server root to
@@ -155,7 +156,7 @@ export class LocalServer {
     // interpreter (see there).
     const env = {
       ...mimirServerEnv(), MCP_FILES_ROOT: cwd, ...noProxyEnv, ...settingsEnv(),
-      ...anthropicEnv, ...(req.authEnv ?? {}),
+      ...keyEnv, ...(req.authEnv ?? {}),
     };
 
     // The log sits in the state dir the server's own environment resolves. Made here:
@@ -178,8 +179,8 @@ export class LocalServer {
     // file: a pipe held by this host would SIGPIPE a server meant to outlive the window.
     const args = serverArgs(cwd, [
       "--port", "0", ...(req.model ? ["--model", req.model] : []), ...backendArgs(backend, baseUrl)]);
-    // The command only: the Claude API key and Copilot's token go through the environment, so they
-    // never lands in the output channel.
+    // The command only: the API key and Copilot's token go through the environment, so they
+    // never land in the output channel.
     outputChannel.appendLine(`Starting server: ${shown([pythonPath, ...args])}`);
 
     const spawned = cp.spawn(pythonPath, args, {

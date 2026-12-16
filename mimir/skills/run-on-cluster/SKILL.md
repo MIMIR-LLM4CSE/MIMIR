@@ -79,6 +79,11 @@ one, or the login node when the architectures match. Burning a GPU allocation on
   descriptor: when the result says the run is being watched, **end your turn** — you
   are resumed when the job finishes, and polling it meanwhile buys nothing. Otherwise
   `cluster_job_status(job_id)`.
+- `gpus=` for any code that needs a GPU. `nvidia-smi` can list every GPU of the *node*,
+  not the ones the job holds, so it never proves an allocation. With `gpus=` the job stops
+  at once when it holds fewer, the reason in its log, and a `gpu_note` in the answer says
+  when the request and the partition disagree. When a GPU code fails the same way whatever
+  its input, check the allocation before the code.
 - `wall_time` is a guess with two failure modes. Too short and the job is killed at
   the limit with its output half-written; too long and it sits behind every shorter
   job in the queue. Time the smallest case locally or interactively, multiply by the
@@ -90,6 +95,9 @@ one, or the login node when the architectures match. Burning a GPU allocation on
   scratch filesystem, the run's own tree. The job starts there *and* writes its log
   there, which is what makes the output reachable at all: a compute node writes what it
   can see, and the directory the job started in is the one thing it certainly could.
+- What *command* reads lives there too. The scratchpad and `/tmp` are often this host's own
+  disk, which a node does not have: a script or an input made there goes to `work_dir`
+  first. A path a probe saw missing on the nodes is refused, not queued for.
 
 ## A job you did not submit through MIMIR is not being watched
 
@@ -131,8 +139,20 @@ turn you were about to adopt it in, their night goes to a run nothing is watchin
 
 A job reads its inputs and writes its log on the node. A workspace on an automount only
 the login nodes have is one no job can start from: the submission is refused once a
-probe saw it missing there, and a job sent anyway ends with no log at all. The work is
-still possible — never report it as impossible. It moves to where the nodes see it.
+probe saw it missing there, and a job sent anyway ends with no log at all — which is
+filed too, so the next one there is refused before it queues. The work is still
+possible — never report it as impossible. It moves to where the nodes see it.
+
+What only MIMIR writes moves without touching the project, and without the user:
+
+- a batch job's log and work: `cluster_submit(work_dir=<a directory the nodes write to>)`;
+- a probe's log (its results travel in it): `cluster_probe_node(log_dir=...)` — over ssh
+  it otherwise lands where the job was submitted, which the nodes may not see;
+- a bench, its trials' jobs, logs and outputs with it: `bench_setup(name=...,
+  store_dir=...)`. MIMIR's state, where a bench lives by default, is often on a
+  filesystem the nodes do not mount.
+
+Which directory: one a job came back from with its log, or one `paths_seen` says `rw`.
 
 1. **Where.** `cluster_node_profile(partition=...)` lists under `paths_seen` what a probe
    found on the nodes: the workspace and the usual shared directories, `rw`, `ro` or
@@ -156,15 +176,12 @@ still possible — never report it as impossible. It moves to where the nodes se
    ```
 
    A workspace below the repository's top is the same path below the clone's: that is
-   the copy. Leave `proxy_bench/` behind: its runs and baselines were measured elsewhere, on paths
-   that are not the copy's. A project not under git: ask the user before putting it
-   under git; else copy its files (`rsync -a --exclude proxy_bench`), and the work goes
-   back as the files changed.
+   the copy. A project not under git: ask the user before putting it under git; else
+   copy its files (`rsync -a`), and the work goes back as the files changed.
 3. **The work there.**
-   - An optimisation runs from this session: define the proxy in the copy with
-     `root='<the copy>'` on every proxy tool — register, suite, `init`, then each run,
-     locally or with `proxy_cluster`. It lives in the copy's own `proxy_bench/`, and a
-     session opened there later finds it as its own.
+   - An optimisation runs from this session: set the bench up in the copy with
+     `bench_setup(root='<the copy>', ...)`. Its trials measure the copy's files, and
+     its store stays under MIMIR's state, beside this workspace's benches.
    - Other work in the copy (editing, building, any job) is a new MIMIR session's,
      opened there: ask the user. Write it a `MIMIR.md` at the copy's top — it reads it
      at start — saying what the copy is (the original, the branch, how the work goes
@@ -177,46 +194,30 @@ still possible — never report it as impossible. It moves to where the nodes se
    push after every kept best, not only at the end — a copy left there is lost with
    whatever was not pushed.
 
-## When the work belongs to a registered proxy
+## When the work belongs to a bench
 
-A proxy under measurement does not go through `cluster_submit`. `proxy_cluster` submits it
-instead, and the difference is not convenience — it is whether the result counts.
+A bench measured on the nodes says so in its `bench.toml`, and `bench_try` submits the
+trial itself: never `cluster_submit` it, which would measure the same seconds and settle
+nothing, since no reference or best judges a hand-submitted run.
 
-- `proxy_cluster(op='eval', partition=..., confirm=True)` for an optimization-session run:
-  it submits the ratchet's own run, so the sealed references, the numerical invariants
-  and the accept/reject margin apply to what comes back. A hand-submitted run of the
-  same code measures the same seconds and establishes nothing, because nothing compared
-  it to the baseline or checked it against the reference.
-- `proxy_cluster(op='reference', ...)` or `op='benchmark_create'` to seal a reference on
-  the node the session measures on: an error to a reference holds the machine that
-  sealed it, so one sealed on the login node does not compare to a node's run.
-- `proxy_cluster(op='run', proxy_name=..., ...)` for a single run outside a session, and
-  `op='suite'` for one job per case×sweep point of a benchmark suite — aggregate that
-  one yourself with `proxy_get(op='report', ...)`, since it submits many jobs.
-- Say where the **build** goes, separately from the run, once at registration:
-  `proxy_manage(op='update', metadata={'build_partition': ..., 'build_constraint': ...,
-  'build_cpus_per_task': ...})` sends the compile to a partition of its own and chains the
-  two jobs. This is where the GPU-allocation waste above actually bites.
-- `constraint=` and `nodelist=` pin the hardware: two runs of a ratchet on two node types
-  are not a comparison, and the ratchet does not compare them (`incomparable`). Pick the
-  node kind before the baseline — the one the user named or the code calls for, from
-  `cluster_node_profile(partition=...)` — and keep it: the session is pinned to the
-  baseline's machine. A baseline measured on the login node describes the login node; to
-  move a session to the nodes, `proxy_eval(op='reset')`, `proxy_eval(op='rebaseline')`,
-  then run there.
-- Inside an allocation MIMIR already runs on the node: `proxy_eval(op='run')` is the node
-  run, and `proxy_exec(op='reference')` seals there.
-- Validate locally with `proxy_exec` before submitting. A batch job that fails on a
-  missing module consumed its allocation to tell you that.
-
-Every `proxy_cluster` op returns while the job is still queued and is watched from there:
-**end your turn**, and you are resumed with the results.
-
-While an optimization session is active, running the proxy directly through the shell is
-blocked outright — that route bypasses the ratchet, so it cannot produce a valid result.
-Submitting it as a batch job is the same bypass, and that one no guard catches: it is
-yours not to do. `proxy_eval(op='end', confirm=True)` when the proxy is genuinely no
-longer the subject.
+- `[target]`: `scheduler = "slurm"` or `"lsf"` (this host's own; a host name reaches one
+  over ssh), `partition`, `gpus`, `cpus_per_task`, `mem`, `constraint`, `wall_time`. Pick
+  the node kind before the baseline (`cluster_node_profile(partition=...)`) and pin it
+  with `constraint`: a trial on another kind of node is `incomparable`.
+- `build_on`: `login` builds here before the job, `node` inside it, `partition:<name>` in
+  a job of its own the run waits on. A compile on a GPU partition spends its GPUs idle.
+- `[budget]` (`max_trials`, `max_node_hours`) is required: the doctor refuses a target
+  without one, and a trial past it is refused.
+- The doctor checks that the nodes see the workspace and the bench (under MIMIR's state
+  by default): a probe that found either missing, or a job that ended without its log
+  there, stops the setup before a job waits in the queue. `bench_setup(store_dir=...)`
+  moves the bench to a directory the nodes write to, from this session; a bench with a
+  campaign open is moved once `bench_decide(action='end')` has closed it.
+- The job runs a shell script and nothing else: no Python, no module MIMIR brings. What
+  the build and run need (modules, environment) is in `[build] env` and the commands.
+- The answer says `state: running`: **end your turn**, the verdict comes when the job
+  ends. A job holding fewer GPUs than asked stops at once with that reason in its log.
+- Inside an allocation, MIMIR already runs on the node: a `local` target measures there.
 
 ## Scale up, do not start at the top
 

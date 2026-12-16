@@ -13,7 +13,6 @@ from .gates import (
     check_cluster_submit,
     check_out_of_workspace_access,
     check_secret_paths,
-    links_then_continues,
     check_sealed_exec,
     check_skill_pull,
     out_of_workspace_targets,
@@ -196,11 +195,9 @@ async def _approval_gate(call: _PolicyCall) -> PolicyEvaluation | None:
     elif approvals.granted(call.tool_name, owner, call.arguments):
         # An "always" given earlier in the session covers it, whichever front-end gave it.
         approved, note = True, "approved for this session"
-    elif approvals.auto_tools() and not links_then_continues(agent, call.tool_name,
-                                                             call.arguments):
-        # Auto mode: the user has taken the decision for the session. Deliberately
-        # *after* the settled check — a refusal already given stands. A command that
-        # links and goes on is still asked: its paths were checked before the link.
+    elif approvals.auto_tools():
+        # Auto mode: the user has taken the decision for the session, whatever the call.
+        # Deliberately *after* the settled check — a refusal already given stands.
         approved, note = True, "auto-approved (auto mode)"
     else:
         approved, note = await ask_person(agent, agent.request_tool_approval,

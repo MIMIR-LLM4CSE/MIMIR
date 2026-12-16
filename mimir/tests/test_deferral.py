@@ -80,8 +80,9 @@ class WorkerDeferralTests(unittest.TestCase):
         self.assertEqual(w.human.await_response(_PROMPT["id"]), {"choice": "y"})
         # One answer, one card: the next one is asked for real.
         self.assertIsNone(w.human._preanswer)
+        self.assertEqual(w.out_q.get_nowait()["type"], "card_answered")
         w.human.emit_prompt(dict(_PROMPT))
-        self.assertFalse(w.out_q.empty())
+        self.assertEqual(w.out_q.get_nowait()["type"], "approval")
 
 
 class LoopDeferralTests(unittest.TestCase):
@@ -94,7 +95,7 @@ class LoopDeferralTests(unittest.TestCase):
         with patch.object(streaming_module, "get_backend", lambda: backend), \
              patch.object(loop_base_module, "dispatch_tool_calls", dispatch), \
              capture_events(lambda ev: None), \
-             patch.object(m, "needs_incomplete_finalization", lambda ec: False):
+             patch.object(m, "needs_incomplete_finalization", lambda ec, **k: False):
             result = asyncio.run(turn_module.run_agent_query(agent=agent, query="q", **kwargs))
         return result, backend
 

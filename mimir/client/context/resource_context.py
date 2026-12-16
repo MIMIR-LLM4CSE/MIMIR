@@ -33,8 +33,8 @@ _SEGMENT = r"[^/{}\s]*[A-Za-z0-9_\-]"
 
 
 def template_match(uri: str, registry: dict[str, dict[str, Any]]) -> str | None:
-    """The registered template *uri* is an instance of (``run://{proxy}/{run_id}`` for
-    ``run://bench/r7``), or None. Each ``{part}`` stands for one path segment."""
+    """The registered template *uri* is an instance of (``trial://{name}/{number}`` for
+    ``trial://kern/7``), or None. Each ``{part}`` stands for one path segment."""
     for template, info in registry.items():
         if not info.get("template"):
             continue
@@ -46,7 +46,7 @@ def template_match(uri: str, registry: dict[str, dict[str, Any]]) -> str | None:
 
 def _instance(candidate: str, registry: dict[str, dict[str, Any]]) -> str | None:
     """*candidate* as an instance of a registered template, written in full or short
-    (``run:bench/r7`` for ``run://bench/r7``); its entry is added to *registry*."""
+    (``trial:kern/3`` for ``trial://kern/3``); its entry is added to *registry*."""
     for uri in (candidate, re.sub(r"^([a-z][a-z0-9+.-]*):(?!//)", r"\1://", candidate)):
         template = template_match(uri, registry)
         if template is not None:
@@ -81,7 +81,7 @@ def _resolve_token(token: str, registry: dict[str, dict[str, Any]]) -> str | Non
     return None
 
 
-def attachable(resources: dict[str, dict] | None) -> dict[str, dict]:
+def attachable(resources: dict[str, dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
     """The resources a message may attach: every one but the states, which are a
     frontend's to show (``shared.state``)."""
     return {uri: info for uri, info in (resources or {}).items() if not info.get("state")}

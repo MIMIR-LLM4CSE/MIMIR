@@ -8,7 +8,7 @@ interface Props {
   onRespond: (choice: "y" | "n" | "a") => void;
 }
 
-/** Header label: canonical server-supplied label ("Proxy exec: run") when
+/** Header label: canonical server-supplied label ("Bench: try") when
  *  present, else a "server · op/tool" fallback derived from the payload. */
 function getHeaderLabel(approval: ApprovalMessage): string {
   if (approval.label?.trim()) return approval.label.trim();

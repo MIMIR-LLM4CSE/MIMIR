@@ -59,6 +59,9 @@ export interface PanelGroup {
   lines?: PanelLine[];
   /** Shown above the lines, for facts that compare across rows (partitions, say). */
   table?: PanelTable;
+  /** How full each of the row's parts is (a partition's busy nodes), drawn as bars in
+   *  place of the table: each bar's caption carries the table's figures. */
+  meters?: PanelMeter[];
   detail?: string;
   groups?: PanelGroup[];
   action?: PanelGroupAction;
@@ -67,9 +70,21 @@ export interface PanelGroup {
   badges?: WatchedRun[];
 }
 
+/** One bar: `used` of `total`, and what to read beside it. */
+export interface PanelMeter {
+  label: string;
+  used: number;
+  total: number;
+  /** The figures behind the bar, as the row says them. */
+  caption: string;
+  state?: string;
+}
+
 export interface PanelSection {
   section: string;
   title: string;
+  /** One line under the title, read whether the section is folded or open. */
+  summary?: string;
   lines: PanelLine[];
   /** The nested half, for a server whose answer is a tree rather than a list. */
   groups?: PanelGroup[];
@@ -78,9 +93,9 @@ export interface PanelSection {
   open?: string;
   /** A small map of what the view shows, drawn in the section (the code's components). */
   map?: PanelMiniMap;
-  /** A curve the section draws (the optimisation's runs, in the order they settled). */
+  /** A curve the section draws (a bench's trials, in the order they settled). */
   chart?: PanelChart;
-  /** What the reader may pick the section to show (which proxy). */
+  /** What the reader may pick the section to show (which bench). */
   choice?: PanelChoice;
 }
 
@@ -95,9 +110,9 @@ export interface PanelChoice {
 }
 
 /**
- * A run-by-run curve: each run's value and the best after it, which only a kept run moves.
- * `kind` is the server's word for how the run went ("kept", "not kept", "failed",
- * "elsewhere", "retired"); a value of null measured nothing.
+ * A trial-by-trial curve: each trial's value and the best after it, which only a kept trial
+ * moves. `kind` says how the trial went ("kept", "not kept", "failed", "elsewhere"); a value
+ * of null measured nothing.
  */
 export interface PanelChart {
   metric: string;
@@ -148,6 +163,9 @@ export interface SubAgent {
   id: string;
   state: "running" | "finished" | "abandoned" | "failed" | "unknown";
   task?: string;
+  /** A few words naming the task: its caller's sentence about the call that started it.
+   *  Absent from a card written before titles, or when the caller gave none. */
+  title?: string;
   /** What its caller put before the task (findings, constraints) — only sent when one
    *  sub-agent is opened. */
   context?: string;
@@ -207,7 +225,7 @@ export interface ListPanelMessage {
   type: "list_panel";
   build?: boolean;
   refresh?: boolean;
-  /** The args each state is read with, by state name (which proxy, which tree). */
+  /** The args each state is read with, by state name (which bench, which tree). */
   reads?: Record<string, Record<string, string | boolean | string[]>>;
   /** The states drawn elsewhere than in the drawer, not read for it. */
   skip?: string[];
@@ -223,7 +241,7 @@ export interface CodeMapRequestMessage {
 export interface CodeMapMessage {
   type: "code_map";
   map?: unknown;
-  /** The optimisation session's steps, when a server publishes them (`mimir://optimisation.steps`). */
+  /** A bench's trials as steps, when the lab publishes them (`mimir://bench.map`). */
   session?: unknown;
   unmapped?: string;
 }

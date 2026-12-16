@@ -102,7 +102,8 @@ OVERFLOW_SHRINK: float = 0.85
 # Per-category max fires per query (the guarding branch checks
 # ``nudge_counts[cat] < NUDGE_MAX_<CAT>``). A cap of 1 means "one reminder only".
 NUDGE_MAX_VALIDATION: int = 2
-NUDGE_MAX_ERROR_RECOVERY: int = 2
+# Re-armed once the file takes an edit (``observations.files``).
+NUDGE_MAX_ERROR_RECOVERY: int = 1
 NUDGE_MAX_UNFINISHED_PLAN: int = 1
 # One shared budget for the whole advisory axis — "run the existing test"
 # (regression) and "nothing has been exercised" (unexercised) are two phrasings of one

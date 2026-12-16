@@ -3,6 +3,8 @@
 
 import React from "react";
 import type { ConnectionState } from "../types";
+import { HistoryIcon, PlusIcon, ScienceIcon, SubAgentsIcon } from "./icons";
+import { Picker } from "./Picker";
 
 function modelDisplayName(value: string): string {
   const trimmed = value.trim();
@@ -53,7 +55,7 @@ export const StatusBar: React.FC<Props> = ({
             aria-pressed={showSessions}
             onClick={onToggleSessions}
           >
-            ☰
+            <HistoryIcon />
           </button>
           {/* New session next to the history toggle — starting a chat
               shouldn't require opening the panel first. */}
@@ -63,7 +65,7 @@ export const StatusBar: React.FC<Props> = ({
             aria-label="New session"
             onClick={onNewSession}
           >
-            ＋
+            <PlusIcon />
           </button>
           {/* Always here, with a count when sub-agents are working: a button that
               comes and goes is a button the user has to look for. */}
@@ -76,7 +78,7 @@ export const StatusBar: React.FC<Props> = ({
             aria-pressed={showSubAgents}
             onClick={onToggleSubAgents}
           >
-            ⑂
+            <SubAgentsIcon />
             {runningSubAgents > 0 && (
               <span className="subagent-badge">{runningSubAgents}</span>
             )}
@@ -88,7 +90,7 @@ export const StatusBar: React.FC<Props> = ({
             aria-pressed={showScience}
             onClick={onToggleScience}
           >
-            ⚗
+            <ScienceIcon />
           </button>
         </>
       )}
@@ -113,17 +115,13 @@ export const StatusBar: React.FC<Props> = ({
         const options = Array.from(new Set([...servedModels, model].filter(Boolean)));
         if (connection === "connected" && options.length > 1) {
           return (
-            <select
+            <Picker
               className="model-picker"
               value={model}
-              title="Switch model"
-              aria-label="Switch model"
-              onChange={(e) => onSwitchModel(e.target.value)}
-            >
-              {options.map((name) => (
-                <option key={name} value={name}>{modelDisplayName(name)}</option>
-              ))}
-            </select>
+              options={options.map((name) => ({ value: name, label: modelDisplayName(name), title: name }))}
+              onChange={onSwitchModel}
+              ariaLabel="Switch model"
+            />
           );
         }
         return <span className="model-name">{modelDisplayName(model)}</span>;

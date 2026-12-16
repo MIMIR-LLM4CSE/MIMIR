@@ -1,6 +1,6 @@
 """The scientific-computing panel: what the servers publish for it, and how the client asks.
 
-The panel shows what is specific to this work — the optimisation in progress, the
+The panel shows what is specific to this work — the benches measuring the code, the
 machine, the clusters, the code, the sub-agents, the runs still going. The servers that
 own the facts publish them as states (``mimir://<name>``); the client reads them, runs
 only the calls they offer, and the frontend draws them.
@@ -31,6 +31,7 @@ def _load(name: str, path: Path):
 def _report(hpc, refresh: bool = False) -> dict:
     return hpc.cluster_state({"refresh": "1"} if refresh else {})
 
+from mimir.shared.cluster import commands as cluster_commands
 from mimir.shared.cluster import site as cluster_site
 from mimir.servers.hpc import panel
 
@@ -375,7 +376,7 @@ def test_a_host_without_a_scheduler_reports_no_cluster_at_all():
     # its own question — a workspace can have registered a cluster over ssh while the
     # machine the panel runs on has no Slurm at all — so it is emptied explicitly
     # rather than left to whatever this test host happens to have installed.
-    with mock.patch.object(hpc.cli, "run_bash",
+    with mock.patch.object(cluster_commands, "run_bash",
                            return_value={"status": "error", "error": "no sinfo here"}), \
          mock.patch.object(panel, "scheduler_hosts", return_value=[]):
         out = _report(hpc)
@@ -396,48 +397,13 @@ def test_the_user_s_own_jobs_are_counted_by_state():
         return {"status": "ok", "stdout": "gpu|up|1-00|4|idle|32|64000\n"
                                           "gpu|up|1-00|6|alloc|32|64000\n"}
 
-    with mock.patch.object(hpc.cli, "run_bash", _bash), \
+    with mock.patch.object(cluster_commands, "run_bash", _bash), \
             mock.patch.object(cluster_site, "_LOCAL_KIND", "slurm"), \
             mock.patch.object(hpc.cluster_site, "recorded_jobs", return_value={}), \
             mock.patch.object(panel, "_schedulers", return_value=[]):
         out = _report(hpc)
     assert out["jobs"] == {"by_state": {"RUNNING": 1, "PENDING": 1}, "running": 1}
     assert out["schedulers"] == []
-
-
-def _proxy():
-    from mimir.servers.proxy._ops import panel as proxy_panel
-    return proxy_panel
-
-
-def test_a_session_pinned_elsewhere_says_so_before_the_run_not_after():
-    """The "incomparable" verdict arrives after the build, the measurement and the
-    wait. The same comparison costs nothing before any of it."""
-    proxy = _proxy()
-    with mock.patch.object(proxy, "_this_machine",
-                           return_value={"machine_signature": "here", "host": "login01"}):
-        found = proxy.machine_of({"primary_metric": "time_s",
-                                  "machine": {"machine_signature": "elsewhere", "host": "node042"}})
-    assert found == {"host": "node042", "here": "different"}
-
-
-def test_a_session_pinned_here_is_said_to_be_here():
-    proxy = _proxy()
-    with mock.patch.object(proxy, "_this_machine",
-                           return_value={"machine_signature": "here", "host": "node042"}):
-        found = proxy.machine_of({"machine": {"machine_signature": "here", "host": "node042"}})
-    assert found == {"host": "node042", "here": "same"}
-
-
-def test_a_metric_that_does_not_depend_on_the_machine_is_never_pinned():
-    """An accuracy is reproducible anywhere; warning about the host would be noise."""
-    proxy = _proxy()
-    assert proxy.machine_of({"primary_metric": "l2_error",
-                             "machine": {"machine_signature": "elsewhere", "host": "node042"}}) is None
-
-
-def test_nothing_is_said_until_a_baseline_has_pinned_a_machine():
-    assert _proxy().machine_of({}) is None
 
 
 def test_the_architecture_says_what_the_code_is_made_of(tmp_path):
@@ -493,12 +459,11 @@ def _worker_with(agent):
     return worker, loop
 
 
-def _code_map_agent(code, proxy=None):
+def _code_map_agent(code, lab=None):
     resources = {"mimir://code_map": {"name": "code_map", "session": "code", "state": "mimir.code_map/1"}}
-    if proxy:
-        resources["mimir://optimisation.steps"] = {"name": "optimisation.steps", "session": "proxy",
-                                                   "state": "mimir.optimisation.steps/1"}
-    return fake_agent(resources=resources, sessions={"code": code, **({"proxy": proxy} if proxy else {})},
+    if lab:
+        resources["mimir://bench.map"] = {"name": "bench.map", "session": "lab", "state": "mimir.bench.map/1"}
+    return fake_agent(resources=resources, sessions={"code": code, **({"lab": lab} if lab else {})},
                       turn=TurnState())
 
 
@@ -519,24 +484,24 @@ def test_the_code_map_is_the_state_of_whoever_publishes_it():
     loop.close()
 
 
-def test_the_session_s_steps_ride_with_the_map_when_a_server_answers_them():
-    """The map and the steps are asked together; a workspace without a session still gets
+def test_the_bench_s_steps_ride_with_the_map_when_a_server_answers_them():
+    """The map and the steps are asked together; a workspace without a bench still gets
     what the steps' state offers (a request), and one whose server cannot answer, the map alone."""
     code = _Server({"files": [], "edges": []})
-    proxy = _Server({"schema": "mimir.optimisation.steps/1", "proxy": "solver", "steps": [{"n": 1, "axis": "tiling"}]})
-    agent = _code_map_agent(code, proxy)
+    lab = _Server({"schema": "mimir.bench.map/1", "bench": "solver", "steps": [{"n": 1, "axis": "tiling"}]})
+    agent = _code_map_agent(code, lab)
     worker, loop = _worker_with(agent)
     future = worker.panel.code_map()
     _drain(loop, future)
     assert future.result(timeout=5)["session"]["steps"] == [{"n": 1, "axis": "tiling"}]
 
     offers = [{"id": "request", "prompt": "open_request"}]
-    proxy.state = {"schema": "mimir.optimisation.steps/1", "actions": offers}
+    lab.state = {"schema": "mimir.bench.map/1", "actions": offers}
     future = worker.panel.code_map()
     _drain(loop, future)
     assert future.result(timeout=5)["session"]["actions"] == offers
 
-    agent.resources = {k: v for k, v in agent.resources.items() if "optimisation" not in k}
+    agent.resources = {k: v for k, v in agent.resources.items() if "bench.map" not in k}
     future = worker.panel.code_map()
     _drain(loop, future)
     assert "session" not in future.result(timeout=5)
@@ -544,18 +509,18 @@ def test_the_session_s_steps_ride_with_the_map_when_a_server_answers_them():
 
 
 def test_another_tree_is_asked_of_both_the_map_and_the_steps():
-    """The tab moved to a tree where proxies live: its code and its steps; one that cannot
+    """The tab moved to a tree where benches live: its code and its steps; one that cannot
     be mapped is said apart from no map at all."""
     from mimir.shared import state
     code = _Server({"files": [], "edges": []})
-    proxy = _Server({"steps": []})
-    agent = _code_map_agent(code, proxy)
+    lab = _Server({"steps": []})
+    agent = _code_map_agent(code, lab)
     worker, loop = _worker_with(agent)
-    future = worker.panel.code_map({"proxy_name": "solver"}, "/far")
+    future = worker.panel.code_map({"bench_name": "solver"}, "/far")
     _drain(loop, future)
     assert "map" in future.result(timeout=5)
     assert code.asked == [state.uri("code_map", root="/far")]
-    assert proxy.asked == [state.uri("optimisation.steps", proxy_name="solver", root="/far")]
+    assert lab.asked == [state.uri("bench.map", bench_name="solver", root="/far")]
 
     code.state = {"schema": "mimir.code_map/1", "unmapped": "/far"}
     future = worker.panel.code_map({}, "/far")

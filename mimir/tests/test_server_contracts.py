@@ -1,10 +1,12 @@
 from mimir.servers.hpc import host_probe
 from mimir.servers.workspace import bash_exec
 from mimir.servers.workspace import bash_validation
+import contextlib
 import importlib.util
 import io
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -232,6 +234,34 @@ class RepresentativeServerContractTests(unittest.TestCase):
         payload = server_search.tree_summary(path=root_base, max_depth=1, max_entries=20, use_cache=False)
         self.assertEqual(payload["status"], "ok")
         self.assertIn("tree", payload)
+
+    def test_search_text_finds_a_line_with_each_engine(self) -> None:
+        # Pangea3: explorers ran `grep -rn` over 417 MB on Lustre and hit the shell's
+        # 60 s timeout. Each engine answers the same way, path:line: text.
+        with tempfile.TemporaryDirectory(dir=server_search.SEARCH_ROOT) as d:
+            with open(os.path.join(d, "common.h"), "w") as fh:
+                fh.write("// x\n#define NUM_SMX 80\n")
+            with open(os.path.join(d, "blob.bin"), "wb") as fh:
+                fh.write(b"\0NUM_SMX")
+            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "-C", d, "add", "common.h"], check=True)
+            want = f"{os.path.realpath(d)}/common.h:2: #define NUM_SMX 80"
+            for engine, patches in (("ripgrep", {}), ("git grep", {"_rg_argv": None}),
+                                    ("walk", {"_rg_argv": None, "_git_grep_argv": None})):
+                with self.subTest(engine=engine), contextlib.ExitStack() as stack:
+                    for name in patches:
+                        stack.enter_context(mock.patch.object(server_search, name, return_value=None))
+                    if engine == "ripgrep" and not shutil.which("rg"):
+                        continue
+                    payload = server_search.search_text("NUM_SMX [0-9]+", path=d)
+                    self.assertEqual(payload["status"], "ok", payload)
+                    self.assertEqual(payload["engine"], engine)
+                    self.assertEqual([os.path.realpath(m.split(":")[0]) + ":" + m.split(":", 1)[1]
+                                      for m in payload["matches"]], [want])
+            bad = server_search.search_text("(", path=d)
+            self.assertEqual(bad["status"], "error")
+            self.assertIn("fixed=True", bad["hint"])
+            self.assertEqual(len(server_search.search_text("(", path=d, fixed=True)["matches"]), 0)
 
     def test_web_parse_json_returns_structured_data(self) -> None:
         payload = server_web.parse_json('{"a": 1, "b": [2, 3]}')
@@ -1153,8 +1183,9 @@ class BashServerTests(unittest.TestCase):
         import shutil
         if shutil.which("gcc") is None:
             self.skipTest("gcc not installed in this environment")
+        d = self.FIXTURE_DIR
         payload = server_bash.bash_run(
-            'gcc bin_src.c -O2 -o bin_out.out && ./bin_out.out')
+            f'gcc {d}/bin_src.c -O2 -o {d}/bin_out.out && ./{d}/bin_out.out')
         self.assertEqual(payload["status"], "ok", payload)
         self.assertIn("WS-BIN-OK", payload["stdout"])
 
@@ -1162,35 +1193,25 @@ class BashServerTests(unittest.TestCase):
     # pipe, cd into or fail to match. Naming the repo's own paths tied them to being run
     # from a checkout of MIMIR — and the workspace is normally the user's project, where
     # ``mimir/servers/workspace`` does not exist and the shell behaviour under test is
-    # no different.
-    FIXTURE_DIR = "_contract_fixture"
+    # no different. One per process: parallel workers each set up and remove their own.
+    FIXTURE_DIR = f"_contract_fixture_{os.getpid()}"
 
     @classmethod
     def setUpClass(cls) -> None:
-        import os
-        src = os.path.join(bash_validation.WORKSPACE_ROOT, "bin_src.c")
-        with open(src, "w") as fh:
-            fh.write('#include <stdio.h>\nint main(){printf("WS-BIN-OK\\n");return 0;}')
-        cls._wlocal_src = src
-
         root = os.path.join(bash_validation.WORKSPACE_ROOT, cls.FIXTURE_DIR)
         os.makedirs(os.path.join(root, "inner"), exist_ok=True)
         for name, body in (("probe.py", "VALUE = 1\n"),
                            ("inner/deeper.py", "VALUE = 2\n"),
-                           ("notes.txt", "a line of prose\n")):
+                           ("notes.txt", "a line of prose\n"),
+                           ("bin_src.c",
+                            '#include <stdio.h>\nint main(){printf("WS-BIN-OK\\n");return 0;}')):
             with open(os.path.join(root, name), "w") as fh:
                 fh.write(body)
         cls._fixture_root = root
 
     @classmethod
     def tearDownClass(cls) -> None:
-        import os
-        import shutil as _shutil
-        for name in ("bin_src.c", "bin_out.out"):
-            p = os.path.join(bash_validation.WORKSPACE_ROOT, name)
-            if os.path.exists(p):
-                os.remove(p)
-        _shutil.rmtree(getattr(cls, "_fixture_root", ""), ignore_errors=True)
+        shutil.rmtree(getattr(cls, "_fixture_root", ""), ignore_errors=True)
 
     def setUp(self) -> None:
         # Every bash_run goes through the job launcher, which writes under the state dir.
@@ -1332,6 +1353,21 @@ class BashServerTests(unittest.TestCase):
             self.assertEqual(payload["status"], "ok", cmd)
             self.assertEqual(payload["returncode"], 1, cmd)
             self.assertEqual(payload["matches"], 0, cmd)
+
+    def test_a_search_ending_the_command_answers_for_it(self) -> None:
+        # The status is the last pipeline's: what ran before it may print, the 1 is
+        # still the search's. Over ssh it is the remote command's status.
+        payload = server_bash.bash_run(
+            f"echo built; ls {self.FIXTURE_DIR} | grep zzz-no-such-token-zzz")
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["matches"], 0)
+        from mimir.servers.workspace.bash_exec import _is_clean_no_match
+        remote = "ssh login1 \"./build.sh 2>&1 | tail -3; ldd bin/h | grep -Ei 'cuda|not found'\""
+        self.assertTrue(_is_clean_no_match(remote, 1, "BUILD_DONE\n"))
+        # After && the 1 may be the build's own: only an empty output settles it.
+        self.assertFalse(_is_clean_no_match("make && grep x f", 1, "make: error\n"))
+        self.assertFalse(_is_clean_no_match("ssh login1 'make && grep x f'", 1, "error\n"))
+        self.assertFalse(_is_clean_no_match(remote, 2, "BUILD_DONE\n"))
 
     def test_file_management_is_allowed_and_confined(self) -> None:
         # mv/cp/mkdir are available (approval-gated), but both ends of a move or
@@ -1785,6 +1821,9 @@ class BashServerTests(unittest.TestCase):
             "wc -l /etc/passwd",
             "gcc -I$CUDA_HOME/include /tmp/x.c -o a.out",
             "ls && cat /etc/passwd",
+            "git config --global user.name x",
+            "env A=1 git config --global user.name x",
+            "git config --system user.name x",
         ]
         for cmd in corpus:
             payload = bash_validation.validate_command(cmd, cwd)
@@ -1808,6 +1847,48 @@ class BashServerTests(unittest.TestCase):
                 offered.update(segment_path_operands(argv, cursor))
             self.assertIn(refused, offered,
                           f"{cmd!r}: guard refuses {refused} but the gate never offers it")
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_git_config_global_names_the_file_it_writes(self) -> None:
+        # Against git itself: the user's file is named when git changes it, and only then.
+        from mimir.shared.shell.operands import shared_git_config_written
+
+        commands = [
+            "git config --global user.name x", "git config user.name x --global",
+            "git config --global --add user.name x", "git -C . config --global user.name x",
+            "git config --type bool --global core.bare false",
+            "git config --global --unset user.name",
+            "git config user.name x", "git config --local user.name x",
+            "git config -f own.cfg user.name x", "git config user.name", "git config -l",
+            "git config --global user.name", "git config --global --get user.name x",
+            "git config --global -l", "git status",
+        ]
+        for xdg in (False, True):
+            for command in commands:
+                with self.subTest(command, xdg=xdg), tempfile.TemporaryDirectory() as tmp:
+                    tmp = os.path.realpath(tmp)
+                    home, repo = os.path.join(tmp, "home"), os.path.join(tmp, "repo")
+                    path = os.path.join(home, ".config/git/config" if xdg else ".gitconfig")
+                    os.makedirs(os.path.dirname(path))
+                    env = {k: v for k, v in os.environ.items()
+                           if k != "XDG_CONFIG_HOME" and not k.startswith("GIT_")}
+                    env["HOME"] = home
+                    subprocess.run(["git", "init", "-q", repo], env=env, check=True)
+                    before = "[user]\n\tname = before\n"
+                    Path(path).write_text(before, encoding="utf-8")
+                    argv = command.split()
+                    with mock.patch.dict(os.environ, env, clear=True):
+                        named = shared_git_config_written(argv)
+                    subprocess.run(argv, cwd=repo, env=env, capture_output=True, check=False)
+                    changed = Path(path).read_text(encoding="utf-8") != before
+                    self.assertEqual(named, path if changed else None)
+        # The verbs of a newer git than the one at hand may be.
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": "/h/cfg"}):
+            for command, named in (("git config set --global user.name x", "/h/cfg"),
+                                   ("git config unset --global user.name", "/h/cfg"),
+                                   ("git config get --global user.name", None),
+                                   ("git config set user.name x", None)):
+                self.assertEqual(shared_git_config_written(command.split()), named, command)
 
     def test_tex_toolchain_is_classified_as_a_build(self) -> None:
         # It runs, like anything else; what matters is that it is not read-only, so
@@ -1977,12 +2058,6 @@ class ToolSchemaContractTests(unittest.IsolatedAsyncioTestCase):
         """
         import importlib
         cases = [
-            ("mimir.servers.proxy.server_proxy", {
-                "proxy_get": "_GET_OPS",
-                "proxy_eval_status": "_EVAL_STATUS_OPS", "proxy_manage": "_MANAGE_OPS",
-                "proxy_exec": "_EXEC_OPS", "proxy_eval": "_EVAL_OPS",
-                "proxy_cluster": "_CLUSTER_OPS",
-            }),
             ("mimir.servers.external.server_system", {"system": "_SYSTEM_OPS"}),
             ("mimir.servers.utilities.server_strings", {"string_op": "_STRING_OPS"}),
         ]

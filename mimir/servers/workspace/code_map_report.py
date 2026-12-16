@@ -1,6 +1,6 @@
 """The workspace's code map as this server reports it: whole for the editor's map tab,
-summed up for the model, and its architecture in figures; the map of another tree (a
-proxy's living elsewhere) likewise."""
+summed up for the model, and its architecture in figures; the map of another tree (code
+living elsewhere) likewise."""
 from __future__ import annotations
 
 import time

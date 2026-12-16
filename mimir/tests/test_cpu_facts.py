@@ -184,8 +184,6 @@ class SbatchHeaderTests(unittest.TestCase):
                 env={"HOME": tmp, "PATH": "/usr/bin:/bin"}).stdout.strip()
         self.assertEqual(out, os.path.join(venv_bin, "python"))
         self.assertIn(sys.executable, "\n".join(lines))   # last resort, still tried
-        self.assertEqual(job_script.node_python_lines(explicit="/opt/py"),
-                         ["_MIMIR_PY=/opt/py"])
 
     def test_node_python_falls_back_to_a_recent_one_on_the_path(self) -> None:
         # Nothing of MIMIR's is on the node: neither the launcher, the checkout's venv

@@ -2,7 +2,7 @@
 
 The bash server records a host whenever an ``ssh <host> <scheduler command>`` succeeds
 (from its own parse, never from text), with the kind of scheduler the command proved;
-the hpc and proxy servers send their commands there, spelled by that kind
+the hpc and bench servers send their commands there, spelled by that kind
 (``shared/schedulers``). Several hosts at once, filed per workspace; job directories
 are per session.
 """
@@ -18,11 +18,13 @@ import subprocess
 import time
 
 from ..cluster import schedulers as schedulers
+from ..cluster import ssh_mux
 from ..jobs import SLURM_JOB_ID
 from ..cluster.schedulers import UNKNOWN_JOB, JobState, Scheduler, array_base
 from ..shell.syntax import ShellParseError, parse_segments
 from ..shell.vocabulary import unwrap_argv
 from ..paths.state import session_family, session_state_dir, sessions_root, state_dir
+from .. import shell_activity
 
 # The commands that only exist where a scheduler does. A remote call whose head is one
 # of these, and that succeeded, proves the far side has a scheduler — no other host
@@ -67,7 +69,8 @@ _LOCAL_PROBE_TIMEOUT = 10
 # ``BatchMode=yes`` is not optional: a poller that can be asked for a password hangs for
 # its timeout on every tick instead of answering. No ssh *options* beyond that pair — an
 # identity file, a port, a jump host are ``~/.ssh/config``'s business, which is a
-# configuration mechanism the user already has and we have no business duplicating.
+# configuration mechanism the user already has and we have no business duplicating —
+# but the control socket that shares one connection per host (``ssh_mux``).
 _SSH_BASE = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
 
 # What a host may be: a name, an address or ``user@host``, never an ssh option. A
@@ -100,7 +103,8 @@ def argv_for(script: str, *, host: str = LOCAL, piped: bool = False) -> list[str
     if not valid_host(host):
         raise InvalidHost(_invalid(host))
     base = _SSH_BASE if piped else [*_SSH_BASE[:1], "-n", *_SSH_BASE[1:]]
-    return base + ["--", host, "bash", "-lc", shlex.quote(script)]
+    return (base + ssh_mux.options(host, _SSH_BASE)
+            + ["--", host, "bash", "-lc", shlex.quote(script)])
 
 
 def exec_argv(argv: list[str], *, host: str = LOCAL,
@@ -149,9 +153,23 @@ def queued_submissions(timeout: float = 15.0, *, host: str = LOCAL) -> dict[str,
     return out
 
 
-def queued_by_host(timeout: float = 15.0) -> dict[str, list[str] | None]:
-    """:func:`queued_ids` for every reachable host, sequentially; None where one did not answer."""
-    return {host: queued_ids(timeout, host=host) for host in hosts()}
+def submitted_here(timeout: float = 15.0, *, host: str = LOCAL) -> list[str] | None:
+    """What *host* has queued for this user that this session submitted, or None.
+
+    The user's queue holds every session's runs and every project's, a terminal's
+    included; a run nothing watches is this session's business only when one of its
+    commands submitted it (``shell_activity``), the only kind a reminder can ask it to adopt.
+    """
+    submitted = queued_submissions(timeout, host=host)
+    if submitted is None:
+        return None
+    return [job_id for job_id, moment in submitted.items()
+            if shell_activity.submitted_by_this_session(moment)]
+
+
+def submitted_here_by_host(timeout: float = 15.0) -> dict[str, list[str] | None]:
+    """:func:`submitted_here` for every reachable host, sequentially; None where one did not answer."""
+    return {host: submitted_here(timeout, host=host) for host in hosts()}
 
 
 def ssh_target(argv: list[str]) -> tuple[str, list[str]]:
@@ -271,6 +289,11 @@ def _registry() -> dict[str, str]:
     return out
 
 
+def registered_hosts() -> list[str]:
+    """The schedulers this workspace learned to reach over ssh, without probing this host."""
+    return list(_registry())
+
+
 def hosts() -> list[str]:
     """Every reachable scheduler: the local one first (by probe), then the learned ones in order."""
     out = [LOCAL] if scheduler_is_local() else []
@@ -372,7 +395,7 @@ def _choices(known: list[str]) -> str:
 
 # A submission's directory is identified by its SLURM_JOB_ID file (:func:`record_job_dir`
 # is the one writer). WATCHER_FILE is written by a submitter that runs its own watcher
-# (a proxy run), so a reload re-arms that watcher rather than a second one beside it.
+# (a bench trial), so a reload re-arms that watcher rather than a second one beside it.
 
 _JOBS_SUBDIR = "hpc_jobs"
 
@@ -408,7 +431,7 @@ def new_job_dir() -> str:
 def record_job_dir(job_id: str, **files: str) -> str:
     """File *job_id* (with *files*) as a job of this workspace; return its directory.
 
-    The one writer of the layout: submissions, adoptions and the proxy's runs.
+    The one writer of the layout: submissions, adoptions and the bench's trials.
     """
     job_dir = new_job_dir()
     for name, content in {SLURM_JOB_ID: job_id, **files}.items():
@@ -477,25 +500,17 @@ def owned_jobs() -> dict[str, set[str]]:
     return owned
 
 
-def owned_job_hosts(job_id: str, owned: dict[str, set[str]] | None = None) -> set[str]:
+def owned_job_hosts(job_id: str) -> set[str]:
     """The schedulers on which this session submitted *job_id*. See :func:`owned_jobs`.
 
-    *owned* is a map already walked for, so a caller asking about several ids walks
-    once. A task of an array is its own submission or part of one: ``1234_5`` is owned
-    by a descriptor recording either it or ``1234``.
+    A task of an array is its own submission or part of one: ``1234_5`` is owned by a
+    descriptor recording either it or ``1234``.
     """
     job_id = str(job_id or "").strip()
     if not job_id:
         return set()
-    if owned is None:
-        owned = owned_jobs()
+    owned = owned_jobs()
     return (owned.get(job_id, set()) | owned.get(array_base(job_id), set()))
-
-
-def owns_job(job_id: str, host: str,
-             owned: dict[str, set[str]] | None = None) -> bool:
-    """Whether *job_id* on *host* is this session's (or a sub-agent's) to cancel."""
-    return host in owned_job_hosts(job_id, owned)
 
 
 def job_host(job_dir: str) -> str | None:
@@ -546,7 +561,7 @@ def unwatched(queued_ids, *, host: str) -> list[str]:
 def unwatched_by_host(queued: dict[str, list[str] | None]) -> dict[str, list[str]]:
     """Per scheduler, what it is running that no descriptor covers.
 
-    Takes :func:`queued_by_host`'s answer, so a cluster that did not reply contributes
+    Takes :func:`submitted_here_by_host`'s answer, so a cluster that did not reply contributes
     nothing rather than having its jobs reported as unwatched — None is "unknown", and
     the whole failure this exists for is silence being read as an empty queue.
     """

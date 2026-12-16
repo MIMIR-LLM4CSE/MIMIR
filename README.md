@@ -14,15 +14,15 @@ vLLM, or Ray Serve (OpenAI-compatible API).
 
 **MIMIR is used from VS Code**: a panel streams the agent's work, raises its approval
 cards and its questions, shows its runs on the cluster, maps the workspace's code and
-where an optimisation session spends its time, and keeps its conversations. The
+where a bench's trials spend their time, and keeps its conversations. The
 terminal client is the development harness — to try a model, debug a server or replay a
 turn — see [The terminal, for development](#the-terminal-for-development).
 
 The client in [`client/agent_core.py`](mimir/client/agent_core.py) runs a simple loop:
 start each MCP server as a stdio child process, discover every tool and its JSON schema,
 expose those tools to the backend, route each call to the right server, and repeat until the
-model produces a final answer. Two modes are available: `agent` (tool-using) and `plan`
-(reasoning-only).
+model produces a final answer. Three modes are available: `agent` (every tool), `plan`
+(read-only exploration ending in a plan you approve) and `ask` (read-only questions).
 
 On top of that loop sits a policy and context layer:
 
@@ -209,13 +209,12 @@ is documented in [`SETUP.md`](docs/SETUP.md).
 │  │ system            │     │ env               │                             │
 │  └───────────────────┘     └───────────────────┘                             │
 │                                                                             │
-│  proxy/                                                                     │
-│  ┌───────────────────────────────────────────┐                               │
-│  │ proxy  (11 tools: registry,               │                               │
-│  │  refs, runs, suites, eval loop, Slurm,    │                               │
-│  │  requests, merge, panel and map reports)  │                               │
-│  │  _ops/ (op bodies) + _lib/ (helpers)      │                               │
-│  └───────────────────────────────────────────┘                               │
+│  bench/                    lab/                                              │
+│  ┌───────────────────┐     ┌───────────────────┐                             │
+│  │ bench (setup,     │     │ lab (profile,     │                             │
+│  │  try, decide,     │     │  map, fork,       │                             │
+│  │  status)          │     │  merge)           │                             │
+│  └───────────────────┘     └───────────────────┘                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -282,7 +281,7 @@ flowchart TD
 
 ## Registered Servers
 
-The client registers 20 servers by default; the authoritative registry lives in
+The client registers these servers by default; the authoritative registry lives in
 [`servers.py`](mimir/client/config/servers.py). Per-server tool details are in
 [`SERVERS_DETAILED.md`](docs/SERVERS_DETAILED.md).
 
@@ -307,7 +306,8 @@ The client registers 20 servers by default; the authoritative registry lives in
 | `mimir_api` | MIMIR's own extension API: the capability vocabulary, the drop-in paths this workspace resolves, and the shipped template per extension type — read from the running build, not remembered |
 | `interaction` | `ask_user_question` — pause mid-run to ask a structured clarifying question (five minutes to answer, then it closes and the agent goes with the option it recommended) |
 | `agent` | `spawn_agent` — fan work out to a fresh agent: `role="explore"` (read-only recon, answers with a cited conclusion) or `role="task"` (full toolkit) |
-| `proxy` | Proxy registration, references, runs, benchmark suites, and the iterative eval loop, whose runs are measured for time and peak memory, the baseline and kept runs profiled by source file, function and line and their GPU kernels traced, with allocation and bandwidth profiles on request (7 op-dispatched tools) |
+| `bench` | A bench measures one piece of code and keeps only what makes it better: `bench_setup` writes `bench.toml` and measures the baseline in one call, `bench_try` builds, runs, checks the outputs against the reference and judges the edit against the best (here or as jobs on a scheduler's nodes), `bench_try(rebaseline=true)` measures the best again as the base after a change of machine, `bench_decide` reverts, keeps or ends, `bench_status` reads it all (4 tools) |
+| `lab` | Around a bench's ratchet: `lab_profile` says where the time goes (by source file, function and line, GPU kernels, allocations and bandwidth on request), `lab_map` keeps the requests put to the agent, `lab_fork` sets a bench up again in a sub-agent's copy and `lab_merge` brings the forks' kept edits back one measured trial at a time (4 tools) |
 
 Most tools return structured payloads (`status`, `result`, `error`, `hint`, `stdout`,
 `stderr`), carry rich docstrings, and provide recovery hints on failure — this improves tool
@@ -316,9 +316,12 @@ selection, chaining, and recovery.
 ## Safety & approvals
 
 The client gates sensitive tool calls through an interactive approval prompt (`yes` /
-`no` / `always`). Approval-gated actions include file writes, memory mutation, code
-execution/compilation, shell commands, external POST requests, Slurm allocation, and Python-environment
-changes. A refusal is handed back as an instruction, not an error to retry: MIMIR weighs
+`no` / `always`). What MIMIR cannot undo itself is asked about: file deletion, memory mutation, code
+execution/compilation, shell commands, external POST requests, cluster jobs, Python-environment
+changes, any path outside the workspace, and a write inside it where code runs later (`.git`,
+`.mimir`, `.vscode`). Any other write or edit inside the workspace is not: the file is snapshotted
+first and can be restored. `/approvals auto` answers for everything inside the workspace,
+`/approvals all` for the outside too. A refusal is handed back as an instruction, not an error to retry: MIMIR weighs
 whether you meant "not this way" (reach the goal another way), "that's unnecessary" (drop the
 step and carry on, saying it was skipped) or "stop" (end the turn and report what is blocked) —
 and after repeated refusals of the same action it stops asking you at all. See
@@ -341,8 +344,8 @@ Sandboxing and hardening highlights:
   What that approval does *not* buy you is any constraint on the program once started
   (`python`/`make`/`gcc` run with the account's full privileges): see
   [the scope note](docs/SERVERS_DETAILED.md#scope-of-the-sandbox-read-this-before-trusting-confined).
-  `proxy` keeps all state
-  outside the workspace sandbox and run as detached subprocesses or Slurm jobs.
+  `bench` keeps all its state under MIMIR's state directory, never in the workspace,
+  and runs its trials as detached subprocesses or scheduler jobs.
 
 The authoritative definition of policy, completion gating, and workflow-state rules is in
 [`POLICY.md`](docs/POLICY.md).
@@ -362,16 +365,17 @@ The authoritative definition of policy, completion gating, and workflow-state ru
   mtime-based staleness eviction so stale content is never used as an edit anchor.
 - **Caching** — read-only tool results are cached per query; a write invalidates cached reads
   for that path.
-- **Streaming** — model tokens stream to the UI; thinking blocks are shown but never re-fed to
-  the model; each tool call emits structured `tool_call` / `tool_result` events.
+- **Streaming** — model tokens stream to the UI, thinking blocks included; a turn's reasoning
+  is handed back to the model at its later steps, and dropped from the turns before it once a
+  turn ends; each tool call emits structured `tool_call` / `tool_result` events.
 - **Parallel dispatch** — independent reads run concurrently; writes run serially; duplicate
-  and runaway-repeat calls are deduplicated/blocked; each call has a 120 s timeout.
+  and runaway-repeat calls are deduplicated/blocked; each call has a 120 s timeout unless its tool declares its own.
 - **Resilience** — backend round-trips retry transient failures with exponential backoff.
 - **Enforcement levels** — `/enforcement strict|light|off` dials the guidance-nudge layer.
-  Default is `light`: only the reminders guarding a costly, hard-to-detect,
-  non-self-correcting mistake (blast radius, environment cleanup, unvalidated code).
-  `strict` adds the procedural reminders back and is opted into per model. Verification
-  nudges and safety guards are unaffected at every level.
+  Default is `light`: only the reminders guarding a fact nothing later corrects (an
+  environment change left behind, a cluster job nothing is watching). `strict` adds the one
+  on resolving a missing module's environment and is opted into per model; `off` silences all
+  three. Verification nudges and safety guards are unaffected at every level.
 - **Thinking depth** — `/think off|auto|quick|medium|deep|max`. Default is **`auto`**:
   thinking is on but uncapped and self-calibrated (a prompt directive asks the model to
   keep it short on trivial turns and spend a long chain only where the task is genuinely
@@ -417,9 +421,9 @@ the directory) followed by the methodology body. Built-in skills:
 | `debug-numerics` | Diagnose a computation that runs and is wrong |
 | `parallelize-kernel` | Thread, vectorise or distribute a kernel, and prove the speedup is real |
 | `run-on-cluster` | Build for the target node, size and submit a Slurm job, read what came back |
-| `proxy-optimize` | Optimize a registered proxy through the eval loop's accept/reject ratchet |
-| `map-request` | Study or try an R&D request from the code map, each variant measured from the same start |
-| `proxy-merge` | Merge proxies optimised in parallel in a copy of its own, and measure the whole against the gains alone |
+| `bench` | Make code faster on a bench: the baseline in one call, then keep only the trials that beat the best and still give the right answer |
+| `lab-merge` | Merge the kept edits of a bench's forks, one measured trial each, and say which gains held |
+| `lab-map` | Record a request on a bench, study or try it with each variant tagged in its trial's note, and close it |
 | `explore-repo` | Map unfamiliar code, and stop once the files and symbols are named |
 | `mimir-api` | Author a `.mimir` extension — skill, tool server, policy, hook, nudge — from MIMIR's own API |
 
