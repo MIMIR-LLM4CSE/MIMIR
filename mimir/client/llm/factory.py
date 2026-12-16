@@ -14,6 +14,7 @@ BACKENDS: dict[str, tuple[str, str]] = {
     "ollama": (".ollama_backend", "OllamaBackend"),
     "anthropic": (".anthropic_backend", "AnthropicBackend"),
     "claude": (".anthropic_backend", "AnthropicBackend"),
+    "copilot": (".copilot_backend", "CopilotBackend"),
 }
 
 _cache: dict[str, LLMBackend] = {}

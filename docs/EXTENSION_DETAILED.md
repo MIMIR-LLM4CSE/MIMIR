@@ -78,10 +78,10 @@ any server exists:
 | Message | Direction | Meaning |
 |---|---|---|
 | `get_config` | webview → host | Send the connect form its starting values |
-| `config` | host → webview | Those values: `backend`, `vllmBaseUrl`, `rayBaseUrl`, `ollamaBaseUrl`, `anthropicModels`, `remembered` |
+| `config` | host → webview | Those values: `backend`, `vllmBaseUrl`, `rayBaseUrl`, `ollamaBaseUrl`, `anthropicModels`, `copilotModels`, `remembered` |
 | `fetch_models` | webview → host | `{backend, baseUrl, apiKey?}` — read the model list from that endpoint |
 | `models` | host → webview | `{backend, models, error?, key?}` — the result, or why it failed; `key` is what the endpoint said of an API key (`KeyState`), never the key |
-| `connect` | webview → host | `{model, backend, baseUrl, apiKey?, remember?}` — start the WS server and attach; without `remember`, what is remembered is left alone |
+| `connect` | webview → host | `{model, backend, baseUrl, apiKey?, remember?}` — start the WS server and attach; without `remember`, what is remembered is left alone; for `copilot`, the host first asks VS Code for the GitHub account's token (`copilotAuth.ts`) and gives it to the server as `COPILOT_GITHUB_TOKEN` |
 | `auto_connect` | host → webview | `{backend, baseUrl, model}` — the host reconnected on its own; show "connecting" |
 | `file_search` | webview → host | `{query}` — the workspace files matching what has been typed after an "@" |
 | `file_results` | host → webview | `{query, files}` — the ranked workspace-relative paths, with the query they answer |
@@ -112,8 +112,8 @@ The connect form's **Remember this address** checkbox is what makes MIMIR come b
 its own. Ticked, `connect` carries `remember: true` and the host stores
 `{backend, baseUrl, model}` under `mimir.rememberedEndpoint` in `globalState` — an
 address and a model name. The endpoint's API key, when it has one, goes to VS Code's secret
-storage instead (see below). The Claude API key is never stored, which is why the checkbox
-is hidden for the Anthropic backend. Unticking it and connecting forgets the stored address
+storage instead (see below). The Claude API key and a GitHub token are never stored, which is
+why the checkbox is hidden for the Anthropic and Copilot backends. Unticking it and connecting forgets the stored address
 and its key.
 
 The extension activates on `onStartupFinished` and probes that entry there, once per

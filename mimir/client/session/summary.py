@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 
+from ..llm.base import side_call
 from ..llm.factory import get_backend
 
 logger = logging.getLogger(__name__)
@@ -112,20 +113,21 @@ def generate_summary(model: str, display_messages: list[dict]) -> tuple[str, boo
     if not transcript:
         return fallback_summary(display_messages), False
     try:
-        reply = get_backend().chat(
-            model,
-            [
-                {"role": "system", "content": _SYSTEM},
-                {
-                    "role": "user",
-                    "content": f"Transcript:\n{transcript}\n\nOne-sentence description:",
-                },
-            ],
-            [],                 # no tools
-            False,              # thinking off — this is a formatting task
-            False,              # no streaming
-            {"temperature": 0.2, "num_predict": _MAX_TOKENS, "max_tokens": _MAX_TOKENS},
-        )
+        with side_call("summary"):
+            reply = get_backend().chat(
+                model,
+                [
+                    {"role": "system", "content": _SYSTEM},
+                    {
+                        "role": "user",
+                        "content": f"Transcript:\n{transcript}\n\nOne-sentence description:",
+                    },
+                ],
+                [],                 # no tools
+                False,              # thinking off — this is a formatting task
+                False,              # no streaming
+                {"temperature": 0.2, "num_predict": _MAX_TOKENS, "max_tokens": _MAX_TOKENS},
+            )
     except Exception as exc:
         logger.warning("Session summary generation failed: %s", exc)
         return fallback_summary(display_messages), False

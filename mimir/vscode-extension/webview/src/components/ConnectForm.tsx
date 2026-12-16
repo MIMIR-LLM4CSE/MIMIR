@@ -13,6 +13,8 @@ interface Props {
   ollamaBaseUrl?: string;
   /** Claude model ids (static — the hosted API is not queried without a key). */
   anthropicModels?: string[];
+  /** GitHub Copilot model ids from settings (the plan's own are listed once connected). */
+  copilotModels?: string[];
   /** Models the endpoint reports it serves, fetched by the extension host. */
   models?: string[];
   modelsError?: string | null;
@@ -67,6 +69,7 @@ export const ConnectForm: React.FC<Props> = ({
   rayBaseUrl = DEFAULT_OPENAI_URL,
   ollamaBaseUrl = DEFAULT_OLLAMA_URL,
   anthropicModels = [],
+  copilotModels = [],
   models = [],
   modelsBackend = "",
   modelsError = null,
@@ -88,16 +91,24 @@ export const ConnectForm: React.FC<Props> = ({
   const [remember, setRemember] = useState(remembered !== null);
 
   const anthropic = backend === "anthropic";
-  // Claude's list is read from the API when a key is at hand, else the configured one.
+  const copilot = backend === "copilot";
+  // A hosted backend has no address to type, to probe or to remember.
+  const hosted = anthropic || copilot;
+  // Claude's list is read from the API when a key is at hand, else the configured one;
+  // Copilot's is the configured one until a connected server lists the plan's.
   const options = anthropic
     ? (modelsBackend === "anthropic" && models.length > 0 ? models : anthropicModels)
-    : models;
+    : copilot
+      ? (modelsBackend === "copilot" && models.length > 0 ? models : copilotModels)
+      : models;
 
   const handleBackendChange = (next: string) => {
     setBackend(next);
     setModel("");
     setApiKey("");
-    if (next !== "anthropic") setUrl(defaultUrl(next, vllmBaseUrl, rayBaseUrl, ollamaBaseUrl));
+    if (next !== "anthropic" && next !== "copilot") {
+      setUrl(defaultUrl(next, vllmBaseUrl, rayBaseUrl, ollamaBaseUrl));
+    }
   };
 
   // A key belongs to the address it was typed for: it is not sent to the next one.
@@ -105,7 +116,7 @@ export const ConnectForm: React.FC<Props> = ({
     setUrl(next);
     setApiKey("");
   };
-  const keyField = !anthropic && (keyState !== null || apiKey !== "");
+  const keyField = !hosted && (keyState !== null || apiKey !== "");
   const hint = keyHint(keyState, apiKey !== "", API_KEY_ENV[backend]);
   const keyKept = keyField && (apiKey !== "" || keyState?.from === "saved");
 
@@ -115,11 +126,11 @@ export const ConnectForm: React.FC<Props> = ({
   urlRef.current = url;
   useEffect(() => {
     const t = setTimeout(
-      () => onFetchModels(backend, anthropic ? "" : urlRef.current, apiKey || undefined),
+      () => onFetchModels(backend, hosted ? "" : urlRef.current, copilot ? undefined : apiKey || undefined),
       600,
     );
     return () => clearTimeout(t);
-  }, [backend, url, anthropic, apiKey, onFetchModels]);
+  }, [backend, url, anthropic, hosted, apiKey, onFetchModels]);
 
   // A probe waits up to 30 s on the endpoint, because a reachable one behind a VPN
   // or still loading weights often takes several seconds to answer. Past a few of
@@ -129,10 +140,10 @@ export const ConnectForm: React.FC<Props> = ({
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
-    if (anthropic || modelsProbed || modelsError) return;
+    if (hosted || modelsProbed || modelsError) return;
     const t = setTimeout(() => setSlow(true), 4000);
     return () => clearTimeout(t);
-  }, [backend, url, anthropic, modelsProbed, modelsError]);
+  }, [backend, url, hosted, modelsProbed, modelsError]);
 
   // The model is picked from what the endpoint serves. The remembered model wins
   // over the first entry, so a reconnect lands on the same model as last time —
@@ -160,13 +171,22 @@ export const ConnectForm: React.FC<Props> = ({
             { value: "ray", label: "Ray Serve" },
             { value: "ollama", label: "Ollama" },
             { value: "anthropic", label: "Anthropic (Claude)" },
+            { value: "copilot", label: "GitHub Copilot" },
           ]}
           onChange={handleBackendChange}
           ariaLabel="Backend"
         />
       </div>
 
-      {anthropic ? (
+      {copilot ? (
+        <div className="connect-field">
+          <div className="connect-field-hint">
+            Signs in with your VS Code GitHub account (setting <code>mimir.copilot.useVSCodeAccount</code>),
+            else <code>$COPILOT_GITHUB_TOKEN</code> or <code>copilot login</code>. Your Copilot plan's
+            models are listed once connected.
+          </div>
+        </div>
+      ) : anthropic ? (
         <div className="connect-field">
           <label className="connect-label">API key</label>
           <input
@@ -239,7 +259,7 @@ export const ConnectForm: React.FC<Props> = ({
           <label className="connect-label">Model</label>
           <div className="connect-field-hint">{options[0]}</div>
         </div>
-      ) : !anthropic && !modelsError ? (
+      ) : !hosted && !modelsError ? (
         // Nothing to pick from. "Asking", "answered with nothing" and "answered
         // with a list" must not all look like an empty space: the user is left
         // reading silence and concluding the feature is missing. An endpoint that
@@ -257,7 +277,7 @@ export const ConnectForm: React.FC<Props> = ({
         </div>
       ) : null}
 
-      {!anthropic && (
+      {!hosted && (
         <label className="connect-remember">
           <input
             type="checkbox"
@@ -275,7 +295,7 @@ export const ConnectForm: React.FC<Props> = ({
       <button
         className="connect-btn connect-btn-primary"
         onClick={() =>
-          onConnect(model, backend, url, apiKey || undefined, !anthropic && remember)
+          onConnect(model, backend, url, copilot ? undefined : apiKey || undefined, !hosted && remember)
         }
       >
         Connect

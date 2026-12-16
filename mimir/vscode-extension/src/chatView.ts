@@ -5,6 +5,7 @@
  */
 import * as vscode from "vscode";
 import { ServerConnection } from "./connection";
+import { copilotAuthEnv } from "./copilotAuth";
 import { openDiff, openFile, openPatch, openPreview } from "./editors";
 import { EndpointKeys } from "./endpointKeys";
 import {
@@ -350,6 +351,7 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
       rayBaseUrl: cfg.get<string>("rayBaseUrl") ?? DEFAULT_OPENAI_URL,
       ollamaBaseUrl: cfg.get<string>("ollamaUrl") ?? DEFAULT_OLLAMA_URL,
       anthropicModels: cfg.get<string[]>("anthropicAvailableModels") ?? [],
+      copilotModels: cfg.get<string[]>("copilotAvailableModels") ?? [],
       remembered: this.remembered() ?? null,
     });
   }
@@ -482,7 +484,7 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
     const backend = m.backend ?? DEFAULT_BACKEND;
     const baseUrl = m.baseUrl ?? DEFAULT_OPENAI_URL;
     // The addressed endpoints resolve the served model themselves.
-    if (!model && backend === "anthropic") {
+    if (!model && (backend === "anthropic" || backend === "copilot")) {
       showToast("error", "MIMIR: select a model before connecting.");
       return;
     }
@@ -501,8 +503,10 @@ export class MimirAgentViewProvider implements vscode.WebviewViewProvider {
     const seq = ++this.connectSeq;
     const apiKey = m.apiKey?.trim() || await this.keys.recall(backend, baseUrl);
     await this.keys.keep(backend, baseUrl, apiKey, remember);
+    // Copilot signs in with the VS Code GitHub account, asked here: the consent is a click away.
+    const authEnv = backend === "copilot" ? await copilotAuthEnv() : {};
     if (seq !== this.connectSeq) return;
-    void this.startServerAndConnect({ model, backend, baseUrl, apiKey, silent: false })
+    void this.startServerAndConnect({ model, backend, baseUrl, apiKey, authEnv, silent: false })
       .catch((err) => {
         serverChannel().appendLine(
           `Starting the server failed: ${err instanceof Error ? err.message : String(err)}`);

@@ -104,6 +104,8 @@ export const SERVER_ENV_SETTINGS: readonly EnvSetting[] = [
   { key: "anthropic.thinking", env: offAs("MIMIR_ANTHROPIC_THINKING", "off") },
   { key: "anthropic.maxTokens", env: positive("MIMIR_ANTHROPIC_MAX_TOKENS") },
   { key: "anthropic.maxInputTokens", env: positive("MIMIR_ANTHROPIC_MAX_INPUT_TOKENS") },
+  { key: "copilot.effort", env: (value) => (value === "default" ? {} : text("MIMIR_COPILOT_EFFORT")(value)) },
+  { key: "copilot.maxInputTokens", env: positive("MIMIR_COPILOT_MAX_INPUT_TOKENS") },
   { key: "embeddings.model", env: text("MIMIR_EMBED_MODEL") },
   { key: "embeddings.baseUrl", env: text("MIMIR_EMBED_BASE_URL") },
   { key: "embeddings.timeout", env: positive("MIMIR_EMBED_TIMEOUT") },

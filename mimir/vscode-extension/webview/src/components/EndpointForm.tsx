@@ -13,6 +13,7 @@ export const EndpointForm: React.FC<{ endpoint: ReturnType<typeof useEndpoint> }
     rayBaseUrl={endpoint.rayBaseUrl}
     ollamaBaseUrl={endpoint.ollamaBaseUrl}
     anthropicModels={endpoint.anthropicModels}
+    copilotModels={endpoint.copilotModels}
     models={endpoint.endpointModels}
     modelsBackend={endpoint.modelsBackend}
     modelsError={endpoint.modelsError}
