@@ -195,6 +195,10 @@ class RunWatching(Protocol):
         """The runs held now, so asking whether one is done can be refused."""
         ...
 
+    def watched_marks(self) -> list[str]:
+        """The ids and paths of the runs held now, so a wait on one can be told apart."""
+        ...
+
     def note_stopped(self, job_key: str) -> bool:
         """Remember that the agent stopped a held run itself."""
         ...
@@ -227,6 +231,17 @@ class AgentHost:
             return [d for d in self.watcher.watched() or [] if isinstance(d, dict)]
         except Exception:
             logger.debug("watched: the watcher could not be read", exc_info=True)
+            return []
+
+    def watched_marks(self) -> list[str]:
+        """The ids and paths of the runs the watcher holds now; best-effort, never raises."""
+        marks = getattr(self.watcher, "watched_marks", None)
+        if marks is None:
+            return []
+        try:
+            return [m for m in marks() or [] if isinstance(m, str)]
+        except Exception:
+            logger.debug("watched_marks: the watcher could not be read", exc_info=True)
             return []
 
     def awaits_run(self) -> bool:

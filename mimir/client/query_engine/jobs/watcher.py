@@ -35,6 +35,21 @@ _CHECKIN_INTERVAL = 3600.0
 _CHECKIN_VOLATILE = frozenset({"at", "elapsed_s", "log_tail"})
 
 
+# Op args that name the run itself rather than say what to read of it.
+_MARK_ARGS = ("job_id", "job_key", "run_dir")
+
+
+def descriptor_marks(descriptor: dict) -> set[str]:
+    """The ids and paths a descriptor names its run by: its key, its directory, and those
+    its status and cancel ops are called with."""
+    found = [descriptor.get("job_key"), descriptor.get("run_dir")]
+    for op_key in ("status_op", "cancel_op"):
+        args = (descriptor.get(op_key) or {}).get("args")
+        if isinstance(args, dict):
+            found.extend(args.get(k) for k in _MARK_ARGS)
+    return {str(v) for v in found if isinstance(v, (str, int)) and str(v).strip()}
+
+
 def _checkin_fingerprint(jobs: list[dict]) -> tuple:
     """What a bulletin says, minus the clock: equal fingerprints mean nothing new."""
     return tuple(sorted(
@@ -61,6 +76,9 @@ class Watch:
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     # The agent stopped it itself (its ``cancel_op``): its ending is no failure to look into.
     stopped: bool = False
+    # The ids and paths that name the run (``poll.run_marks``), the descriptor's and those
+    # its status answers carried, so a command reading this run is told from one that is not.
+    marks: set = field(default_factory=set)
 
 
 class RunWatcher:
@@ -156,7 +174,7 @@ class RunWatcher:
                 logger.warning("background-job registration failed for %r: no running "
                                "event loop to host the watcher", job_key, exc_info=True)
                 return False
-            self.watches[job_key] = Watch(task, descriptor)
+            self.watches[job_key] = Watch(task, descriptor, marks=descriptor_marks(descriptor))
         task.add_done_callback(self.log_death)
         logger.info("background job %r of session %s is now watched by %r",
                     job_key, session_id, descriptor["status_op"]["tool"])
@@ -171,7 +189,8 @@ class RunWatcher:
         """
         job_key = job_key_of(descriptor) or "?"
         with self._lock:
-            self.watches[job_key] = Watch(asyncio.current_task(), descriptor)  # type: ignore[arg-type]
+            self.watches[job_key] = Watch(asyncio.current_task(), descriptor,  # type: ignore[arg-type]
+                                          marks=descriptor_marks(descriptor))
         await self._watch_job(job_key, descriptor, self.session_for(None))
 
     def watched_runs(self) -> list[dict]:
@@ -198,6 +217,12 @@ class RunWatcher:
         """Descriptors of the runs a live watch holds (what the dispatch guards consult)."""
         with self._lock:
             return [w.descriptor for w in self.watches.values() if not w.task.done()]
+
+    def watched_marks(self) -> list[str]:
+        """The ids and paths of the runs a live watch holds (``Watch.marks``)."""
+        with self._lock:
+            held = [w for w in self.watches.values() if not w.task.done()]
+        return sorted({mark for w in held for mark in w.marks})
 
     def cancel_op(self, job_key: str) -> dict | None:
         """The call that stops *job_key*, as its descriptor names it; None when it names none."""
@@ -364,6 +389,7 @@ class RunWatcher:
             fresh = {k: v for k, v in poll.log_alerts(tick.fields.get("log_tail")).items()
                      if k not in watch.alerts}
             watch.alerts.update(fresh)
+            watch.marks.update(tick.marks)
             # The state goes with it: "running" and "unreadable" are what a bulletin most
             # needs to tell apart, and only the poll knows which it is looking at.
             watch.status = {**tick.fields, "state": tick.state or "unreadable",

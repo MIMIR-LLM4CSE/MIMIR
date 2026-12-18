@@ -273,7 +273,7 @@ class DeletingAConversationTests(unittest.IsolatedAsyncioTestCase):
                 with open(os.path.join(jobs, "j1", "meta.json"), "w") as fh:
                     json.dump({"job_key": "j1", "command": "make all", "pid": os.getpid(),
                                "pid_starttime": proc_starttime(os.getpid())}, fh)
-                self.assertEqual(sess.conversations._live_jobs_of("s1"), ["make all"])
+                self.assertEqual(sess.conversations._live_jobs_of("s1"), [("j1", "make all")])
 
     async def test_the_first_delete_of_a_working_conversation_is_refused(self) -> None:
         sess = self._session()
@@ -295,6 +295,47 @@ class DeletingAConversationTests(unittest.IsolatedAsyncioTestCase):
 
 async def _noop() -> None:
     pass
+
+
+class UntrackedRunsTests(unittest.IsolatedAsyncioTestCase):
+    """Opening a conversation names the runs going there that no watcher holds, and only those."""
+
+    def setUp(self) -> None:
+        import tempfile
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        pin_state_dir(self, tmp.name)
+        self.state = tmp.name
+
+    def _live_job(self, key: str, command: str) -> None:
+        import os
+        from mimir.shared.processes import proc_starttime
+        job_dir = os.path.join(self.state, "sessions", "s1", "jobs", key)
+        os.makedirs(job_dir)
+        with open(os.path.join(job_dir, "meta.json"), "w") as fh:
+            json.dump({"job_key": key, "command": command, "pid": os.getpid(),
+                       "pid_starttime": proc_starttime(os.getpid())}, fh)
+
+    async def _remind(self, held: list[str]) -> list:
+        from unittest import mock
+        worker = _worker("s1")
+        worker.watched_job_keys = lambda: list(held)
+        sess = _session(_ManyPool({"s1": worker}), active="s1")
+        sess.conversations.out.notify = mock.AsyncMock()
+        await sess.conversations._remind_untracked_jobs("s1")
+        return [c.args[0] for c in sess.conversations.out.notify.await_args_list]
+
+    async def test_a_run_a_watcher_holds_is_left_out(self) -> None:
+        self._live_job("j1", "make all")
+        self._live_job("j2", "make check")
+        sent, = await self._remind(["j1"])
+        self.assertEqual((sent["notice"], sent["count"], sent["runs"]),
+                         ("untracked_runs", 1, ["make check"]))
+
+    async def test_nothing_is_said_when_every_run_is_held(self) -> None:
+        self._live_job("j1", "make all")
+        self.assertEqual(await self._remind(["j1"]), [])
 
 
 class LeavingAConversationTests(unittest.IsolatedAsyncioTestCase):

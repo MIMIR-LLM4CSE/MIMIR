@@ -100,6 +100,10 @@ class _Watching:
     def watched(self) -> list[dict]:
         return self._watched()
 
+    def watched_marks(self) -> list[str]:
+        from mimir.client.query_engine.jobs.watcher import descriptor_marks
+        return sorted({m for d in self._watched() for m in descriptor_marks(d)})
+
 
 def lent(*, steer=None, register=None, watched=None, human=None, resumes=False) -> AgentHost:
     """A host lending *steer*, and a watcher when *register* or *watched* is given;

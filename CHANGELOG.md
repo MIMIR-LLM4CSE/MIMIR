@@ -70,6 +70,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   wakes the conversation, which did not ask for it.
 
 ### Fixed
+- **A finished bench trial no longer reads as running for a week.** A trial's jobs on a
+  scheduler are filed among the conversation's submissions, and a submission reads as
+  running until its directory records how it ended. Only `cluster_job_status` wrote
+  that, and the bench's watcher never calls it. So every trial run on a cluster stayed
+  "still going" for the week-long horizon. In that time a conversation opened on "N runs
+  still going here, untracked", its rebuilt agent re-armed watchers on closed campaigns
+  (check-ins listing them as running or unreadable), and the server never went idle.
+  The bench now records each job's ending when it sees it end, when it cancels it, and
+  when a settled trial is read again. A submission whose wake was handed to a turn also
+  counts as over. The "untracked" card leaves out the runs a watcher holds.
+- **A wait is refused only when it waits on a watched run.** With any run watched,
+  `sleep N`, alone or followed by a read, was refused as "already being watched", even
+  when it waited for something else (a server started a moment earlier, say). It is
+  now refused only when what follows the sleep reads a watched run: its key, its
+  directory, its job id or its log, as the descriptor and the run's status answers name
+  them.
 - **A bench trial on LSF that ran was settled as a GPU preflight stop.** LSF copies the
   job's script into its log, the preflight's `echo "[mimir] gpu preflight: ..."` line
   with it, and the bench read that line as the job's own: a baseline that ran both cases

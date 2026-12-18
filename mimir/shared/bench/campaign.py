@@ -705,7 +705,7 @@ def _watcher(b: Bench, number: int) -> dict:
     until it settles, ``bench_decide(action='stop')`` to cancel it."""
     status = jobs.op("bench_status", name=b.name, what="trial", trial=number)
     return jobs.descriptor(server="bench", kind="bench-trial", job_key=f"bench-{b.name}-{b.active()}-{number}",
-                           status_op=status, summary_op=status,
+                           run_dir=b.trial_dir(number), status_op=status, summary_op=status,
                            cancel_op=jobs.op("bench_decide", name=b.name, action="stop"))
 
 
@@ -1006,6 +1006,14 @@ def _judge(b: Bench, rec: dict, record: dict, incumbent: int, note: str, warning
 _DID_NOT_RUN = ("build_failed", "crashed", "timeout", "no_time", "gpu_preflight", "lost")
 
 
+def _jobs_ended(held: dict) -> None:
+    """Write a settled trial's ending beside each of its submissions, for the client's scan.
+
+    A trial settled before its jobs' directories said so would read as running there."""
+    word = (held.get("answer") or {}).get("state")
+    cluster.settled(held.get("jobs") or [], word if jobs.is_terminal(word) else "unknown")
+
+
 def settle(store: BenchStore, name: str, number: int | None = None) -> dict:
     """Trial *number* (default: the one running) as it stands: ``state`` running while its
     job is queued or running; once it ended, read back and judged, once (a later call
@@ -1016,6 +1024,7 @@ def settle(store: BenchStore, name: str, number: int | None = None) -> dict:
         last = b.last()
         held = read_json(os.path.join(b.trial_dir(number, last), "trial.json"), {}) if last and number is not None else {}
         if held:
+            _jobs_ended(held)
             return held.get("answer") or replies.success({"bench": name, "trial": number, "state": "done",
                                                           "outcome": held.get("outcome")})
         raise BenchError(f"{name} has no campaign open, so no trial to settle")
@@ -1034,11 +1043,12 @@ def settle(store: BenchStore, name: str, number: int | None = None) -> dict:
         else:
             go = False
     if not go:
-        if held.get("answer"):
-            return held["answer"]
-        if held.get("outcome") in ("pending", "collecting"):
+        if held.get("outcome") in ("pending", "collecting") and not held.get("answer"):
             return replies.success({"bench": name, "trial": number, "state": "running",
                                     "jobs": [{k: j[k] for k in ("id", "plan", "log")} for j in held["jobs"]]})
+        _jobs_ended(held)
+        if held.get("answer"):
+            return held["answer"]
         return replies.success({"bench": name, "trial": number, "state": "done", "verdict": held.get("verdict"),
                                 "kind": held.get("kind"), "values": held.get("values")}, why=held.get("why", ""))
     record = _collected(b, held)

@@ -176,7 +176,7 @@ def _scan_shell_jobs(session_id: str) -> list[DetachedJob]:
 
 
 def _scan_batch_jobs(session_id: str) -> list[DetachedJob]:
-    """Batch jobs, live until a poll has written their state (``cluster_job_status``).
+    """Batch jobs, live until a poll has written their state or their ending was reported.
 
     Nothing local can conclude a batch job ended. A submission nothing settles reads as
     over after :data:`_DEFAULT_SLURM_STALE_AFTER`.
@@ -210,7 +210,7 @@ def _scan_batch_jobs(session_id: str) -> list[DetachedJob]:
         # ``unknown`` is a terminal state with no outcome, which is exactly what a None
         # exit code means to DetachedJob.state — so the mapping is total and says what
         # was observed rather than guessing an outcome nobody saw.
-        found.append(DetachedJob(
+        job = DetachedJob(
             session_id=session_id,
             job_key=str(watcher["job_key"]) if watcher else job_id,
             kind="batch",
@@ -218,7 +218,12 @@ def _scan_batch_jobs(session_id: str) -> list[DetachedJob]:
             exit_code={"done": 0, "crashed": 1}.get(state or ""),
             started_at=_written_at(id_path),
             watcher=watcher,
-        ))
+        )
+        # A wake is only sent for a run that ended: one handed to a turn is over, even when
+        # the watcher that saw it end (a bench trial's own) wrote no state beside the id.
+        if job.live and was_reported(job):
+            job.live = False
+        found.append(job)
     return found
 
 

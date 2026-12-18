@@ -153,9 +153,8 @@ class ConversationHandlers(Handlers):
         A line, not a re-registration: asking about the run is what re-arms it.
         """
         worker = self.pool.get(session_id)
-        if worker is not None and worker.watched_job_keys():
-            return  # a watcher is holding them; the wake is coming
-        live = self._live_jobs_of(session_id)
+        held = set(worker.watched_job_keys()) if worker is not None else set()
+        live = [label for key, label in self._live_jobs_of(session_id) if key not in held]
         if not live:
             return
         await self.out.notify(notice("untracked_runs", count=len(live), runs=live[:3]))
@@ -273,11 +272,12 @@ class ConversationHandlers(Handlers):
             live.append("a turn waiting for your answer")
         elif self.pool.is_busy(session_id):
             live.append("a turn in progress")
-        return live + self._live_jobs_of(session_id)
+        return live + [label for _key, label in self._live_jobs_of(session_id)]
 
-    def _live_jobs_of(self, session_id: str) -> list[str]:
-        """Commands of *session_id* still running, by the scan's rule (``jobs_on_disk``)."""
-        return [(job.command or job.job_key)[:80]
+    def _live_jobs_of(self, session_id: str) -> list[tuple[str, str]]:
+        """``(job_key, command)`` of the runs of *session_id* still going, by the scan's rule
+        (``jobs_on_disk``)."""
+        return [(job.job_key, (job.command or job.job_key)[:80])
                 for job in scan_session(session_id, include_reported=True) if job.live]
 
     async def on_delete_session(self, msg: dict) -> None:

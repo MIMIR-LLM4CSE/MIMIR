@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from ...protocol.tool_result import parse_tool_payload
@@ -90,6 +90,24 @@ def kept_fields(payload: dict | None) -> dict:
     return {k: (payload or {})[k] for k in STATUS_FIELDS if k in (payload or {})}
 
 
+# What in a status answer names the run itself: its scheduler id, its directories, its log.
+# Field names again, never a tool; ``jobs`` is a run made of several submissions, each
+# under ``id``.
+MARK_FIELDS = ("job_id", "job_dir", "run_dir", "log")
+_SUBMISSION_MARK_FIELDS = ("id", "job_dir", "log")
+
+
+def run_marks(payload: dict | None) -> frozenset[str]:
+    """The ids and paths a status answer names its run by, for telling a command that reads
+    this run from one that reads something else."""
+    payload = payload if isinstance(payload, dict) else {}
+    found = [payload.get(k) for k in MARK_FIELDS]
+    for job in payload.get("jobs") if isinstance(payload.get("jobs"), list) else ():
+        if isinstance(job, dict):
+            found.extend(job.get(k) for k in _SUBMISSION_MARK_FIELDS)
+    return frozenset(str(v) for v in found if isinstance(v, (str, int)) and str(v).strip())
+
+
 @dataclass(frozen=True)
 class Tick:
     """What one poll learned: whether the op answered, and the :data:`STATUS_FIELDS` it carried."""
@@ -100,6 +118,7 @@ class Tick:
     answered: bool
     reason: str
     fields: dict
+    marks: frozenset = field(default_factory=frozenset)
 
 
 async def poll_until_terminal(
@@ -176,6 +195,7 @@ async def poll_until_terminal(
                 answered=answered,
                 reason=reason,
                 fields=kept_fields(payload),
+                marks=run_marks(payload),
             ))
         if state:
             unreadable = 0   # 'running', or any state the descriptor's op owns

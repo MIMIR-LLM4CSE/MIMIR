@@ -941,19 +941,93 @@ class WatchedRunProgressNoteTests(unittest.TestCase):
         self.assertEqual(parse_tool_payload(raw + note)["state"], "running")
 
 
+class RunMarksTests(unittest.TestCase):
+    """What names a run: its descriptor's ids and paths, and those its status answers carry."""
+
+    def test_a_scheduler_answer_names_its_id_its_directory_and_its_log(self) -> None:
+        from mimir.client.query_engine.jobs.poll import run_marks
+        marks = run_marks({"state": "running", "job_id": "42", "job_dir": "/s/hpc_jobs/x",
+                           "log": "/w/job-42.log", "phase": "build"})
+        self.assertEqual(marks, {"42", "/s/hpc_jobs/x", "/w/job-42.log"})
+
+    def test_a_run_of_several_submissions_names_each(self) -> None:
+        from mimir.client.query_engine.jobs.poll import run_marks
+        marks = run_marks({"state": "running", "trial": 3,
+                           "jobs": [{"id": "7", "plan": "build", "log": "/t/job-7.log"},
+                                    {"id": "8", "plan": "run", "log": "/t/job-8.log"}]})
+        self.assertEqual(marks, {"7", "/t/job-7.log", "8", "/t/job-8.log"})
+
+    def test_a_descriptor_names_its_key_directory_and_op_ids(self) -> None:
+        from mimir.client.query_engine.jobs.watcher import descriptor_marks
+        self.assertEqual(descriptor_marks(shared_jobs.batch_descriptor("42")), {"42"})
+        self.assertEqual(descriptor_marks(_descriptor()),
+                         {"j1", "/state/sessions/s1/jobs/j1"})
+
+    def test_a_watch_keeps_what_its_polls_named(self) -> None:
+        from mimir.client.query_engine.jobs import RunWatcher
+
+        class _Watcher(RunWatcher):
+            first_interval = max_interval = 0.0
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.answers = [{"state": "running", "log": "/w/job-42.log"}, {"state": "done"}]
+                self.seen: list[list[str]] = []
+
+            def tool_runner(self):
+                async def run(name, args, **kw):
+                    self.seen.append(self.watched_marks())
+                    return self.answers.pop(0)
+                return run
+
+            def deliver(self, event):
+                pass
+
+        async def drive(w):
+            self.assertTrue(w.register(shared_jobs.batch_descriptor("42")))
+            await asyncio.gather(*[x.task for x in list(w.watches.values())])
+            return w
+
+        w = asyncio.run(drive(_Watcher()))
+        self.assertEqual(w.seen, [["42"], ["/w/job-42.log", "42"]])
+        self.assertEqual(w.watched_marks(), [])
+
+
 class BlockingWaitGuardTests(unittest.TestCase):
     def _waits(self, agent, command, name="bash_run"):
         from mimir.client.query_engine.dispatch.admission import _waits_by_blocking_the_turn
         return _waits_by_blocking_the_turn(agent, name, {"command": command})
 
-    def test_leading_sleep_is_refused_while_a_run_is_watched(self) -> None:
+    _LOG = "/state/sessions/s1/jobs/j1/run.log"
+
+    def test_a_sleep_then_a_read_of_the_watched_run_is_refused(self) -> None:
         agent = _GuardAgent([_descriptor()])
-        self.assertTrue(self._waits(agent, "sleep 60; tail -2 build.log"))
+        self.assertTrue(self._waits(agent, f"sleep 60; tail -2 {self._LOG}"))
+        self.assertTrue(self._waits(agent, "sleep 60 && cat j1.log"))
+
+    def test_a_read_of_a_batch_job_names_it_by_its_id(self) -> None:
+        agent = _GuardAgent([shared_jobs.batch_descriptor("123456")])
+        self.assertTrue(self._waits(agent, "sleep 30; tail -5 job-123456.log"))
+        self.assertFalse(self._waits(agent, "sleep 30; tail -5 job-1234567.log"))
+
+    def test_a_relative_path_is_read_from_the_workspace_root(self) -> None:
+        agent = _GuardAgent([_descriptor()])
+        agent.workspace_root = "/state"
+        self.assertTrue(self._waits(agent, "sleep 9; tail sessions/s1/jobs/j1/run.log"))
+
+    def test_a_bare_sleep_runs_while_a_run_is_watched(self) -> None:
+        """Nothing in it says which run it waits for: it may be work of its own."""
+        self.assertFalse(self._waits(_GuardAgent([_descriptor()]), "sleep 60"))
+
+    def test_a_sleep_before_a_read_of_something_else_runs(self) -> None:
+        """A file no watched run names is no read of that run."""
+        agent = _GuardAgent([_descriptor()])
+        self.assertFalse(self._waits(agent, "sleep 5; cat server.log"))
 
     def test_a_leading_sleep_runs_when_nothing_is_watched(self) -> None:
         """With no run held, a wait is the only way to wait: refusing it says a run is
         watched that is not."""
-        self.assertFalse(self._waits(_GuardAgent([]), "sleep 60; tail -2 build.log"))
+        self.assertFalse(self._waits(_GuardAgent([]), f"sleep 60; tail -2 {self._LOG}"))
 
     def test_a_wait_for_work_of_its_own_is_allowed(self) -> None:
         """A server started a moment ago is not the watched run."""
@@ -962,8 +1036,8 @@ class BlockingWaitGuardTests(unittest.TestCase):
 
     def test_wrappers_and_env_assignments_are_seen_through(self) -> None:
         agent = _GuardAgent([_descriptor()])
-        self.assertTrue(self._waits(agent, "FOO=1 sleep 60"))
-        self.assertTrue(self._waits(agent, "env sleep 90"))
+        self.assertTrue(self._waits(agent, f"FOO=1 sleep 60; tail {self._LOG}"))
+        self.assertTrue(self._waits(agent, f"env sleep 90 && cat {self._LOG}"))
 
     def test_sleep_that_is_not_the_leading_program_is_allowed(self) -> None:
         """A flag named --sleep is not a wait, and work already done is not one either."""

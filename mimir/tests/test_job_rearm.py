@@ -697,6 +697,18 @@ class ARunWatchedByItsOwnServerTests(_ScanCase):
         job, = scan_session("s1", include_reported=True)
         self.assertEqual(job.status_op()["tool"], "bench_status")
 
+    def test_a_trial_whose_end_was_reported_is_not_running(self):
+        """Its watcher saw it end and wrote nothing beside the id: the wake handed to a
+        turn says it ended, and it is neither re-armed nor listed as still going."""
+        self._slurm_job("s1", "20260101T000000Z-ffff", "9006",
+                        watcher=self._bench_watcher("bench-kern-c1-4"))
+        job, = scan_session("s1", include_reported=True)
+        self.assertTrue(job.live)
+        jobs_on_disk.mark_job_reported("s1", "bench-kern-c1-4", "bench")
+        job, = scan_session("s1", include_reported=True)
+        self.assertFalse(job.live)
+        self.assertEqual(scan_session("s1"), [])
+
     def test_a_local_trial_keeps_its_own_tree(self):
         """One that submitted nothing has no descriptor, and its marker stays put."""
         self._job("s1", "run-local")

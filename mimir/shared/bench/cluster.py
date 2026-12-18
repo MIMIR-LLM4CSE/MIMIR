@@ -12,6 +12,7 @@ import shutil
 from ..cluster import shared_roots, site, submit
 from ..cluster.commands import TIMEOUT_READ, TIMEOUT_SUBMIT, run_argv
 from ..cluster.cpu_facts import gpus_allocated, machine_signature
+from ..jobs import TERMINAL, record_terminal_state
 from .config import BenchConfig
 from .errors import BenchError
 from .runner import build_values, case_values, cases_of, check_row, draw_row, first_draw_dir, outputs_dir, read_text, render
@@ -137,10 +138,22 @@ def state(jobs: list[dict]) -> str:
     words = []
     for job in jobs:
         found = site.job_state_on(job["id"], job["host"], TIMEOUT_READ)
-        words.append(found.state if found is not None else "running")
-    if any(w not in ("done", "crashed", "unknown") for w in words):
+        word = found.state if found is not None else "running"
+        if word in TERMINAL:
+            settled([job], word)
+        words.append(word)
+    if any(w not in TERMINAL for w in words):
         return "running"
     return "crashed" if "crashed" in words else "unknown" if "unknown" in words else "done"
+
+
+def settled(jobs: list[dict], word: str) -> None:
+    """Write *word* as the ending of each of *jobs* in its submission's directory, once.
+
+    The client reads a submission as running until that word is there, and the bench's
+    own watcher never asks ``cluster_job_status``, which is the other writer."""
+    for job in jobs:
+        record_terminal_state(str(job.get("job_dir") or ""), word)
 
 
 def cancel(jobs: list[dict]) -> list[str]:
@@ -151,6 +164,8 @@ def cancel(jobs: list[dict]) -> list[str]:
         res = run_argv([sched.cancel_command, job["id"]], TIMEOUT_SUBMIT, host=job["host"])
         if res.get("status") != "ok":
             errors.append(f"job {job['id']}: {res.get('stderr') or res.get('error')}")
+        else:
+            settled([job], "unknown")
     return errors
 
 

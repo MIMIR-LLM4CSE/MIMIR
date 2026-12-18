@@ -9,6 +9,7 @@ on a run a watcher already holds.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 from dataclasses import dataclass, field
 from typing import Any
@@ -237,24 +238,44 @@ def stops_a_watched_run(agent: DispatchAgent, name: str, args: dict) -> str | No
 
 
 def _waits_by_blocking_the_turn(agent: DispatchAgent, name: str, args: dict) -> bool:
-    """True when a watcher holds a run and this call's command opens with ``sleep`` and
-    then only looks (fail-open): ``sleep 60; tail build.log`` is the turn spent on the run
-    the watcher holds. With nothing watched it is the only way to wait, and ``sleep 2 &&
-    curl localhost`` waits for work of its own."""
+    """True when this call's command opens with ``sleep`` and then only reads a run a
+    watcher holds (fail-open): ``sleep 60; tail <its log>`` is the turn spent on that run.
+    A bare ``sleep``, or one before a read of anything else, waits for work of its own."""
     command_args = shell_command_args(name, agent.tool_caps)
-    if command_args is None or not agent.host.watched():
+    if command_args is None:
         return False
+    marks = agent.host.watched_marks()
+    if not marks:
+        return False
+    root = agent.workspace_root or ""
     for arg in command_args:
         command = args.get(arg)
         if not isinstance(command, str) or not command.strip():
             continue
         segments = shell_segments(command, allow_expansion=True)
-        if not segments:
+        if not segments or len(segments) < 2:
             continue
         program = segment_program(list(segments[0].argv))
-        if program and os.path.basename(program) == "sleep" and all(
-            bash_command_is_readonly(shlex.join(seg.argv)) for seg in segments[1:]
+        if not (program and os.path.basename(program) == "sleep"):
+            continue
+        reads = segments[1:]
+        if all(bash_command_is_readonly(shlex.join(seg.argv)) for seg in reads) and any(
+            _names_a_mark(token, marks, root) for seg in reads for token in seg.argv[1:]
         ):
+            return True
+    return False
+
+
+def _names_a_mark(token: str, marks: list[str], root: str) -> bool:
+    """Whether *token* names one of *marks*: a path at or under a path mark (relative to
+    *root* when relative), or an id mark as a whole word of it (``job-42.log`` names 42)."""
+    path = os.path.normpath(os.path.join(root, token)) if root else os.path.normpath(token)
+    for mark in marks:
+        if "/" in mark:
+            base = os.path.normpath(mark)
+            if path == base or path.startswith(base.rstrip("/") + "/"):
+                return True
+        elif re.search(rf"(?<![\w]){re.escape(mark)}(?![\w])", token):
             return True
     return False
 
@@ -279,8 +300,8 @@ def _blocking_wait_payload() -> str:
     """Synthetic result for a turn spent waiting on a run something else is watching."""
     return json_error_payload(
         (
-            "This command opens by waiting, and a background job is already being "
-            "watched for you, so it was not run. Blocking the turn this way also delays "
+            "This command waits on a run that is already being watched for you, so it "
+            "was not run. Blocking the turn this way also delays "
             "the completion notice it is waiting for, and any message the user sends "
             "meanwhile."
         ),

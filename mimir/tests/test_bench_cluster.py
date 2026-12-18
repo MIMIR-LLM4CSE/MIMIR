@@ -19,6 +19,7 @@ from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.store import BenchStore
 from mimir.shared.cluster import cpu_facts, shared_roots, submit
 from mimir.shared.cluster.schedulers import JobState
+from mimir.shared.jobs import SLURM_STATE, recorded_terminal_state
 from mimir.shared.paths.state import workspace_id
 from mimir.tests.support.scheduler import local_slurm
 
@@ -397,6 +398,40 @@ class ClusterCampaignTests(unittest.TestCase):
         self.assertEqual(cancelled.call_count, 1)
         self.assertEqual((res["verdict"], res["kind"]), ("reject", "stopped"))
         self.assertIsNone(campaign.Bench.open(self.store, "kern").campaign().get("pending"))
+
+    def _job_dirs(self, number: int) -> list[str]:
+        held = campaign.Bench.open(self.store, "kern")
+        trial = os.path.join(held.trial_dir(number), "trial.json")
+        return [j["job_dir"] for j in (campaign.read_json(trial, {}) or {})["jobs"]]
+
+    def test_a_trial_s_submissions_say_they_ended_once_it_settles(self) -> None:
+        """The client reads a submission as running until its directory says otherwise,
+        and nothing but the bench polls a trial's jobs."""
+        with mock.patch("mimir.shared.cluster.site.job_state_on", return_value=JobState("running")):
+            started = campaign.setup(self.store, self.real, "kern", fields=self.fields())
+            campaign.status(self.store, "kern", "trial")
+        self.assertEqual(started["background_job"]["run_dir"],
+                         campaign.Bench.open(self.store, "kern").trial_dir(0))
+        dirs = self._job_dirs(0)
+        self.assertEqual([recorded_terminal_state(d) for d in dirs], [""])
+        campaign.status(self.store, "kern", "trial")
+        self.assertEqual([recorded_terminal_state(d) for d in dirs], ["done"])
+
+    def test_a_settled_trial_read_again_writes_what_its_submissions_lack(self) -> None:
+        campaign.setup(self.store, self.real, "kern", fields=self.fields())
+        campaign.status(self.store, "kern", "trial")
+        dirs = self._job_dirs(0)
+        for d in dirs:
+            os.remove(os.path.join(d, SLURM_STATE))
+        self.assertEqual(campaign.status(self.store, "kern", "trial", trial=0)["state"], "done")
+        self.assertEqual([recorded_terminal_state(d) for d in dirs], ["done"])
+
+    def test_a_cancelled_job_s_submission_says_it_ended(self) -> None:
+        job_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, job_dir, True)
+        with mock.patch.object(cluster, "run_argv", return_value={"status": "ok"}):
+            self.assertEqual(cluster.cancel([{"id": "7", "host": "", "job_dir": job_dir}]), [])
+        self.assertEqual(recorded_terminal_state(job_dir), "unknown")
 
 
 if __name__ == "__main__":
