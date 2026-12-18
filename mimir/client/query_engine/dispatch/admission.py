@@ -191,9 +191,9 @@ def _asks_whether_a_watched_run_is_done(
     return None
 
 
-# Op args that only say where a job's files are; a call naming the job without them is
-# still a call about that job.
-_LOCATORS = frozenset({"run_dir"})
+# Op args that only say where a job is (its files, the campaign it belongs to); a call
+# naming the job without them is still a call about that job.
+_LOCATORS = frozenset({"run_dir", "campaign"})
 
 
 def _op_matches(op: Any, name: str, args: dict) -> bool:

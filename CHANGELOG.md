@@ -80,6 +80,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The bench now records each job's ending when it sees it end, when it cancels it, and
   when a settled trial is read again. A submission whose wake was handed to a turn also
   counts as over. The "untracked" card leaves out the runs a watcher holds.
+- **A trial is read in its own campaign.** The op a trial's watcher polls named the
+  trial's number but not its campaign. Re-armed after that campaign closed, it read the
+  trial of the same number in the campaign open since, or nothing at all.
+  `bench_status(what='trial')` takes `campaign`, and the watcher names it. Two
+  campaigns started within the same second no longer share one directory.
 - **A wait is refused only when it waits on a watched run.** With any run watched,
   `sleep N`, alone or followed by a read, was refused as "already being watched", even
   when it waited for something else (a server started a moment earlier, say). It is

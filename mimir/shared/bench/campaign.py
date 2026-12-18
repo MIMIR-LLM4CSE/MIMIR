@@ -599,8 +599,13 @@ def _config_settled(b: Bench, kept: bool) -> bool:
 def _baseline(b: Bench, steps: list[dict]) -> dict:
     """Trial 0 of a new campaign, started: measured at once here, or submitted and
     finished when its job has ended (``settle``)."""
-    cid = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    os.makedirs(b.store.campaign(b.name, cid), exist_ok=True)
+    # The stamp resolves to the second, and a setup retried within it would reopen the
+    # campaign that just failed: a suffix keeps each one its own, and the order.
+    stamp = cid = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    n = 2
+    while os.path.exists(b.store.campaign(b.name, cid)):
+        cid, n = f"{stamp}-{n}", n + 1
+    os.makedirs(b.store.campaign(b.name, cid))
     write_json(os.path.join(b.dir(), "active.json"), {"campaign": cid})
     files = snapshots.take(b.ws, b.store.blobs(b.name), b.tracked())
     snapshots.save(os.path.join(b.trial_dir(0), "manifest.json"), files, trial=0)
@@ -703,7 +708,7 @@ def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
 def _watcher(b: Bench, number: int) -> dict:
     """The handle the client polls for a trial on a scheduler: ``bench_status(what='trial')``
     until it settles, ``bench_decide(action='stop')`` to cancel it."""
-    status = jobs.op("bench_status", name=b.name, what="trial", trial=number)
+    status = jobs.op("bench_status", name=b.name, what="trial", trial=number, campaign=b.active())
     return jobs.descriptor(server="bench", kind="bench-trial", job_key=f"bench-{b.name}-{b.active()}-{number}",
                            run_dir=b.trial_dir(number), status_op=status, summary_op=status,
                            cancel_op=jobs.op("bench_decide", name=b.name, action="stop"))
@@ -1014,19 +1019,22 @@ def _jobs_ended(held: dict) -> None:
     cluster.settled(held.get("jobs") or [], word if jobs.is_terminal(word) else "unknown")
 
 
-def settle(store: BenchStore, name: str, number: int | None = None) -> dict:
-    """Trial *number* (default: the one running) as it stands: ``state`` running while its
-    job is queued or running; once it ended, read back and judged, once (a later call
-    answers the same)."""
+def settle(store: BenchStore, name: str, number: int | None = None, campaign_id: str = "") -> dict:
+    """Trial *number* (default: the one running) of *campaign_id* (default: the open one, else
+    the last) as it stands: ``state`` running while its job is queued or running; once it
+    ended, read back and judged, once (a later call answers the same). A closed campaign's
+    trial is only read back: closing it stopped what was running."""
     b = Bench.open(store, name)
     rec = b.campaign()
-    if not rec:
-        last = b.last()
-        held = read_json(os.path.join(b.trial_dir(number, last), "trial.json"), {}) if last and number is not None else {}
+    if not rec or (campaign_id and campaign_id != b.active()):
+        cid = campaign_id or b.last()
+        held = read_json(os.path.join(b.trial_dir(number, cid), "trial.json"), {}) if cid and number is not None else {}
         if held:
             _jobs_ended(held)
             return held.get("answer") or replies.success({"bench": name, "trial": number, "state": "done",
                                                           "outcome": held.get("outcome")})
+        if campaign_id:
+            raise BenchError(f"no trial {number} in campaign {campaign_id}")
         raise BenchError(f"{name} has no campaign open, so no trial to settle")
     if number is None:
         number = 0 if rec.get("status") == "measuring" else rec.get("pending")
@@ -1383,7 +1391,7 @@ def _import_view(path: str) -> dict:
 
 
 def status(store: BenchStore, name: str = "", what: str = "overview", trial: int | None = None,
-           path: str = "") -> dict:
+           path: str = "", campaign_id: str = "") -> dict:
     if what not in VIEWS:
         raise BenchError(f"what is one of {', '.join(VIEWS)}")
     if what == "help":
@@ -1418,7 +1426,7 @@ def status(store: BenchStore, name: str = "", what: str = "overview", trial: int
     if what == "doctor":
         return replies.success(doctor(store, b.ws, b.cfg))
     if what == "trial":
-        return settle(store, name, trial)
+        return settle(store, name, trial, campaign_id)
     if not b.active():
         raise BenchError(f"{name} has no campaign open, so no trial to read")
     if what == "trials":

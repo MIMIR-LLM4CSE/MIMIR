@@ -912,6 +912,16 @@ class WatchedRunProgressNoteTests(unittest.TestCase):
         )
         return reads_progress_of_a_watched_run(agent, name, args)
 
+    def test_a_trial_read_without_its_campaign_is_the_watched_one(self) -> None:
+        """The campaign only says where the trial is: left out, it is the open one."""
+        status = shared_jobs.op("bench_status", name="kern", what="trial", trial=3, campaign="c1")
+        agent = _GuardAgent([shared_jobs.descriptor(server="bench", kind="bench-trial",
+                                                    job_key="bench-kern-c1-3", status_op=status,
+                                                    summary_op=status)])
+        self.assertEqual(self._reads(agent, "bench_status",
+                                     {"name": "kern", "what": "trial", "trial": 3}),
+                         "bench-kern-c1-3")
+
     def test_output_of_a_watched_run_is_annotated(self) -> None:
         agent = _GuardAgent([_descriptor()])
         self.assertEqual(

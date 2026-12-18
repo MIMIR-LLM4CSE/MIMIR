@@ -690,7 +690,8 @@ class ARunWatchedByItsOwnServerTests(_ScanCase):
     def test_a_bench_trial_is_settled_where_its_job_is_filed(self):
         """A trial on a scheduler is keyed by its own watcher."""
         watcher = {"server": "bench", "job_key": "bench-kern-c1-3", "kind": "bench-trial",
-                   "status_op": {"tool": "bench_status", "args": {"name": "kern", "what": "trial", "trial": 3}}}
+                   "status_op": {"tool": "bench_status", "args": {"name": "kern", "what": "trial", "trial": 3,
+                                                                      "campaign": "c1"}}}
         job_dir = self._slurm_job("s1", "20260101T000000Z-eeee", "9005", state="done", watcher=watcher)
         jobs_on_disk.mark_job_reported("s1", "bench-kern-c1-3", "bench")
         self.assertTrue(os.path.exists(os.path.join(job_dir, "reported")))

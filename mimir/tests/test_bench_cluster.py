@@ -256,8 +256,10 @@ class ClusterCampaignTests(unittest.TestCase):
     def test_the_baseline_and_a_trial_are_jobs_settled_when_they_end(self) -> None:
         started = campaign.setup(self.store, self.real, "kern", fields=self.fields())
         self.assertEqual((started["status"], started["state"]), ("ok", "running"), started)
+        cid = campaign.Bench.open(self.store, "kern").active()
         self.assertEqual(started["background_job"]["status_op"],
-                         {"tool": "bench_status", "args": {"name": "kern", "what": "trial", "trial": 0}})
+                         {"tool": "bench_status",
+                          "args": {"name": "kern", "what": "trial", "trial": 0, "campaign": cid}})
         self.assertIn("#SBATCH --partition=gpu", self.sched.scripts[0])
         self.assertIn("gpu preflight", self.sched.scripts[0])
         with self.assertRaises(BenchError):
@@ -425,6 +427,22 @@ class ClusterCampaignTests(unittest.TestCase):
             os.remove(os.path.join(d, SLURM_STATE))
         self.assertEqual(campaign.status(self.store, "kern", "trial", trial=0)["state"], "done")
         self.assertEqual([recorded_terminal_state(d) for d in dirs], ["done"])
+
+    def test_a_trial_is_read_in_the_campaign_its_watcher_names(self) -> None:
+        """A watcher re-armed after its campaign closed reads that campaign's trial, not the
+        one of the same number in the campaign open since."""
+        campaign.setup(self.store, self.real, "kern", fields=self.fields())
+        first = campaign.status(self.store, "kern", "trial")
+        old = campaign.Bench.open(self.store, "kern").active()
+        campaign.decide(self.store, "kern", "end")
+        with mock.patch("mimir.shared.cluster.site.job_state_on", return_value=JobState("running")):
+            campaign.setup(self.store, self.real, "kern", fields=self.fields())
+            self.assertNotEqual(campaign.Bench.open(self.store, "kern").active(), old)
+            self.assertEqual(campaign.status(self.store, "kern", "trial", trial=0)["state"], "running")
+            again = campaign.status(self.store, "kern", "trial", trial=0, campaign_id=old)
+        self.assertEqual((again["state"], again["baseline"]), ("done", first["baseline"]))
+        with self.assertRaises(BenchError):
+            campaign.status(self.store, "kern", "trial", trial=7, campaign_id=old)
 
     def test_a_cancelled_job_s_submission_says_it_ended(self) -> None:
         job_dir = tempfile.mkdtemp()

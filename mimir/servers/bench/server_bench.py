@@ -22,6 +22,9 @@ from ...shared.bench.errors import BenchError
 from ...shared.bench.store import BenchStore, tree_bytes
 from ...shared.capabilities import BACKGROUNDABLE, CODE_EXEC, PLAN_BLOCKED, RECOVERABLE, tool_caps
 
+# bench_status takes an argument named ``campaign``, which hides the module in its body.
+_campaign = campaign
+
 mcp = FastMCP("BenchServer", debug=False, log_level="ERROR")
 
 STATE = "bench"
@@ -128,11 +131,13 @@ async def bench_status(
                                                    "running (trial), else the best.")] = None,
     path: Annotated[str, Field(description="import: a proxy store (proxy_bench/, or its tree); empty: this "
                                            "workspace's.")] = "",
+    campaign: Annotated[str, Field(description="trial: the campaign the trial belongs to; empty: the one "
+                                               "open, else the last.")] = "",
 ) -> dict:
     """Read a bench back: its overview, the trial running (settled once its job ends), the
     trials, a trial's diff, logs or metrics, its configuration, the disk it takes, the
     doctor, what a proxy store becomes as benches (what='import'), or the manual."""
-    return await _answer(campaign.status, _store(), name, what, trial, path)
+    return await _answer(_campaign.status, _store(), name, what, trial, path, campaign)
 
 
 @state.publish(mcp, STATE, "mimir.bench/1",
