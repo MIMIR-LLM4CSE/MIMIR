@@ -108,6 +108,7 @@ class AdapterTests(unittest.TestCase):
             with self.subTest(task=task.id):
                 self.assertIn("numpy", task.modules)
                 self.assertEqual(task.level, "L2" if task.id in _BENCHED else "L1")
+                self.assertEqual("bench" in (task.servers or ()), task.id in _BENCHED)
                 workspace = tempfile.mkdtemp()
                 self.addCleanup(shutil.rmtree, workspace, True)
                 task.setup(workspace)

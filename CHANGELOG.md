@@ -51,6 +51,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   partition, and the answer compared with what they measure of themselves.
 - **A trial says which part of the code its time moved in.** `[run] phases` in `bench.toml`
   reads the times a code prints of its own parts; each trial gives them beside the best's.
+- **A benchmark of optimisation tasks.** `mimir.evals.benchmarks.optimisation:Optimisation`
+  gives an agent five codes to make faster, two of them traps, and times what it leaves
+  outside MIMIR: a gain claimed and not found fails as a false one. `compare` tables the
+  outcomes and what became of the bench's trials: kept, rejected by cause, swept.
 
 ### Changed
 - **A wrong trial stops at its first draw.** The answer was checked once every draw of every
@@ -109,6 +113,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   wakes the conversation, which did not ask for it.
 
 ### Fixed
+- **The `bench_stencil` evaluation task can be passed.** It asks for a gain a bench measured,
+  and the agent was connected without the bench server. A task now names its servers, and
+  the benches of a run leave the store with its workspace: the next run of a task no longer
+  finds the last one's.
 - **A profile is of the code on disk.** Every edit not tried yet shared one profile: the
   second was shown the first's. A profile is now kept with a digest of the code, its build
   and its command, and taken again when one of them changed.

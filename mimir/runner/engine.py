@@ -199,7 +199,8 @@ async def graded_result(adapter: BenchmarkAdapter | BatchAdapter, task: BenchTas
     # A scorer that finds a prerequisite it provides itself missing says so with a third
     # element: the task is skipped, not failed.
     skipped = scored[2] if len(scored) > 2 else False
-    return RunResult(task.id, scored[0], scored[1], skipped=skipped, **fields, **measures())
+    facts = scored[3] if len(scored) > 3 else {}
+    return RunResult(task.id, scored[0], scored[1], skipped=skipped, facts=facts, **fields, **measures())
 
 
 def _measures(events: list[dict], counter: _CountingBackend, started: float,

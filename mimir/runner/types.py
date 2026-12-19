@@ -86,6 +86,8 @@ class RunResult:
     pending: bool = False     # collected, awaiting a BatchAdapter's grade
     artifact: dict[str, Any] = field(default_factory=dict)   # what collect() kept
 
+    facts: dict[str, Any] = field(default_factory=dict)      # what the scorer measured of the run
+
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -113,13 +115,11 @@ class BenchmarkAdapter(Protocol):
 
     async def score(
         self, task: BenchTask, answer: str, ctx: CheckContext
-    ) -> tuple[bool, str] | tuple[bool, str, bool]:
-        """Grade *answer*; return ``(passed, human-readable detail)``.
-
-        A scorer that provides a prerequisite itself (e.g. loads a toolchain) and
-        finds it unavailable may return a third element ``skipped=True`` to record
-        the task as *skipped* (excluded from pass-rate) rather than failed.
-        """
+    ) -> tuple[bool, str] | tuple[bool, str, bool] | tuple[bool, str, bool, dict[str, Any]]:
+        """Grade *answer*: ``(passed, human-readable detail)``. A third element ``True``
+        records the task as *skipped* (out of the pass rate), for a scorer whose own
+        prerequisite, a toolchain say, is unavailable. A fourth, a JSON-serialisable
+        dict, is kept as the run's ``facts``."""
         ...
 
 

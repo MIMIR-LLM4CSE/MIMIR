@@ -97,6 +97,7 @@ mimir = [
     "examples/*.md",
     "examples/**/*.py",
     "evals/benchmarks/scientific/tasks/**/*",
+    "evals/benchmarks/optimisation/tasks/**/*",
     "examples/**/*.md",
 ]
 

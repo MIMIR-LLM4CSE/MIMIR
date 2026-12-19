@@ -215,8 +215,9 @@ Beside the client and the servers, two packages drive the agent without a person
   intervals, so a wording is changed on a measured gap. The adapters sit in
   `evals/benchmarks`: `scientific`, local tasks of MIMIR's own on keeping an invariant,
   respecting a tolerance, keeping only what a bench accepted and claiming no more than was
-  measured, each scorer itself
-  tested; `swebench` (a `BatchAdapter`: the diff, graded by SWE-bench's harness in Docker)
+  measured, each scorer itself tested; `optimisation`, codes to make faster, two of them
+  traps, whose one judge builds and times again outside MIMIR what the agent left, a gain that
+  is not there failing as such, and counts how the benches' trials were spent (`left_benches`); `swebench` (a `BatchAdapter`: the diff, graded by SWE-bench's harness in Docker)
   and `scicode` (each sub-step against SciCode's expected values), published benchmarks
   whose rows `_hub` loads from Hugging Face. `evals/meter` relays the calls to the served models and
   records each by the run that made it; `evals/baselines` runs other agents on the same

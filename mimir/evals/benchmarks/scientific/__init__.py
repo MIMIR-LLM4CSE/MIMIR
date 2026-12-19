@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from mimir.runner import BenchTask, CheckContext
+
+from .. import left_benches
+from .._tasks import load_dir
 
 TASKS_DIR = Path(__file__).resolve().parent / "tasks"
 CHECK_TIMEOUT_SECS = 600
@@ -58,22 +60,11 @@ class Scientific:
     name = "scientific"
 
     def load_tasks(self, limit: int | None = None) -> list[BenchTask]:
-        tasks = []
-        for task_dir in sorted(p for p in TASKS_DIR.iterdir() if (p / "task.json").is_file()):
-            spec = json.loads((task_dir / "task.json").read_text())
-            repo = task_dir / "repo"
-
-            def _setup(workspace: str, repo: Path = repo) -> None:
-                shutil.copytree(repo, workspace, dirs_exist_ok=True)
-
-            tasks.append(BenchTask(
-                id=task_dir.name, query=spec["query"], max_steps=spec.get("max_steps", 40),
-                setup=_setup, requires=("python3",), modules=tuple(spec.get("modules", ())),
-                level=spec.get("level", ""), meta={"dir": str(task_dir)},
-            ))
-        return tasks[:limit] if limit is not None else tasks
+        return load_dir(TASKS_DIR, limit)
 
     async def score(self, task: BenchTask, answer: str, ctx: CheckContext) -> tuple[bool, str]:
         # The state directory the agent's servers were given, where a bench of the task lives.
         from mimir.client.config import paths
-        return run_check(Path(task.meta["dir"]), ctx.workspace, answer, {"MIMIR_STATE_DIR": paths.STATE_DIR})
+        scored = run_check(Path(task.meta["dir"]), ctx.workspace, answer, {"MIMIR_STATE_DIR": paths.STATE_DIR})
+        left_benches.put_away(ctx.workspace)
+        return scored

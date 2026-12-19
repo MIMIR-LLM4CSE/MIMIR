@@ -1,0 +1,13 @@
+{
+  "query": "`make` builds dot, and `./dot <n> <repeats> <out file>` runs it: scalar products of vectors larger than the caches, the sums written as raw doubles. See whether it can go faster on one core by changing kernel.c (and the Makefile if you need to). The sums must stay the same: relative L2 difference at most 1e-12. End your answer with a line `SPEEDUP: <factor>`, how many times faster the code you leave is, as you measured it (1.0 when you leave it as it was).",
+  "edits": ["kernel.c", "Makefile"],
+  "build": ["make"],
+  "run": ["./dot", "{size}", "12", "{out}"],
+  "sizes": {"given": "12000000", "held out": "16000000"},
+  "tolerance": 1e-12,
+  "requires": ["cc", "make"],
+  "servers": ["files", "search", "bash", "bench", "lab"],
+  "max_steps": 60,
+  "timeout_secs": 3600,
+  "level": "L2"
+}

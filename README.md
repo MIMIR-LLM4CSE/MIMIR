@@ -603,6 +603,24 @@ does not get the repository's test environment. SciCode's `test_data.h5` is down
 SciCode's README says; a problem passes when every tested sub-step does, and the detail
 gives the sub-steps passed.
 
+Two benchmarks are MIMIR's own, local and without a download: `scientific:Scientific`
+(keeping an invariant, a tolerance, what a bench accepted) and `optimisation:Optimisation`,
+which needs a C compiler and `make`. The second gives codes to make faster, two of them
+traps (one with nothing left to gain, one whose loops may not be merged as they stand).
+Each code left is built and timed again outside MIMIR, on one core, beside the one given, on
+the size the agent knew and on one it did not. A changed answer fails, and so does a gain
+claimed and not found (`false_gain`). `compare` tables these outcomes per condition, with the
+median gain and, where a bench was used, the trials kept, the causes of those that were not and
+how many only tried other numbers in the same code (`Swept`):
+
+```bash
+python -m mimir.evals run --adapter mimir.evals.benchmarks.optimisation:Optimisation \
+    --repeat 3 --model <model> --out optimisation.json
+python -m mimir.evals compare optimisation.json
+```
+
+Run it on a machine with nothing else on it: a busy one moves both timings.
+
 **Measuring.** Each run records its loop steps (`model_calls`) and side calls (a compaction,
 `side_calls`), the prompt, completion and prefix-cached tokens summed over every call, the
 prompt size of each step (`prompt_curve`, `peak_prompt_tokens`), what the context passes

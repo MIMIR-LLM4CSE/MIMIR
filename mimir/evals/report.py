@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import os
 from collections import defaultdict
-from statistics import NormalDist
+from statistics import NormalDist, median
 from typing import Any, Iterable
 
 from .stats import Z95, mcnemar, newcombe, wilson
@@ -106,6 +106,31 @@ def _cost_rows(names: list[str], scored: dict[str, list[dict[str, Any]]]) -> lis
     return rows
 
 
+def _outcome_rows(names: list[str], scored: dict[str, list[dict[str, Any]]]) -> list[str]:
+    """What each variant's runs came to, for a benchmark whose scorer measures a gain
+    (``facts``): the gains, and the trials its benches were spent on."""
+    kinds = sorted({str(r["facts"]["outcome"]) for v in names for r in scored[v]
+                    if (r.get("facts") or {}).get("outcome")})
+    if not kinds:
+        return []
+    rows = ["| Variant | " + " | ".join(kinds) + " | Median gain | Trials | Kept | Swept | Rejected |",
+            "|---|" + "---|" * (len(kinds) + 5)]
+    for v in names:
+        facts = [r.get("facts") or {} for r in scored[v]]
+        gains = [next(iter(f["speedup"].values())) for f in facts if f.get("speedup")]
+        trials = [f["trials"] for f in facts if f.get("trials")]
+        causes: dict[str, int] = defaultdict(int)
+        for spent in trials:
+            for kind, n in spent["rejected"].items():
+                causes[kind] += n
+        said = ", ".join(f"{kind} {n}" for kind, n in sorted(causes.items(), key=lambda kv: -kv[1]))
+        counts = [str(sum(t[key] for t in trials)) if trials else "—" for key in ("trials", "kept", "swept")]
+        rows.append("| " + " | ".join([
+            v, *(str(sum(1 for f in facts if f.get("outcome") == k)) for k in kinds),
+            f"{median(gains):.2f}x" if gains else "—", *counts, said or "—"]) + " |")
+    return ["## Outcomes", "", *rows, ""]
+
+
 def _paired(reference: list[dict[str, Any]], other: list[dict[str, Any]]) -> tuple[int, int, int]:
     """The runs both variants made of one task at one repetition: ``(pairs, only the
     reference passed, only the other passed)``."""
@@ -195,6 +220,6 @@ def compare(runs: list[dict[str, Any]]) -> str:
                                          for v in names}), ""]
 
     return "\n".join(["## Variants", "", *lines, "", "## Cost per run", "",
-                      *_cost_rows(names, scored), "", *by_level, "## Verdict", "",
+                      *_cost_rows(names, scored), "", *by_level, *_outcome_rows(names, scored), "## Verdict", "",
                       *(verdicts or ["- Only one variant: nothing to compare."]),
                       "", "## By task", "", *per_task, ""])
