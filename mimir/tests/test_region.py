@@ -312,7 +312,7 @@ class CallgrindRunTests(_Tmp):
         with mock.patch.object(cpu, "perf_allowed", return_value=(False, "perf is blocked here")):
             for regions in (True, False):
                 prof = profiling.profile([exe], out, self.dir, ["src/k.c", "bench/h.c"], timeout=300,
-                                         code=[os.path.join(self.dir, "src")], regions=regions)
+                                         code=[os.path.join(self.dir, "src")], measured=profiling.Measured(regions=regions))
                 self.assertEqual(prof["tool"], "callgrind")
                 if regions:
                     self.assertEqual(prof["window"], "measured region")
@@ -441,8 +441,10 @@ class GpuTests(_Tmp):
 
     def _trace(self, region_s):
         from mimir.shared.bench.profiling import gpu
-        with mock.patch.object(gpu, "sample_device", return_value=None), open(os.devnull, "w") as log:
-            return gpu.trace("nsys", describe(["true"]), self.dir, self.dir, [], log, 60, 20.0, region_s)
+        with open(os.devnull, "w") as log:
+            return gpu.trace("nsys", shutil.which("nsys"), describe(["true"]), self.dir, lambda _name: ("", 0),
+                             profiling.Session(self.dir, log, 60),
+                             profiling.Measured(wall_s=20.0, region_s=region_s, regions=region_s is not None))
 
     def test_nsys_traces_the_region_alone(self) -> None:
         self._fake_nsys(captures=True)

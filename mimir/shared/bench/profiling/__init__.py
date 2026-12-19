@@ -9,12 +9,12 @@ A profile is never a measurement: taken after the verdict, it moves nothing.
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 
 from ...atomic import write_json
 from ...atomic import read_json
 from . import asm, cpu, gpu, memory, scaling
+from .session import Measured, Session
 from .target import Target, describe
 from .cpu import attribute, choose, cprofile_files, perf_allowed, perf_stacks, pyspy_stacks
 from .frames import Frame, resolver
@@ -26,6 +26,7 @@ LEVELS = ("file", "function", "line", "counters", "kernel", "memory", "asm", "sc
 SAMPLED = ("file", "function", "line")
 SECTION = {"counters": "counters", "kernel": "kernel_detail", "memory": "memory", "asm": "asm",
            "scaling": "scaling"}
+GPU = "gpu"                 # a sampled profile's GPU side alone
 
 
 def profile_path(run_dir: str) -> str:
@@ -35,63 +36,91 @@ def profile_path(run_dir: str) -> str:
 
 def profile(argv: list[str], out_dir: str, root: str, files: list[str], *,
             timeout: float | None = None, case: str = "", level: str = "file", focus: str = "",
-            wall_s: float | None = None, peak_mb: float | None = None,
-            peak_gbytes_per_s: float | None = None, code: list[str] | None = None,
-            fingerprint: dict | None = None,
-            regions: bool = False, region_s: float | None = None, tool: str = "") -> dict:
-    """Run *argv* under the profiler *level* asks for, write ``profile.json`` in *out_dir*
-    and return it; never raises. *code* (files or directories) names the code optimized;
-    *fingerprint* is what the measured run
-    ran, *regions* whether it marked its region (*region_s* long); *wall_s* and *peak_mb*
-    its measures. *tool* names a sampling profiler to use in place of the one chosen."""
-    log = os.path.join(out_dir, "profile.log")
-    resolve = resolver(root, os.getcwd(), files, code)
-    target = describe(argv, fingerprint, _languages(files, resolve))
-    if level in SECTION:
-        kept = read_json(os.path.join(out_dir, PROFILE_FILE)) or {"case": case}
-        try:
-            with open(log, "a") as fh:
-                if level == "counters":
-                    found = cpu.counters(target, out_dir, fh, timeout, peak_gbytes_per_s)
-                elif level == "memory":
-                    found = memory.profile(target, out_dir, resolve, fh, timeout, peak_mb)
-                elif level == "asm":
-                    found = _asm(target, out_dir, focus, kept, fh, timeout, regions)
-                elif level == "scaling":
-                    found = scaling.study(target, out_dir, fh, timeout)
-                else:
-                    found = _kernel(target, out_dir, focus, kept, fh, timeout, regions)
-        except (OSError, subprocess.SubprocessError, ValueError) as exc:
-            found = {"unavailable": f"{level} profiling failed: {exc}"}
-        return _write(out_dir, {**kept, SECTION[level]: found})
+            measured: Measured = Measured(), peak_gbytes_per_s: float | None = None,
+            code: list[str] | None = None, tool: str = "", stamp: str = "") -> dict:
+    """Run *argv* from *root* under the profiler *level* asks for, write ``profile.json`` in
+    *out_dir* and return it; never raises. *code* (files or directories) names the code
+    optimized, *measured* what its trial learnt of the run; *tool* names a sampling profiler
+    to use in place of the one chosen; *stamp* says what the profile is of, and the sections
+    of another are dropped. The level ``GPU`` takes a sampled profile's GPU section again."""
+    path = os.path.join(out_dir, "profile.log")
+    resolve = resolver(root, root, files, code)
+    target = describe(argv, measured.fingerprint, _languages(files, resolve))
+    known = kept(out_dir, stamp)
+    before = known or {"case": case, **({"code": stamp} if stamp else {})}
+    with open(path, "a" if known else "w") as log:
+        def session() -> Session:
+            return Session(root, log, timeout)
+        if level in SECTION:
+            return _write(out_dir, {**before, SECTION[level]: _section(
+                level, target, out_dir, focus, before, resolve, session(), measured, peak_gbytes_per_s)})
+        if level == GPU:
+            result = before
+        else:
+            result = {k: before[k] for k in ("case", "code", *SECTION.values()) if k in before}
+            result.update(_sampled(target, out_dir, resolve, session(), measured, tool))
+        # The GPU side is traced even when the CPU side could not be: the tools differ.
+        s = session()
+        vendor = gpu.gpu_vendor(target, list(result.get("outside") or {}))
+        if vendor:
+            result["gpu"] = s.with_cuts(gpu.profile(vendor, target, out_dir, root, files, s, measured))
+        else:
+            result.pop("gpu", None)
+    return _write(out_dir, result)
+
+
+def _sampled(target: Target, out_dir: str, resolve, s: Session, measured: Measured, tool: str = "") -> dict:
+    """The CPU side of a sampled profile, by *tool* or the one that fits."""
     if tool:
         why = cpu.usable(tool, target)
         tool = "" if why else tool
     else:
         tool, why = choose(target)
-    result: dict = {"tool": tool, "case": case}
     if not tool:
-        result["unavailable"] = why
-    else:
-        try:
-            with open(log, "w") as fh:
-                result.update(cpu.sample(tool, target, out_dir, resolve, fh, timeout, wall_s, regions))
-            if not result.get("samples"):
-                result["unavailable"] = f"{tool} recorded nothing (see profile.log)"
-            elif target.mpi:
-                result["note"] = "; ".join(filter(None, [result.get("note"), "rank 0 of the MPI run"]))
-        except (OSError, subprocess.SubprocessError, ValueError) as exc:
-            result["unavailable"] = f"{tool} failed: {exc}"
-    # The GPU side is traced even when the CPU side could not be: the tools differ.
-    traced = _gpu(target, out_dir, root, files, list(result.get("outside") or {}), timeout, wall_s,
-                  region_s if regions else None)
-    if traced:
-        result["gpu"] = traced
-    if (not traced or traced.get("unavailable")) and any(
-            re.search(r"cuda|hip|nvrtc|rocm", k, re.I) for k in result.get("outside", {})):
-        result["note"] = "; ".join(filter(None, [result.get("note"),
-                                                  "GPU time is not seen: the profile shows the run's CPU side"]))
-    return _write(out_dir, result)
+        return {"tool": "", "unavailable": why}
+    try:
+        found = {"tool": tool, **cpu.sample(tool, target, out_dir, resolve, s, measured)}
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return {"tool": tool, "unavailable": f"{tool} failed: {exc}"}
+    if not found.get("samples"):
+        found["unavailable"] = f"{found['tool']} recorded nothing (see profile.log)"
+    elif target.mpi:
+        found["note"] = "; ".join(filter(None, [found.get("note"), "rank 0 of the MPI run"]))
+    return s.with_cuts(found)
+
+
+def _section(level: str, target: Target, out_dir: str, focus: str, before: dict, resolve, s: Session,
+             measured: Measured, peak_gbytes_per_s: float | None) -> dict:
+    """The section of a level that takes a run of its own, or why there is none."""
+    try:
+        if level == "counters":
+            found = cpu.counters(target, out_dir, s, peak_gbytes_per_s)
+        elif level == "memory":
+            found = memory.profile(target, out_dir, resolve, s, measured.peak_mb)
+        elif level == "asm":
+            found = _asm(target, out_dir, focus, before, s, measured)
+        elif level == "scaling":
+            found = scaling.study(target, s)
+        else:
+            found = _kernel(target, out_dir, focus, before, s, measured)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        found = {"unavailable": f"{level} profiling failed: {exc}"}
+    return s.with_cuts(found)
+
+
+def kept(out_dir: str, stamp: str = "") -> dict | None:
+    """The profile *out_dir* holds, or None when there is none of what *stamp* names."""
+    found = read_json(os.path.join(out_dir, PROFILE_FILE))
+    return found if isinstance(found, dict) and found.get("code", "") == stamp else None
+
+
+def lacks(found: dict | None, level: str, tool: str = "") -> str:
+    """The level to profile at for *found* to answer *level*, with the sampling profiler *tool*
+    when one is asked: "" when it does already, ``GPU`` when only its GPU side is to be taken
+    again, a tool it lacked being there now."""
+    if level not in SAMPLED or not has(found, level, tool):
+        return level
+    return GPU if found and gpu.worth_retaking(found.get("gpu")) else ""
 
 
 def _languages(files: list[str], resolve) -> set[str]:
@@ -103,59 +132,44 @@ def _languages(files: list[str], resolve) -> set[str]:
     return {lang for f in picked if (lang := code_map.language_of(f))}
 
 
-def _gpu(target: Target, out_dir: str, root: str, files: list[str], seen: list[str],
-         timeout: float | None, wall_s: float | None, region_s: float | None = None) -> dict | None:
-    """The GPU section of a run that uses one, or None for a run that does not."""
-    vendor = gpu.gpu_vendor(target, seen)
-    if not vendor:
-        return None
-    tool, why = gpu.choose_gpu(vendor)
-    if not tool:
-        return {"vendor": vendor, "unavailable": why}
-    try:
-        with open(os.path.join(out_dir, "profile.log"), "a") as fh:
-            return {"tool": tool, "vendor": vendor,
-                    **gpu.trace(tool, target, out_dir, root, files, fh, timeout, wall_s, region_s)}
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        return {"tool": tool, "vendor": vendor, "unavailable": f"{tool} failed: {exc}"}
-
-
-def _kernel(target: Target, out_dir: str, name: str, kept: dict, log, timeout: float | None,
-            regions: bool = False) -> dict:
+def _kernel(target: Target, out_dir: str, name: str, before: dict, s: Session, measured: Measured) -> dict:
     """One kernel's hardware counters, or why there are none."""
-    known = list(((kept.get("gpu") or {}).get("kernels") or {}))
+    section = before.get("gpu") or {}
+    known = list(section.get("kernels") or {})
     if not name:
         return {"unavailable": "name the kernel with focus=" + (f"; known: {', '.join(known[:10])}" if known else "")}
-    vendor = (kept.get("gpu") or {}).get("vendor") or gpu.gpu_vendor(target, list(kept.get("outside") or {}))
-    tool, why = gpu.choose_gpu(vendor, detail=True)
+    vendor = section.get("vendor") or gpu.gpu_vendor(target, list(before.get("outside") or {}))
+    tool, path, why = gpu.choose_counters(vendor)
     if not tool:
         return {"unavailable": why}
-    return gpu.kernel_detail(tool, target, out_dir, name, log, timeout, regions)
+    found = gpu.kernel_detail(tool, path, target, out_dir, name, s, measured.regions, gpu.middle_launch(section, name))
+    at = next(({k: row[k] for k in ("file", "line") if row.get(k)} for kernel, row in (section.get("kernels") or {}).items()
+               if gpu.kernel_base(kernel) == gpu.kernel_base(name)), {})
+    return {**found, **at}
 
 
-def _asm(target: Target, out_dir: str, name: str, kept: dict, log, timeout: float | None,
-         regions: bool = False) -> dict:
+def _asm(target: Target, out_dir: str, name: str, before: dict, s: Session, measured: Measured) -> dict:
     """The instruction mix of the kernel or function *name*, by default the costliest one the
     profile already names; or why there is none."""
-    g = kept.get("gpu") or {}
-    kernels = list(g.get("kernels") or {})
-    vendor = g.get("vendor") or gpu.gpu_vendor(target, list(kept.get("outside") or {}))
-    if vendor and (kernels or not kept.get("functions")):
+    section = before.get("gpu") or {}
+    kernels = list(section.get("kernels") or {})
+    vendor = section.get("vendor") or gpu.gpu_vendor(target, list(before.get("outside") or {}))
+    if vendor and (kernels or not before.get("functions")):
         if vendor != "nvidia":
             return {"unavailable": f"no instruction-level profiler is wired for {vendor} GPUs"}
-        tool, why = gpu.choose_gpu(vendor, detail=True)
+        tool, path, why = gpu.choose_counters(vendor)
         name = name or (kernels[0] if kernels else "")
         if not tool or not name:
             return {"unavailable": why or "name the kernel with focus= (profile at level 'file' first to list them)"}
-        return asm.sass(target, out_dir, name, log, timeout, regions)
+        return asm.sass(path, target, out_dir, name, s, measured.regions, gpu.middle_launch(section, name))
     allowed, why = perf_allowed()
     if not allowed:
         return {"unavailable": why}
-    hottest = next(iter(kept.get("functions") or {}), "")
+    hottest = next(iter(before.get("functions") or {}), "")
     name = name or hottest.split("::")[-1]
     if not name:
         return {"unavailable": "name the function with focus= (profile at level 'function' first to list them)"}
-    return asm.annotate(target, out_dir, name, log, timeout)
+    return asm.annotate(target, out_dir, name, s, measured)
 
 
 def _write(out_dir: str, result: dict) -> dict:
@@ -188,7 +202,7 @@ def top(profile_: dict | None, n: int = 5, level: str = "file", focus: str = "")
         return {"unavailable": (profile_ or {}).get("unavailable", "no profile"),
                 **({"gpu": _gpu_top(g, n)} if g and level == "file" else {})}
     head = {"tool": profile_.get("tool"), **({"case": profile_["case"]} if profile_.get("case") else {}),
-            **{k: profile_[k] for k in ("window", "unit") if profile_.get(k)}}
+            **{k: profile_[k] for k in ("window", "unit", "partial") if profile_.get(k)}}
     note = {"note": profile_["note"]} if profile_.get("note") else {}
     if level == "file":
         files = list((profile_.get("files") or {}).items())[:n]
@@ -228,12 +242,13 @@ def _gpu_top(g: dict, n: int) -> dict:
     if g.get("unavailable"):
         return {"unavailable": g["unavailable"]}
     return {"tool": g.get("tool"), "busy": g.get("busy"), "memcpy": g.get("memcpy") or {}, "idle": g.get("idle"),
+            **{k: g[k] for k in ("partial", "devices") if g.get(k)},
             **({"memcpy_mb": g["memcpy_mb"]} if g.get("memcpy_mb") else {}),
             **({"peak_device_mb": g["peak_device_mb"]} if g.get("peak_device_mb") is not None else {}),
             "kernels": {k: v for k, v in list((g.get("kernels") or {}).items())[:n]},
             **({"note": g["note"]} if g.get("note") else {})}
 
 
-__all__ = ["Frame", "LEVELS", "PROFILE_DIR", "PROFILE_FILE", "SAMPLED", "SECTION", "Target", "attribute", "choose",
-           "cprofile_files", "describe", "has", "perf_allowed", "perf_stacks", "profile", "profile_path",
+__all__ = ["Frame", "GPU", "LEVELS", "Measured", "PROFILE_DIR", "PROFILE_FILE", "SAMPLED", "SECTION", "Session", "Target", "attribute", "choose",
+           "cprofile_files", "describe", "has", "kept", "lacks", "perf_allowed", "perf_stacks", "profile", "profile_path",
            "pyspy_stacks", "resolver", "top"]

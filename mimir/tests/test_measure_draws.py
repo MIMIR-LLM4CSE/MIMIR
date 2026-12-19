@@ -34,7 +34,7 @@ class ScalingTests(unittest.TestCase):
         import sys
         import tempfile
         from unittest import mock
-        from mimir.shared.bench.profiling import scaling
+        from mimir.shared.bench.profiling import Session, scaling
         from mimir.shared.bench.profiling.target import Target
         script = os.path.join(tempfile.mkdtemp(), "w.py")
         with open(script, "w") as fh:
@@ -42,7 +42,7 @@ class ScalingTests(unittest.TestCase):
         work = tempfile.mkdtemp()
         with mock.patch.object(scaling, "_cores", return_value=cores), \
                 open(os.path.join(work, "profile.log"), "w") as log:
-            return scaling.study(Target(argv=[sys.executable, script]), work, log, 30)
+            return scaling.study(Target(argv=[sys.executable, script]), Session(work, log, 30))
 
     def test_a_time_that_rises_past_a_count_is_oversubscription(self) -> None:
         found = self.study("time.sleep(0.05 + 0.2 / n if n <= 2 else 0.4)\n", (4, 4))
@@ -78,7 +78,7 @@ class ScalingTests(unittest.TestCase):
         import sys
         import tempfile
         from unittest import mock
-        from mimir.shared.bench.profiling import scaling
+        from mimir.shared.bench.profiling import Session, scaling
         from mimir.shared.bench.profiling.target import Target
         script = os.path.join(tempfile.mkdtemp(), "w.py")
         with open(script, "w") as fh:
@@ -86,7 +86,7 @@ class ScalingTests(unittest.TestCase):
         work = tempfile.mkdtemp()
         with mock.patch.object(scaling, "_cores", return_value=(4, 4)), \
                 open(os.path.join(work, "profile.log"), "w") as log:
-            found = scaling.study(Target(argv=[sys.executable, script]), work, log, 30)
+            found = scaling.study(Target(argv=[sys.executable, script]), Session(work, log, 30))
         self.assertEqual([r["threads"] for r in found["counts"]], [1, 2, 4])
         self.assertGreater(found["counts"][-1]["speedup"], 1.5)
         self.assertIn("amdahl_serial_fraction", found)

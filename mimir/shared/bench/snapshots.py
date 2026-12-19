@@ -88,6 +88,11 @@ def load(path: str) -> Files:
     return files
 
 
+def digests(ws: Workspace, rels: Sequence[str]) -> Files:
+    """What the files *rels* hold now, by digest, nothing kept."""
+    return {rel: None if (data := _content(ws, rel)) is None else digest(data) for rel in sorted(rels)}
+
+
 def differing(ws: Workspace, files: Files) -> list[str]:
     """The files whose content on disk is not the manifest's (presence included)."""
     out = []

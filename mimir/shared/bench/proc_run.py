@@ -155,8 +155,9 @@ def _own_peak_kb() -> int:
 
 # The runtimes a process can load that say what runs: an interpreter, a language's
 # runtime, a parallel or a GPU one, a math library.
-_RUNTIME_RE = re.compile(r"/lib(python\d[\d.]*|gfortran|ifcore|ifport|flang\w*|stdc\+\+|c\+\+|gomp|iomp5|omp|"
-                         r"mpi\w*|cudart|cuda|nvrtc|amdhip64|hiprtc|tbb|openblas|mkl_core|julia)[.\-][^/]*$")
+_RUNTIME_RE = re.compile(r"/lib(python\d[\d.]*|gfortran|ifcore|ifport|flang\w*|stdc\+\+|c\+\+|"
+                         r"gomp-plugin-\w+|gomp|iomp5|omptarget|omp|mpi\w*|cudart|cudadevice|cuda|nvrtc|"
+                         r"acccuda|accdevice|amdhip64|hiprtc|hsa-runtime64|tbb|openblas|mkl_core|julia)[.\-][^/]*$")
 _MAPS_EVERY_S = 1.0
 
 

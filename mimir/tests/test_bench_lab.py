@@ -8,6 +8,7 @@ import asyncio
 import dataclasses
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -272,13 +273,56 @@ class ProfileTests(_Lab):
 
     def test_a_kept_profile_is_reused_for_its_own_tool_only(self) -> None:
         kept = {"tool": "py-spy", "files": {"solve.py": 1.0}}
-        with mock.patch.object(lab, "read_json", return_value=kept), \
+        with mock.patch.object(lab.profiling, "kept", return_value=kept), \
                 mock.patch.object(lab.profiling, "profile", return_value=kept) as run, \
                 mock.patch.object(lab.profiling, "top", return_value={}):
             lab.profile(self.store, "kern", "file", tool="py-spy")
             self.assertEqual(run.call_count, 0)
             lab.profile(self.store, "kern", "file", tool="cprofile")
             self.assertEqual(run.call_count, 1)
+
+    def test_a_profile_is_of_the_code_it_was_taken_on(self) -> None:
+        """Two edits no trial measured share a directory, not a profile; the same code, its
+        build unchanged, keeps its own."""
+        def taken() -> dict:
+            return lab.profile(self.store, "kern", "file", tool="cprofile")["view"]
+        # What the profile shows is when it was taken: a run of its own prints a new one.
+        with mock.patch.object(lab.profiling.cpu, "sample", side_effect=lambda *_a, **_k: {
+                "samples": 1, "files": {f"run-{sample.call_count}": 1.0}, "outside": {}}) as sample:
+            _kernel(self.real, a="0.7")
+            self.assertEqual(taken()["files"], {"run-1": 1.0})
+            self.assertEqual(taken()["files"], {"run-1": 1.0})
+            _kernel(self.real, a="0.6")
+            self.assertEqual(taken()["files"], {"run-2": 1.0})
+
+    def test_what_a_profile_s_build_writes_is_no_edit_of_the_next_trial(self) -> None:
+        def git(*args: str) -> None:
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.real, check=True,
+                           capture_output=True)
+        _write(os.path.join(self.real, "build.py"), "open('tool.bin', 'a').write('x')\n")
+        _write(os.path.join(self.real, "tool.bin"), "x")
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-qm", "start")
+        campaign.decide(self.store, "kern", "end")
+        campaign.setup(self.store, self.real, "kern", fields={**_fields(), "build": {"cmd": f"{sys.executable} build.py"}})
+        lab.profile(self.store, "kern", "file", tool="cprofile")
+        _kernel(self.real, a="0.5")
+        self.assertEqual(campaign.try_trial(self.store, "kern", "cheaper")["verdict"], "accept")
+
+    def test_a_profile_knows_what_the_trial_s_run_learnt(self) -> None:
+        with mock.patch.object(lab.profiling, "profile", return_value={}) as run, \
+                mock.patch.object(lab.profiling, "top", return_value={}):
+            lab.profile(self.store, "kern", "file")
+            own = run.call_args.kwargs["measured"]
+            _kernel(self.real, a="0.7")
+            lab.profile(self.store, "kern", "file")
+            edited = run.call_args.kwargs["measured"]
+        self.assertGreater(own.wall_s, 0)
+        self.assertGreater(own.peak_mb, 0)
+        self.assertTrue([p for p in own.fingerprint["programs"] if "python" in p], own)
+        # Code no trial ran: the command is known, its time and memory are not.
+        self.assertEqual((edited.wall_s, edited.peak_mb, edited.fingerprint), (None, None, own.fingerprint))
 
     def test_a_view_perf_lacks_asks_for_the_admin_command(self) -> None:
         with mock.patch.object(lab.profiling, "profile", return_value={}), \

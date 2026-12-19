@@ -9,13 +9,13 @@ import subprocess
 import sys
 import tempfile
 import textwrap
-import time
 import unittest
 from unittest import mock
 
 from mimir.shared.bench import profiling
-from mimir.shared.bench.profiling import Frame, asm, cpu, frames, gpu, memory
+from mimir.shared.bench.profiling import Frame, Measured, Session, asm, cpu, frames, gpu, memory, occupancy
 from mimir.shared.bench.profiling import describe as T
+from mimir.shared.bench.profiling.session import Took
 
 _PYSPY = """\
 0x7f (libc.so.6);<module> (main.py:3);heavy (pkg/work.py:5);0x7e (libm.so.6) 3
@@ -38,6 +38,10 @@ _PERF = """\
 \t    7f3 cblas_dgemm (/usr/lib/libopenblas.so.0)
 \t    7f4 start (/usr/lib/libc.so.6)
 """
+
+
+# For what runs nothing: its session is never asked for a run.
+_NO_RUN = Session("/nowhere", None)
 
 
 def _resolve(known: dict[str, str]):
@@ -108,12 +112,11 @@ class ReadingTests(unittest.TestCase):
         whole = [([Frame("/ws/src/main.c", "main"), Frame("/ws/src/k.c", "relax")], 10)]
         calls = []
 
-        def perf(target, out_dir, log, timeout, unwind, *_):
+        def perf(target, out_dir, s, unwind, *_):
             calls.append(unwind)
             return cut if unwind == "fp" else whole
         with mock.patch.object(cpu, "_perf", side_effect=perf):
-            prof = cpu.sample("perf", T(["./solver"]), "/tmp", lambda p: p if p.startswith("/ws/src") else None,
-                              None, None)
+            prof = cpu.sample("perf", T(["./solver"]), "/tmp", lambda p: p if p.startswith("/ws/src") else None, _NO_RUN)
         self.assertEqual(calls, ["fp", "dwarf"])
         self.assertEqual(prof["functions"]["/ws/src/main.c::main"]["total"], 1.0)
         self.assertNotIn("note", prof)
@@ -121,7 +124,7 @@ class ReadingTests(unittest.TestCase):
     def test_a_binary_without_debug_information_is_named(self) -> None:
         bare = [([Frame("/ws/build/solver", "relax"), Frame("/ws/build/solver", "main")], 10)]
         with mock.patch.object(cpu, "_perf", return_value=bare):
-            prof = cpu.sample("perf", T(["/ws/build/solver"]), "/tmp", lambda p: None, None, None)
+            prof = cpu.sample("perf", T(["/ws/build/solver"]), "/tmp", lambda p: None, _NO_RUN)
         self.assertIn("add -g", prof["note"])
 
     def test_py_spy_s_process_frames_are_not_frames(self) -> None:
@@ -135,10 +138,10 @@ class ReadingTests(unittest.TestCase):
         def resolve(p):
             return p.removeprefix("/ws/") if p.startswith("/ws/") else None
         waiting = [([Frame("/ws/bench/h.py", "<module>", 2), Frame("libc.so.6", "wait4")], 5)]
-        with mock.patch.object(cpu, "_pyspy", return_value=profiling.attribute(waiting, resolve)), \
+        with mock.patch.object(cpu, "_pyspy", return_value=(profiling.attribute(waiting, resolve), Took(0, 2.1))), \
              mock.patch.object(cpu, "perf_allowed", return_value=perf_ok), \
              mock.patch.object(cpu, "_perf", return_value=native or []):
-            return cpu.sample("py-spy", T(["python3", "h.py"]), "/tmp", resolve, None, None, wall_s=2.0)
+            return cpu.sample("py-spy", T(["python3", "h.py"]), "/tmp", resolve, _NO_RUN, Measured(wall_s=2.0))
 
     def test_a_harness_seen_waiting_on_a_compiled_child_is_profiled_by_perf(self) -> None:
         native = [([Frame("/usr/bin/python3.12"), Frame("/ws/src/main.c", "main", 20)], 1)] * 900
@@ -157,11 +160,11 @@ class ReadingTests(unittest.TestCase):
 
     def test_a_py_spy_profile_that_saw_the_run_is_kept(self) -> None:
         seen = {"samples": 400, "files": {"src/k.py": 1.0}, "outside": {}}
-        with mock.patch.object(cpu, "_pyspy", return_value=seen), mock.patch.object(cpu, "_perf") as perf:
+        with mock.patch.object(cpu, "_pyspy", return_value=(seen, Took(0, 2.1))), mock.patch.object(cpu, "_perf") as perf:
             def outside_ws(p):
                 return None
-            self.assertEqual(cpu.sample("py-spy", T(["python3", "h.py"]), "/tmp", outside_ws, None, None, wall_s=2.0), seen)
-            self.assertEqual(cpu.sample("py-spy", T(["python3", "h.py"]), "/tmp", outside_ws, None, None), seen)
+            self.assertEqual(cpu.sample("py-spy", T(["python3", "h.py"]), "/tmp", outside_ws, _NO_RUN, Measured(wall_s=2.0)), seen)
+            self.assertEqual(cpu.sample("py-spy", T(["python3", "h.py"]), "/tmp", outside_ws, _NO_RUN), seen)
         perf.assert_not_called()
 
     def test_perf_stat_gives_instructions_per_cycle_and_miss_rates(self) -> None:
@@ -241,10 +244,10 @@ class SymbolTests(unittest.TestCase):
             return p.removeprefix("/ws/") if p.startswith("/ws/") else None
         held = {"samples": 500, "files": {"bench/h.py": 1.0}, "outside": {}}
         native = [([Frame("/usr/bin/python3.12"), Frame("/ws/src/solver.f90", "relax")], 1)] * 900
-        with mock.patch.object(cpu, "_pyspy", return_value=held), \
+        with mock.patch.object(cpu, "_pyspy", return_value=(held, Took(0, 2.1))), \
              mock.patch.object(cpu, "perf_allowed", return_value=(True, "")), \
              mock.patch.object(cpu, "_perf", return_value=native):
-            prof = cpu.sample("py-spy", T(["python3", "/ws/bench/h.py"]), "/tmp", resolve, None, None, wall_s=2.0)
+            prof = cpu.sample("py-spy", T(["python3", "/ws/bench/h.py"]), "/tmp", resolve, _NO_RUN, Measured(wall_s=2.0))
         self.assertEqual((prof["tool"], prof["files"]), ("perf", {"src/solver.f90": 1.0}))
         self.assertIn("py-spy left 100% of the run on the harness", prof["note"])
 
@@ -256,7 +259,7 @@ class SymbolTests(unittest.TestCase):
         with mock.patch.object(memory, "choose", return_value=("memray", "")), \
              mock.patch.object(memory, "choose_native", return_value=("heaptrack", "")), \
              mock.patch.object(memory, "_take", side_effect=lambda tool, *_a: heaps[tool]):
-            found = memory.profile(T(["python3", "bench/h.py"]), self.root, resolve, None, None, measured_mb=40)
+            found = memory.profile(T(["python3", "bench/h.py"]), self.root, resolve, _NO_RUN, measured_mb=40)
         self.assertEqual((found["tool"], found["files"]), ("heaptrack", {"src/solver.f90": 1.0}))
         self.assertIn("left 100% of the peak on the harness", found["note"])
 
@@ -450,13 +453,13 @@ class GpuReadingTests(unittest.TestCase):
         _write_files(self.root, {"src/stencil.cu": _CU, "src/copy.cu": _CU.replace("relax", "other"),
                                  "src/host.c": "void relax(void) {}\n"})
         index = gpu.kernel_index(self.root, ["src/stencil.cu", "src/copy.cu", "src/host.c"])
-        self.assertEqual(index["relax"], ["src/stencil.cu"])
+        self.assertEqual(list(index["relax"]), ["src/stencil.cu"])
         self.assertEqual(sorted(index["stencil_kernel"]), ["src/copy.cu", "src/stencil.cu"])
 
     def test_fortran_and_compiler_made_kernels_find_their_file_and_line(self) -> None:
         _write_files(self.root, {"src/solver.f90": _F90, "src/kern.cuf": _CUF, "src/host.c": _ACC_C})
         home = gpu.kernel_homes(self.root, ["src/solver.f90", "src/kern.cuf", "src/host.c"])
-        self.assertEqual(home("kern"), ("src/kern.cuf", 0))
+        self.assertEqual(home("kern"), ("src/kern.cuf", 3))
         self.assertEqual(home("relax_6_gpu"), ("src/solver.f90", 6))
         self.assertEqual(home("nvkernel_relax_F1L6_1"), ("src/solver.f90", 6))
         self.assertEqual(home("__omp_offloading_10302_2a0c8f1___solver_MOD_relax_l6"), ("src/solver.f90", 6))
@@ -478,7 +481,7 @@ class GpuReadingTests(unittest.TestCase):
         self.assertEqual(out["files"], {"src/stencil.cu": 0.4})
         self.assertEqual(out["outside"], 0.1)
         first = out["kernels"]["void k::stencil_kernel<float>(float *, const float *, int)"]
-        self.assertEqual(first, {"share": 0.35, "calls": 400, "file": "src/stencil.cu"})
+        self.assertEqual(first, {"share": 0.35, "calls": 400, "file": "src/stencil.cu", "line": 4})
         self.assertNotIn("file", out["kernels"]["volta_sgemm_128x64_nn"])
 
     def test_the_bytes_copied_whatever_unit_the_report_uses(self) -> None:
@@ -491,15 +494,20 @@ class GpuReadingTests(unittest.TestCase):
         self.assertEqual(gpu.nsys_summary(os.path.join(self.root, "b"))["memcpy_bytes"], {"DtoH": 2**20})
 
     def test_the_device_memory_of_the_run_s_own_processes(self) -> None:
-        samples = iter([{"7": 500.0},                        # before: someone else's job
-                        {"7": 500.0, "42": 1200.0}, {"7": 500.0, "42": 3000.0, "43": 100.0},
-                        {"7": 500.0}])                       # after: the run is gone
-        with mock.patch.object(gpu, "sample_device", side_effect=lambda _v: next(samples, {"7": 500.0})), \
-             mock.patch.object(gpu.DeviceMemory, "INTERVAL_S", 0.01):
-            device = gpu.DeviceMemory("nvidia")
-            with device:
-                time.sleep(0.1)
-        self.assertEqual(device.peak_mb, 3100.0)
+        apps, devices = "pid, used_gpu_memory [MiB]\n", "index, utilization.gpu [%], memory.used [MiB]\n"
+        _write_files(self.root, {
+            # Before: someone else's job. After: the run is gone.
+            "s.apps.csv": f"== 0\n{apps}7, 500\n== 1\n{apps}7, 500\n42, 1200\n"
+                          f"== 2\n{apps}7, 500\n42, 3000\n43, 100\n== end\n{apps}7, 500\n",
+            "s.devices.csv": f"== 0\n{devices}0, 0, 500\n== 1\n{devices}0, 40, 1700\n"
+                             f"== 2\n{devices}0, 80, 3600\n== end\n{devices}0, 0, 500\n"})
+        seen = occupancy.read(os.path.join(self.root, "s"))
+        self.assertEqual((seen.peak_mb, seen.busy, seen.readings), (3100.0, {"0": 0.6}, 2))
+        # No memory per process (a container, another user's): the device's, above what it held.
+        os.unlink(os.path.join(self.root, "s.apps.csv"))
+        seen = occupancy.read(os.path.join(self.root, "s"))
+        self.assertEqual(seen.peak_mb, 3100.0)
+        self.assertIn("whole GPU", seen.note)
 
     def test_overlapping_kernels_are_capped_and_said(self) -> None:
         out = gpu.summarize({"kernels": {"a": (3e9, 1)}, "memcpy": {}}, 2.0, lambda _name: ("", 0))
@@ -557,21 +565,24 @@ class GpuChoiceTests(unittest.TestCase):
         with mock.patch.object(gpu, "_linked", return_value=""), \
              mock.patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "0"}, clear=True), \
              mock.patch.object(gpu.shutil, "which", return_value=None):
-            self.assertEqual(gpu.gpu_vendor(T(["./solver"])), "nvidia")
+            self.assertEqual(gpu.gpu_vendor(T(["python3", "x.py"])), "nvidia")
+            # A compiled program's libraries say what it uses, not the devices of its job.
+            self.assertEqual(gpu.gpu_vendor(T(["./solver"])), "")
 
-    def test_a_missing_tracer_says_to_load_it(self) -> None:
-        with mock.patch.object(gpu.shutil, "which", return_value=None):
-            tool, why = gpu.choose_gpu("nvidia")
-        self.assertEqual(tool, "")
-        self.assertIn("nsys", why)
-        self.assertIn("module", why)
+    def test_a_missing_tool_says_so(self) -> None:
+        with mock.patch.object(gpu.tools, "find", side_effect=lambda name: ("", f"{name} is not there")):
+            self.assertEqual(gpu.choose_counters("nvidia"), ("", "", "ncu is not there"))
+            with tempfile.TemporaryDirectory() as out:
+                found = gpu.profile("nvidia", T(["./solver"]), out, out, [], _NO_RUN)
+        self.assertEqual(found, {"vendor": "nvidia", "missing": ["nsys", "nvidia-smi"],
+                                 "unavailable": "nsys is not there; nvidia-smi is not there"})
 
     def test_a_run_on_a_gpu_carries_its_gpu_section(self) -> None:
         traced = {"wall_s": 2.0, "busy": 0.5, "memcpy": {}, "idle": 0.5, "files": {}, "kernels": {"k": {"share": 0.5, "calls": 1}}}
         with tempfile.TemporaryDirectory() as out, \
              mock.patch.object(profiling, "choose", return_value=("", "no CPU profiler")), \
              mock.patch.object(gpu, "gpu_vendor", return_value="nvidia"), \
-             mock.patch.object(gpu, "choose_gpu", return_value=("nsys", "")), \
+             mock.patch.object(gpu.tools, "find", return_value=("/opt/nsys", "")), \
              mock.patch.object(gpu, "trace", return_value=traced):
             prof = profiling.profile(["./solver"], out, out, [], level="file")
         self.assertEqual(prof["gpu"]["busy"], 0.5)
@@ -602,9 +613,9 @@ class GpuChoiceTests(unittest.TestCase):
         ]
         for label, held, tool, named in cases:
             with self.subTest(label), tempfile.TemporaryDirectory() as out, \
-                 mock.patch.object(gpu, "choose_gpu", return_value=("ncu", "")), \
+                 mock.patch.object(gpu.tools, "find", return_value=("/opt/ncu", "")), \
                  mock.patch.object(profiling, "perf_allowed", return_value=(True, "")), \
-                 mock.patch.object(profiling.asm, "sass", side_effect=lambda *a, **k: {"kernel": a[2]}), \
+                 mock.patch.object(profiling.asm, "sass", side_effect=lambda *a, **k: {"kernel": a[3]}), \
                  mock.patch.object(profiling.asm, "annotate", side_effect=lambda *a, **k: {"function": a[2]}):
                 _write_files(out, {"profile.json": json.dumps(held)})
                 found = profiling.profile(["./solver"], out, out, [], level="asm")["asm"]
@@ -686,7 +697,7 @@ class MemoryTests(unittest.TestCase):
         with mock.patch.object(memory, "choose", return_value=("memray", "")), \
              mock.patch.object(memory, "choose_native", return_value=native), \
              mock.patch.object(memory, "_take", side_effect=taken):
-            return memory.profile(T(["python3", "h.py"]), self.root, resolve, None, None, measured_mb=80)
+            return memory.profile(T(["python3", "h.py"]), self.root, resolve, _NO_RUN, measured_mb=80)
 
     def test_a_python_harness_s_child_is_traced_by_the_native_profiler(self) -> None:
         heaps = {"memray": (2**20, [([Frame("bench/h.py", "<module>", 2)], 2**20)]),
@@ -729,7 +740,7 @@ class MemoryTests(unittest.TestCase):
         self.addCleanup(os.chdir, cwd)
         with mock.patch.object(memory, "choose", return_value=("massif", "")):
             return profiling.profile([exe], self.root, self.root, files, level="memory", timeout=120,
-                                     peak_mb=1000)["memory"]
+                                     measured=Measured(peak_mb=1000))["memory"]
 
     def test_massif_finds_the_allocation_of_a_child_a_python_harness_starts(self) -> None:
         exe = self._build("grid.c", _C_ALLOC.replace("free(x); ", ""), "cc")
@@ -739,7 +750,7 @@ class MemoryTests(unittest.TestCase):
         with mock.patch.object(memory, "_has_memray", return_value=False), \
              mock.patch.object(memory, "choose_native", return_value=("massif", "")):
             found = profiling.profile([sys.executable, os.path.join(self.root, "h.py")], self.root, self.root,
-                                      ["src/grid.c", "h.py"], level="memory", timeout=300, peak_mb=16)["memory"]
+                                      ["src/grid.c", "h.py"], level="memory", timeout=300, measured=Measured(peak_mb=16))["memory"]
         # The code is C: the native profiler is taken at once, no Python tracer first.
         self.assertEqual(found["tool"], "massif")
         self.assertEqual(next(iter(found["functions"])), "src/grid.c::build")
@@ -924,7 +935,8 @@ class RealProfileTests(unittest.TestCase):
         with mock.patch.object(memory, "_has_memray", return_value=False), \
              mock.patch.object(memory, "choose_native", return_value=("massif", "")):
             found = profiling.profile([sys.executable, os.path.join(self.root, "bench/h.py")], self.root, self.root,
-                                      ["src/solver.f90", "bench/h.py"], level="memory", timeout=300, peak_mb=32)["memory"]
+                                      ["src/solver.f90", "bench/h.py"], level="memory", timeout=300,
+                                      measured=Measured(peak_mb=32))["memory"]
         self.assertEqual(next(iter(found["functions"])), "src/solver.f90::solver::smooth")
         self.assertEqual(found["functions"]["src/solver.f90::solver::smooth"]["line"], 16)
 

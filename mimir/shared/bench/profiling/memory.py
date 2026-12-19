@@ -13,12 +13,12 @@ import os
 import re
 import shutil
 import subprocess
-from typing import Callable, TextIO
+from typing import Callable
 
-from .. import proc_run
 from .target import Target, missing
 from .cpu import attribute
 from .frames import Frame, fortran_name, is_fortran
+from .session import Session
 
 _NODE_RE = re.compile(r"^(?P<indent> *)n(?P<kids>\d+): (?P<bytes>\d+) (?P<rest>.*)$")
 _SITE_RE = re.compile(r"^0x[0-9A-Fa-f]+: (?P<func>.*?)(?: \((?P<loc>[^()]*)\))?$")
@@ -157,16 +157,16 @@ def json_stacks(data: dict) -> tuple[int, list[tuple[list[Frame], int]]]:
 
 # ── taking one ───────────────────────────────────────────────────────────────
 
-def profile(target: Target, out_dir: str, resolve: Callable[[str], str | None], log: TextIO,
-            timeout: float | None, measured_mb: float | None = None) -> dict:
+def profile(target: Target, out_dir: str, resolve: Callable[[str], str | None], s: Session,
+            measured_mb: float | None = None) -> dict:
     """Run *target* once under the allocation profiler that fits and say where its peak's
     bytes were allocated; *measured_mb* is the run's measured peak, for comparison."""
     tool, why = choose(target)
     if not tool:
         return {"unavailable": why}
     mem_dir = os.path.join(out_dir, "memory")
-    os.makedirs(mem_dir, exist_ok=True)
-    peak, stacks = _take(tool, target, mem_dir, log, timeout)
+    shutil.rmtree(mem_dir, ignore_errors=True)      # another run's files would be read too
+    peak, stacks = _take(tool, target, mem_dir, s)
     found = attribute(stacks, resolve)
     notes = []
     script = resolve(target.script) if target.python and target.script else None
@@ -180,7 +180,7 @@ def profile(target: Target, out_dir: str, resolve: Callable[[str], str | None], 
         missed = ""
     if missed:
         native, why = choose_native()
-        more = _take(native, target, os.path.join(mem_dir, native), log, timeout) if native else (0, [])
+        more = _take(native, target, os.path.join(mem_dir, native), s) if native else (0, [])
         again = attribute(more[1], resolve) if more[1] else {}
         if native and (_workspace_bytes(again, more[0], script), more[0]) > (_workspace_bytes(found, peak, script), peak):
             notes.append(f"{missed}, so {native} profiled it with the processes it starts")
@@ -213,38 +213,33 @@ def _workspace_bytes(found: dict, peak: int, but: str | None) -> float:
     return peak * sum(v for k, v in (found.get("files") or {}).items() if k != but)
 
 
-def _take(tool: str, target: Target, mem_dir: str, log: TextIO,
-          timeout: float | None) -> tuple[int, list[tuple[list[Frame], int]]]:
+def _take(tool: str, target: Target, mem_dir: str, s: Session) -> tuple[int, list[tuple[list[Frame], int]]]:
     os.makedirs(mem_dir, exist_ok=True)
     python = target.interpreter
     if tool in ("memray", "tracemalloc"):
         out = os.path.join(mem_dir, "peak.json")
         if tool == "memray":
             capture = os.path.join(mem_dir, "memray.bin")
-            proc_run.run(target.wrap([python, "-m", "memray", "run", "--native", "--force", "-o", capture],
-                                     mem_dir, inside=True),
-                         stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
-            proc_run.run([python, "-c", _MEMRAY_READER, capture, out],
-                         stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+            took = s.program(target.wrap([python, "-m", "memray", "run", "--native", "--force", "-o", capture],
+                                         mem_dir, inside=True))
+            s.run([python, "-c", _MEMRAY_READER, capture, out])
         else:
-            proc_run.run(target.wrap([python, "-c", _TRACEMALLOC_BOOT, out], mem_dir, inside=True),
-                         stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+            took = s.program(target.wrap([python, "-c", _TRACEMALLOC_BOOT, out], mem_dir, inside=True))
+        s.recorded(took, tool)
         try:
             with open(out) as fh:
                 return json_stacks(json.load(fh))
         except (OSError, ValueError):
             return 0, []                 # the run failed under it: profile.log says why
     if tool == "heaptrack":
-        proc_run.run(target.wrap(["heaptrack", "-o", os.path.join(mem_dir, "heaptrack")], mem_dir),
-                     stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+        s.recorded(s.program(target.wrap(["heaptrack", "-o", os.path.join(mem_dir, "heaptrack")], mem_dir)), tool)
         for i, data in enumerate(sorted(glob.glob(os.path.join(mem_dir, "heaptrack*.*z*")))):
-            proc_run.run(["heaptrack_print", "-f", data, "--print-massif", os.path.join(mem_dir, f"massif.out.{i}"),
-                          "--massif-detailed-freq", "1"], stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+            s.run(["heaptrack_print", "-f", data, "--print-massif", os.path.join(mem_dir, f"massif.out.{i}"),
+                   "--massif-detailed-freq", "1"])
     else:
-        proc_run.run(target.wrap(["valgrind", "--tool=massif", "--trace-children=yes", "--threshold=0.5",
-                                  "--detailed-freq=1", f"--massif-out-file={os.path.join(mem_dir, 'massif.out.%p')}"],
-                                 mem_dir),
-                     stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+        s.recorded(s.program(target.wrap(
+            ["valgrind", "--tool=massif", "--trace-children=yes", "--threshold=0.5", "--detailed-freq=1",
+             f"--massif-out-file={os.path.join(mem_dir, 'massif.out.%p')}"], mem_dir)), tool)
     # One file per process the run started: the one whose peak is largest is the run's.
     best: tuple[int, list] = (0, [])
     for path in glob.glob(os.path.join(mem_dir, "massif.out.*")):

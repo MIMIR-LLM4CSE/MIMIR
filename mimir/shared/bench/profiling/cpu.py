@@ -1,5 +1,6 @@
 """The CPU side of a profile: py-spy (``--native --subprocesses``) or cProfile for Python,
-perf for compiled code and Python calling it (Python's frames named from 3.12), else
+perf for compiled code and Python calling it (Python's frames named from 3.12), at a rate
+that bounds a long run's samples, else
 callgrind; each sample given to the deepest workspace frame of its stack; perf's hardware
 counters on request. A py-spy profile that saw under half the run, or left it on the
 harness, is taken again by perf, and the one with more seconds in the code is kept. perf
@@ -11,14 +12,14 @@ import os
 import pstats
 import re
 import select
+import shlex
 import shutil
 import subprocess
-import time
 from collections import Counter
-from typing import Callable, TextIO
+from typing import Callable
 
-from .. import proc_run
 from . import callgrind
+from .session import Measured, Session, Took
 from .target import Target, missing, python_exposes_frames
 from .frames import Frame, fortran_name, outside
 
@@ -28,6 +29,9 @@ _PYSPY_FRAME_RE = re.compile(r"^(?P<name>.*?) \((?P<where>[^()]*)\)$")
 # The root frames ``--subprocesses`` gives each stack: the process, then its parents'.
 _PYSPY_PROCESS_RE = re.compile(r'^(?:process \d+:"(?:[^"\\]|\\.)*";)+')
 PYSPY_HZ, PERF_HZ = 250, 499
+# What perf is to record of a run at most: more samples say no more, and cost a long run
+# gigabytes of stacks to unwind.
+PERF_SAMPLES, PERF_HZ_LEAST = 20_000, 10
 # A py-spy profile that saw less than this share of the run missed where it went.
 SEEN_ENOUGH = 0.5
 _HEX_RE = re.compile(r"^\s*([0-9a-f]+)\s+(?P<sym>\S.*?)?\s*\((?P<dso>[^()]*)\)\s*$")
@@ -347,27 +351,28 @@ def _uncore_events() -> tuple[str, ...]:
 # ── taking one ───────────────────────────────────────────────────────────────
 
 def sample(tool: str, target: Target, out_dir: str, resolve: Callable[[str], str | None],
-           log: TextIO, timeout: float | None, wall_s: float | None = None,
-           regions: bool = False) -> dict:
+           s: Session, measured: Measured = Measured()) -> dict:
     """Run *target* once under *tool* and attribute its samples. A py-spy profile that saw
-    less than half of *wall_s* (the run's measured time), or left more than half of it on
-    the harness (whose native callee it could not read), is taken again by perf, and the
-    one that puts more seconds in the code is kept. *regions*: the harness marks its
-    measured region, which perf and callgrind then record alone."""
+    less than half of the run's busy time (*measured*, else as this run took), or left more
+    than half of it on the harness (whose native callee it could not read), is taken again by
+    perf, and the one that puts more seconds in the code is kept. A region the run marks is
+    recorded alone by perf and callgrind."""
     if tool == "cprofile":
         dump = os.path.join(out_dir, "profile.pstats")
-        proc_run.run(target.wrap([target.command[0], "-m", "cProfile", "-o", dump], out_dir, inside=True),
-                     stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+        if os.path.exists(dump):
+            os.unlink(dump)
+        s.recorded(s.program(target.wrap([target.command[0], "-m", "cProfile", "-o", dump], out_dir, inside=True)), tool)
         return cprofile_files(dump, resolve)
     if tool == "callgrind":
-        return callgrind.sample(target, out_dir, resolve, log, timeout, regions)
+        return callgrind.sample(target, out_dir, resolve, s, measured.regions)
     if tool != "py-spy":
-        return _perf_sample(target, out_dir, resolve, log, timeout, regions)
-    found = _pyspy(target, out_dir, resolve, log, timeout)
+        return _perf_sample(target, out_dir, resolve, s, measured)
+    found, took = _pyspy(target, out_dir, resolve, s)
     script = resolve(target.script) if target.script else None
     seen = found.get("samples", 0) / PYSPY_HZ
     left = (found.get("files") or {}).get(script or "", 0)
-    if wall_s and seen < SEEN_ENOUGH * wall_s:
+    wall_s = measured.wall_s or took.wall_s
+    if seen < SEEN_ENOUGH * min(wall_s, measured.cpu_s or wall_s):
         missed = (f"py-spy saw {seen:.1f} s of the run's {wall_s:.1f} s: the rest ran in a process "
                   "it cannot read (a compiled program the command starts)")
     elif left > SEEN_ENOUGH:
@@ -378,8 +383,8 @@ def sample(tool: str, target: Target, out_dir: str, resolve: Callable[[str], str
     ok, why = perf_allowed()
     if not ok:
         return {**found, "note": f"{missed}; perf would see it, but {why}"}
-    native = _perf_sample(target, out_dir, resolve, log, timeout, regions)
-    if _workspace_s(native, PERF_HZ, script) <= _workspace_s(found, PYSPY_HZ, script):
+    native = _perf_sample(target, out_dir, resolve, s, measured)
+    if _workspace_s(native, native.get("hz") or PERF_HZ, script) <= _workspace_s(found, PYSPY_HZ, script):
         return {**found, "note": f"{missed}; perf saw no more of the workspace"}
     frames_ = ("Python's frames are named" if native.get("python_frames")
                else "Python's frames are the interpreter's there")
@@ -394,36 +399,50 @@ def _workspace_s(found: dict, hz: int, but: str | None = None) -> float:
 
 
 def _pyspy(target: Target, out_dir: str, resolve: Callable[[str], str | None],
-           log: TextIO, timeout: float | None) -> dict:
-    raw = os.path.join(out_dir, "profile.raw")
+           s: Session) -> tuple[dict, Took]:
+    raw, code = os.path.join(out_dir, "profile.raw"), os.path.join(out_dir, "profile.code")
+    for old in (raw, code):
+        if os.path.exists(old):
+            os.unlink(old)
+    # py-spy ends well whatever its program did: a shell under it keeps how it ended.
+    keep = ["sh", "-c", f'"$@"; echo $? > {shlex.quote(code)}', "sh"]
+    took = Took(0, 0.0)
     base = ["py-spy", "record", "--format", "raw", "--rate", str(PYSPY_HZ), "-o", raw]
     # --native is not supported everywhere, and an older py-spy lacks the others.
     for flags in (["--native", "--subprocesses", "--full-filenames"], ["--subprocesses", "--full-filenames"], []):
-        proc_run.run(target.wrap([*base, *flags, "--"], out_dir), stdout=log, stderr=subprocess.STDOUT,
-                     timeout=timeout)
+        took = s.program(target.wrap([*base, *flags, "--", *(keep if "--subprocesses" in flags else [])], out_dir),
+                         code_file=code)
         if os.path.isfile(raw):
+            s.recorded(took, "py-spy")
             break
     with open(raw, encoding="utf-8", errors="replace") as rf:
-        return attribute(pyspy_stacks(rf.read()), resolve)
+        return attribute(pyspy_stacks(rf.read()), resolve), took
+
+
+def perf_hz(cpu_s: float | None) -> int:
+    """The rate at which perf takes ``PERF_SAMPLES`` of *cpu_s* seconds of work, within the
+    one it has for a short run."""
+    return PERF_HZ if not cpu_s else round(min(PERF_HZ, max(PERF_HZ_LEAST, PERF_SAMPLES / cpu_s)))
 
 
 def _perf_sample(target: Target, out_dir: str, resolve: Callable[[str], str | None],
-                 log: TextIO, timeout: float | None, regions: bool = False) -> dict:
+                 s: Session, measured: Measured = Measured()) -> dict:
     """perf's profile of *target* and the children it starts, its measured region alone
     when it marks one (and the whole run when perf cannot be switched on there)."""
     notes = []
+    regions, hz = measured.regions, perf_hz(measured.cpu_s)
     python_frames = target.python and python_exposes_frames(target.interpreter or "python3")
-    stacks = _perf(target, out_dir, log, timeout, "fp", regions, python_frames)
+    stacks = _perf(target, out_dir, s, "fp", hz, regions, python_frames)
     if regions and not stacks:
         notes.append("perf could not be limited to the measured region here: the whole run is profiled")
         regions = False
-        stacks = _perf(target, out_dir, log, timeout, "fp", False, python_frames)
+        stacks = _perf(target, out_dir, s, "fp", hz, False, python_frames)
     if stacks and shallow(stacks) > SHALLOW:
         # No frame pointers (an optimised build): unwind from the stack's own copy instead.
-        deeper = _perf(target, out_dir, log, timeout, "dwarf", regions, python_frames)
+        deeper = _perf(target, out_dir, s, "dwarf", hz, regions, python_frames)
         if deeper and shallow(deeper) < shallow(stacks):
             stacks = deeper
-    result = attribute(stacks, resolve)
+    result = {**attribute(stacks, resolve), "hz": hz}
     if regions:
         result["window"] = "measured region"
     if python_frames:
@@ -482,7 +501,7 @@ class PerfControl:
             os.close(fd)
 
 
-def _perf(target: Target, out_dir: str, log: TextIO, timeout: float | None, unwind: str,
+def _perf(target: Target, out_dir: str, s: Session, unwind: str, hz: int = PERF_HZ,
           regions: bool = False, python_frames: bool = False) -> list:
     """perf's stacks of one run of *target*, unwound by frame pointer ("fp") or DWARF;
     its measured region alone with *regions*; Python's frames named with *python_frames*."""
@@ -492,16 +511,16 @@ def _perf(target: Target, out_dir: str, log: TextIO, timeout: float | None, unwi
     graph = ["-g"] if unwind == "fp" else ["--call-graph", "dwarf,16384"]
     control = PerfControl(out_dir) if regions else None
     env = ["env", "PYTHONPERFSUPPORT=1"] if python_frames else []
-    tool = ["perf", "record", *graph, "-F", str(PERF_HZ), "-o", data, *(control.args() if control else []), "--", *env]
-    proc_run.run(target.wrap(tool, out_dir), stdout=log, stderr=subprocess.STDOUT, timeout=timeout, region=control)
+    tool = ["perf", "record", *graph, "-F", str(hz), "-o", data, *(control.args() if control else []), "--", *env]
+    took = s.program(target.wrap(tool, out_dir), region=control)
     if not os.path.isfile(data):
         return []
-    script = proc_run.run(["perf", "script", "-i", data, "-F", "ip,sym,dso,srcline"],
-                          stdout=subprocess.PIPE, stderr=log, text=True, timeout=timeout)
+    s.recorded(took, "perf")
+    script = s.run(["perf", "script", "-i", data, "-F", "ip,sym,dso,srcline"], stdout=subprocess.PIPE, text=True)
     return perf_stacks(script.stdout or "")
 
 
-def counters(target: Target, out_dir: str, log: TextIO, timeout: float | None,
+def counters(target: Target, out_dir: str, s: Session,
              peak_gbytes_per_s: float | None = None) -> dict:
     """The hardware counters of one run of a compiled *target*, its DRAM traffic against
     *peak_gbytes_per_s*, or why there are none."""
@@ -517,9 +536,8 @@ def counters(target: Target, out_dir: str, log: TextIO, timeout: float | None,
         # The memory controllers belong to the machine, not the process: an outer,
         # machine-wide perf around the per-process one, over the same single run.
         cmd = ["perf", "stat", "-a", "-x,", "-o", ustat, "-e", ",".join(uncore), "--", *cmd]
-    start = time.monotonic()
-    proc_run.run(cmd, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
-    elapsed = time.monotonic() - start
+    took = s.program(cmd)
+    s.recorded(took, "perf stat")
     with open(stat, encoding="utf-8", errors="replace") as fh:
         core = fh.read()
     found = perf_stat(core)
@@ -529,4 +547,4 @@ def counters(target: Target, out_dir: str, log: TextIO, timeout: float | None,
     if uncore and os.path.isfile(ustat):
         with open(ustat, encoding="utf-8", errors="replace") as fh:
             controllers = fh.read()
-    return {"tool": "perf stat", **found, **bandwidth(core, controllers, elapsed, peak_gbytes_per_s)}
+    return {"tool": "perf stat", **found, **bandwidth(core, controllers, took.wall_s, peak_gbytes_per_s)}

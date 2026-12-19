@@ -1,19 +1,40 @@
-"""The GPU memory in use now, in MB: per process for NVIDIA (``nvidia-smi``), for the
-whole device for AMD (``rocm-smi``); read by a GPU trace and by a measured region."""
+"""Whose GPU a run uses, by the runtimes it loads, and the GPU memory in use now, in MB:
+per process for NVIDIA (``nvidia-smi``), for the whole device for AMD (``rocm-smi``)."""
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections import defaultdict
+from functools import lru_cache
 
-_NVIDIA = {"cuda", "cudart", "nvrtc"}
-_AMD = {"amdhip64", "hiprtc"}
+_NVIDIA = {"cuda", "cudart", "nvrtc", "cudadevice", "acccuda"}
+_AMD = {"amdhip64", "hiprtc", "hsa-runtime64"}
+# The runtimes of OpenACC and OpenMP offload: the code may run on a GPU, and the devices of
+# the machine say whose.
+_OFFLOAD = re.compile(r"accdevice|omptarget|gomp-plugin-(nvptx|gcn)")
 
 
 def vendor_of(runtimes: set[str] | list[str]) -> str:
     """"nvidia" or "amd" for a run that mapped these runtimes (``proc_run``), else ""."""
     found = set(runtimes)
-    return "nvidia" if found & _NVIDIA else "amd" if found & _AMD else ""
+    if found & _NVIDIA:
+        return "nvidia"
+    if found & _AMD:
+        return "amd"
+    return device_vendor() if any(_OFFLOAD.match(r) for r in found) else ""
+
+
+@lru_cache(maxsize=1)
+def device_vendor() -> str:
+    """The vendor of the GPUs this machine shows, "" without one."""
+    for vendor, cmd, sign in (("nvidia", ["nvidia-smi", "-L"], "GPU "), ("amd", ["rocm-smi", "--showid"], "GPU[")):
+        try:
+            if sign in subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout:
+                return vendor
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return ""
 
 
 def number(text: str) -> float:

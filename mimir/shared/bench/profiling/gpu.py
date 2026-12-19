@@ -1,10 +1,7 @@
-"""The GPU side of a profile: which vendor's GPU a run uses, its kernels and copies traced
-by Nsight Systems (NVIDIA) or rocprofv3 (AMD) as shares of the run's wall time, each
-kernel given to the workspace file that defines it; and, on request, one kernel's
-hardware counters by Nsight Compute or rocprofv3.
-
-The tools' CSV columns move between versions, so they are found by header name; a
-header that is not there says so rather than reading the wrong column.
+"""The GPU side of a profile: whose GPU a run uses, its kernels and copies as shares of the
+run's time under Nsight Systems, rocprofv3 or rocprof, each kernel given to the workspace
+file and line that define it; how busy the GPUs were (``occupancy``) where no tracer works;
+one kernel's hardware counters on request. What was not seen, and why, is always said.
 """
 from __future__ import annotations
 
@@ -14,21 +11,25 @@ import os
 import re
 import shutil
 import subprocess
-import threading
-import time
 from collections import Counter, defaultdict
-from typing import Callable, TextIO
+from typing import Callable
 
 from ... import code_map
 from ...cluster.cpu_facts import NO_DEVICE
-from .. import proc_run
-from ..device_memory import number, sample_device
-from .target import Target
+from ..device_memory import device_vendor, number
+from . import occupancy, tools
 from .frames import FORTRAN_EXT, fortran_name, is_fortran
+from .session import Measured, Session, Took
+from .target import Target
 
 KERNELS_KEPT = 20
 _AMD_RE = re.compile(r"amdhip|libhip|rocm|hsa-runtime|rocblas|miopen", re.I)
-_NVIDIA_RE = re.compile(r"cudart|libcuda\b|nvrtc|cublas|cudnn|cufft|cusparse|nccl|_cuda", re.I)
+_NVIDIA_RE = re.compile(r"cudart|libcuda\b|nvrtc|cublas|cudnn|cufft|cusparse|nccl|_cuda|cudadevice|acccuda", re.I)
+# OpenACC's and OpenMP's offload runtimes, whose device the machine says.
+_OFFLOAD_RE = re.compile(r"accdevice|omptarget|gomp-plugin", re.I)
+# The tools that see a run's GPU side, best first, and those that count one kernel's work.
+TRACERS = {"nvidia": ("nsys", "nvidia-smi"), "amd": ("rocprofv3", "rocprof", "rocm-smi")}
+COUNTERS = {"nvidia": ("ncu",), "amd": ("rocprofv3",)}
 _GPU_EXT = (".c", ".cu", ".cuh", ".hip", ".cpp", ".cc", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx")
 _GLOBAL_RE = re.compile(r"__global__\b")
 _FORTRAN_GLOBAL_RE = re.compile(r"attributes\s*\(\s*global\s*\)\s*subroutine\s+(?P<name>\w+)", re.I)
@@ -61,8 +62,8 @@ def _linked(target: Target) -> str:
 
 def gpu_vendor(target: Target, seen_outside: list[str] | tuple[str, ...] = ()) -> str:
     """"nvidia" or "amd" when the run uses a GPU, else "": from the runtimes its measured
-    run loaded, the libraries it links, those its CPU profile ran into, then the devices
-    the job was given."""
+    run loaded, the libraries it links, those its CPU profile ran into; then, for Python,
+    whose imports no link shows, the devices the job was given."""
     if target.gpu:
         return target.gpu
     hints = " ".join([_linked(target), *seen_outside])
@@ -70,6 +71,10 @@ def gpu_vendor(target: Target, seen_outside: list[str] | tuple[str, ...] = ()) -
         return "amd"
     if _NVIDIA_RE.search(hints):
         return "nvidia"
+    if _OFFLOAD_RE.search(hints):
+        return device_vendor()
+    if not target.python:
+        return ""
     if any(os.environ.get(v, "") not in NO_DEVICE for v in ("ROCR_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES")):
         return "amd"
     if os.environ.get("CUDA_VISIBLE_DEVICES", "") not in NO_DEVICE:
@@ -77,16 +82,12 @@ def gpu_vendor(target: Target, seen_outside: list[str] | tuple[str, ...] = ()) -
     return ""
 
 
-def choose_gpu(vendor: str, detail: bool = False) -> tuple[str, str]:
-    """The GPU tracer for *vendor* (its kernel profiler when *detail*), or "" with why."""
-    tool = {("nvidia", False): "nsys", ("nvidia", True): "ncu",
-            ("amd", False): "rocprofv3", ("amd", True): "rocprofv3"}.get((vendor, detail), "")
-    if not tool:
-        return "", "the run uses no GPU this profiler knows"
-    if shutil.which(tool):
-        return tool, ""
-    suite = {"nsys": "Nsight Systems", "ncu": "Nsight Compute", "rocprofv3": "ROCm"}[tool]
-    return "", f"{tool} ({suite}) is not on PATH; load the module that provides it in the job's environment"
+def choose_counters(vendor: str) -> tuple[str, str, str]:
+    """The kernel profiler for *vendor* as ``(name, path, "")``, or ``("", "", why not)``."""
+    if vendor not in COUNTERS:
+        return "", "", "the run uses no GPU this profiler knows"
+    name, path, passed = tools.first(COUNTERS[vendor])
+    return name, path, "; ".join(passed.values()) if not name else ""
 
 
 # ── reading what a tracer wrote ──────────────────────────────────────────────
@@ -161,22 +162,25 @@ def nsys_summary(prefix: str) -> dict:
     mem = _first_file(prefix, ("cuda_gpu_mem_time_sum", "gpumemtimesum"))
     size = _first_file(prefix, ("cuda_gpu_mem_size_sum", "gpumemsizesum"))
     if not kern:
-        raise ValueError("nsys wrote no kernel summary (did the run launch any CUDA kernel?)")
+        raise ValueError("it wrote no kernel summary (did the run launch any CUDA kernel?)")
     return {"kernels": _kernel_table(csv_rows(kern)), "memcpy": _copy_table(csv_rows(mem)) if mem and csv_rows(mem) else {},
             "memcpy_bytes": _size_table(csv_rows(size)) if size and csv_rows(size) else {}}
 
 
 def rocprof_summary(out_dir: str) -> dict:
-    """rocprofv3 ``--stats`` CSVs anywhere under *out_dir* (one set per process), summed."""
+    """The ``--stats`` CSVs of rocprofv3, or of rocprof, anywhere under *out_dir* (one set per
+    process), summed."""
     kernels: dict[str, tuple[float, int]] = {}
     copies: Counter = Counter()
     found = False
-    for path in glob.glob(os.path.join(out_dir, "**", "*kernel_stats.csv"), recursive=True):
+    stats = glob.glob(os.path.join(out_dir, "**", "*kernel_stats.csv"), recursive=True)
+    # rocprof's own table of kernels is <name>.stats.csv, beside hip_stats and copy_stats.
+    for path in stats or glob.glob(os.path.join(out_dir, "**", "*.stats.csv"), recursive=True):
         found = True
         for k, (t, c) in _kernel_table(csv_rows(path)).items():
             t0, c0 = kernels.get(k, (0.0, 0))
             kernels[k] = (t0 + t, c0 + c)
-    for path in glob.glob(os.path.join(out_dir, "**", "*memory_copy_stats.csv"), recursive=True):
+    for path in glob.glob(os.path.join(out_dir, "**", "*copy_stats.csv"), recursive=True):
         rows = csv_rows(path)
         if rows:
             copies.update(_copy_table(rows))
@@ -188,7 +192,7 @@ def rocprof_summary(out_dir: str) -> dict:
         except ValueError:
             pass                        # a version without sizes: durations only
     if not found:
-        raise ValueError("rocprofv3 wrote no kernel statistics (did the run launch any HIP kernel?)")
+        raise ValueError("it wrote no kernel statistics (did the run launch any HIP kernel?)")
     return {"kernels": kernels, "memcpy": dict(copies), "memcpy_bytes": dict(moved)}
 
 
@@ -221,23 +225,26 @@ def kernel_base(name: str) -> str:
     return re.split(r"::|\s", bare)[-1] if bare else ""
 
 
-def kernel_index(root: str, files: list[str]) -> dict[str, list[str]]:
-    """Every kernel the workspace writes as one, by name, with its files: ``__global__``
-    (CUDA, HIP) and ``attributes(global)`` (CUDA Fortran, by lower-case name)."""
-    index: dict[str, list[str]] = {}
+def kernel_index(root: str, files: list[str]) -> dict[str, dict[str, int]]:
+    """Every kernel the workspace writes as one, by name, with its files and the line each
+    defines it at: ``__global__`` (CUDA, HIP) and ``attributes(global)`` (CUDA Fortran, by
+    lower-case name)."""
+    index: dict[str, dict[str, int]] = {}
     for rel, text in _sources(root, files):
         fortran = is_fortran(rel)
         for m in (_FORTRAN_GLOBAL_RE if fortran else _GLOBAL_RE).finditer(text):
             if fortran:
-                name = m.group("name").lower()
+                name, at = m.group("name").lower(), m.start("name")
             else:
-                head = re.split(r"[{;]", text[m.end():m.end() + 400], maxsplit=1)[0]
-                fn = re.search(r"(\w+)\s*\(", re.sub(r"__launch_bounds__\s*\([^)]*\)", "", head))
+                head = re.split(r"[;{]", text[m.end():m.end() + 400], maxsplit=1)
+                fn = re.search(r"(\w+)\s*\(", re.sub(r"__launch_bounds__\s*\([^)]*\)",
+                                                     lambda b: " " * len(b.group()), head[0]))
                 if not fn:
                     continue
-                name = fn.group(1)
-            if rel not in index.setdefault(name, []):
-                index[name].append(rel)
+                name, at = fn.group(1), m.end() + fn.start(1)
+                if text[m.end() + len(head[0]):][:1] == ";" and rel in index.get(name, {}):
+                    continue             # a declaration after the definition
+            index.setdefault(name, {})[rel] = text.count("\n", 0, at) + 1
     return index
 
 
@@ -255,8 +262,8 @@ def generated(name: str) -> tuple[str, int]:
 
 
 def kernel_homes(root: str, files: list[str]) -> Callable[[str], tuple[str, int]]:
-    """A function giving a kernel's workspace file (and line, for a generated one), or
-    ("", 0) when no one file defines it."""
+    """A function giving a kernel's workspace file and line (the loop's for a generated one),
+    or ("", 0) when no one file defines it."""
     index = kernel_index(root, files)
     procs: dict[str, list[str]] = {}
     for rel, text in _sources(root, files):
@@ -269,9 +276,9 @@ def kernel_homes(root: str, files: list[str]) -> Callable[[str], tuple[str, int]
 
     def home(name: str) -> tuple[str, int]:
         base = kernel_base(name)
-        written = index.get(base) or index.get(base.lower()) or []
+        written = index.get(base) or index.get(base.lower()) or {}
         if len(written) == 1:
-            return written[0], 0
+            return next(iter(written.items()))
         proc, line = generated(base or name)
         # A Fortran external procedure keeps the compiler's trailing underscore.
         where = next((procs[p] for p in (proc, proc.lower(), proc.rstrip("_").lower()) if p in procs), [])
@@ -324,112 +331,157 @@ def marked(_word: str, _pids: list[str]) -> None:
     """A run given ``MIMIR_REGION``, so its helpers open the profiler's range."""
 
 
-def _nsys(target: Target, rep: str, out_dir: str, log: TextIO, timeout: float | None,
-          window: bool) -> dict:
-    """Nsight Systems' summary of one run, of its marked region alone with *window*
-    (the helpers' cuProfilerStart/Stop); {} when it wrote no report."""
-    for old in glob.glob(rep + ".*"):
-        os.unlink(old)
+def nsys_argv(path: str, rep: str, window: bool = False) -> list[str]:
+    """Nsight Systems in front of a program, its report under *rep*; the marked region alone
+    with *window* (the helpers' cuProfilerStart/Stop)."""
     capture = ["--capture-range=cudaProfilerApi", "--capture-range-end=stop"] if window else []
-    proc_run.run(target.wrap(["nsys", "profile", "-t", "cuda,osrt", "-s", "none", *capture, "--force-overwrite",
-                              "true", "-o", rep, "--"], out_dir),
-                 stdout=log, stderr=subprocess.STDOUT, timeout=timeout, region=marked if window else None)
-    report = next((p for p in (rep + ".nsys-rep", rep + ".qdrep") if os.path.isfile(p)), "")
-    if not report:
-        return {}
-    proc_run.run(["nsys", "stats", "--report", "cuda_gpu_kern_sum,cuda_gpu_mem_time_sum,cuda_gpu_mem_size_sum",
-                  "--format", "csv", "--force-export", "true", "--output", rep, report],
-                 stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
-    return nsys_summary(rep)
+    return [path, "profile", "-t", "cuda,osrt", "-s", "none", *capture, "--force-overwrite", "true", "-o", rep]
 
 
-def trace(tool: str, target: Target, out_dir: str, root: str, files: list[str],
-          log: TextIO, timeout: float | None, wall_s: float | None,
-          region_s: float | None = None) -> dict:
-    """Run *target* once under the GPU tracer *tool* and summarize its kernels and copies
-    against *wall_s*, the run's measured time (else the traced run's own); with
-    *region_s* (the harness marks its region, that long), Nsight traces the region alone."""
-    gpu_dir = os.path.join(out_dir, "gpu")
-    os.makedirs(gpu_dir, exist_ok=True)
-    device = DeviceMemory("nvidia" if tool == "nsys" else "amd")
+def nsys_stats_argv(path: str, rep: str, report: str) -> list[str]:
+    return [path, "stats", "--report", "cuda_gpu_kern_sum,cuda_gpu_mem_time_sum,cuda_gpu_mem_size_sum",
+            "--format", "csv", "--force-export", "true", "--output", rep, report]
+
+
+def rocprof_argv(name: str, path: str, gpu_dir: str) -> list[str]:
+    """rocprofv3, or its elder rocprof, in front of a program, its statistics under *gpu_dir*."""
+    if name == "rocprofv3":
+        return [path, "--kernel-trace", "--memory-copy-trace", "--stats", "--output-format", "csv", "-d", gpu_dir, "--"]
+    return [path, "--stats", "--hip-trace", "-o", os.path.join(gpu_dir, "trace.csv")]
+
+
+def fresh_dir(out_dir: str, name: str) -> str:
+    """An empty directory for one run's files: what another run left there would be read too."""
+    path = os.path.join(out_dir, "gpu", name)
+    shutil.rmtree(path, ignore_errors=True)
+    os.makedirs(path)
+    return path
+
+
+def read_trace(name: str, gpu_dir: str) -> dict:
+    """What the tracer *name* left in *gpu_dir*: its kernels and copies."""
+    return nsys_summary(os.path.join(gpu_dir, "trace")) if name == "nsys" else rocprof_summary(gpu_dir)
+
+
+def idle_only(sampled: occupancy.Sampled, smi: str) -> dict:
+    """The GPU section where no tracer works: how busy the devices were, and nothing of the
+    kernels that kept them so."""
+    if not sampled.readings:
+        raise ValueError(f"{smi} read the GPUs no time while the run went on")
+    busy = round(sum(sampled.busy.values()) / len(sampled.busy), 4) if sampled.busy else 0.0
+    return {"busy": busy, "idle": round(1 - busy, 4), "kernels": {}, "files": {},
+            **({"devices": sampled.busy} if len(sampled.busy) > 1 else {}),
+            "note": f"{smi} says how long the GPU had a kernel on it: no kernel, copy or file is seen"}
+
+
+def trace(name: str, path: str, target: Target, out_dir: str, home: Callable[[str], tuple[str, int]],
+          s: Session, measured: Measured = Measured()) -> dict:
+    """Run *target* once under the tool *name* at *path* and summarize its kernels and copies
+    against the run's *measured* time (else the traced run's own); Nsight traces a region the
+    run marks alone. A tool that gives nothing raises ValueError."""
+    vendor = next(v for v, names in TRACERS.items() if name in names)
+    gpu_dir = fresh_dir(out_dir, name)
+    beside = os.path.join(gpu_dir, "sampled")
+    smi = path if name == occupancy.SMI[vendor] else shutil.which(occupancy.SMI[vendor]) or ""
     notes: list[str] = []
-    window = False
-    start = time.monotonic()
-    if tool == "nsys":
-        rep = os.path.join(gpu_dir, "trace")
-        with device:
-            summary = _nsys(target, rep, out_dir, log, timeout, bool(region_s))
-            window = bool(region_s) and bool(summary.get("kernels"))
-            if region_s and not window:
+
+    def run(tool: list[str], window: bool = False) -> Took:
+        argv = target.wrap(tool, out_dir) if tool else list(target.argv)
+        return s.program(occupancy.wrap(argv, beside, vendor, smi) if smi else argv, region=marked if window else None)
+    if name == occupancy.SMI[vendor]:
+        took = run([])
+        result = idle_only(occupancy.read(beside), name)
+    else:
+        window = measured.regions and name == "nsys"
+        summary: dict = {}
+        if window:
+            took, summary = _nsys(path, gpu_dir, run, s, True)
+            if not summary.get("kernels"):
+                window = False
                 notes.append("the region could not be traced alone (the process holds no CUDA context at its "
                              "marks, or nsys predates --capture-range): the whole run is")
-                summary = _nsys(target, rep, out_dir, log, timeout, False)
-        spent = time.monotonic() - start
-        if not summary:
-            raise ValueError("nsys wrote no report (see profile.log)")
-    else:
-        with device:
-            proc_run.run(target.wrap(["rocprofv3", "--kernel-trace", "--memory-copy-trace", "--stats",
-                                      "--output-format", "csv", "-d", gpu_dir, "--"], out_dir),
-                         stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
-        spent = time.monotonic() - start
-        summary = rocprof_summary(gpu_dir)
-        if region_s:
-            notes.append("rocprofv3 traces the whole run, the harness's kernels included")
-    result = summarize(summary, (region_s if window else wall_s) or spent, kernel_homes(root, files))
-    if window:
-        result["window"] = "measured region"
-    if summary.get("memcpy_bytes"):
-        result["memcpy_mb"] = {k: round(v / 2**20, 1) for k, v in summary["memcpy_bytes"].items()}
-    if device.peak_mb is not None:
-        result["peak_device_mb"] = round(device.peak_mb, 1)
-        notes.append(device.note)
-    if not (wall_s or window):
-        notes.append("shares of the traced run's wall time, the tracer's start-up included")
+        if name == "nsys" and not window:
+            took, summary = _nsys(path, gpu_dir, run, s, False)
+            if not summary:
+                raise ValueError("it wrote no report" + (f": the run {took.ending()}" if took.ending() else "")
+                                 + " (see profile.log)")
+        elif name != "nsys":
+            took = run(rocprof_argv(name, path, gpu_dir))
+            summary = rocprof_summary(gpu_dir)
+            if measured.regions:
+                notes.append(f"{name} traces the whole run, the harness's kernels included")
+        # What a run cut short recorded is a share of its own time only.
+        known = None if took.returncode else measured.region_s if window else measured.wall_s
+        result = summarize(summary, known or (took.region_s if window else None) or took.wall_s, home)
+        if window:
+            result["window"] = "measured region"
+        if not (known or window):
+            notes.append("shares of the traced run's wall time, the tracer's start-up included")
+        if summary.get("memcpy_bytes"):
+            result["memcpy_mb"] = {k: round(v / 2**20, 1) for k, v in summary["memcpy_bytes"].items()}
+    s.recorded(took, name)
+    held = occupancy.read(beside)
+    if held.peak_mb is not None:
+        result["peak_device_mb"] = held.peak_mb
+        notes.append(held.note)
+    if target.mpi:
+        notes.append("rank 0 of the MPI run: the other ranks' kernels are not seen"
+                     if name != occupancy.SMI[vendor] else "the GPUs of the node that launched the MPI run")
     note = "; ".join(filter(None, [result.get("note"), *notes]))
     if note:
         result["note"] = note
     return result
 
 
-class DeviceMemory:
-    """The GPU memory a run held at its highest, sampled while it runs: NVIDIA's per
-    process (those that came and went with the run), AMD's for the whole device above
-    what it held before."""
+def _nsys(path: str, gpu_dir: str, run: Callable[..., Took], s: Session, window: bool) -> tuple[Took, dict]:
+    """One run under Nsight Systems and its summary, {} when it wrote no report."""
+    rep = os.path.join(gpu_dir, "trace")
+    for old in glob.glob(rep + "*"):
+        os.unlink(old)
+    took = run(nsys_argv(path, rep, window), window)
+    report = next((p for p in (rep + ".nsys-rep", rep + ".qdrep") if os.path.isfile(p)), "")
+    if not report:
+        return took, {}
+    s.run(nsys_stats_argv(path, rep, report))
+    try:
+        return took, nsys_summary(rep)
+    except ValueError:
+        if not window:
+            raise
+        return took, {}
 
-    INTERVAL_S = 0.2
 
-    def __init__(self, vendor: str) -> None:
-        self.vendor, self.note = vendor, ""
-        self.samples: list[dict[str, float]] = []
-        self.peak_mb: float | None = None
-        self._stop = threading.Event()
+def profile(vendor: str, target: Target, out_dir: str, root: str, files: list[str], s: Session,
+            measured: Measured = Measured()) -> dict:
+    """The GPU section of a run on *vendor*'s GPU, by the first of its tools that works and
+    sees something; ``missing`` names those not there, which a later profile tries again, and
+    the note why each one before it was passed over."""
+    home = kernel_homes(root, files)
+    missing: list[str] = []
+    passed: list[str] = []
+    for name in TRACERS[vendor]:
+        path, why = tools.find(name)
+        if not path:
+            missing.append(name)
+            passed.append(why)
+            continue
+        try:
+            found = trace(name, path, target, out_dir, home, s, measured)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            passed.append(f"{name} was tried: {exc}")
+            continue
+        note = "; ".join(filter(None, [found.get("note"), *passed]))
+        return {"tool": name, "vendor": vendor, **found, **({"note": note} if note else {}),
+                **({"missing": missing} if missing else {})}
+    return {"vendor": vendor, "unavailable": "; ".join(passed), **({"missing": missing} if missing else {})}
 
-    def __enter__(self) -> "DeviceMemory":
-        self.before = sample_device(self.vendor)
-        self._thread = threading.Thread(target=self._watch, daemon=True)
-        self._thread.start()
-        return self
 
-    def _watch(self) -> None:
-        while not self._stop.wait(self.INTERVAL_S):
-            found = sample_device(self.vendor)
-            if found is not None:
-                self.samples.append(found)
-
-    def __exit__(self, *exc) -> None:
-        self._stop.set()
-        self._thread.join(5)
-        after = sample_device(self.vendor)
-        if self.before is None or not self.samples:
-            return
-        if self.vendor == "amd":
-            self.peak_mb = max(0.0, max(s.get("device", 0.0) for s in self.samples) - self.before.get("device", 0.0))
-            self.note = "peak device memory is the whole GPU's, above what it held before the run"
-            return
-        # The run's processes are the ones that were not there before it and are gone after.
-        others = set(self.before) | set(after or {})
-        self.peak_mb = max(sum(mb for pid, mb in s.items() if pid not in others) for s in self.samples)
+def worth_retaking(section: dict | None) -> bool:
+    """Whether a kept GPU section is to be taken again: it has nothing, or a better tool than
+    the one it was made with works here now."""
+    if not section:
+        return False
+    return bool(section.get("unavailable")) or any(tools.find(name)[0] for name in section.get("missing") or [])
 
 
 _NCU_METRICS = {"sm_pct": "sm__throughput.avg.pct_of_peak_sustained_elapsed",
@@ -449,20 +501,27 @@ _ROCPROF_COUNTERS = {"sm_pct": "VALUBusy", "dram_pct": "MemUnitBusy"}
 
 
 def ncu_detail(csv_path: str, name: str) -> dict:
-    """``ncu --csv --page raw`` output: the first profiled launch of the kernel."""
+    """``ncu --csv --page raw`` output: the launch of the kernel it profiled."""
+    if not os.path.isfile(csv_path):
+        raise ValueError("ncu wrote nothing (see profile.log)")
     rows = [r for r in csv_rows(csv_path) if (r.get("ID") or "").strip().isdigit()]
     if not rows:
-        raise ValueError(f"ncu profiled no launch of {name}")
+        with open(csv_path, encoding="utf-8", errors="replace") as fh:
+            blocked = "ERR_NVGPUCTRPERM" in fh.read()
+        raise ValueError("ncu may not read the GPU's counters here (ERR_NVGPUCTRPERM): an admin allows it with the "
+                         "driver's option NVreg_RestrictProfilingToAdminUsers=0" if blocked else
+                         f"ncu profiled no launch of {name}")
     row = rows[0]
     found = {k: round(number(row[m]), 2) for k, m in _NCU_METRICS.items() if row.get(m) not in (None, "")}
     return {"name": row.get("Kernel Name", name), **found}
 
 
 def rocprof_detail(out_dir: str, name: str) -> dict:
-    """rocprofv3 ``--pmc`` counter CSVs: each counter's mean over the kernel's dispatches."""
+    """rocprofv3 ``--pmc`` counter CSVs: each counter's mean over the launches of the kernel
+    *name*, and of no other kernel counted beside it."""
     sums: defaultdict[str, float] = defaultdict(float)
     counts: Counter = Counter()
-    kernel = name
+    kernel, wanted = name, kernel_base(name) or name
     for path in glob.glob(os.path.join(out_dir, "**", "*counter_collection.csv"), recursive=True):
         rows = csv_rows(path)
         if not rows:
@@ -470,12 +529,15 @@ def rocprof_detail(out_dir: str, name: str) -> dict:
         kcol, ccol, vcol = (column(rows, r"Kernel[_ ]?Name"), column(rows, r"Counter[_ ]?Name"),
                             column(rows, r"Counter[_ ]?Value"))
         for r in rows:
+            if kernel_base(r[kcol]) != wanted:
+                continue
             kernel = r[kcol]
             sums[r[ccol]] += number(r[vcol])
             counts[r[ccol]] += 1
     if not counts:
         raise ValueError(f"rocprofv3 counted nothing for {name}")
-    return {"name": kernel, **{k: round(sums[c] / counts[c], 2) for k, c in _ROCPROF_COUNTERS.items() if counts[c]}}
+    return {"name": kernel, "launches": max(counts.values()),
+            **{k: round(sums[c] / counts[c], 2) for k, c in _ROCPROF_COUNTERS.items() if counts[c]}}
 
 
 def bound(detail: dict) -> str:
@@ -493,35 +555,62 @@ def bound(detail: dict) -> str:
     return f"compute: {max(pipes, key=lambda p: pipes[p])}" if pipes else "compute"
 
 
-def kernel_detail(tool: str, target: Target, out_dir: str, name: str, log: TextIO,
-                  timeout: float | None, regions: bool = False) -> dict:
-    """One launch of the kernel *name* under its vendor's kernel profiler: its first in
-    the marked region with *regions* (Nsight Compute), else its first in the run."""
-    gpu_dir = os.path.join(out_dir, "gpu")
-    os.makedirs(gpu_dir, exist_ok=True)
-    regex = re.escape(kernel_base(name) or name)
-    if tool == "ncu":
-        out = os.path.join(gpu_dir, "ncu.csv")
-        # Set by a window, or the last window's failure raises.
-        found: dict = {}
-        for window in ([True, False] if regions else [False]):
-            if os.path.exists(out):
-                os.unlink(out)
-            proc_run.run(target.wrap(["ncu", "--csv", "--page", "raw", "--log-file", out, "--kernel-name",
-                                      f"regex:{regex}", "--launch-count", "1", "--metrics",
-                                      ",".join(_NCU_METRICS.values()),
-                                      *(["--profile-from-start", "off"] if window else []), "--"], out_dir),
-                         stdout=log, stderr=subprocess.STDOUT, timeout=timeout, region=marked if window else None)
-            try:
-                found = {**ncu_detail(out, name), **({"window": "measured region"} if window else {})}
-                break
-            except ValueError:
-                if not window:
-                    raise
-    else:
-        proc_run.run(target.wrap(["rocprofv3", "--kernel-include-regex", regex, "--pmc",
-                                  *_ROCPROF_COUNTERS.values(), "--output-format", "csv", "-d", gpu_dir, "--"],
-                                 out_dir),
-                     stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
-        found = rocprof_detail(gpu_dir, name)
-    return {"tool": tool, **found, "bound": bound(found)}
+def ncu_argv(path: str, out: str, name: str, skip: int, window: bool = False) -> list[str]:
+    """Nsight Compute in front of a program: the counters of one launch of the kernel *name*,
+    after its first *skip*, in the marked region alone with *window*."""
+    return [path, "--csv", "--page", "raw", "--log-file", out, *ncu_launch(name, skip), "--metrics",
+            ",".join(_NCU_METRICS.values()), *(["--profile-from-start", "off"] if window else [])]
+
+
+def ncu_launch(name: str, skip: int) -> list[str]:
+    """Nsight Compute's options for one launch of the kernel *name*, after its first *skip*."""
+    return ["--kernel-name", f"regex:^{re.escape(kernel_base(name) or name)}$",
+            *(["--launch-skip", str(skip)] if skip else []), "--launch-count", "1"]
+
+
+def rocprof_counters_argv(path: str, gpu_dir: str, name: str) -> list[str]:
+    return [path, "--kernel-include-regex", re.escape(kernel_base(name) or name), "--pmc",
+            *_ROCPROF_COUNTERS.values(), "--output-format", "csv", "-d", gpu_dir, "--"]
+
+
+def launch_tries(regions: bool, skip: int) -> list[tuple[bool, int]]:
+    """What to ask of Nsight Compute in turn until it profiles a launch: *skip* passed, then
+    none, in the marked region when there is one, then in the whole run."""
+    return [(window, n) for window in ([True, False] if regions else [False]) for n in dict.fromkeys((skip, 0))]
+
+
+def middle_launch(section: dict | None, name: str) -> int:
+    """How many launches of the kernel *name* to let pass to count one from the middle of the
+    run, from the calls the GPU section saw: the first ones warm up."""
+    wanted = kernel_base(name)
+    calls = sum(int(row.get("calls") or 0) for k, row in ((section or {}).get("kernels") or {}).items()
+                if kernel_base(k) == wanted)
+    return calls // 2
+
+
+def kernel_detail(name: str, path: str, target: Target, out_dir: str, kernel: str, s: Session,
+                  regions: bool = False, skip: int = 0) -> dict:
+    """The *kernel*'s counters under its vendor's kernel profiler: of one launch, after its
+    first *skip*, in the marked region with *regions* (Nsight Compute, the whole run where
+    the region has none), or of all its launches (rocprofv3)."""
+    gpu_dir = fresh_dir(out_dir, f"{name}-kernel")
+    if name != "ncu":
+        s.recorded(s.program(target.wrap(rocprof_counters_argv(path, gpu_dir, kernel), out_dir)), name)
+        found = rocprof_detail(gpu_dir, kernel)
+        return {"tool": name, **found, "bound": bound(found)}
+    out = os.path.join(gpu_dir, "ncu.csv")
+    tries = launch_tries(regions, skip)
+    for i, (window, n) in enumerate(tries):
+        if os.path.exists(out):
+            os.unlink(out)
+        took = s.program(target.wrap(ncu_argv(path, out, kernel, n, window), out_dir), region=marked if window else None)
+        try:
+            found = ncu_detail(out, kernel)
+        except ValueError:
+            if i + 1 == len(tries):
+                raise
+            continue
+        s.recorded(took, name)
+        return {"tool": name, **found, "launch": n + 1, **({"window": "measured region"} if window else {}),
+                "bound": bound(found)}
+    raise ValueError(f"ncu profiled no launch of {kernel}")

@@ -12,10 +12,10 @@ import os
 import re
 import subprocess
 from collections import defaultdict
-from typing import TextIO
 
-from .. import proc_run
 from . import gpu
+from .cpu import perf_hz
+from .session import Measured, Session
 from .target import Target
 
 # Opcode classes, by the opcode's first word, tried in this order: an x86 ``addsd`` is a
@@ -110,31 +110,27 @@ def ncu_source(csv_path: str) -> list[tuple[str, float]]:
     return [(r[src], gpu.number(r[count])) for r in rows if r.get(src)]
 
 
-def sass(target: Target, out_dir: str, name: str, log: TextIO, timeout: float | None,
-         regions: bool = False) -> dict:
-    """The kernel *name*'s instruction mix, from its first launch (in the marked region with
-    *regions*)."""
-    gpu_dir = os.path.join(out_dir, "gpu")
-    os.makedirs(gpu_dir, exist_ok=True)
+def sass(ncu: str, target: Target, out_dir: str, name: str, s: Session, regions: bool = False,
+         skip: int = 0) -> dict:
+    """The kernel *name*'s instruction mix under Nsight Compute at *ncu*, from one launch after
+    its first *skip* (in the marked region with *regions*, the whole run where that has none)."""
+    gpu_dir = gpu.fresh_dir(out_dir, "asm")
     report, out = os.path.join(gpu_dir, "asm"), os.path.join(gpu_dir, "asm.csv")
-    regex = re.escape(gpu.kernel_base(name) or name)
-    for path in (report + ".ncu-rep", out):
-        if os.path.exists(path):
-            os.unlink(path)
-    proc_run.run(target.wrap(["ncu", "--section", "SourceCounters", "--kernel-name", f"regex:{regex}",
-                              "--launch-count", "1", "-o", report,
-                              *(["--profile-from-start", "off"] if regions else []), "--"], out_dir),
-                 stdout=log, stderr=subprocess.STDOUT, timeout=timeout,
-                 region=gpu.marked if regions else None)
-    if not os.path.isfile(report + ".ncu-rep"):
+    for window, n in gpu.launch_tries(regions, skip):
+        took = s.program(target.wrap([ncu, "--section", "SourceCounters", *gpu.ncu_launch(name, n), "-o", report,
+                                      *(["--profile-from-start", "off"] if window else [])], out_dir),
+                         region=gpu.marked if window else None)
+        if os.path.isfile(report + ".ncu-rep"):
+            s.recorded(took, "ncu")
+            break
+    else:
         raise ValueError(f"ncu profiled no launch of {name}")
     with open(out, "w") as fh:
-        proc_run.run(["ncu", "-i", report + ".ncu-rep", "--page", "source", "--csv", "--print-source", "sass"],
-                     stdout=fh, stderr=log, timeout=timeout)
+        s.run([ncu, "-i", report + ".ncu-rep", "--page", "source", "--csv", "--print-source", "sass"], stdout=fh)
     found = mix(ncu_source(out))
     if not found:
         raise ValueError(f"ncu counted no instruction of {name}")
-    return {"tool": "ncu", "kernel": name, **found, "notes": notes(found)}
+    return {"tool": "ncu", "kernel": name, "launch": n + 1, **found, "notes": notes(found)}
 
 
 # ── CPU: perf annotate ──────────────────────────────────────────────────────
@@ -154,18 +150,16 @@ def annotated(text: str) -> list[tuple[str, float]]:
     return out
 
 
-def annotate(target: Target, out_dir: str, function: str, log: TextIO, timeout: float | None) -> dict:
+def annotate(target: Target, out_dir: str, function: str, s: Session, measured: Measured = Measured()) -> dict:
     """The function *function*'s instruction mix, sampled over one run of *target*."""
     data = os.path.join(out_dir, "asm.perf.data")
     if os.path.exists(data):
         os.unlink(data)
-    from .cpu import PERF_HZ
-    proc_run.run(target.wrap(["perf", "record", "-F", str(PERF_HZ), "-o", data, "--"], out_dir),
-                 stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+    took = s.program(target.wrap(["perf", "record", "-F", str(perf_hz(measured.cpu_s)), "-o", data, "--"], out_dir))
     if not os.path.isfile(data):
         raise ValueError("perf recorded nothing")
-    shown = proc_run.run(["perf", "annotate", "--stdio", "-i", data, "--symbol", function],
-                         stdout=subprocess.PIPE, stderr=log, text=True, timeout=timeout)
+    s.recorded(took, "perf")
+    shown = s.run(["perf", "annotate", "--stdio", "-i", data, "--symbol", function], stdout=subprocess.PIPE, text=True)
     found = mix(annotated(shown.stdout or ""))
     if not found:
         raise ValueError(f"perf annotate found no sample in {function} (a C++ name may need its mangled form)")

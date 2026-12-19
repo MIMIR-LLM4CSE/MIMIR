@@ -132,7 +132,7 @@ def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws:
     ``time_s`` (with where it came from), ``wall_s``, peak memory and printed metrics, and
     the clock each ran at (``clocks_khz``, where sysfs says) and the cores busy meanwhile
     (``cores``: the run's own and the other processes' per draw, and the cores it may use,
-    where /proc says). With *keep_first* and more than one draw, the first draw's outputs are
+    where /proc says) and what it ran (``fingerprint``: programs, runtimes). With *keep_first* and more than one draw, the first draw's outputs are
     copied under ``first_draw_dir``."""
     values = case_values(ws, case, trial_dir)
     argv = render(cfg.run.cmd, values)
@@ -163,6 +163,7 @@ def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws:
         if row is None:
             return {**out, "status": "no_time", "log": log, "stderr_tail": tail(text),
                     "cause": f"run.time.regex found no time in draw {k}'s output"}
+        out.setdefault("fingerprint", getattr(proc, "fingerprint", None))
         _note_cores(load, busy_before, busy_seconds(), getattr(proc, "cpu_s", None), wall)
         rows.append(row)
         if keep_first and k == 0 and draws > 1:

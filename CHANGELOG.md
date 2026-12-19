@@ -34,7 +34,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   answer. `grep -rn` over a large tree on a parallel filesystem hits the shell's 60 s
   timeout.
 
+- **A GPU profile falls back as a CPU one does.** Without Nsight Systems or rocprofv3 the
+  GPU side was simply missing. The tools are now looked for in the CUDA, NVHPC and ROCm
+  installs and in the site's modules too, tried before they are used, and followed by
+  rocprof, then by how busy `nvidia-smi` or `rocm-smi` saw the GPU; the profile says which
+  tool was passed over, why, and what is not seen. A tool loaded later is used for the GPU
+  side alone, the CPU side kept.
+
 ### Changed
+- **A profile names the hot lines of a build without `-g`.** Its build asks GCC and Clang,
+  behind MPI wrappers too, for line tables, which change no generated code, and compiles
+  again the sources that had none.
+- **A GPU kernel is counted in the middle of the run**, not at its first launch, often a
+  warm-up, and is given with the line that defines it.
+- **perf samples a long run less often**: about 20,000 samples at most, where a run of ten
+  minutes on eight cores took two million.
 - **A build or a command the best is slower under is put back.** Changing `[build]` or
   `run.cmd` in an open campaign measured the best again and took whatever came out as the
   new base. One the best is worse under, beyond the margin, is now refused and
@@ -79,6 +93,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   wakes the conversation, which did not ask for it.
 
 ### Fixed
+- **A profile is of the code on disk.** Every edit not tried yet shared one profile: the
+  second was shown the first's. A profile is now kept with a digest of the code, its build
+  and its command, and taken again when one of them changed.
+- **A profile knows what the trial's run learnt.** The run's time, the runtimes it loaded
+  and its marked region never reached the profiler: perf did not take over from a py-spy
+  that saw nothing, a GPU reached through a library was missed, and the region was not
+  recorded alone. A profiled run also starts in the workspace, as a trial does.
+- **A profile's build is no edit of the next trial.** A binary git tracks, built again for
+  the profile, made the next trial incomparable.
+- **An AMD profile is of one run and of one kernel.** A second trace in the same place added
+  to the first (a kernel's 25% read 50%), and a kernel's counters were averaged with
+  those of the others.
+- **OpenACC and OpenMP offload are profiled on the GPU**, and a compiled CPU program is not
+  because its job was given one.
+- **A run that crashes under a profiler says so**, on the CPU as on the GPU: the profile is
+  marked partial, with how the run ended.
 - **The gain counts what another build or command wins.** Each rebaseline rescaled the
   campaign as if the machine had changed: a command eight times faster left the gain
   where it was, and so did one ten times slower. Another target, time source or machine

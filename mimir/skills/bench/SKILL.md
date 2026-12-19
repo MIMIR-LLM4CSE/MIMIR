@@ -73,7 +73,9 @@ writes and nothing compares: bring into the check those that are part of the ans
 
 1. Choose where the time goes, not where the code looks expensive:
    `lab_profile(name, level='file')`, then `function` or `line`; `counters`, `kernel`,
-   `memory` and `asm` go deeper. A profile measures nothing. When its answer names an
+   `memory` and `asm` go deeper. A profile measures nothing. Read its `note` first: it
+   says what was not seen (another rank, a GPU tool that was missing and what stood in for
+   it), and `partial` means the run ended badly under the profiler. When its answer names an
    `admin` command (perf blocked by the kernel's setting), ask the user for it as `next`
    proposes: never run it yourself, and go on with the views available meanwhile.
 2. Edit the files in `code.paths`: one idea per trial, as many files as it needs.

@@ -6,15 +6,19 @@ proposes (``next``)."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
+import statistics
+from dataclasses import asdict
 from datetime import datetime, timezone
 
 from ..atomic import read_json, write_json
 from . import campaign, config as config_mod, measure_queue, profiling, replies, runner, snapshots
 from .campaign import Bench
 from .errors import BenchError
+from .profiling import lines
 from .store import BenchStore
 from .workspace import Workspace
 
@@ -63,22 +67,27 @@ def profile(store: BenchStore, name: str, level: str | list[str] = "file", focus
     label = _on_disk(b)
     out = _lab(b, "profiles", b.active() or "none", label)
     os.makedirs(out, exist_ok=True)
-    built = runner.build(b.ws, b.cfg, out)
-    if built["status"] not in ("ok", "skipped"):
-        raise BenchError(f"the build failed: {built.get('error') or built['status']}", hint="bench_try reports the build's log.")
     case = runner.cases_of(b.cfg)[0]
     argv = runner.render(b.cfg.run.cmd, runner.case_values(b.ws, case, out))
+    rels = b.ws.expand(list(b.cfg.code_paths))
+    untouched = campaign.outside_untouched(b)
+    built = lines.build(b.ws, b.cfg, out, _lab(b), argv, rels)
+    if built["status"] not in ("ok", "skipped"):
+        raise BenchError(f"the build failed: {built.get('error') or built['status']}", hint="bench_try reports the build's log.")
     os.makedirs(runner.outputs_dir(out, case.name), exist_ok=True)
-    code = [b.ws.path(f) for f in b.ws.expand(list(b.cfg.code_paths))]
+    stamp, measured = _stamp(b, rels, argv), _measured(b, label, case.name)
     views = {}
     for lv in levels:
-        kept = read_json(os.path.join(out, profiling.PROFILE_FILE))
-        if not (lv in profiling.SAMPLED and profiling.has(kept, lv, tool)):
+        kept = profiling.kept(out, stamp)
+        if take := profiling.lacks(kept, lv, tool):
             with measure_queue.measuring(f"bench {name}, profile ({lv})"):
                 kept = profiling.profile(argv, out, b.ws.root, _walk(b.ws), timeout=campaign.DRAW_TIMEOUT_S,
-                                         case=case.name, level=lv, focus=focus, code=code, tool=tool,
+                                         case=case.name, level=take, focus=focus, code=[b.ws.path(f) for f in rels],
+                                         tool=tool, measured=measured, stamp=stamp,
                                          peak_gbytes_per_s=b.cfg.target.peak_bandwidth_gbytes_per_s or None)
         views[lv] = profiling.top(kept, level=lv, focus=focus)
+    if untouched:
+        campaign.outside_left(b)        # a binary git tracks, built with line tables, is no edit
     lacking = [lv for lv, v in views.items() if isinstance(v, dict) and v.get("unavailable")]
     admin = profiling.cpu.perf_admin() if lacking else ""
     return replies.success({"bench": name, "of": label, "dir": out,
@@ -86,6 +95,37 @@ def profile(store: BenchStore, name: str, level: str | list[str] = "file", focus
                             **({"admin": {"command": admin, "levels": lacking}} if admin else {})},
                            next=_ask_admin(admin, lacking) if admin else None,
                            why="a profile says where the time goes; it measures nothing, and moves no verdict")
+
+
+def _stamp(b: Bench, rels: list[str], argv: list[str]) -> str:
+    """What a profile is of: the code's files as they are, how they are built, the command."""
+    said = {"files": snapshots.digests(b.ws, rels),
+            "build": asdict(b.cfg.build) if b.cfg.build else None, "argv": argv}
+    return snapshots.digest(json.dumps(said, sort_keys=True, default=str).encode())
+
+
+def _measured(b: Bench, label: str, case: str) -> profiling.Measured:
+    """What trial *label*'s run of *case* learnt; for code no trial ran, what the best's says
+    of the command (what it runs, about how long it works, whether it marks a region)."""
+    if not b.active():
+        return profiling.Measured()
+    own = label.startswith("trial-")
+    trial = int(label.split("-")[1]) if own else b.best().get("trial")
+    record = (read_json(os.path.join(b.trial_dir(trial), "trial.json")) or {}) if trial is not None else {}
+    ran = next((c for c in record.get("cases") or [] if c.get("case") == case), {})
+    draws = ran.get("draws") or []
+
+    def mid(values: list) -> float | None:
+        known = [v for v in values if isinstance(v, (int, float))]
+        return statistics.median(known) if known else None
+    wall, region = mid([d.get("wall_s") for d in draws]), mid([d.get("region_time_s") for d in draws])
+    busy = mid((ran.get("cores") or {}).get("run") or [])
+    recorded = region if region is not None else wall
+    return profiling.Measured(
+        fingerprint=ran.get("fingerprint"), regions=region is not None,
+        cpu_s=busy * recorded if busy and recorded else None,
+        **({"wall_s": wall, "region_s": region, "peak_mb": mid([d.get("peak_rss_total_mb") or d.get("peak_rss_mb")
+                                                                for d in draws])} if own else {}))
 
 
 def _ask_admin(command: str, levels: list[str]) -> dict:

@@ -11,10 +11,9 @@ import os
 import statistics
 import subprocess
 import time
-from typing import TextIO
 
 from ...cluster import cpu_facts
-from .. import proc_run
+from .session import Session
 from .target import Target
 
 THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
@@ -54,14 +53,13 @@ def given(target: Target, threads: int) -> list[str]:
             for i, w in enumerate(target.argv)]
 
 
-def _time(argv: list[str], threads: int, cwd: str, log: TextIO,
-          timeout: float | None) -> tuple[float, float | None] | None:
+def _time(argv: list[str], threads: int, s: Session) -> tuple[float, float | None] | None:
     """``(wall seconds, cores kept busy)`` of one run at *threads*, or None when it failed."""
     env = {**os.environ, **{v: str(threads) for v in THREAD_VARS}, "OMP_PROC_BIND": "close",
            "OMP_PLACES": "cores"}
     started = time.monotonic()
     try:
-        done = proc_run.run(argv, cwd=cwd, env=env, stdout=log, stderr=log, timeout=timeout, rusage=True)
+        done = s.run(argv, env=env, rusage=True)
     except (OSError, subprocess.SubprocessError):
         return None
     wall = getattr(done, "wall_s", None) or time.monotonic() - started
@@ -83,7 +81,7 @@ def amdahl_fraction(points: list[tuple[int, float]]) -> float | None:
     return min(max(num / den, 0.0), 1.0) if den else None
 
 
-def study(target: Target, out_dir: str, log: TextIO, timeout: float | None) -> dict:
+def study(target: Target, s: Session) -> dict:
     """The scaling of *target* over the cores this process may use, or why there is none."""
     cores, threads = _cores()
     if threads < 2:
@@ -93,7 +91,7 @@ def study(target: Target, out_dir: str, log: TextIO, timeout: float | None) -> d
     rows: list[dict] = []
     base: float | None = None
     for p in counts(cores, threads):
-        draws = [d for d in (_time(given(target, p), p, out_dir, log, timeout) for _ in range(_DRAWS)) if d]
+        draws = [d for d in (_time(given(target, p), p, s) for _ in range(_DRAWS)) if d]
         row: dict = {"threads": p, **({"smt": True} if p > cores else {})}
         if not draws:
             rows.append({**row, "failed": True})

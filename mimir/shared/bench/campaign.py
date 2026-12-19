@@ -300,10 +300,15 @@ def outside_state(ws: Workspace, entries: list[str]) -> dict | None:
     return {"head": head, "changed": changed}
 
 
-def _outside_left(b: Bench) -> None:
+def outside_left(b: Bench) -> None:
     """Record the files outside code.paths as the last run left them: what the bench's own
     build or run writes there (objects or a binary git tracks) is no edit of the next trial."""
     b.save_campaign({**b.campaign(), "outside": outside_state(b.ws, list(b.cfg.code_paths))})
+
+
+def outside_untouched(b: Bench) -> bool:
+    """Whether the files outside code.paths are as the last run left them."""
+    return bool(b.active()) and not _outside_moved(b.campaign().get("outside"), outside_state(b.ws, list(b.cfg.code_paths)))
 
 
 def _outside_moved(before: dict | None, now: dict | None) -> list[str]:
@@ -726,7 +731,7 @@ def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
     write_json(os.path.join(b.campaign_dir(), "best.json"),
                {"trial": 0, "values": record["values"], "draws": record["draws"]}, indent=2)
     b.write_ledger([_row(record, "baseline", "baseline", None, "the baseline")])
-    _outside_left(b)
+    outside_left(b)
     _seal(b)
     steps.append({"step": "campaign", "ok": True, "campaign": cid})
     return replies.success({"bench": b.name, "campaign": cid, "trial": 0, "steps": steps,
@@ -1163,7 +1168,7 @@ def _settle(b: Bench, rec: dict, record: dict, verdict: str, kind: str, incumben
             write_json(os.path.join(b.campaign_dir(), "best.json"),
                        {"trial": record["trial"], "values": record["values"], "draws": record["draws"]}, indent=2)
         if record.get("outcome") != "not_run":
-            _outside_left(b)
+            outside_left(b)
         if _config_settled(b, kept=verdict == "baseline"):
             why += "; bench.toml is as it was before the change"
     _prune(b)

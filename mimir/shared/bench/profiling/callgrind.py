@@ -12,10 +12,10 @@ import re
 import shutil
 import subprocess
 from collections import Counter, defaultdict
-from typing import Callable, TextIO
+from typing import Callable
 
-from .. import proc_run
 from .frames import Frame, fortran_name
+from .session import Session
 
 _NAMED_RE = re.compile(r"^\(\d+\)\s*")
 
@@ -118,8 +118,7 @@ def stacks(own: Counter, calls: dict, home: dict, resolve: Callable[[str], str |
     return out, {fortran_name(k, home.get(k, "")): v for k, v in inclusive.items()}
 
 
-def sample(target, out_dir: str, resolve: Callable[[str], str | None], log: TextIO,
-           timeout: float | None, regions: bool = False) -> dict:
+def sample(target, out_dir: str, resolve: Callable[[str], str | None], s: Session, regions: bool = False) -> dict:
     """callgrind's profile of *target*, its measured region alone with *regions*."""
     from .cpu import attribute
     for old in glob.glob(os.path.join(out_dir, "callgrind.out.*")):
@@ -136,8 +135,7 @@ def sample(target, out_dir: str, resolve: Callable[[str], str | None], log: Text
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
             except (OSError, subprocess.SubprocessError):
                 pass
-    proc_run.run(target.wrap(tool, out_dir), stdout=log, stderr=subprocess.STDOUT,
-                 timeout=timeout, region=toggle if windowed else None)
+    s.recorded(s.program(target.wrap(tool, out_dir), region=toggle if windowed else None), "callgrind")
     own: Counter = Counter()
     calls: dict = defaultdict(int)
     home: dict = {}
