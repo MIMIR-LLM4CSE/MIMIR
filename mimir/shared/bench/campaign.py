@@ -1274,7 +1274,7 @@ def _settle(b: Bench, rec: dict, record: dict, verdict: str, kind: str, incumben
            "feasible": record.get("outcome") == "measured", "value": value, "unit": _unit(primary),
            "delta_pct": round((value - base) / base * 100, 2) if isinstance(value, (int, float)) and base else None,
            "noise_pct": round(measure.noise(best.get("draws", {}).get(primary, [])) * 100, 2),
-           "best": _gain(b, rec, b.best() or best)["best"],
+           "best": campaign_gain(b, rec, b.best() or best)["best"],
            "machine": _machine_said(read_json(os.path.join(b.trial_dir(record["trial"]), "machine.json"), {}) or {},
                                     kind != "machine")}
     if phases := measure.phases(record.get("cases") or []):
@@ -1401,7 +1401,7 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
         if rec.get("pending") is not None:
             _stop(b, rec["pending"])
             _config_settled(b, kept=False)
-        gained = _gain(b, rec, best)
+        gained = campaign_gain(b, rec, best)
         _close(b, rec["id"], "ended")
         return replies.success({"bench": name, "campaign": rec["id"], "trials": sum(1 for r in rows if not _is_base(r)),
                                 "baseline": (rec.get("baseline") or {}).get(b.cfg.goal.metric), **gained},
@@ -1463,7 +1463,7 @@ def _summary(b: Bench) -> dict:
             "target": "local" if b.cfg.target.local else f"{b.cfg.target.scheduler}:{b.cfg.target.partition}",
             "campaign": {"id": rec.get("id"), "status": rec.get("status")} if rec else None,
             "baseline": (rec.get("baseline") or {}).get(primary) if rec else None,
-            **(_gain(b, rec, best) if best else {"best": None}),
+            **(campaign_gain(b, rec, best) if best else {"best": None}),
             "trials": sum(1 for r in rows if not _is_base(r)),
             "budget": {"max_trials": b.cfg.budget.max_trials, "max_node_hours": b.cfg.budget.max_node_hours},
             "running": rec.get("pending") if rec else None,
@@ -1523,7 +1523,7 @@ def curve(b: Bench, cid: str = "") -> list[dict]:
     return out
 
 
-def _gain(b: Bench, rec: dict, best: dict, cid: str = "") -> dict:
+def campaign_gain(b: Bench, rec: dict, best: dict, cid: str = "") -> dict:
     """The best as measured and on the start's scale, and the gain over the campaign."""
     primary = b.cfg.goal.metric
     top = best.get("values", {}).get(primary)
@@ -1559,7 +1559,7 @@ def previous(b: Bench) -> dict:
         rec, best = b.campaign(cid), b.best(cid)
         out["previous"] = {"campaign": {"id": cid, "status": rec.get("status"), "ended": rec.get("ended")},
                            "baseline": (rec.get("baseline") or {}).get(primary),
-                           **(_gain(b, rec, best, cid) if best else {"best": None}),
+                           **(campaign_gain(b, rec, best, cid) if best else {"best": None}),
                            "trials": sum(1 for r in rows if not _is_base(r))}
         break
     return out

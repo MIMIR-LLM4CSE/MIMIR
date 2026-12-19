@@ -113,6 +113,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   wakes the conversation, which did not ask for it.
 
 ### Fixed
+- **A fork keeps its gain through a rebaseline.** Measured again on a slower machine, the
+  edit a merge orders by its gain was compared with the start's own time and read as a loss.
 - **The `bench_stencil` evaluation task can be passed.** It asks for a gain a bench measured,
   and the agent was connected without the bench server. A task now names its servers, and
   the benches of a run leave the store with its workspace: the next run of a task no longer

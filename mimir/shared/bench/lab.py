@@ -176,11 +176,9 @@ def _source(store: BenchStore, child: str) -> dict:
     best = b.best()
     if not best or best.get("trial", 0) == 0:
         raise BenchError(f"{child} kept nothing beyond its baseline")
-    base_v = (b.campaign().get("baseline") or {}).get(b.cfg.goal.metric)
-    best_v = best.get("values", {}).get(b.cfg.goal.metric)
     return {"bench": child, "axis": forked_from(store, child).get("axis", ""), "trial": best["trial"],
             "base": b.files(0), "edit": b.files(best["trial"]), "blobs": store.blobs(child),
-            "gain_pct": round((base_v - best_v) / base_v * 100, 2) if base_v and best_v is not None else None,
+            "gain_pct": campaign.campaign_gain(b, b.campaign(), best)["gain_pct"],
             "changed": snapshots.changed(b.files(0), b.files(best["trial"]))}
 
 

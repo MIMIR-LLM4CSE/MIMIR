@@ -183,6 +183,16 @@ class MergeTests(_Lab):
         self.assertEqual({k["bench"]: k["flagged"] for k in drawn["kernels"]}, {a: False, c: True})
         self.assertEqual((drawn["dropped"], [m["bench"] for m in drawn["merged"]]), ([], [a, c]))
 
+    def test_a_fork_measured_again_on_a_slower_machine_keeps_its_gain(self) -> None:
+        child = self.fork("fast a", a="0.2")
+        copy = campaign.Bench.open(self.store, child).ws.root
+        _write(os.path.join(copy, "solve.py"), SOLVER.replace('print("Elapsed:", ', 'print("Elapsed:", 3 * (').replace(
+            ', "s")', '), "s")'))
+        again = campaign.try_trial(self.store, child, "", rebaseline=True)
+        self.assertEqual(again["verdict"], "baseline", again)
+        plan = lab.merge(self.store, "plan", "kern")
+        self.assertEqual([s["gain_pct"] for s in plan["sources"]], [40.0], plan)
+
     def test_a_fork_that_kept_nothing_is_refused_in_the_plan(self) -> None:
         copy = os.path.join(self.tmp, "copy-idle")
         shutil.copytree(self.real, copy)
