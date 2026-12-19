@@ -120,13 +120,9 @@ def stacks(own: Counter, calls: dict, home: dict, resolve: Callable[[str], str |
 
 def sample(target, out_dir: str, resolve: Callable[[str], str | None], s: Session, regions: bool = False) -> dict:
     """callgrind's profile of *target*, its measured region alone with *regions*."""
-    from .cpu import attribute
     for old in glob.glob(os.path.join(out_dir, "callgrind.out.*")):
         os.unlink(old)
-    out = os.path.join(out_dir, "callgrind.out.%p")
     windowed = regions and bool(shutil.which("callgrind_control"))
-    tool = ["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}", "--compress-strings=no",
-            "--compress-pos=no", "--trace-children=yes", *(["--instr-atstart=no"] if windowed else [])]
 
     def toggle(word: str, pids: list[str]) -> None:
         for pid in pids:
@@ -135,7 +131,22 @@ def sample(target, out_dir: str, resolve: Callable[[str], str | None], s: Sessio
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
             except (OSError, subprocess.SubprocessError):
                 pass
-    s.recorded(s.program(target.wrap(tool, out_dir), region=toggle if windowed else None), "callgrind")
+    s.recorded(s.program(target.wrap(argv("valgrind", out_dir, windowed), out_dir), region=toggle if windowed else None),
+               "callgrind")
+    return read_dir(out_dir, resolve, windowed)
+
+
+def argv(path: str, out_dir: str, windowed: bool = False) -> list[str]:
+    """valgrind in front of a program, one file per process in *out_dir*; *windowed*, it counts
+    nothing until it is told to."""
+    return [path, "--tool=callgrind", f"--callgrind-out-file={os.path.join(out_dir, 'callgrind.out.%p')}",
+            "--compress-strings=no", "--compress-pos=no", "--trace-children=yes",
+            *(["--instr-atstart=no"] if windowed else [])]
+
+
+def read_dir(out_dir: str, resolve: Callable[[str], str | None], windowed: bool = False) -> dict:
+    """The profile in the files a run left in *out_dir*."""
+    from .cpu import attribute
     own: Counter = Counter()
     calls: dict = defaultdict(int)
     home: dict = {}

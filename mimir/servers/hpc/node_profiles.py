@@ -11,6 +11,7 @@ import shutil
 import socket
 import sys
 import time
+from importlib import resources
 from ...shared.cluster import commands
 from ...shared.atomic import read_json, write_json
 from ...shared.jobs import batch_descriptor
@@ -101,6 +102,7 @@ def probe_script(work_dir: str, header: list[str], *,
         'echo "${name:-$(hostname -s)}" > node',
         *shared_roots.probe_path_lines(paths or []),
         *_CC_PROBE,
+        *_profilers_probe(),
         *node_python_lines(),
         # Which interpreter ran the profile, and what the ones before it lacked.
         '{ echo "${_MIMIR_PY:-none}"; [ -z "$_MIMIR_PY_TRIED" ] || '
@@ -143,7 +145,7 @@ def _split_sections(text: str, names) -> dict[str, str]:
 # What a probe leaves behind, read whether its directory is on this filesystem or on
 # the far side of an ssh. ``mode`` is written last by the script, so its presence is
 # what says the probe finished — no scheduler has to have caught up.
-_PROBE_FILES = ("node", "paths", "cc", "python", "profile.json", "fallback.txt", "mode")
+_PROBE_FILES = ("node", "paths", "cc", "profilers", "python", "profile.json", "fallback.txt", "mode")
 
 # Whether the node can compile at all: the system C compiler on a two-line program, as a
 # build there would start. "ok <cc>", "failed <cc>" and its last lines, or "none".
@@ -155,6 +157,22 @@ _CC_PROBE = [
     '  else echo "failed $_cc"; tail -n 3 cc.err; fi',
     '  rm -f cc_t.c cc_t.out cc.err; } > cc 2>&1',
 ]
+
+
+# The profilers a bench's profile may run there (``shared/bench/node/tool.sh``), all looked for
+# at once: one that answers slowly does not spend the job's time for the others.
+_PROFILERS = ("perf", "py-spy", "valgrind", "nsys", "ncu", "rocprofv3", "rocprof")
+
+
+def _profilers_probe() -> list[str]:
+    """What writes one line per profiler: ``ok <tool> <path>``, or ``no <tool> <why>``."""
+    script = resources.files("mimir.shared.bench").joinpath("node", "tool.sh").read_text(encoding="utf-8")
+    return ["cat > tool.sh <<'MIMIR_TOOL'", script.rstrip("\n"), "MIMIR_TOOL",
+            f"for _t in {' '.join(_PROFILERS)}; do",
+            '  (if _p=$(bash tool.sh "$_t" 2> "$_t.why"); then echo "ok $_t $_p"',
+            '   else echo "no $_t $(tail -n 1 "$_t.why")"; fi > "$_t.said"; rm -f "$_t.why") &',
+            "done; wait",
+            "cat ./*.said > profilers; rm -f ./*.said tool.sh"]
 
 
 def _probe_results(meta: dict, job_dir: str, host: str) -> dict[str, str]:
@@ -322,6 +340,10 @@ def harvest_probes(nodes_by_name: dict[str, dict],
             if built:
                 record["compile"] = built
                 shared_roots.record_build(_host_name(probe_host), meta.get("partition", ""), node, built)
+            profilers = shared_roots.parse_profilers(files.get("profilers") or "")
+            if profilers:
+                record["profilers"] = profilers
+                shared_roots.record_profilers(_host_name(probe_host), meta.get("partition", ""), node, profilers)
             write_node_profile(node, record, probe_host)
             seen = shared_roots.parse_probe_paths(files.get("paths") or "")
             if seen:
@@ -545,6 +567,7 @@ def describe_node_types(nodes: list[dict], types: list[dict], sched_host: str,
             entry.update({
                 "profiled": True,
                 "profiled_on": rec.get("node"),
+                **({"profilers": rec["profilers"]} if rec.get("profilers") else {}),
                 "profiled_at": rec.get("probed_at"),
                 "source": rec.get("source"),
                 "matches_this_host": compare_with_host(profile, host),

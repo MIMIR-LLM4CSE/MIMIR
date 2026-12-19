@@ -149,7 +149,7 @@ def _mtime(path: str) -> float:
 
 def _profiles_stamp(b: Bench, cid: str) -> tuple[int, float]:
     """How many of the campaign's trials hold a profile and when the latest was written."""
-    pdir = os.path.join(b.store.lab(b.name), "profiles", cid)
+    pdir = b.lab("profiles", cid)
     stamps = [_mtime(os.path.join(pdir, d, profiling.PROFILE_FILE))
               for d in (os.listdir(pdir) if os.path.isdir(pdir) else [])]
     return len(stamps), max(stamps, default=0.0)

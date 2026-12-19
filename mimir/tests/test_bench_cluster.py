@@ -186,7 +186,7 @@ print("Elapsed:", cfg["cost"], "s")
 
 
 class _FakeScheduler:
-    """sbatch run at once: the job script under bash, its output where #SBATCH --output says."""
+    """sbatch or bsub run at once: the job script under bash, its output where its header says."""
 
     def __init__(self, env: dict) -> None:
         self.env = env
@@ -199,7 +199,8 @@ class _FakeScheduler:
         self.next_id += 1
         job_id = str(self.next_id)
         self.scripts.append(script)
-        log = re.search(r"^#SBATCH --output=(\S+)", script, re.M).group(1).replace("%j", job_id)
+        log = re.search(r"^#(?:SBATCH --output=|BSUB -oo? )(\S+)", script, re.M).group(1).replace("%j", job_id)
+        log = log.replace("%J", job_id)
         ran = subprocess.run(["bash", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, env={**os.environ, **self.env}, timeout=120)
         with open(log, "w") as fh:

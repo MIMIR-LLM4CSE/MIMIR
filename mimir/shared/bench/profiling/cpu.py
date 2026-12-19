@@ -361,35 +361,46 @@ def sample(tool: str, target: Target, out_dir: str, resolve: Callable[[str], str
         dump = os.path.join(out_dir, "profile.pstats")
         if os.path.exists(dump):
             os.unlink(dump)
-        s.recorded(s.program(target.wrap([target.command[0], "-m", "cProfile", "-o", dump], out_dir, inside=True)), tool)
+        s.recorded(s.program(target.wrap(cprofile_argv(target, dump), out_dir, inside=True)), tool)
         return cprofile_files(dump, resolve)
     if tool == "callgrind":
         return callgrind.sample(target, out_dir, resolve, s, measured.regions)
     if tool != "py-spy":
         return _perf_sample(target, out_dir, resolve, s, measured)
     found, took = _pyspy(target, out_dir, resolve, s)
-    script = resolve(target.script) if target.script else None
-    seen = found.get("samples", 0) / PYSPY_HZ
-    left = (found.get("files") or {}).get(script or "", 0)
-    wall_s = measured.wall_s or took.wall_s
-    if seen < SEEN_ENOUGH * min(wall_s, measured.cpu_s or wall_s):
-        missed = (f"py-spy saw {seen:.1f} s of the run's {wall_s:.1f} s: the rest ran in a process "
-                  "it cannot read (a compiled program the command starts)")
-    elif left > SEEN_ENOUGH:
-        missed = (f"py-spy left {left:.0%} of the run on the harness: in native code it calls that "
-                  "py-spy could not place")
-    else:
+    unseen = missed(found, target, resolve, measured, took)
+    if not unseen:
         return found
     ok, why = perf_allowed()
     if not ok:
-        return {**found, "note": f"{missed}; perf would see it, but {why}"}
-    native = _perf_sample(target, out_dir, resolve, s, measured)
+        return {**found, "note": f"{unseen}; perf would see it, but {why}"}
+    return fuller(found, _perf_sample(target, out_dir, resolve, s, measured), target, resolve, unseen)
+
+
+def missed(found: dict, target: Target, resolve: Callable[[str], str | None], measured: Measured, took: Took) -> str:
+    """What the py-spy profile *found* did not see of the run, "" when it saw enough."""
+    seen = found.get("samples", 0) / PYSPY_HZ
+    left = (found.get("files") or {}).get((resolve(target.script) if target.script else None) or "", 0)
+    wall_s = measured.wall_s or took.wall_s
+    if seen < SEEN_ENOUGH * min(wall_s, measured.cpu_s or wall_s):
+        return (f"py-spy saw {seen:.1f} s of the run's {wall_s:.1f} s: the rest ran in a process "
+                "it cannot read (a compiled program the command starts)")
+    if left > SEEN_ENOUGH:
+        return (f"py-spy left {left:.0%} of the run on the harness: in native code it calls that "
+                "py-spy could not place")
+    return ""
+
+
+def fuller(found: dict, native: dict, target: Target, resolve: Callable[[str], str | None], unseen: str) -> dict:
+    """The one of py-spy's profile *found* and perf's *native* that puts more seconds in the
+    code, *unseen* saying why perf was asked."""
+    script = resolve(target.script) if target.script else None
     if _workspace_s(native, native.get("hz") or PERF_HZ, script) <= _workspace_s(found, PYSPY_HZ, script):
-        return {**found, "note": f"{missed}; perf saw no more of the workspace"}
+        return {**found, "note": f"{unseen}; perf saw no more of the workspace"}
     frames_ = ("Python's frames are named" if native.get("python_frames")
                else "Python's frames are the interpreter's there")
     return {**native, "tool": "perf",
-            "note": "; ".join(filter(None, [f"{missed}, so perf profiled it: {frames_}", native.get("note")]))}
+            "note": "; ".join(filter(None, [f"{unseen}, so perf profiled it: {frames_}", native.get("note")]))}
 
 
 def _workspace_s(found: dict, hz: int, but: str | None = None) -> float:
@@ -398,25 +409,39 @@ def _workspace_s(found: dict, hz: int, but: str | None = None) -> float:
     return found.get("samples", 0) / hz * sum(v for k, v in (found.get("files") or {}).items() if k != but)
 
 
+# --native is not supported everywhere, and an older py-spy lacks the others.
+PYSPY_FLAGS = (("--native", "--subprocesses", "--full-filenames"), ("--subprocesses", "--full-filenames"), ())
+
+
+def pyspy_argv(path: str, raw: str, flags: tuple[str, ...], code: str) -> list[str]:
+    """py-spy in front of a program, its stacks in *raw*. It ends well whatever its program
+    did: a shell under it keeps the program's exit code in *code*."""
+    keep = ["sh", "-c", f'"$@"; echo $? > {shlex.quote(code)}', "sh"] if "--subprocesses" in flags else []
+    return [path, "record", "--format", "raw", "--rate", str(PYSPY_HZ), "-o", raw, *flags, "--", *keep]
+
+
+def cprofile_argv(target: Target, dump: str) -> list[str]:
+    return [target.command[0], "-m", "cProfile", "-o", dump]
+
+
 def _pyspy(target: Target, out_dir: str, resolve: Callable[[str], str | None],
            s: Session) -> tuple[dict, Took]:
     raw, code = os.path.join(out_dir, "profile.raw"), os.path.join(out_dir, "profile.code")
     for old in (raw, code):
         if os.path.exists(old):
             os.unlink(old)
-    # py-spy ends well whatever its program did: a shell under it keeps how it ended.
-    keep = ["sh", "-c", f'"$@"; echo $? > {shlex.quote(code)}', "sh"]
     took = Took(0, 0.0)
-    base = ["py-spy", "record", "--format", "raw", "--rate", str(PYSPY_HZ), "-o", raw]
-    # --native is not supported everywhere, and an older py-spy lacks the others.
-    for flags in (["--native", "--subprocesses", "--full-filenames"], ["--subprocesses", "--full-filenames"], []):
-        took = s.program(target.wrap([*base, *flags, "--", *(keep if "--subprocesses" in flags else [])], out_dir),
-                         code_file=code)
+    for flags in PYSPY_FLAGS:
+        took = s.program(target.wrap(pyspy_argv("py-spy", raw, flags, code), out_dir), code_file=code)
         if os.path.isfile(raw):
             s.recorded(took, "py-spy")
             break
+    return read_pyspy(raw, resolve), took
+
+
+def read_pyspy(raw: str, resolve: Callable[[str], str | None]) -> dict:
     with open(raw, encoding="utf-8", errors="replace") as rf:
-        return attribute(pyspy_stacks(rf.read()), resolve), took
+        return attribute(pyspy_stacks(rf.read()), resolve)
 
 
 def perf_hz(cpu_s: float | None) -> int:
@@ -439,9 +464,20 @@ def _perf_sample(target: Target, out_dir: str, resolve: Callable[[str], str | No
         stacks = _perf(target, out_dir, s, "fp", hz, False, python_frames)
     if stacks and shallow(stacks) > SHALLOW:
         # No frame pointers (an optimised build): unwind from the stack's own copy instead.
-        deeper = _perf(target, out_dir, s, "dwarf", hz, regions, python_frames)
-        if deeper and shallow(deeper) < shallow(stacks):
-            stacks = deeper
+        stacks = deeper_of(stacks, _perf(target, out_dir, s, "dwarf", hz, regions, python_frames))
+    return placed(stacks, target, resolve, hz, regions=regions, python_frames=python_frames, notes=notes)
+
+
+def deeper_of(stacks: list, again: list) -> list:
+    """The stacks unwound further: *stacks*, or those taken *again* from the stack's copy."""
+    return again if again and (not stacks or shallow(again) < shallow(stacks)) else stacks
+
+
+def placed(stacks: list, target: Target, resolve: Callable[[str], str | None], hz: int, *, regions: bool = False,
+           python_frames: bool = False, notes: list[str] | None = None) -> dict:
+    """perf's *stacks* as a profile, taken at *hz*, of the measured region alone with
+    *regions*, with what it could not say."""
+    notes = list(notes or [])
     result = {**attribute(stacks, resolve), "hz": hz}
     if regions:
         result["window"] = "measured region"
@@ -508,29 +544,44 @@ def _perf(target: Target, out_dir: str, s: Session, unwind: str, hz: int = PERF_
     data = os.path.join(out_dir, "perf.data")
     if os.path.exists(data):
         os.unlink(data)
-    graph = ["-g"] if unwind == "fp" else ["--call-graph", "dwarf,16384"]
     control = PerfControl(out_dir) if regions else None
-    env = ["env", "PYTHONPERFSUPPORT=1"] if python_frames else []
-    tool = ["perf", "record", *graph, "-F", str(hz), "-o", data, *(control.args() if control else []), "--", *env]
+    tool = perf_argv("perf", data, unwind, hz, control.args() if control else [], python_frames)
     took = s.program(target.wrap(tool, out_dir), region=control)
     if not os.path.isfile(data):
         return []
     s.recorded(took, "perf")
-    script = s.run(["perf", "script", "-i", data, "-F", "ip,sym,dso,srcline"], stdout=subprocess.PIPE, text=True)
+    script = s.run(perf_script_argv("perf", data), stdout=subprocess.PIPE, text=True)
     return perf_stacks(script.stdout or "")
+
+
+def perf_argv(path: str, data: str, unwind: str, hz: int, control: list[str] | None = None,
+              python_frames: bool = False) -> list[str]:
+    """perf in front of a program, its samples in *data*."""
+    graph = ["-g"] if unwind == "fp" else ["--call-graph", "dwarf,16384"]
+    env = ["env", "PYTHONPERFSUPPORT=1"] if python_frames else []
+    return [path, "record", *graph, "-F", str(hz), "-o", data, *(control or []), "--", *env]
+
+
+def perf_script_argv(path: str, data: str) -> list[str]:
+    return [path, "script", "-i", data, "-F", "ip,sym,dso,srcline"]
+
+
+def stat_argv(path: str, stat: str) -> list[str]:
+    """perf in front of a program, its hardware counters in *stat*."""
+    return [path, "stat", "-x,", "-o", stat, "-e", ",".join(_PERF_EVENTS + _LLC_EVENTS), "--"]
 
 
 def counters(target: Target, out_dir: str, s: Session,
              peak_gbytes_per_s: float | None = None) -> dict:
     """The hardware counters of one run of a compiled *target*, its DRAM traffic against
     *peak_gbytes_per_s*, or why there are none."""
-    if target.python and not target.native:
-        return {"unavailable": "counters are for compiled code; this command runs Python"}
+    if why := uncounted(target):
+        return {"unavailable": why}
     ok, why = perf_allowed()
     if not ok:
         return {"unavailable": why}
     stat, ustat = os.path.join(out_dir, "perf.stat"), os.path.join(out_dir, "perf.uncore")
-    cmd = target.wrap(["perf", "stat", "-x,", "-o", stat, "-e", ",".join(_PERF_EVENTS + _LLC_EVENTS), "--"], out_dir)
+    cmd = target.wrap(stat_argv("perf", stat), out_dir)
     uncore = _uncore_events()
     if uncore:
         # The memory controllers belong to the machine, not the process: an outer,
@@ -538,13 +589,23 @@ def counters(target: Target, out_dir: str, s: Session,
         cmd = ["perf", "stat", "-a", "-x,", "-o", ustat, "-e", ",".join(uncore), "--", *cmd]
     took = s.program(cmd)
     s.recorded(took, "perf stat")
+    return read_counters(stat, took, peak_gbytes_per_s, ustat if uncore else "")
+
+
+def uncounted(target: Target) -> str:
+    """Why hardware counters say nothing of *target*, or ""."""
+    return "counters are for compiled code; this command runs Python" if target.python and not target.native else ""
+
+
+def read_counters(stat: str, took: Took, peak_gbytes_per_s: float | None = None, uncore: str = "") -> dict:
+    """The counters perf stat left in *stat*, and the memory controllers' in *uncore*."""
     with open(stat, encoding="utf-8", errors="replace") as fh:
         core = fh.read()
     found = perf_stat(core)
     if not found:
-        return {"unavailable": "perf stat counted nothing here (no hardware counters on this machine?)"}
+        return {"unavailable": "perf stat counted nothing (no hardware counters on that machine?)"}
     controllers = ""
-    if uncore and os.path.isfile(ustat):
-        with open(ustat, encoding="utf-8", errors="replace") as fh:
+    if uncore and os.path.isfile(uncore):
+        with open(uncore, encoding="utf-8", errors="replace") as fh:
             controllers = fh.read()
     return {"tool": "perf stat", **found, **bandwidth(core, controllers, took.wall_s, peak_gbytes_per_s)}

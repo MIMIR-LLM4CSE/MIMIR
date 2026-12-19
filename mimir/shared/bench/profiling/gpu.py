@@ -298,6 +298,11 @@ def _sources(root: str, files: list[str]):
             continue
 
 
+def vendor_of_tool(name: str) -> str:
+    """Whose GPUs the tool *name* reads."""
+    return next(v for v, names in TRACERS.items() if name in names)
+
+
 def summarize(summary: dict, wall_s: float, home: Callable[[str], tuple[str, int]]) -> dict:
     """Kernels and copies as shares of *wall_s*, each kernel with its workspace file (see
     ``kernel_homes``), and the time the GPU did neither."""
@@ -379,7 +384,7 @@ def trace(name: str, path: str, target: Target, out_dir: str, home: Callable[[st
     """Run *target* once under the tool *name* at *path* and summarize its kernels and copies
     against the run's *measured* time (else the traced run's own); Nsight traces a region the
     run marks alone. A tool that gives nothing raises ValueError."""
-    vendor = next(v for v, names in TRACERS.items() if name in names)
+    vendor = vendor_of_tool(name)
     gpu_dir = fresh_dir(out_dir, name)
     beside = os.path.join(gpu_dir, "sampled")
     smi = path if name == occupancy.SMI[vendor] else shutil.which(occupancy.SMI[vendor]) or ""
@@ -410,27 +415,38 @@ def trace(name: str, path: str, target: Target, out_dir: str, home: Callable[[st
             summary = rocprof_summary(gpu_dir)
             if measured.regions:
                 notes.append(f"{name} traces the whole run, the harness's kernels included")
-        # What a run cut short recorded is a share of its own time only.
-        known = None if took.returncode else measured.region_s if window else measured.wall_s
-        result = summarize(summary, known or (took.region_s if window else None) or took.wall_s, home)
-        if window:
-            result["window"] = "measured region"
-        if not (known or window):
-            notes.append("shares of the traced run's wall time, the tracer's start-up included")
-        if summary.get("memcpy_bytes"):
-            result["memcpy_mb"] = {k: round(v / 2**20, 1) for k, v in summary["memcpy_bytes"].items()}
+        result = shares(summary, took, home, measured, window)
+        notes += result.pop("notes")
     s.recorded(took, name)
+    return told(name, result, target, beside, notes)
+
+
+def shares(summary: dict, took: Took, home: Callable[[str], tuple[str, int]], measured: Measured = Measured(),
+           window: bool = False) -> dict:
+    """A trace's *summary* as shares of the time measured of what it covers, the marked region
+    with *window*, else of the traced run's own; ``notes`` says which."""
+    # What a run cut short recorded is a share of its own time only.
+    known = None if took.returncode else measured.region_s if window else measured.wall_s
+    result = summarize(summary, known or (took.region_s if window else None) or took.wall_s, home)
+    if window:
+        result["window"] = "measured region"
+    if summary.get("memcpy_bytes"):
+        result["memcpy_mb"] = {k: round(v / 2**20, 1) for k, v in summary["memcpy_bytes"].items()}
+    return {**result, "notes": [] if known or window else
+            ["shares of the traced run's wall time, the tracer's start-up included"]}
+
+
+def told(name: str, result: dict, target: Target, beside: str, notes: list[str]) -> dict:
+    """*result* by the tool *name* with the memory read *beside* its run, and all it does not see."""
     held = occupancy.read(beside)
     if held.peak_mb is not None:
         result["peak_device_mb"] = held.peak_mb
         notes.append(held.note)
     if target.mpi:
-        notes.append("rank 0 of the MPI run: the other ranks' kernels are not seen"
-                     if name != occupancy.SMI[vendor] else "the GPUs of the node that launched the MPI run")
+        notes.append("the GPUs of the node that launched the MPI run" if name in occupancy.SMI.values()
+                     else "rank 0 of the MPI run: the other ranks' kernels are not seen")
     note = "; ".join(filter(None, [result.get("note"), *notes]))
-    if note:
-        result["note"] = note
-    return result
+    return {**result, **({"note": note} if note else {})}
 
 
 def _nsys(path: str, gpu_dir: str, run: Callable[..., Took], s: Session, window: bool) -> tuple[Took, dict]:
@@ -470,10 +486,15 @@ def profile(vendor: str, target: Target, out_dir: str, root: str, files: list[st
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             passed.append(f"{name} was tried: {exc}")
             continue
-        note = "; ".join(filter(None, [found.get("note"), *passed]))
-        return {"tool": name, "vendor": vendor, **found, **({"note": note} if note else {}),
-                **({"missing": missing} if missing else {})}
+        return {**section(name, vendor, found, passed), **({"missing": missing} if missing else {})}
     return {"vendor": vendor, "unavailable": "; ".join(passed), **({"missing": missing} if missing else {})}
+
+
+def section(name: str, vendor: str, found: dict, passed: list[str]) -> dict:
+    """The GPU section the tool *name* gave, its note ending with why each one before it was
+    *passed* over."""
+    note = "; ".join(filter(None, [found.get("note"), *passed]))
+    return {"tool": name, "vendor": vendor, **found, **({"note": note} if note else {})}
 
 
 def worth_retaking(section: dict | None) -> bool:

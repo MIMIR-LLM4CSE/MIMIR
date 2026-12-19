@@ -6,6 +6,7 @@ for are compiled again. A build that names its compilers by their full path is l
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import struct
 from dataclasses import replace
@@ -22,18 +23,29 @@ VAR = "MIMIR_LINE_TABLES"
 _LINE_SECTIONS = (".debug_line", ".debug_line_str")
 
 
-def with_lines(cfg: BenchConfig, lab_dir: str) -> BenchConfig:
-    """*cfg* whose build runs the compilers of *lab_dir*/compilers, the ones compiler.sh
-    stands for; they stay there, since a build may remember the path of its compiler."""
-    if cfg.build is None:
-        return cfg
+def _compilers(lab_dir: str) -> str:
+    """*lab_dir*/compilers, the compilers compiler.sh stands for; they stay there, since a
+    build may remember the path of its compiler."""
     where = os.path.join(lab_dir, "compilers")
     os.makedirs(where, exist_ok=True)
-    script = os.path.join(where, "compiler.sh")
-    shutil.copy(_SCRIPT, script)
+    shutil.copy(_SCRIPT, os.path.join(where, "compiler.sh"))
     for name in _NAMES:
         if not os.path.lexists(path := os.path.join(where, name)):
             os.symlink("compiler.sh", path)
+    return where
+
+
+def node_env(lab_dir: str) -> dict[str, str]:
+    """The environment of a build on a node that gives line tables, each value as shell words
+    (its PATH extends the node's own)."""
+    where = _compilers(lab_dir)
+    return {"PATH": f'{shlex.quote(where)}:"$PATH"', VAR: shlex.quote(os.path.join(where, "ran"))}
+
+
+def _with_lines(cfg: BenchConfig, lab_dir: str) -> BenchConfig:
+    """*cfg* whose build here gives line tables."""
+    assert cfg.build is not None
+    where = _compilers(lab_dir)
     path = cfg.build.env.get("PATH") or os.environ.get("PATH", "")
     return replace(cfg, build=replace(cfg.build, env={**cfg.build.env, "PATH": f"{where}{os.pathsep}{path}",
                                                       VAR: os.path.join(where, "ran")}))
@@ -97,26 +109,36 @@ def lacking(ws: Workspace, argv: list[str], code: list[str]) -> list[str]:
     return [f for f in sources if os.path.basename(f).encode() not in known]
 
 
-def build(ws: Workspace, cfg: BenchConfig, out_dir: str, lab_dir: str, argv: list[str], code: list[str]) -> dict:
-    """The build of a profile, its record as ``runner.build``'s: with line tables, the sources
-    that lack them dated now and compiled again, once, unless an earlier one showed that the
-    build does not take its compilers from PATH."""
-    if cfg.build is None:
-        return runner.build(ws, cfg, out_dir)
-    lined = with_lines(cfg, lab_dir)
-    built = runner.build(ws, lined, out_dir)
-    unreached = os.path.join(lab_dir, "compilers", "unreached")
-    if built["status"] != "ok" or (found := lacking(ws, argv, code)) == [] or \
-            runner.read_text(unreached) == cfg.build.cmd:
-        return built
-    assert lined.build is not None
-    ran = lined.build.env[VAR]
-    if os.path.exists(ran):
+def outdate(ws: Workspace, cfg: BenchConfig, lab_dir: str, argv: list[str], code: list[str]) -> bool:
+    """Date now the sources that have no line table, so that the next build compiles them
+    again: whether there were any, and no build showed that it names its compilers itself."""
+    if cfg.build is None or runner.read_text(os.path.join(lab_dir, "compilers", "unreached")) == cfg.build.cmd:
+        return False
+    found = lacking(ws, argv, code)
+    if found and os.path.exists(ran := os.path.join(lab_dir, "compilers", "ran")):
         os.remove(ran)
     for rel in found:
         os.utime(ws.path(rel))
-    built = runner.build(ws, lined, out_dir)
-    if not os.path.exists(ran):
-        with open(unreached, "w", encoding="utf-8") as fh:
+    return bool(found)
+
+
+def learn(cfg: BenchConfig, lab_dir: str) -> None:
+    """Remember a build that compiled what was outdated without the compilers it was given."""
+    where = os.path.join(lab_dir, "compilers")
+    if cfg.build is not None and not os.path.exists(os.path.join(where, "ran")):
+        with open(os.path.join(where, "unreached"), "w", encoding="utf-8") as fh:
             fh.write(cfg.build.cmd)
+
+
+def build(ws: Workspace, cfg: BenchConfig, out_dir: str, lab_dir: str, argv: list[str], code: list[str]) -> dict:
+    """The build of a profile here, its record as ``runner.build``'s: with line tables, the
+    sources that lack them compiled again, once."""
+    if cfg.build is None:
+        return runner.build(ws, cfg, out_dir)
+    lined = _with_lines(cfg, lab_dir)
+    built = runner.build(ws, lined, out_dir)
+    if built["status"] != "ok" or not outdate(ws, cfg, lab_dir, argv, code):
+        return built
+    built = runner.build(ws, lined, out_dir)
+    learn(cfg, lab_dir)
     return built

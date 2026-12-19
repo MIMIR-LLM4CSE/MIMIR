@@ -44,8 +44,7 @@ def profile(argv: list[str], out_dir: str, root: str, files: list[str], *,
     to use in place of the one chosen; *stamp* says what the profile is of, and the sections
     of another are dropped. The level ``GPU`` takes a sampled profile's GPU section again."""
     path = os.path.join(out_dir, "profile.log")
-    resolve = resolver(root, root, files, code)
-    target = describe(argv, measured.fingerprint, _languages(files, resolve))
+    target, resolve = aimed(argv, root, files, code, measured)
     known = kept(out_dir, stamp)
     before = known or {"case": case, **({"code": stamp} if stamp else {})}
     with open(path, "a" if known else "w") as log:
@@ -67,6 +66,29 @@ def profile(argv: list[str], out_dir: str, root: str, files: list[str], *,
         else:
             result.pop("gpu", None)
     return _write(out_dir, result)
+
+
+def aimed(argv: list[str], root: str, files: list[str], code: list[str] | None, measured: Measured):
+    """What *argv* runs (``Target``), and where its frames land among the workspace's *files*."""
+    resolve = resolver(root, root, files, code)
+    return describe(argv, measured.fingerprint, _languages(files, resolve)), resolve
+
+
+def file_sections(out_dir: str, stamp: str, case: str, sections: dict) -> dict:
+    """Write the *sections* taken elsewhere over the profile of *stamp* that *out_dir* holds: a
+    ``sampled`` one replaces the CPU side, ``gpu`` (None for a run without one) the GPU side."""
+    result = kept(out_dir, stamp) or {"case": case, "code": stamp}
+    if "sampled" in sections:
+        result = {**{k: result[k] for k in ("case", "code", "gpu", *SECTION.values()) if k in result},
+                  **sections["sampled"]}
+    result.update({k: v for k, v in sections.items() if k != "sampled" and v is not None})
+    return _write(out_dir, result)
+
+
+def unnamed(found: dict | None) -> str:
+    """What to say to a ``kernel`` level that names none: the kernels *found* knows."""
+    known = list(((found or {}).get("gpu") or {}).get("kernels") or {})
+    return "name the kernel with focus=" + (f"; known: {', '.join(known[:10])}" if known else "")
 
 
 def _sampled(target: Target, out_dir: str, resolve, s: Session, measured: Measured, tool: str = "") -> dict:
@@ -114,12 +136,15 @@ def kept(out_dir: str, stamp: str = "") -> dict | None:
     return found if isinstance(found, dict) and found.get("code", "") == stamp else None
 
 
-def lacks(found: dict | None, level: str, tool: str = "") -> str:
+def lacks(found: dict | None, level: str, tool: str = "", here: bool = True) -> str:
     """The level to profile at for *found* to answer *level*, with the sampling profiler *tool*
     when one is asked: "" when it does already, ``GPU`` when only its GPU side is to be taken
-    again, a tool it lacked being there now."""
+    again, a tool it lacked being there now. Not *here* (on a node, whose tools this machine
+    does not see), a GPU side that has nothing is asked again with the file view alone."""
     if level not in SAMPLED or not has(found, level, tool):
         return level
+    if not here:
+        return GPU if level == "file" and ((found or {}).get("gpu") or {}).get("unavailable") else ""
     return GPU if found and gpu.worth_retaking(found.get("gpu")) else ""
 
 
@@ -135,17 +160,21 @@ def _languages(files: list[str], resolve) -> set[str]:
 def _kernel(target: Target, out_dir: str, name: str, before: dict, s: Session, measured: Measured) -> dict:
     """One kernel's hardware counters, or why there are none."""
     section = before.get("gpu") or {}
-    known = list(section.get("kernels") or {})
     if not name:
-        return {"unavailable": "name the kernel with focus=" + (f"; known: {', '.join(known[:10])}" if known else "")}
+        return {"unavailable": unnamed(before)}
     vendor = section.get("vendor") or gpu.gpu_vendor(target, list(before.get("outside") or {}))
     tool, path, why = gpu.choose_counters(vendor)
     if not tool:
         return {"unavailable": why}
     found = gpu.kernel_detail(tool, path, target, out_dir, name, s, measured.regions, gpu.middle_launch(section, name))
-    at = next(({k: row[k] for k in ("file", "line") if row.get(k)} for kernel, row in (section.get("kernels") or {}).items()
-               if gpu.kernel_base(kernel) == gpu.kernel_base(name)), {})
-    return {**found, **at}
+    return {**found, **defined_at(section, name)}
+
+
+def defined_at(section: dict | None, name: str) -> dict:
+    """The file and line the GPU section gives the kernel *name*."""
+    rows = ((section or {}).get("kernels") or {}).items()
+    return next(({k: row[k] for k in ("file", "line") if row.get(k)} for kernel, row in rows
+                 if gpu.kernel_base(kernel) == gpu.kernel_base(name)), {})
 
 
 def _asm(target: Target, out_dir: str, name: str, before: dict, s: Session, measured: Measured) -> dict:

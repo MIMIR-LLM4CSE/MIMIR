@@ -44,12 +44,20 @@ class Took(NamedTuple):
         return f"was killed by signal {-code if code < 0 else code - 128}" if code < 0 or code > 128 else f"exited {code}"
 
 
+def ended_as(code: int, code_file: str) -> int:
+    """How a program ended: as *code_file* says when there is one, else its profiler's *code*."""
+    if code_file and os.path.isfile(code_file):
+        with open(code_file) as fh:
+            return int(fh.read().strip() or code)
+    return code
+
+
 @dataclass
 class Session:
     """*root* the directory the program starts from, *log* where its output goes, *timeout*
     how long a run may take; *cuts* says each recorded run that did not end well."""
     root: str
-    log: TextIO
+    log: TextIO | None
     timeout: float | None = None
     cuts: list[str] = field(default_factory=list)
 
@@ -66,11 +74,7 @@ class Session:
         start = time.monotonic()
         done = self.run(argv, region=region)
         spent = time.monotonic() - start
-        code = done.returncode
-        if code_file and os.path.isfile(code_file):
-            with open(code_file) as fh:
-                code = int(fh.read().strip() or code)
-        return Took(code, spent, (getattr(done, "region", None) or {}).get("time_s"))
+        return Took(ended_as(done.returncode, code_file), spent, (getattr(done, "region", None) or {}).get("time_s"))
 
     def recorded(self, took: Took, tool: str) -> None:
         """Note that the run *tool* recorded did not end well, when it did not."""

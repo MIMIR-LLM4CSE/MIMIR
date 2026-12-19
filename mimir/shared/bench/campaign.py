@@ -30,6 +30,7 @@ from .errors import BenchError
 from .metric_catalog import NOISY_METRICS
 from .metrics import evaluate_requirements
 from .profiling import PROFILE_FILE
+from .profiling.gpu import COUNTERS, TRACERS
 from .ratchet import NOISE_CEILING, RANK_MIN_DRAWS, better_by_rank, effective_repeat, objectives_verdict
 from .store import BenchStore, name_problem, tree_bytes
 from .workspace import Workspace
@@ -119,12 +120,20 @@ class Bench:
     def files(self, trial: int, cid: str = "") -> dict:
         return snapshots.load(os.path.join(self.trial_dir(trial, cid), "manifest.json"))
 
+    def lab(self, *parts: str) -> str:
+        """A path among the records kept around the ratchet: profiles, requests, merges."""
+        return os.path.join(self.store.lab(self.name), *parts)
+
+    def profiling(self) -> dict | None:
+        """The last profile asked of the scheduler's nodes: its jobs and its ``state``."""
+        return read_json(self.lab("profiling.json"))
+
     def profile(self, trial: int, cid: str = "") -> dict | None:
         """Trial *trial*'s profile (``lab_profile`` with its files on disk), or None. A
         rebaseline holds the files of the best it measured again: without a profile of
         its own, it has that one's, unless the way they are built or run changed."""
         cid = cid or self.active()
-        found = read_json(os.path.join(self.store.lab(self.name), "profiles", cid, f"trial-{trial}", PROFILE_FILE))
+        found = read_json(self.lab("profiles", cid, f"trial-{trial}", PROFILE_FILE))
         if found is not None or not trial:
             return found
         row = next((r for r in self.ledger(cid) if r.get("trial") == trial), {})
@@ -218,6 +227,8 @@ def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
                         "hint": "Build where the same architecture can: build_on = 'partition:<one that can>', "
                                 "or build on the cluster's login host before the trial (over ssh, a step of "
                                 "its own) and let the job only run."})
+        with contextlib.suppress(BenchError):
+            add("profilers", True, _node_profilers(cfg))
         add("budget", cfg.budget.max_trials is not None or cfg.budget.max_node_hours is not None,
             {"max_trials": cfg.budget.max_trials, "max_node_hours": cfg.budget.max_node_hours}
             if cfg.budget.max_trials is not None or cfg.budget.max_node_hours is not None
@@ -635,6 +646,7 @@ def _config_settled(b: Bench, kept: bool) -> bool:
 def _baseline(b: Bench, steps: list[dict]) -> dict:
     """Trial 0 of a new campaign, started: measured at once here, or submitted and
     finished when its job has ended (``settle``)."""
+    no_profile_running(b)
     # The stamp resolves to the second, and a setup retried within it would reopen the
     # campaign that just failed: a suffix keeps each one its own, and the order.
     stamp = cid = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -750,6 +762,28 @@ def _watcher(b: Bench, number: int) -> dict:
     return jobs.descriptor(server="bench", kind="bench-trial", job_key=f"bench-{b.name}-{b.active()}-{number}",
                            run_dir=b.trial_dir(number), status_op=status, summary_op=status,
                            cancel_op=jobs.op("bench_decide", name=b.name, action="stop"))
+
+
+def _node_profilers(cfg: BenchConfig) -> dict | str:
+    """What ``lab_profile`` will find on the target's nodes, as a probe saw them."""
+    host = cluster.host_of(cfg)
+    seen = shared_roots.profilers_of(site.name_of(host), cfg.target.partition)
+    if not seen:
+        return (f"no probe looked for profilers on {cfg.target.partition}'s nodes: "
+                f"cluster_probe_node(partition={cfg.target.partition!r}) says which lab_profile will have")
+    gpu = {name for names in [*TRACERS.values(), *COUNTERS.values()] for name in names}
+    wanted = {name: row for name, row in seen.items() if cfg.target.gpus or name not in gpu}
+    return {"work": [name for name, row in wanted.items() if "path" in row],
+            "lack": {name: row["lacks"] for name, row in wanted.items() if "path" not in row}}
+
+
+def no_profile_running(b: Bench) -> None:
+    """Refuse what would build beside a profile's job: both build the same tree."""
+    held = b.profiling() or {}
+    if held.get("state") == "running" and cluster.state(held["jobs"]) == "running":
+        raise BenchError(f"a profile of {b.name} is running on the nodes, and builds the same files",
+                         hint=f"lab_profile(name={b.name!r}, job={held['key']!r}) reads it once its job ends; "
+                              "with cancel=true it is cancelled.")
 
 
 def _start(b: Bench, number: int, reference_dir: str) -> dict:
@@ -917,6 +951,7 @@ def try_trial(store: BenchStore, name: str, note: str, rebaseline: bool = False)
         raise BenchError(f"trial {rec['pending']} is still running",
                          hint=f"bench_status(name={name!r}, what='trial') settles it once its job ends; "
                               "bench_decide(action='stop') cancels it.")
+    no_profile_running(b)
     with store.lock(name):
         rows = b.ledger()
         used = sum(1 for r in rows if not _is_base(r))
@@ -1241,7 +1276,7 @@ def _clean(b: Bench) -> dict:
         for cid in sorted(os.listdir(cdir)) if os.path.isdir(cdir) else []:
             if cid in keep:
                 continue
-            for d in (b.campaign_dir(cid), b.store.reference(b.name, cid), os.path.join(b.store.lab(b.name), "profiles", cid)):
+            for d in (b.campaign_dir(cid), b.store.reference(b.name, cid), b.lab("profiles", cid)):
                 shutil.rmtree(d, ignore_errors=True)
             removed.append(cid)
     collected = b.store.gc(b.name)
@@ -1580,6 +1615,7 @@ bench.toml:
 On a scheduler a trial is a job: its answer says state=running and the verdict comes
 when it ends (bench_status(what='trial')). The job runs node/trial.sh, a shell script,
 and stops at once when it holds fewer GPUs than asked; a [budget] is required there.
+lab_profile is a job there too, read by the call its answer names; no trial runs beside it.
 {bench.dir} is the bench's own folder in the store, for a wrapper or a conversion it runs:
 write there (no approval asked), never in the project.
 The time is the regex's, else the region the harness marks (here only), else the wall time.

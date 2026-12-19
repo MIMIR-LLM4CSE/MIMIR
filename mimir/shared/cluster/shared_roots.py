@@ -337,18 +337,49 @@ def parse_build_probe(text: str) -> dict:
     return out
 
 
-def _build_path() -> str:
-    return os.path.join(os.path.dirname(_visibility_path()), "build.json")
+def parse_profilers(text: str) -> dict[str, dict]:
+    """The probe's ``profilers`` section: ``{tool: {"path"}}`` for one that works there, else
+    ``{tool: {"lacks": why}}``."""
+    out: dict[str, dict] = {}
+    for line in (text or "").splitlines():
+        word, _, rest = line.strip().partition(" ")
+        tool, _, said = rest.partition(" ")
+        if tool and word in ("ok", "no"):
+            out[tool] = {"path" if word == "ok" else "lacks": said}
+    return out
+
+
+def _partition_path(what: str) -> str:
+    return os.path.join(os.path.dirname(_visibility_path()), f"{what}.json")
+
+
+def _record_partition(what: str, host_name: str, partition: str, node: str, found: dict) -> None:
+    """File *found*, what a probe on *node* of *partition* says of *what*."""
+    data = read_json(_partition_path(what)) or {}
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    data.setdefault(host_name, {})[partition or "*"] = {**found, "node": node, "checked_at": stamp}
+    write_json(_partition_path(what), data, indent=2)
+
+
+def _partition_record(what: str, host_name: str, partition: str) -> dict:
+    return ((read_json(_partition_path(what)) or {}).get(host_name) or {}).get(partition or "*") or {}
+
+
+def record_profilers(host_name: str, partition: str, node: str, found: dict) -> None:
+    """File the profilers a probe on *node* of *partition* tried there."""
+    _record_partition("profilers", host_name, partition, node, {"tools": found})
+
+
+def profilers_of(host_name: str, partition: str) -> dict:
+    """The profilers a probe tried on *partition*'s nodes, {} when none looked."""
+    return _partition_record("profilers", host_name, partition).get("tools") or {}
 
 
 def record_build(host_name: str, partition: str, node: str, found: dict) -> None:
     """File what a probe on *node* of *partition* found of compiling there."""
-    data = read_json(_build_path()) or {}
-    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    data.setdefault(host_name, {})[partition or "*"] = {**found, "node": node, "checked_at": stamp}
-    write_json(_build_path(), data, indent=2)
+    _record_partition("build", host_name, partition, node, found)
 
 
 def build_check(host_name: str, partition: str) -> dict:
     """What a probe found of compiling on *partition*'s nodes, {} when none looked."""
-    return ((read_json(_build_path()) or {}).get(host_name) or {}).get(partition or "*") or {}
+    return _partition_record("build", host_name, partition)

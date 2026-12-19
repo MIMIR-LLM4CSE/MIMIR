@@ -751,6 +751,23 @@ class NodeProfileTests(unittest.TestCase):
         self.assertIn(".venv-", script)          # the node's own interpreter
         self.assertIn("lscpu", script)           # the no-Python fallback
 
+    def test_the_probe_says_which_profilers_the_node_has(self) -> None:
+        with tempfile.TemporaryDirectory() as work:
+            fake = os.path.join(work, "perf")
+            with open(fake, "w") as fh:
+                fh.write("#!/bin/sh\nexit 0\n")
+            os.chmod(fake, 0o755)
+            subprocess.run(["bash", "-c", "\n".join(hpc_node_profiles._profilers_probe())], cwd=work, check=True, timeout=300,
+                           env={"PATH": f"{work}:/usr/bin:/bin", "HOME": work})
+            self.assertEqual(sorted(os.listdir(work)), ["perf", "profilers"])
+            with open(os.path.join(work, "profilers")) as fh:
+                said = fh.read()
+        self._finish(self._submit(), "cpu-n01", "full", profilers=said, **{"profile.json": "{\"cpu\": {}}"})
+        kind = server_hpc.cluster_node_profile(partition="cpu")["node_types"][0]
+        self.assertEqual(kind["profilers"]["perf"], {"path": fake})
+        self.assertIn("is not there", kind["profilers"]["nsys"]["lacks"])
+        self.assertEqual(shared_roots.profilers_of("local", "cpu")["perf"], {"path": fake})
+
     def test_unprobed_kind_says_so_and_pending_probe_is_listed(self) -> None:
         self._submit()
         res = server_hpc.cluster_node_profile(partition="cpu")

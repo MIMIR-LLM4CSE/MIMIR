@@ -78,6 +78,8 @@ writes and nothing compares: bring into the check those that are part of the ans
    it), and `partial` means the run ended badly under the profiler. When its answer names an
    `admin` command (perf blocked by the kernel's setting), ask the user for it as `next`
    proposes: never run it yourself, and go on with the views available meanwhile.
+   Where the trials run on a scheduler's nodes the profile is a job too: its answer names
+   the call that reads it once it ends, and no trial starts meanwhile.
 2. Edit the files in `code.paths`: one idea per trial, as many files as it needs.
 3. `bench_try(name, note='<what it tries>')` builds, runs every case, checks and judges.
 4. Read the answer and follow `next`:

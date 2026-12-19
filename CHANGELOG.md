@@ -40,6 +40,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rocprof, then by how busy `nvidia-smi` or `rocm-smi` saw the GPU; the profile says which
   tool was passed over, why, and what is not seen. A tool loaded later is used for the GPU
   side alone, the CPU side kept.
+- **A profile is taken on a scheduler's nodes.** `lab_profile` refused a bench whose trials
+  run on a cluster, where its GPUs are. It is now a job under Slurm and LSF, with the tools
+  and fallbacks of a local profile: the files, functions, lines, counters, kernels and the GPU
+  memory at its peak. Its answer names the call that reads it once the job ends.
+- **A probe says which profilers the nodes have**, and the bench's doctor repeats it before a
+  job is sent.
+- **`python -m mimir.evals.gpu_control` checks a GPU profile on a real machine**: CUDA, HIP
+  and OpenACC programs whose kernels, time and memory are known are profiled, here or on a
+  partition, and the answer compared with what they measure of themselves.
 
 ### Changed
 - **A profile names the hot lines of a build without `-g`.** Its build asks GCC and Clang,

@@ -15,7 +15,7 @@ import unittest
 from unittest import mock
 
 from mimir.shared import exec_seals
-from mimir.shared.bench import campaign, lab, mapview
+from mimir.shared.bench import campaign, lab, mapview, profiles
 from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.store import BenchStore
 
@@ -255,39 +255,39 @@ class MapTests(_Lab):
 class ProfileTests(_Lab):
     def test_an_unknown_level_or_profiler_is_refused(self) -> None:
         with self.assertRaises(BenchError):
-            lab.profile(self.store, "kern", "everything")
+            profiles.profile(self.store, "kern", "everything")
         with self.assertRaises(BenchError):
-            lab.profile(self.store, "kern", "file", tool="nope")
+            profiles.profile(self.store, "kern", "file", tool="nope")
 
     def test_a_profile_names_the_trial_on_disk_and_lands_in_the_store(self) -> None:
-        with mock.patch.object(lab.profiling, "profile", return_value={}) as run, \
-                mock.patch.object(lab.profiling, "top", return_value={"files": []}):
-            res = lab.profile(self.store, "kern", "file")
+        with mock.patch.object(profiles.profiling, "profile", return_value={}) as run, \
+                mock.patch.object(profiles.profiling, "top", return_value={"files": []}):
+            res = profiles.profile(self.store, "kern", "file")
         self.assertEqual(res["of"], "trial-0")
         self.assertTrue(res["dir"].startswith(self.store.dir))
         self.assertEqual(run.call_args.kwargs["level"], "file")
         _kernel(self.real, a="0.7")
-        with mock.patch.object(lab.profiling, "profile", return_value={}), \
-                mock.patch.object(lab.profiling, "top", return_value={}):
-            self.assertEqual(lab.profile(self.store, "kern", "file")["of"], "edited")
+        with mock.patch.object(profiles.profiling, "profile", return_value={}), \
+                mock.patch.object(profiles.profiling, "top", return_value={}):
+            self.assertEqual(profiles.profile(self.store, "kern", "file")["of"], "edited")
 
     def test_a_kept_profile_is_reused_for_its_own_tool_only(self) -> None:
         kept = {"tool": "py-spy", "files": {"solve.py": 1.0}}
-        with mock.patch.object(lab.profiling, "kept", return_value=kept), \
-                mock.patch.object(lab.profiling, "profile", return_value=kept) as run, \
-                mock.patch.object(lab.profiling, "top", return_value={}):
-            lab.profile(self.store, "kern", "file", tool="py-spy")
+        with mock.patch.object(profiles.profiling, "kept", return_value=kept), \
+                mock.patch.object(profiles.profiling, "profile", return_value=kept) as run, \
+                mock.patch.object(profiles.profiling, "top", return_value={}):
+            profiles.profile(self.store, "kern", "file", tool="py-spy")
             self.assertEqual(run.call_count, 0)
-            lab.profile(self.store, "kern", "file", tool="cprofile")
+            profiles.profile(self.store, "kern", "file", tool="cprofile")
             self.assertEqual(run.call_count, 1)
 
     def test_a_profile_is_of_the_code_it_was_taken_on(self) -> None:
         """Two edits no trial measured share a directory, not a profile; the same code, its
         build unchanged, keeps its own."""
         def taken() -> dict:
-            return lab.profile(self.store, "kern", "file", tool="cprofile")["view"]
+            return profiles.profile(self.store, "kern", "file", tool="cprofile")["view"]
         # What the profile shows is when it was taken: a run of its own prints a new one.
-        with mock.patch.object(lab.profiling.cpu, "sample", side_effect=lambda *_a, **_k: {
+        with mock.patch.object(profiles.profiling.cpu, "sample", side_effect=lambda *_a, **_k: {
                 "samples": 1, "files": {f"run-{sample.call_count}": 1.0}, "outside": {}}) as sample:
             _kernel(self.real, a="0.7")
             self.assertEqual(taken()["files"], {"run-1": 1.0})
@@ -306,17 +306,17 @@ class ProfileTests(_Lab):
         git("commit", "-qm", "start")
         campaign.decide(self.store, "kern", "end")
         campaign.setup(self.store, self.real, "kern", fields={**_fields(), "build": {"cmd": f"{sys.executable} build.py"}})
-        lab.profile(self.store, "kern", "file", tool="cprofile")
+        profiles.profile(self.store, "kern", "file", tool="cprofile")
         _kernel(self.real, a="0.5")
         self.assertEqual(campaign.try_trial(self.store, "kern", "cheaper")["verdict"], "accept")
 
     def test_a_profile_knows_what_the_trial_s_run_learnt(self) -> None:
-        with mock.patch.object(lab.profiling, "profile", return_value={}) as run, \
-                mock.patch.object(lab.profiling, "top", return_value={}):
-            lab.profile(self.store, "kern", "file")
+        with mock.patch.object(profiles.profiling, "profile", return_value={}) as run, \
+                mock.patch.object(profiles.profiling, "top", return_value={}):
+            profiles.profile(self.store, "kern", "file")
             own = run.call_args.kwargs["measured"]
             _kernel(self.real, a="0.7")
-            lab.profile(self.store, "kern", "file")
+            profiles.profile(self.store, "kern", "file")
             edited = run.call_args.kwargs["measured"]
         self.assertGreater(own.wall_s, 0)
         self.assertGreater(own.peak_mb, 0)
@@ -325,15 +325,15 @@ class ProfileTests(_Lab):
         self.assertEqual((edited.wall_s, edited.peak_mb, edited.fingerprint), (None, None, own.fingerprint))
 
     def test_a_view_perf_lacks_asks_for_the_admin_command(self) -> None:
-        with mock.patch.object(lab.profiling, "profile", return_value={}), \
-                mock.patch.object(lab.profiling, "top", side_effect=lambda _p, level, focus: (
+        with mock.patch.object(profiles.profiling, "profile", return_value={}), \
+                mock.patch.object(profiles.profiling, "top", side_effect=lambda _p, level, focus: (
                     {"unavailable": "perf is blocked"} if level == "counters" else {"files": []})), \
-                mock.patch.object(lab.profiling.cpu, "perf_admin", return_value="sudo sysctl x=1"):
-            res = lab.profile(self.store, "kern", ["file", "counters"])
+                mock.patch.object(profiles.profiling.cpu, "perf_admin", return_value="sudo sysctl x=1"):
+            res = profiles.profile(self.store, "kern", ["file", "counters"])
             self.assertEqual(res["admin"], {"command": "sudo sysctl x=1", "levels": ["counters"]})
             self.assertEqual(res["next"]["tool"], "ask_user_question")
             self.assertIn("sudo sysctl x=1", res["next"]["args"]["questions"][0]["question"])
-            self.assertNotIn("admin", lab.profile(self.store, "kern", "file"))
+            self.assertNotIn("admin", profiles.profile(self.store, "kern", "file"))
 
     def test_perf_s_admin_command_is_named_only_when_the_kernel_blocks_it(self) -> None:
         from mimir.shared.bench.profiling import cpu
@@ -348,9 +348,9 @@ class ProfileTests(_Lab):
         target = campaign.config_mod.Target(peak_bandwidth_gbytes_per_s=200.0)
         with mock.patch.object(campaign.Bench, "open", return_value=dataclasses.replace(bench, cfg=dataclasses.replace(
                     bench.cfg, target=target))), \
-                mock.patch.object(lab.profiling, "profile", return_value={}) as run, \
-                mock.patch.object(lab.profiling, "top", return_value={}):
-            lab.profile(self.store, "kern", "counters")
+                mock.patch.object(profiles.profiling, "profile", return_value={}) as run, \
+                mock.patch.object(profiles.profiling, "top", return_value={}):
+            profiles.profile(self.store, "kern", "counters")
         self.assertEqual(run.call_args.kwargs["peak_gbytes_per_s"], 200.0)
 
 

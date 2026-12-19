@@ -116,20 +116,32 @@ def start(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, d
           watcher: dict, keep_first: bool = False) -> list[dict]:
     """Submit trial *trial_dir*'s jobs: one, or a build on its partition and the run after
     it (*keep_first* as for ``plan``). A build on the login node is the caller's, before this."""
-    os.makedirs(trial_dir, exist_ok=True)
-    on = cfg.target.build_on
+    return _send_all(cfg, ws, trial_dir,
+                     plan(ws, cfg, trial_dir, reference_dir, draws, timeout, build=True, run=False),
+                     plan(ws, cfg, trial_dir, reference_dir, draws, timeout, build=False, run=True,
+                          keep_first=keep_first), watcher)
+
+
+def start_profile(ws: Workspace, cfg: BenchConfig, run_dir: str, argv: list[str], env: dict[str, str],
+                  watcher: dict) -> list[dict]:
+    """Submit a profile: the build, under *env* too (shell words, so that a value may extend
+    the node's own), then *argv* (``profiling.on_node``), asked the trials' GPUs."""
+    built = plan(ws, cfg, run_dir, "", 1, 0, build=True, run=False)
+    if built:
+        built[-1:-1] = [_line("env", k, v) for k, v in env.items()]
+    return _send_all(cfg, ws, run_dir, built, [_line("run", "profile", 0, ws.root, 0, shlex.join(argv))], watcher)
+
+
+def _send_all(cfg: BenchConfig, ws: Workspace, work_dir: str, built: list[str], ran: list[str],
+              watcher: dict) -> list[dict]:
+    """Submit the lines of a build and of what runs after it where [target] builds."""
+    os.makedirs(work_dir, exist_ok=True)
+    on, after = cfg.target.build_on, []
     if on.startswith("partition:"):
-        built = _send(cfg, ws, trial_dir, "build", plan(ws, cfg, trial_dir, reference_dir, draws, timeout,
-                                                        build=True, run=False),
-                      partition=on.split(":", 1)[1], gpus=0, watcher=None)
-        ran = _send(cfg, ws, trial_dir, "run", plan(ws, cfg, trial_dir, reference_dir, draws, timeout,
-                                                    build=False, run=True, keep_first=keep_first),
-                    partition=cfg.target.partition, gpus=cfg.target.gpus, watcher=watcher, after=built["id"])
-        return [built, ran]
-    lines = plan(ws, cfg, trial_dir, reference_dir, draws, timeout, build=on == "node", run=True,
-                 keep_first=keep_first)
-    return [_send(cfg, ws, trial_dir, "run", lines, partition=cfg.target.partition, gpus=cfg.target.gpus,
-                  watcher=watcher)]
+        after = [_send(cfg, ws, work_dir, "build", built, partition=on.split(":", 1)[1], gpus=0, watcher=None)]
+    return [*after, _send(cfg, ws, work_dir, "run", (built if on == "node" else []) + ran,
+                          partition=cfg.target.partition, gpus=cfg.target.gpus, watcher=watcher,
+                          after=after[0]["id"] if after else "")]
 
 
 def state(jobs: list[dict]) -> str:
@@ -203,11 +215,9 @@ def machine(trial_dir: str) -> dict:
                                                    gpus[:allocated] if allocated else gpus)}
 
 
-def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], draws: int,
-            bench_dir: str = "") -> dict:
-    """What the jobs left: ``build``, ``cases`` and ``checks`` shaped as a run here shapes
-    them, ``machine``, ``node_hours``; ``outcome`` gpu_preflight or lost when a job ended
-    before its plan did."""
+def ended(cfg: BenchConfig, trial_dir: str, jobs: list[dict], bench_dir: str = "") -> dict:
+    """What every job says once it ended: ``node_hours``, ``machine``, ``build``, and an
+    ``outcome`` (with its ``cause``) when it stopped before its plan ran."""
     results = os.path.join(trial_dir, "results")
     hours = 0.0
     for job in jobs:
@@ -251,6 +261,18 @@ def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], d
                     "stderr_tail": read_text(record["build"]["log"])[-2000:]}
     else:
         record["build"] = {"status": "skipped" if cfg.build is None or cfg.target.build_on == "login" else "lost"}
+    return record
+
+
+def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], draws: int,
+            bench_dir: str = "") -> dict:
+    """What the jobs left: ``build``, ``cases`` and ``checks`` shaped as a run here shapes
+    them, ``machine``, ``node_hours``; ``outcome`` gpu_preflight or lost when a job ended
+    before its plan did."""
+    record = ended(cfg, trial_dir, jobs, bench_dir)
+    if "outcome" in record:
+        return record
+    results = os.path.join(trial_dir, "results")
     cases = []
     for case in cases_of(cfg):
         rows: list[dict] = []

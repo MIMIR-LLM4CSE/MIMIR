@@ -1,7 +1,7 @@
 """MCP lab server: around a bench's ratchet, what helps choose the next edit and combine
 the ones kept. ``lab_profile`` says where the time goes, ``lab_map`` keeps the requests
 put to the agent, ``lab_fork`` sets a bench up again in a sub-agent's copy, ``lab_merge``
-merges the forks' kept edits back, one measured trial each. Library: shared/bench/lab."""
+merges the forks' kept edits back, one measured trial each. Library: shared/bench/lab and profiles."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 from ...shared import state
-from ...shared.bench import lab, mapview, replies
+from ...shared.bench import lab, mapview, profiles, replies
 from ...shared.bench.errors import BenchError
 from ...shared.bench.store import BenchStore
-from ...shared.capabilities import CODE_EXEC, PLAN_BLOCKED, RECOVERABLE, tool_caps
+from ...shared.capabilities import BACKGROUNDABLE, CODE_EXEC, PLAN_BLOCKED, RECOVERABLE, tool_caps
 from ...shared.paths.work_root import workspace_root
 from . import asks
 
@@ -40,7 +40,7 @@ async def _answer(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
 Name = Annotated[str, Field(description="The bench's name.")]
 
 
-@mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="lab", caps=[PLAN_BLOCKED, CODE_EXEC], reversibility=RECOVERABLE,
+@mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="lab", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
                       label="Lab profile: {level}", timeout_secs=3600))
 @state.announces(mcp, STATE)
 async def lab_profile(
@@ -49,10 +49,14 @@ async def lab_profile(
                                                         "scaling; a list for several views.")] = "file",
     focus: Annotated[str, Field(description="A file (or a kernel for kernel and asm) to look into.")] = "",
     tool: Annotated[str, Field(description="A sampling profiler to use in place of the one chosen.")] = "",
+    job: Annotated[str, Field(description="Read the profile's job of that key, launching nothing.")] = "",
+    cancel: Annotated[bool, Field(description="With job: cancel it.")] = False,
 ) -> dict:
     """Where the time goes in the code as it stands: the bench's first case run once under
-    the profiler each level needs. A profile measures nothing and moves no verdict."""
-    return await _answer(lab.profile, _store(), name, level, focus, tool)
+    the profiler each level needs. Where the trials run on a scheduler's nodes it is a job
+    there (state: running, then the views when it ends), for file, function, line, counters
+    and kernel. A profile measures nothing and moves no verdict."""
+    return await _answer(profiles.profile, _store(), name, level, focus, tool, job, cancel)
 
 
 @mcp.tool(**tool_caps(skill="lab-map", kind="lab", label="Lab map: {op}", readonly_when={"arg": "op", "values": ["list", "get"]}))
