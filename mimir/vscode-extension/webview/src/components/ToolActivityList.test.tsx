@@ -77,6 +77,14 @@ describe("the tool row", () => {
     expect(read).toBe("💻 Bash running the row-display tests 12ms ▾ IN $ pytest -q OUT 14 passed");
   });
 
+  it("does not say a command that has not finished gave no output", () => {
+    const exec = { command: "make", stdout: "", stderr: "" };
+    const waiting = asRead([row({ kind: "shell", status: "running", durationMs: undefined, exec })]);
+    expect(waiting).toContain("no output yet");
+    expect(waiting).not.toContain("(no output)");
+    expect(asRead([row({ kind: "shell", exec: { ...exec, returncode: 0 } })])).toContain("(no output)");
+  });
+
   it("keeps the command off a failed row too, where the panel is closed", () => {
     // The IN half is sent with the `tool_call` event, so the panel exists from the
     // moment the call is made — a failed row is collapsed, not empty. Cropped at a

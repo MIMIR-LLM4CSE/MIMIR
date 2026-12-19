@@ -91,6 +91,18 @@ describe("the optimisation's curve", () => {
     expect(render([optimisation])).toContain("#3 · omp");
   });
 
+  it("starts a curve listing the baseline at it, and a time never below zero", () => {
+    const points = [
+      { n: 0, run: "t0", axis: "baseline", value: 3.93, kind: "kept", best: 3.93 },
+      { n: 1, run: "t1", axis: "loops", value: 0.16, kind: "kept", best: 0.16 },
+    ];
+    const html = render([{ ...optimisation,
+      chart: { ...optimisation.chart!, baseline: 3.93, best: 0.16, points } }]);
+    const ticks = [...html.matchAll(/science-curve-tick"[^>]*>(.*?)<\/text>/g)].map((m) => m[1]);
+    expect(ticks[1]).toBe("0");
+    expect(ticks[2]).toBe("baseline");
+  });
+
   it("draws nothing for a section without a curve", () => {
     expect(render([machine])).not.toContain("science-curve");
   });

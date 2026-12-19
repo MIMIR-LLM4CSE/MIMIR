@@ -161,7 +161,7 @@ export const TOOL_HANDLERS: ChatHandlers = {
   },
 
   approval: (state, action, makeId) => {
-    let s = flushLive({ ...state, toolCallAfterToken: false }, makeId);
+    let s = flushLive({ ...state, toolCallAfterToken: false }, makeId, { parked: true });
     s = { ...s, busy: false, pendingDiffs: [] };
     const base = s.messages.map((m) =>
       m.kind === "editing" && m.live ? { ...m, live: false } : m

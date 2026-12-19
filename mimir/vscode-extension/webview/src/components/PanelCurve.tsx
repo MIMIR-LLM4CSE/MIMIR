@@ -67,9 +67,12 @@ export const PanelCurve: React.FC<Props> = ({ chart }) => {
   let lo = Math.min(...values), hi = Math.max(...values);
   if (!values.length) { lo = 0; hi = 1; }
   const span = hi - lo || Math.abs(hi) * 0.1 || 1;
-  lo -= span * 0.08; hi += span * 0.08;
+  // Room around the marks, never below zero for a measure that does not go there.
+  lo = lo >= 0 ? Math.max(0, lo - span * 0.08) : lo - span * 0.08;
+  hi += span * 0.08;
 
-  const x0 = pts[0].n - 1, x1 = pts[pts.length - 1].n;
+  // The baseline's place: its own point when it is listed, else one before the first trial.
+  const x0 = Math.max(0, pts[0].n - 1), x1 = pts[pts.length - 1].n;
   const plotW = width - PAD.left - PAD.right, plotH = HEIGHT - PAD.top - PAD.bottom;
   const x = (n: number) => PAD.left + ((n - x0) / Math.max(1, x1 - x0)) * plotW;
   const y = (v: number) => PAD.top + (1 - (v - lo) / (hi - lo)) * plotH;

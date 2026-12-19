@@ -9,6 +9,7 @@
  * would close the connection.
  */
 import type { ChatMessage, DiffEntry, ToolActivity } from "../types";
+import { settleRow } from "../state/reducer/transcript";
 import { MAX_FRAME_BYTES } from "../../../src/shared/limits";
 
 /** Per-stream ceiling on captured command output kept in a stored transcript. */
@@ -28,8 +29,9 @@ function clip(
   return { text: text.slice(0, limit) + "\n… (clipped)", clipped: true };
 }
 
-/** Clip a row's terminal panel and error text; rows with neither too long are returned untouched. */
+/** A row as stored: settled, its terminal panel and error text clipped; one with nothing to change is returned untouched. */
 function pruneTool(tool: ToolActivity): ToolActivity {
+  tool = settleRow(tool);
   const error = clip(tool.error, ERROR_CLIP_CHARS);
   if (error.clipped) tool = { ...tool, error: error.text };
   if (!tool.exec) return tool;

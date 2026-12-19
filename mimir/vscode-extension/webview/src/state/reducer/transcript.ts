@@ -1,6 +1,6 @@
 // Moving the turn's live state into the transcript, in arrival order.
 
-import type { ChatMessage } from "../../types";
+import type { ChatMessage, ToolActivity } from "../../types";
 import { orderLiveStream } from "../../components/liveStreamUtils";
 import type { ChatState } from "../chatState";
 
@@ -36,16 +36,37 @@ export function appendAboveUnclaimed(
   return [...messages.slice(0, at), msg, ...messages.slice(at)];
 }
 
+/** A row still "running" when its step is over never got a result: done, its timer stopped. */
+export function settleRow(t: ToolActivity, now = Date.now()): ToolActivity {
+  return t.status === "running"
+    ? { ...t, status: "ok", durationMs: t.durationMs ?? Math.max(0, now - t.startedAt) }
+    : t;
+}
+
+/** {@link settleRow} on every row of the transcript; the same array when none runs. */
+export function settleRows(messages: ChatMessage[], now = Date.now()): ChatMessage[] {
+  const runs = (m: ChatMessage) => m.tools?.some((t) => t.status === "running");
+  if (!messages.some(runs)) return messages;
+  return messages.map((m) => (runs(m) ? { ...m, tools: m.tools!.map((t) => settleRow(t, now)) } : m));
+}
+
 /**
  * Bake the turn's live state into the transcript and clear it, in arrival order.
  *
  * The three streams (prose, reasoning, tools) are ordered by their stamps through
  * orderLiveStream, as the live view is; each reasoning block and each run of tool rows
- * is one message. *provisional* is as in commitDraft.
+ * is one message. *provisional* is as in commitDraft. *parked*: the calls wait on an
+ * approval and their results are still to come, so running rows stay running; any other
+ * flush settles them, those an earlier approval left running included.
  */
 export function flushLive(
-  state: ChatState, makeId: () => string, provisional = false,
+  state: ChatState, makeId: () => string,
+  { provisional = false, parked = false }: { provisional?: boolean; parked?: boolean } = {},
 ): ChatState {
+  if (!parked) {
+    const messages = settleRows(state.messages);
+    if (messages !== state.messages) state = { ...state, messages };
+  }
   const blocks = state.liveThinkingBlocks.filter((b) => b.text.trim().length > 0);
   const tools = state.liveToolCalls;
   const hasDraft = state.draft.trim().length > 0;
@@ -92,20 +113,13 @@ export function flushLive(
         thinkingTokens: e.block.tokens,
       };
     }
-    // Any tool still "running" at freeze time never received a result; stamp a
-    // final duration and mark it done so its live timer stops ticking instead
-    // of counting up forever in the frozen card.
     return {
       id: makeId(),
       seq: e.seq,
       role: "agent" as const,
       kind: "tools" as const,
       live: false,
-      tools: e.tools.map((t) =>
-        t.status === "running"
-          ? { ...t, status: "ok" as const, durationMs: t.durationMs ?? Math.max(0, frozenAt - t.startedAt) }
-          : t
-      ),
+      tools: parked ? e.tools : e.tools.map((t) => settleRow(t, frozenAt)),
     };
   });
 
@@ -173,6 +187,6 @@ export function clearProvisional(messages: ChatMessage[]): ChatMessage[] {
  * only reaches the server when `busy` falls.
  */
 export function parkOnPrompt(state: ChatState, makeId: () => string): ChatState {
-  const s = flushLive(state, makeId, true);
+  const s = flushLive(state, makeId, { provisional: true });
   return { ...s, busy: false, toolCallAfterToken: false };
 }

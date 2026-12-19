@@ -122,6 +122,9 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+/* Form controls take the browser's own font unless told otherwise. */
+button, input, select, textarea { font-family: inherit; }
+
 /* Consistent, visible keyboard focus for every interactive element. Individual
    components may still override with a tighter offset where space is tight. */
 :focus-visible {
@@ -219,6 +222,9 @@ body {
 .drawer-title {
   flex: 1 1 auto;
   min-width: 0;
+  /* Room for the dot's glow inside the clipped box, given back by the margin. */
+  padding: 12px;
+  margin: -12px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2201,6 +2207,12 @@ button.ctx-mention:focus-visible {
   flex-shrink: 1;
   min-width: 0;
 }
+
+/* A sub-agent's step count is short and is the point of the tail: the description gives
+   way to it, the other summaries beside it within a narrower cap. */
+.tool-row-tail:has(> .tool-steps) { flex-shrink: 0; }
+.tool-row-tail > .tool-steps { flex-shrink: 0; }
+.tool-row-tail:has(> .tool-steps) > .tool-summary { max-width: 130px; }
 
 .tool-summary {
   font-family: var(--mono);
@@ -5658,7 +5670,12 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 .ap-btn--allow:hover { background: linear-gradient(135deg, var(--ui-blue), var(--ui-violet)); filter: brightness(1.08); }
 
 /* The editing card and the batch review: cards with the same edge. */
-.edit-card { border-color: var(--ui-line); border-radius: var(--radius-lg); background: var(--ui-card); }
+.edit-card {
+  padding: 3px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-lg);
+  background: var(--ui-card);
+}
 .brb {
   margin: 0 10px 8px;
   border: 1px solid var(--ui-line);

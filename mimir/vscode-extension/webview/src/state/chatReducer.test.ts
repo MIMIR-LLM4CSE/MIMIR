@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { runsInFlight } from "../components/runDockUtils";
+import { pruneForStorage } from "../components/transcriptUtils";
 import {
   createChatReducer,
   initialChatState,
+  type ChatAction,
   type ChatState,
 } from "./chatReducer";
 import type { ToolCallMessage, ToolResultMessage } from "../types";
@@ -757,6 +759,24 @@ describe("chatReducer", () => {
     expect(frozen?.tools![0].durationMs).toBe(12);
     // The approval card is still present as its own message.
     expect(state.messages.some((m) => m.kind === "approval")).toBe(true);
+  });
+
+  it("keeps a call waiting on an approval running until its result, or the turn's end", () => {
+    const parked: ChatAction[] = [
+      { type: "tool_call", id: "c1", name: "bash_run", label: "Running shell command", detail: "make" },
+      { type: "approval", id: "a1", tool: "bash_run", server: "bash", args: { command: "make" }, risk: "", scope: "" },
+    ];
+    const rowOf = (s: ChatState) => s.messages.find((m) => m.kind === "tools")!.tools![0];
+    expect(rowOf(run(parked)).status).toBe("running");
+    expect(rowOf(run(parked)).durationMs).toBeUndefined();
+    expect(rowOf(run([...parked, { type: "approval_response", id: "a1", choice: "y" }])).status).toBe("running");
+    // No result ever came: whatever ends the turn stops the row.
+    for (const end of [{ type: "answer", text: "done" }, { type: "error", text: "lost" },
+                       { type: "connection_lost" }] as ChatAction[]) {
+      expect(rowOf(run([...parked, end])).status).toBe("ok");
+      expect(rowOf(run([...parked, end])).durationMs).toBeTypeOf("number");
+    }
+    expect(pruneForStorage(run(parked).messages)[0].tools![0].status).toBe("ok");
   });
 
   it("freezes a thinking block into a kind:'thinking' message with a duration", () => {

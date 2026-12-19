@@ -9,7 +9,8 @@ import { useElapsed, formatDuration } from "../hooks/useElapsed";
 
 /** Terminal-style in/out panel for an exec-shaped result: the command (IN) and its
  *  output (OUT), each scrolling inside its own cap. stderr turns red only on a failed
- *  exit. While `pending` (the row still runs) an empty OUT is not "(no output)". */
+ *  exit. While `pending` (it runs, or waits for approval) an empty OUT is not
+ *  "(no output)". */
 const ExecOutput: React.FC<{ exec: ExecResult; pending?: boolean }> = ({
   exec,
   pending,
@@ -72,7 +73,7 @@ const ExecOutput: React.FC<{ exec: ExecResult; pending?: boolean }> = ({
               {/* The pane is kept, empty, rather than left out: dropping it would
                   reflow the panel the moment the output lands. */}
               {awaitingOutput && (
-                <pre className="tool-exec-waiting">running…</pre>
+                <pre className="tool-exec-waiting">no output yet…</pre>
               )}
             </div>
           </div>
@@ -90,7 +91,7 @@ const ExecOutput: React.FC<{ exec: ExecResult; pending?: boolean }> = ({
           ) : (
             failed && <span className="tool-exec-badge">exit {exec.returncode}</span>
           )}
-          {noOutput && <span className="tool-exec-note">(no output)</span>}
+          {noOutput && !pending && <span className="tool-exec-note">(no output)</span>}
           {exec.truncated && <span className="tool-exec-note">output truncated</span>}
           {showResize && (
             <button
@@ -410,7 +411,7 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
             </span>
           )}
           {hasChildren && (
-            <span className="tool-summary">{subAgentTail([tool, ...childRows], tool.id)}</span>
+            <span className="tool-summary tool-steps">{subAgentTail([tool, ...childRows], tool.id)}</span>
           )}
           {tool.childrenDropped ? (
             <span

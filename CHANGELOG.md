@@ -69,6 +69,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   wakes the conversation, which did not ask for it.
 
 ### Fixed
+- **A call waiting for approval no longer looks finished.** Its row froze with a duration
+  and "(no output)" while the command had not run. The row now stays running until the
+  result, or the end of the turn, settles it.
+- **The bench's curve starts at the baseline.** A campaign that lists its baseline was
+  labelled "#-1", under a time axis that went below zero.
+- **The panel's small display faults.** A sub-agent's count ("3 tools") is no longer cut in
+  a narrow panel, the buttons of the plan card use the panel's font, an edited file's row
+  has its margins, and the glow beside the drawer's title is no longer clipped to a square.
 - **A finished bench trial no longer reads as running for a week.** A trial's jobs on a
   scheduler are filed among the conversation's submissions, and a submission reads as
   running until its directory records how it ended. Only `cluster_job_status` wrote

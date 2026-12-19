@@ -3,7 +3,7 @@
 
 import type { ChatMessage } from "../../types";
 import { initialChatState, type ChatHandlers } from "../chatState";
-import { appendStamped, appendAboveUnclaimed, flushLive, commitDraft, isRewordedBy, clearProvisional, parkOnPrompt } from "./transcript";
+import { appendStamped, appendAboveUnclaimed, flushLive, commitDraft, isRewordedBy, clearProvisional, parkOnPrompt, settleRows } from "./transcript";
 
 export const TURN_HANDLERS: ChatHandlers = {
   submit_query: (state, action, makeId) => {
@@ -146,7 +146,10 @@ export const TURN_HANDLERS: ChatHandlers = {
     // the worker runs on, and a reconnect can still be handed the `answer` it
     // ends on, which must replace this partial rather than repeat under it.
     const s = commitDraft(state, makeId, true);
-    return { ...s, busy: false, starting: false, liveThinkingBlocks: [], liveToolCalls: [] };
+    return {
+      ...s, messages: settleRows(s.messages),
+      busy: false, starting: false, liveThinkingBlocks: [], liveToolCalls: [],
+    };
   },
 
   // A turn of this session outlived the connection and is still producing, so

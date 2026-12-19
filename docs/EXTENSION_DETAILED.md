@@ -928,6 +928,11 @@ Two details follow from a panel that exists before its output. `ExecOutput` take
 live one it is simply not in yet — and a `tool_result` with no `exec` of its own (a
 failure, say) keeps the command already on the row rather than erasing it.
 
+An approval card freezes the step in flight, but the call it asks about has not run: its
+row stays `running` in the transcript (`flushLive`, `parked`) until its result lands. If
+none ever does, whatever ends the turn settles it (`settleRows`), and a stored transcript
+never holds a running row.
+
 ---
 
 ## What a tool row says
