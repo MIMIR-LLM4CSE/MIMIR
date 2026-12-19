@@ -878,7 +878,7 @@ class NodeProfileTests(unittest.TestCase):
         self.assertIn(f"--output={marker['log']}", stdin)
 
     def test_a_remote_probe_writes_its_log_where_it_is_told_and_checks_mimirs_paths(self) -> None:
-        # Pangea3: the log went to the login shell's directory, which the nodes did not
+        # The log went to the login shell's directory, which the nodes did not
         # see, and the probe ran and left nothing. log_dir names one they do.
         cluster_commands.run_bash.calls.clear()
         res = server_hpc.cluster_probe_node(partition="cpu", scheduler="hpc1",
@@ -1254,7 +1254,7 @@ class WhereAJobsOutputGoesTests(unittest.TestCase):
         self.assertNotIn("MIMIR_", status["log_missing"])
 
     def test_a_job_that_ran_to_its_end_without_its_log_stops_the_next_one_there(self) -> None:
-        # Pangea3: the nodes did not see /appli_RD, and each job sent there found out
+        # The nodes did not see /site_share, and each job sent there found out
         # after its wait in the queue. The end of the first one is the evidence.
         self._submit(work_dir=self._work)
         stub_attr(self, cluster_commands, "run_bash", _canned({"squeue": ("ok", ""),
@@ -1473,7 +1473,7 @@ class JobArraysTests(unittest.TestCase):
 
     def _state(self, mapping: dict) -> tuple[str, str]:
         stub_attr(self, cluster_commands, "run_bash", _canned(mapping))
-        state, raw = hpc_jobs.normalized_job_state("15306621")[:2]
+        state, raw = hpc_jobs.normalized_job_state("4101")[:2]
         return state, raw
 
     def test_one_task_still_running_keeps_the_array_live(self) -> None:
@@ -1763,31 +1763,31 @@ class TheQueueSaysWhatIsWatchedTests(unittest.TestCase):
         self.assertNotIn("unwatched", res)
 
     def test_a_job_with_no_descriptor_is_reported_unwatched(self) -> None:
-        res = self._queue("15306620|me|RUNNING|0:23|1:00:00|1|node1|smoke,rom")
+        res = self._queue("4100|me|RUNNING|0:23|1:00:00|1|node1|smoke,rom")
         self.assertEqual(res["jobs"][0]["watched"], False)
-        self.assertEqual(res["unwatched"], ["15306620"])
+        self.assertEqual(res["unwatched"], ["4100"])
         self.assertIn("cluster_watch", res["unwatched_hint"])
 
     def test_a_recorded_job_is_not_in_the_set(self) -> None:
-        self._recorded("15306620")
-        res = self._queue("15306620|me|RUNNING|0:23|1:00:00|1|node1|smoke,rom")
+        self._recorded("4100")
+        res = self._queue("4100|me|RUNNING|0:23|1:00:00|1|node1|smoke,rom")
         self.assertEqual(res["jobs"][0]["watched"], True)
         self.assertNotIn("unwatched", res)
 
     def test_the_same_id_on_another_scheduler_is_a_different_job(self) -> None:
         """A job is identified by scheduler and id: the same id on another cluster is another job."""
-        self._recorded("15306620", host="")        # on this machine's own scheduler
-        res = self._queue("15306620|me|RUNNING|0:23|1:00:00|1|node1|someone-elses-sweep",
+        self._recorded("4100", host="")        # on this machine's own scheduler
+        res = self._queue("4100|me|RUNNING|0:23|1:00:00|1|node1|someone-elses-sweep",
                           scheduler="host-b")
         self.assertEqual(res["jobs"][0]["watched"], False)
-        self.assertEqual(res["unwatched"], ["15306620"])
+        self.assertEqual(res["unwatched"], ["4100"])
         self.assertEqual(res["scheduler"], "host-b")
 
     def test_a_descriptor_that_did_not_record_a_host_still_covers_its_job(self) -> None:
         # Written before the host was kept beside the id. It cannot say where its job
         # is, and must not therefore be read as watching nothing.
-        self._recorded("15306620", host=None)
-        res = self._queue("15306620|me|RUNNING|0:23|1:00:00|1|node1|rom",
+        self._recorded("4100", host=None)
+        res = self._queue("4100|me|RUNNING|0:23|1:00:00|1|node1|rom",
                           scheduler="host-b")
         self.assertEqual(res["jobs"][0]["watched"], True)
         self.assertNotIn("unwatched", res)
@@ -1796,28 +1796,28 @@ class TheQueueSaysWhatIsWatchedTests(unittest.TestCase):
         # The id on disk is rarely the id in a row: an array is adopted or submitted
         # under its base and the queue then lists its tasks. Read literally, every task
         # of a watched array reads as unwatched and the nudge fires on all eight.
-        self._recorded("15306621")
+        self._recorded("4101")
         res = self._queue(
-            "15306621_1|me|RUNNING|0:11|1:00:00|4|node2|smoke,rom,C",
-            "15306621_[2-8]|me|PENDING|0:00|1:00:00|4|(Dependency)|smoke,rom,C")
+            "4101_1|me|RUNNING|0:11|1:00:00|4|node2|smoke,rom,C",
+            "4101_[2-8]|me|PENDING|0:00|1:00:00|4|(Dependency)|smoke,rom,C")
         self.assertEqual([row["watched"] for row in res["jobs"]], [True, True])
         self.assertNotIn("unwatched", res)
 
     def test_the_watched_and_the_unwatched_are_told_apart(self) -> None:
-        self._recorded("15306620")
+        self._recorded("4100")
         res = self._queue(
-            "15306620|me|RUNNING|0:23|1:00:00|1|node1|server",
-            "15306621_3|me|RUNNING|0:11|1:00:00|4|node2|client")
+            "4100|me|RUNNING|0:23|1:00:00|1|node1|server",
+            "4101_3|me|RUNNING|0:11|1:00:00|4|node2|client")
         # Named by array, not by task: adoption is by array, so the answer says what
         # there is to hand over rather than how many rows it occupies.
-        self.assertEqual(res["unwatched"], ["15306621"])
+        self.assertEqual(res["unwatched"], ["4101"])
 
     def test_an_unwatched_array_is_one_thing_to_hand_over(self) -> None:
         # Eight task rows are one descriptor to write. Listed one by one, the reminder
         # built on this asks for eight calls that all land on "already recorded".
         res = self._queue(
-            *[f"15306621_{n}|me|RUNNING|0:11|1:00:00|4|node2|client" for n in range(1, 9)])
-        self.assertEqual(res["unwatched"], ["15306621"])
+            *[f"4101_{n}|me|RUNNING|0:11|1:00:00|4|node2|client" for n in range(1, 9)])
+        self.assertEqual(res["unwatched"], ["4101"])
         self.assertEqual([row["watched"] for row in res["jobs"]], [False] * 8,
                          "the per-row flag still answers for the row")
 
@@ -1847,7 +1847,7 @@ class SlurmWatchTests(unittest.TestCase):
         self.addCleanup(env.stop)
 
 
-    def _watch(self, mapping: dict, job_id: str = "15306620", **kwargs) -> dict:
+    def _watch(self, mapping: dict, job_id: str = "4100", **kwargs) -> dict:
         stub_attr(self, cluster_commands, "run_bash", _canned(mapping))
         return server_hpc.cluster_watch(job_id=job_id, **kwargs)
 
@@ -1857,21 +1857,21 @@ class SlurmWatchTests(unittest.TestCase):
         self.assertEqual(res["state"], "running")
         # The descriptor the scan reads, which is the whole point of the tool.
         with open(os.path.join(res["job_dir"], "slurm_job_id")) as fh:
-            self.assertEqual(fh.read().strip(), "15306620")
+            self.assertEqual(fh.read().strip(), "4100")
         # And the handle the client watcher arms on, in the shape cluster_submit's has
         # but under the plural key: this call launched nothing, it handed a run over,
         # and the singular key is only ever read from a tool that declares a launch.
-        self.assertEqual(res["background_jobs"][0]["job_key"], "15306620")
+        self.assertEqual(res["background_jobs"][0]["job_key"], "4100")
         self.assertEqual(res["background_jobs"][0]["status_op"]["tool"],
                          "cluster_job_status")
         self.assertNotIn("background_job", res)
 
     def test_an_array_base_id_is_accepted(self) -> None:
-        res = self._watch({"squeue": ("ok", "RUNNING\nPENDING")}, job_id="15306621")
+        res = self._watch({"squeue": ("ok", "RUNNING\nPENDING")}, job_id="4101")
         self.assertEqual(res["state"], "running")
 
     def test_one_array_task_is_accepted(self) -> None:
-        res = self._watch({"squeue": ("ok", "RUNNING")}, job_id="15306621_3")
+        res = self._watch({"squeue": ("ok", "RUNNING")}, job_id="4101_3")
         self.assertEqual(res["status"], "ok")
 
     def test_a_job_slurm_never_heard_of_is_refused(self) -> None:
@@ -1912,9 +1912,9 @@ class SlurmWatchTests(unittest.TestCase):
         """
         self._watch({"squeue": ("ok", "RUNNING")})
         self._refuse_slurm()          # the disk settles this, not two ssh round trips
-        again = server_hpc.cluster_watch(job_id="15306620")
+        again = server_hpc.cluster_watch(job_id="4100")
         self.assertEqual(again["status"], "ok")
-        self.assertEqual(again["background_jobs"][0]["job_key"], "15306620")
+        self.assertEqual(again["background_jobs"][0]["job_key"], "4100")
         self.assertEqual(again["recorded_by"], "this conversation")
 
     def test_a_job_already_recorded_as_over_is_not_handed_over(self) -> None:
@@ -1923,7 +1923,7 @@ class SlurmWatchTests(unittest.TestCase):
         res = self._watch({"squeue": ("ok", ""), "sacct": ("ok", "COMPLETED")})
         self.assertEqual(res["state"], "done")
         self._refuse_slurm()
-        again = server_hpc.cluster_watch(job_id="15306620")
+        again = server_hpc.cluster_watch(job_id="4100")
         self.assertEqual(again["state"], "done")
         self.assertNotIn("background_jobs", again)
 
@@ -1934,7 +1934,7 @@ class SlurmWatchTests(unittest.TestCase):
         # what every front-end with no watcher hook was handed here.
         res = self._watch({"squeue": ("ok", "PENDING")})
         self.assertNotIn("resumed", res["headline"])
-        self.assertIn("15306620", res["headline"])
+        self.assertIn("4100", res["headline"])
 
 
 if __name__ == "__main__":

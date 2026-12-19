@@ -17,9 +17,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **A bench lives where a scheduler's nodes see it, moved from the session.** On a
-  cluster whose nodes do not mount MIMIR's state (Pangea3: `/appli_RD`), a bench's jobs
-  died without a log, and the only way out was `MIMIR_BENCH_DIR`, a variable of the
-  server's own environment. `bench_setup(name=..., store_dir=...)` now keeps the bench in
+  cluster whose nodes do not mount MIMIR's state, a bench's jobs died without a log, and
+  the only way out was `MIMIR_BENCH_DIR`, a variable of the server's own environment. `bench_setup(name=..., store_dir=...)` now keeps the bench in
   `<store_dir>/<name>`, its trials' jobs, plans, logs and outputs with it; an existing
   bench moves once its campaign is closed. The store's index names where each bench is,
   and its directory is read without approval like the store.
@@ -32,8 +31,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`search_text`, a fast search of a whole tree.** ripgrep when the machine has it, else
   `git grep` over a repository's tracked files, else a walk that skips build trees,
   binaries and large files; bounded in time and matches, and saying when either cut the
-  answer. Explorers ran `grep -rn` over 417 MB on Lustre and hit the shell's 60 s
-  timeout four times in one session.
+  answer. `grep -rn` over a large tree on a parallel filesystem hits the shell's 60 s
+  timeout.
 
 ### Changed
 - **A job that ran to its end without its log is filed as evidence.** The directory it
@@ -96,8 +95,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with it, and the bench read that line as the job's own: a baseline that ran both cases
   on its GPU failed with "1 GPU(s) asked, $_mimir_gpus allocated". Only a line the
   preflight printed counts, and only when the plan never started.
-- **An LSF `constraint` written for LSF is taken as it is.** `select[ncpus=144]` became
-  `select[select[ncpus=144]]`, which bsub refused, and `ncpus>=144&&ngpus>0` was refused
+- **An LSF `constraint` written for LSF is taken as it is.** `select[ncpus=64]` became
+  `select[select[ncpus=64]]`, which bsub refused, and `ncpus>=64&&ngpus>0` was refused
   as "a Slurm feature expression"; `<`, `>` and an `&&` are accepted.
 - **`target.scheduler = "lsf"` on a host running Slurm is refused with the reason.** It
   was read as "this host's scheduler", whatever it is, and the bench went through

@@ -214,47 +214,47 @@ class BashCommandReadonlyTests(unittest.TestCase):
 
 
 class SshToAClusterTests(unittest.TestCase):
-    """Pangea3: in plan mode, `ssh p3dev01 'which nvcc; module avail'` was refused as a
+    """In plan mode, `ssh login1 'which nvcc; module avail'` was refused as a
     run, and the plan was left with "is there a toolchain?" as its one unknown."""
 
     def setUp(self):
         from unittest import mock
-        patcher = mock.patch("mimir.shared.cluster.site.registered_hosts", return_value=["p3dev01"])
+        patcher = mock.patch("mimir.shared.cluster.site.registered_hosts", return_value=["login1"])
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def test_looking_at_a_known_clusters_login_host_is_read_only(self):
-        for cmd in ["ssh p3dev01 'which nvcc nvfortran; module avail cuda'",
-                    "ssh p3dev01 'module avail 2>&1 | grep -i cuda'",
-                    "ssh -q -p 22 p3dev01 'ls -d /data_local/sw/cuda*; df -h /lustre'",
+        for cmd in ["ssh login1 'which nvcc nvfortran; module avail cuda'",
+                    "ssh login1 'module avail 2>&1 | grep -i cuda'",
+                    "ssh -q -p 22 login1 'ls -d /opt/sw/cuda*; df -h /lustre'",
                     # The second session: every ssh carried -o BatchMode=yes, and asked the
                     # host, its scheduler and its toolchain.
-                    "ssh -o BatchMode=yes -o ConnectTimeout=8 p3dev01 'hostname; uname -m; "
-                    "module load cuda/11.8.0 2>/dev/null; nvcc --version | tail -2' 2>&1 | tail -6",
-                    "ssh -oBatchMode=yes p3dev01 'lsload -R \"select[ncpus=144]\" | head; bjobs -u all'",
-                    "ssh p3dev01 'nvidia-smi -i 0 -q -d CLOCK; nvidia-smi --query-gpu=name --format=csv'",
-                    "ssh p3dev01 'scontrol show partition'"]:
+                    "ssh -o BatchMode=yes -o ConnectTimeout=8 login1 'hostname; uname -m; "
+                    "module load cuda/12.2 2>/dev/null; nvcc --version | tail -2' 2>&1 | tail -6",
+                    "ssh -oBatchMode=yes login1 'lsload -R \"select[ncpus=64]\" | head; bjobs -u all'",
+                    "ssh login1 'nvidia-smi -i 0 -q -d CLOCK; nvidia-smi --query-gpu=name --format=csv'",
+                    "ssh login1 'scontrol show partition'"]:
             self.assertTrue(bash_command_is_readonly(cmd), cmd)
 
     def test_anything_more_is_still_a_run(self):
-        for cmd in ["ssh p3dev01 'cat ~/.ssh/id_rsa'",           # a file read, out of every path check here
-                    "ssh p3dev01 'cat token'",
-                    "ssh p3dev01 'grep -r token /home'",
-                    "ssh p3dev01 'rm -rf build'",
-                    "ssh p3dev01 'ls > listing'",
-                    "ssh p3dev01 'hostname > f'",
-                    "ssh p3dev01 'hostname newname'",
-                    "ssh p3dev01 'nvidia-smi -pm 1'",
-                    "ssh p3dev01 'nvidia-smi -f out.txt'",
-                    "ssh p3dev01 'scontrol update NodeName=n1'",
-                    "ssh p3dev01 'module load cuda; make'",
-                    "ssh p3dev01 './a.out --version'",
-                    "ssh p3dev01 'srun lscpu'",                  # queues for node hours
-                    "ssh -o ProxyCommand=sh p3dev01 'ls'",       # -o can run a command here
-                    "ssh -oProxyCommand=sh p3dev01 'ls'",
-                    "ssh -L 8080:node:80 p3dev01 'ls'",
+        for cmd in ["ssh login1 'cat ~/.ssh/id_rsa'",           # a file read, out of every path check here
+                    "ssh login1 'cat token'",
+                    "ssh login1 'grep -r token /home'",
+                    "ssh login1 'rm -rf build'",
+                    "ssh login1 'ls > listing'",
+                    "ssh login1 'hostname > f'",
+                    "ssh login1 'hostname newname'",
+                    "ssh login1 'nvidia-smi -pm 1'",
+                    "ssh login1 'nvidia-smi -f out.txt'",
+                    "ssh login1 'scontrol update NodeName=n1'",
+                    "ssh login1 'module load cuda; make'",
+                    "ssh login1 './a.out --version'",
+                    "ssh login1 'srun lscpu'",                  # queues for node hours
+                    "ssh -o ProxyCommand=sh login1 'ls'",       # -o can run a command here
+                    "ssh -oProxyCommand=sh login1 'ls'",
+                    "ssh -L 8080:node:80 login1 'ls'",
                     "ssh elsewhere 'ls'",                        # not one of the workspace's clusters
-                    "ssh p3dev01"]:
+                    "ssh login1"]:
             self.assertFalse(bash_command_is_readonly(cmd), cmd)
 
 

@@ -409,7 +409,7 @@ class WatchJobTests(unittest.TestCase):
         self.assertGreaterEqual(agent.status_calls, 3)
 
     def test_a_run_the_agent_stopped_ends_as_stopped_not_crashed(self) -> None:
-        # Pangea3: two jobs the agent cancelled woke it as "crashed", and it had to say so.
+        # Two jobs the agent cancelled woke it as "crashed", and it had to say so.
         from mimir.client.query_engine.jobs import wakes
         agent = _ScriptedAgent(states=["crashed"], summary={})
         worker = self._make_worker(agent)
@@ -612,27 +612,27 @@ class SharedPollLoopTests(unittest.TestCase):
         self.assertEqual(agent.status_calls, 0)
 
     def test_a_run_with_no_result_of_its_own_wakes_with_how_it_ended(self) -> None:
-        # Pangea3: each batch job woke the model with "read its state with
+        # Each batch job woke the model with "read its state with
         # cluster_job_status", and it did, then read the log: two calls per job for what
         # the watcher's last answer already held.
         from mimir.client.query_engine.jobs import wakes
         from mimir.shared.jobs import batch_descriptor
 
         async def run_tool(tool, args, execution_context=None, record_observations=True):
-            return json.dumps({"status": "ok", "job_id": "56450", "state": "done", "raw_state": "DONE",
-                               "job_dir": "/x", "log": "/w/job-56450.log",
+            return json.dumps({"status": "ok", "job_id": "4150", "state": "done", "raw_state": "DONE",
+                               "job_dir": "/x", "log": "/w/job-4150.log",
                                "log_tail": ["t_step = 2.0079e-3 s", "finite = 1"]})
 
         last: dict = {}
         state, _ = asyncio.run(job_poll.poll_until_terminal(
-            run_tool, {"tool": "cluster_job_status", "args": {"job_id": "56450"}},
+            run_tool, {"tool": "cluster_job_status", "args": {"job_id": "4150"}},
             interval=0.0, max_interval=0.0, final=last))
         self.assertEqual(state, "done")
         summary = job_poll.ended_fields(last)
         self.assertNotIn("job_dir", summary)
-        text = wakes.wake_text(wakes.job_complete(batch_descriptor("56450"), state, summary=summary))
+        text = wakes.wake_text(wakes.job_complete(batch_descriptor("4150"), state, summary=summary))
         self.assertIn("t_step = 2.0079e-3 s", text)
-        self.assertIn("/w/job-56450.log", text)
+        self.assertIn("/w/job-4150.log", text)
         self.assertNotIn("recorded no result", text)
 
     def test_the_four_words_end_a_run_and_nothing_else_does(self) -> None:
@@ -897,10 +897,10 @@ class WatchedRunPollGuardTests(unittest.TestCase):
 
     def test_a_watched_run_s_own_stop_is_recognised(self) -> None:
         from mimir.client.query_engine.dispatch.admission import stops_a_watched_run
-        agent = _GuardAgent([shared_jobs.batch_descriptor("59114")])
-        self.assertEqual(stops_a_watched_run(agent, "cluster_cancel", {"job_id": "59114", "confirm": True}), "59114")
-        self.assertIsNone(stops_a_watched_run(agent, "cluster_cancel", {"job_id": "59113", "confirm": True}))
-        self.assertIsNone(stops_a_watched_run(agent, "cluster_job_status", {"job_id": "59114"}))
+        agent = _GuardAgent([shared_jobs.batch_descriptor("4214")])
+        self.assertEqual(stops_a_watched_run(agent, "cluster_cancel", {"job_id": "4214", "confirm": True}), "4214")
+        self.assertIsNone(stops_a_watched_run(agent, "cluster_cancel", {"job_id": "4213", "confirm": True}))
+        self.assertIsNone(stops_a_watched_run(agent, "cluster_job_status", {"job_id": "4214"}))
 
 
 class WatchedRunProgressNoteTests(unittest.TestCase):
@@ -1973,10 +1973,10 @@ class CheckinDeliveryTests(unittest.TestCase):
         self.assertEqual(self.worker.steered, [])
 
     def test_runs_still_in_their_queue_are_not_worth_a_turn(self) -> None:
-        # Pangea3: six turns, each "the job is healthily pending". Its start, an alert or
+        # Six turns, each "the job is healthily pending". Its start, an alert or
         # a line of output makes the next bulletin one worth a turn; its end wakes anyway.
         queued = {"type": "job_checkin", "session_id": self.here.id,
-                  "jobs": [{"job_key": "56450", "kind": "batch-job", "state": "pending"}]}
+                  "jobs": [{"job_key": "4150", "kind": "batch-job", "state": "pending"}]}
         self.assertFalse(self.session.pool.wakes.consume(queued))
         self.assertEqual(self.worker.submitted, [])
         self.assertIsNone(self.session.view.conv.held_checkin)
@@ -1984,7 +1984,7 @@ class CheckinDeliveryTests(unittest.TestCase):
         self.assertTrue(self.session.pool.wakes.consume(alerted))
 
     def test_a_run_the_agent_stopped_takes_no_turn_and_no_steer(self) -> None:
-        for busy, key in ((None, "59114"), (self.here.id, "59115")):
+        for busy, key in ((None, "4214"), (self.here.id, "4215")):
             self._busy(busy)
             ev = {"type": "job_complete", "session_id": self.here.id, "job_key": key, "server": "hpc",
                   "kind": "batch-job", "state": "crashed", "summary": {}, "stopped": True}

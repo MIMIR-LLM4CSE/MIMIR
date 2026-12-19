@@ -718,7 +718,7 @@ it may still be running.
 
 ### When the compute nodes do not see the workspace
 
-A workspace on an automount only the login nodes have (`/appli_RD/...` mounted by
+A workspace on an automount only the login nodes have (`/site_share/...` mounted by
 `autofs`) is one no job can start from: the job dies before writing its log. MIMIR
 does not give up there:
 

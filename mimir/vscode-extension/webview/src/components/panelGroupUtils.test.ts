@@ -45,7 +45,7 @@ describe("opening a row", () => {
 
 describe("what a badge says before it is opened", () => {
   it("names the machine, which is what the row does not already say", () => {
-    expect(badgeLabel(run({ nodes: ["gpu007"], job_id: "15306620" }))).toBe("gpu007");
+    expect(badgeLabel(run({ nodes: ["gpu007"], job_id: "4100" }))).toBe("gpu007");
   });
 
   it("counts them when a job got several", () => {
@@ -53,7 +53,7 @@ describe("what a badge says before it is opened", () => {
   });
 
   it("falls back to the job id, then to the pid, then to the handle", () => {
-    expect(badgeLabel(run({ job_id: "15306620" }))).toBe("15306620");
+    expect(badgeLabel(run({ job_id: "4100" }))).toBe("4100");
     expect(badgeLabel(run({ pid: 4242 }))).toBe("pid 4242");
     expect(badgeLabel(run())).toBe("k1");
   });
@@ -130,8 +130,8 @@ describe("how long", () => {
 
 describe("the rows inside an opened badge", () => {
   it("shows a cluster job by its id and a shell run by its pid", () => {
-    const slurm = badgeDetailRows(run({ job_id: "15306620", pid: 7 }));
-    expect(slurm[0]).toEqual({ label: "job", value: "15306620" });
+    const slurm = badgeDetailRows(run({ job_id: "4100", pid: 7 }));
+    expect(slurm[0]).toEqual({ label: "job", value: "4100" });
     const shell = badgeDetailRows(run({ pid: 4242 }));
     expect(shell[0]).toEqual({ label: "pid", value: "4242" });
   });
@@ -144,7 +144,7 @@ describe("the rows inside an opened badge", () => {
   it("always ends by saying whose run it is", () => {
     const rows = badgeDetailRows(
       run({
-        job_id: "15306620",
+        job_id: "4100",
         command: "mpirun -n 64 ./solve",
         state: "running",
         phase: "linking",

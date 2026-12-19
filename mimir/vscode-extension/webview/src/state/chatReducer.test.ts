@@ -625,13 +625,13 @@ describe("chatReducer", () => {
     // frozen launch row marked background and still mid-"compiling" for good — and
     // its dock card with it.
     const state = run([
-      { type: "tool_call", id: "c1", name: "geos_build", label: "Build", detail: "" },
-      result("c1", { name: "geos_build", ok: true, summary: "launched" }),
+      { type: "tool_call", id: "c1", name: "solver_build", label: "Build", detail: "" },
+      result("c1", { name: "solver_build", ok: true, summary: "launched" }),
       { type: "tool_backgrounded", id: "c1", job_key: "J1" },
       { type: "job_progress", job_key: "J1", phase: "compiling", percent: 40 },
       { type: "answer", text: "launched" },
       {
-        type: "tool_call", id: "c2", name: "geos_status", label: "Status", detail: "",
+        type: "tool_call", id: "c2", name: "solver_status", label: "Status", detail: "",
         exec: { command: "squeue", stdout: "", stderr: "", running: true, job_key: "J1" },
       },
       { type: "job_complete", job_key: "J1", state: "done" },
@@ -647,16 +647,16 @@ describe("chatReducer", () => {
     // sits in an earlier message, so the search for "the" row found that one first.
     const state = run([
       {
-        type: "tool_call", id: "c0", name: "geos_status", label: "Status", detail: "",
+        type: "tool_call", id: "c0", name: "solver_status", label: "Status", detail: "",
         exec: { command: "squeue", stdout: "", stderr: "", running: false, job_key: "J1" },
       },
       {
-        type: "tool_result", id: "c0", name: "geos_status", ok: true, summary: "queued", duration_ms: 0,
+        type: "tool_result", id: "c0", name: "solver_status", ok: true, summary: "queued", duration_ms: 0,
         exec: { command: "squeue", stdout: "PENDING\n", stderr: "", job_key: "J1" },
       },
       { type: "answer", text: "queued" },
-      { type: "tool_call", id: "c1", name: "geos_build", label: "Build", detail: "" },
-      result("c1", { name: "geos_build", ok: true, summary: "launched" }),
+      { type: "tool_call", id: "c1", name: "solver_build", label: "Build", detail: "" },
+      result("c1", { name: "solver_build", ok: true, summary: "launched" }),
       { type: "tool_backgrounded", id: "c1", job_key: "J1" },
       { type: "job_progress", job_key: "J1", phase: "compiling", percent: 40 },
       { type: "answer", text: "launched" },

@@ -504,8 +504,8 @@ def cluster_watch(job_id: str, note: str = "", scheduler: str = "") -> dict:
     one id is one thing to be told about. An array id covers all of its tasks.
 
     Args:
-        job_id: The job id to adopt — ``15306620``, or one array task
-            ``15306621_3``. An array's base id watches the whole array.
+        job_id: The job id to adopt — ``4100``, or one array task
+            ``4101_3``. An array's base id watches the whole array.
         note: What this job is, for whoever reads the directory later. Optional.
         scheduler: Which scheduler is running it, when known. Omitted, every one this
             workspace reaches is asked — so an id alone is enough, and the one that
@@ -609,7 +609,7 @@ def cluster_submit(
         nodes: Nodes to allocate (0 = scheduler default).
         ntasks: Tasks to run, e.g. MPI ranks (0 = scheduler default).
         constraint: Feature expression selecting the kind of node ('a&b', 'a|b'; LSF:
-            host resources, the select[] or what goes inside it, 'ncpus>=144&&ngpus>0').
+            host resources, the select[] or what goes inside it, 'ncpus>=64&&ngpus>0').
         nodelist: Specific node(s), as a Slurm hostlist ('n[01-04]'), for LSF too.
         exclusive: Reserve whole nodes (for timings).
         work_dir: Where the job runs and writes its output (default: the workspace).

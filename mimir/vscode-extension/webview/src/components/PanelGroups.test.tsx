@@ -101,10 +101,10 @@ describe("an opened scheduler", () => {
 
 describe("the runs on a machine", () => {
   const run: WatchedRun = {
-    job_key: "15306620",
+    job_key: "4100",
     kind: "batch-job",
     state: "running",
-    job_id: "15306620",
+    job_id: "4100",
     command: "mpirun -n 64 ./solve",
     nodes: ["gpu007"],
     elapsed_s: 4210,

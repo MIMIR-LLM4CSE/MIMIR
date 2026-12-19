@@ -1189,9 +1189,9 @@ class AChildWatchesItsOwnRunsTests(unittest.TestCase):
             # A Slurm job needs no qualifying: its state lives in a controller that
             # answers any session, which is why this keys on run_dir and not on a name.
             watcher.register({"server": "hpc", "kind": "batch-job",
-                              "job_key": "15306620",
+                              "job_key": "4100",
                               "status_op": {"tool": "cluster_job_status",
-                                            "args": {"job_id": "15306620"}}})
+                                            "args": {"job_id": "4100"}}})
             await asyncio.sleep(0.02)
             handed = {d["job_key"]: d for d in watcher.handover()}
             self.assertEqual(
@@ -1199,8 +1199,8 @@ class AChildWatchesItsOwnRunsTests(unittest.TestCase):
                 "/state/sessions/parent/subagents/sub-1a2b3c4d/jobs/k1")
             self.assertEqual(handed["k1"]["summary_op"]["args"]["run_dir"],
                              handed["k1"]["run_dir"])
-            self.assertEqual(handed["15306620"]["status_op"]["args"],
-                             {"job_id": "15306620"})
+            self.assertEqual(handed["4100"]["status_op"]["args"],
+                             {"job_id": "4100"})
             await watcher.close()
 
         self._run(body)

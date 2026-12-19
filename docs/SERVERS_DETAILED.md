@@ -941,7 +941,7 @@ Tools:
 >
 > **`srun` in the shell.** Outside an allocation it is a submission: it is never an approval-exempt read, and the cluster-submission hold applies to it (`shell.syntax.allocates_cluster`). Inside an allocation it is a job step and is unchanged.
 
-> **One id can be many jobs.** An array submits as `15306621` and runs as `15306621_1 … _8`, and both `squeue` and `sacct` answer with a line per element. Read as a single line — which it was — an array whose first task finished while seven still ran reported as finished, waking its conversation on a run that had barely started. `normalized_job_state` takes the answer over the whole set: anything still going keeps the job live, and a terminal verdict is the worst outcome among the elements, since an array where one task failed is not an array that completed.
+> **One id can be many jobs.** An array submits as `4101` and runs as `4101_1 … _8`, and both `squeue` and `sacct` answer with a line per element. Read as a single line — which it was — an array whose first task finished while seven still ran reported as finished, waking its conversation on a run that had barely started. `normalized_job_state` takes the answer over the whole set: anything still going keeps the job live, and a terminal verdict is the worst outcome among the elements, since an array where one task failed is not an array that completed.
 
 > `cluster_allocate` / `cluster_submit` declare the `CLUSTER_SUBMIT` capability. The client's pre-submission guard holds the first such call each query until something has been validated locally, then lets the retry through (see `POLICY.md` → Cluster-Submission Guard). `cluster_submit`, `bench_setup` and `bench_try` additionally declare `BACKGROUNDABLE` (see *bench/server_bench.py*).
 

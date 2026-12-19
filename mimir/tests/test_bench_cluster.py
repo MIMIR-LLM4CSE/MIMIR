@@ -244,7 +244,7 @@ class ClusterCampaignTests(unittest.TestCase):
                 "goal": {"minimize": "time_s"}}
 
     def test_a_kind_this_host_does_not_run_is_refused_with_the_reason(self) -> None:
-        # Pangea3: "lsf" meant this host's LSF, this host runs Slurm, and the bench went
+        # "lsf" meant this host's LSF, this host runs Slurm, and the bench went
         # through sbatch, whose refusal ("Please provide a valid comment") named nothing.
         answer = campaign.setup(self.store, self.real, "kern", fields=self.fields(scheduler="lsf"))
         self.assertEqual(answer["status"], "error", answer)
@@ -312,7 +312,7 @@ class ClusterCampaignTests(unittest.TestCase):
         self.assertEqual(campaign.status(self.store, "kern", "trial", trial=0), settled)
 
     def test_a_log_that_copies_the_script_is_not_read_as_a_preflight_stop(self) -> None:
-        # Pangea3: LSF copied the script into the log, preflight's echo line with it, and
+        # LSF copied the script into the log, preflight's echo line with it, and
         # a baseline that ran both cases was settled as "1 GPU(s) asked, $_mimir_gpus allocated".
         self.sched.echo_script = True
         campaign.setup(self.store, self.real, "kern", fields=self.fields())
@@ -357,7 +357,7 @@ class ClusterCampaignTests(unittest.TestCase):
         self.assertTrue(forget.call_args.args[0].endswith(os.path.join("trials", "0")), forget.call_args)
 
     def test_nodes_a_probe_found_unable_to_compile_stop_a_build_there(self) -> None:
-        # Pangea3: the build ran on nodes with no glibc headers and died after the queue.
+        # The build ran on nodes with no glibc headers and died after the queue.
         shared_roots.record_build("local", "gpu", "n1", shared_roots.parse_build_probe(
             "failed /usr/bin/cc\ncc_t.c:1:10: fatal error: stdio.h: No such file or directory"))
         fields = {**self.fields(build_on="node"), "build": {"cmd": f"{sys.executable} -c pass"}}

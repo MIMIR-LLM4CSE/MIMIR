@@ -229,7 +229,7 @@ class ObjectPreviewTests(unittest.TestCase):
     def test_the_object_wins_over_the_action(self) -> None:
         # `op` selects an action, which the description already carries; the name of the
         # thing acted on is what the row cannot say otherwise.
-        self.assertEqual(tool_arg_preview("t", {"op": "start", "name": "geos"}), "geos")
+        self.assertEqual(tool_arg_preview("t", {"op": "start", "name": "solver"}), "solver")
         self.assertEqual(tool_arg_preview("t", {"op": "solve", "equation": "x**2-4"}),
                          "x**2-4")
 

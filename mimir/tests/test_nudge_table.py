@@ -104,7 +104,7 @@ class UnwatchedRunNudgeTest(unittest.TestCase):
     """
 
     def _context(self, **over):
-        ctx = build_execution_context(unwatched_runs={"15306620"}, workflow_state="conclude", nudge_counts={})
+        ctx = build_execution_context(unwatched_runs={"4100"}, workflow_state="conclude", nudge_counts={})
         for _name, _value in over.items():
             setattr(ctx.home(_name), _name, _value)
         return ctx
@@ -139,9 +139,9 @@ class UnwatchedRunNudgeTest(unittest.TestCase):
     def test_the_message_names_the_ids_and_both_handles(self):
         from mimir.client.guardrails.nudges.messages import unwatched_run_nudge_message
         text = unwatched_run_nudge_message(
-            build_execution_context(unwatched_runs={"15306620", "15306621"}))
-        self.assertIn("15306620", text)
-        self.assertIn("15306621", text)
+            build_execution_context(unwatched_runs={"4100", "4101"}))
+        self.assertIn("4100", text)
+        self.assertIn("4101", text)
         # Both kinds, because the set is kind-agnostic by construction.
         self.assertIn("cluster_watch", text)
         self.assertIn("bash_watch", text)

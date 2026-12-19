@@ -1264,27 +1264,27 @@ class UnwatchedRunObservationTests(unittest.TestCase):
         return ec
 
     def test_ids_the_scheduler_listed_are_recorded(self):
-        ec = self._run({"status": "ok", "unwatched": ["15306620", "15306621"]})
-        self.assertEqual(ec.execution.unwatched_runs, {"15306620", "15306621"})
+        ec = self._run({"status": "ok", "unwatched": ["4100", "4101"]})
+        self.assertEqual(ec.execution.unwatched_runs, {"4100", "4101"})
 
     def test_a_failed_call_establishes_nothing(self):
         ec = self._run({"status": "error", "unwatched": ["1"]})
         self.assertEqual(ec.execution.unwatched_runs, set())
 
     def test_adopting_one_clears_it_in_the_same_turn(self):
-        ec = self._run({"status": "ok", "unwatched": ["15306620", "15306621"]})
-        self._run({"status": "ok", "job_id": "15306620",
-                   "background_job": {"server": "hpc", "job_key": "15306620"}},
+        ec = self._run({"status": "ok", "unwatched": ["4100", "4101"]})
+        self._run({"status": "ok", "job_id": "4100",
+                   "background_job": {"server": "hpc", "job_key": "4100"}},
                   tool="cluster_watch", ec=ec)
-        self.assertEqual(ec.execution.unwatched_runs, {"15306621"})
+        self.assertEqual(ec.execution.unwatched_runs, {"4101"})
 
     def test_adopting_an_array_clears_its_tasks(self):
         # The queue lists tasks, the descriptor holds the base: a watcher on the base
         # polls the whole array, so its tasks are watched too.
         ec = self._run({"status": "ok",
-                        "unwatched": ["15306621_1", "15306621_2", "15306999"]})
-        self._run({"status": "ok", "job_id": "15306621",
-                   "background_job": {"server": "hpc", "job_key": "15306621"}},
+                        "unwatched": ["4101_1", "4101_2", "15306999"]})
+        self._run({"status": "ok", "job_id": "4101",
+                   "background_job": {"server": "hpc", "job_key": "4101"}},
                   tool="cluster_watch", ec=ec)
         self.assertEqual(ec.execution.unwatched_runs, {"15306999"})
 

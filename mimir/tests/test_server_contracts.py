@@ -236,8 +236,8 @@ class RepresentativeServerContractTests(unittest.TestCase):
         self.assertIn("tree", payload)
 
     def test_search_text_finds_a_line_with_each_engine(self) -> None:
-        # Pangea3: explorers ran `grep -rn` over 417 MB on Lustre and hit the shell's
-        # 60 s timeout. Each engine answers the same way, path:line: text.
+        # `grep -rn` over a large tree on a parallel filesystem hits the shell's 60 s
+        # timeout. Each engine answers the same way, path:line: text.
         with tempfile.TemporaryDirectory(dir=server_search.SEARCH_ROOT) as d:
             with open(os.path.join(d, "common.h"), "w") as fh:
                 fh.write("// x\n#define NUM_SMX 80\n")
@@ -2301,7 +2301,7 @@ class BinaryBodyTests(unittest.TestCase):
                 self.assertEqual(body, '{"a": 1}')
 
     def test_prose_is_untouched(self) -> None:
-        text = "Ce rapport présente MOR-TL, une méthode de réduction d'ordre."
+        text = "Ce rapport présente demo-solver, une méthode de réduction d'ordre."
         body, note = self._read(text, "text/plain")
         self.assertEqual(body, text)
         self.assertNotIn("binary", note)

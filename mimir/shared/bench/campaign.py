@@ -211,7 +211,7 @@ def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
             with contextlib.suppress(BenchError):
                 seen = shared_roots.build_check(site.name_of(cluster.host_of(cfg)), builds_on)
                 if seen.get("headers_missing"):
-                    # Pangea3: the nodes were a minimal image with no glibc headers, and
+                    # The nodes were a minimal image with no glibc headers, and
                     # the build died there after its wait in the queue.
                     add("build", False, {
                         "cause": f"a probe found that {builds_on}'s nodes cannot compile: {seen.get('error', '')}",

@@ -378,11 +378,11 @@ class FinalizeAnswerTests(unittest.TestCase):
         self.assertEqual(result, "Nothing changed.")
 
     def test_a_checkin_answered_in_a_line_carries_no_ledger(self) -> None:
-        # Pangea3: "job pending, nothing to act on" came back six times, each under the
+        # "Job pending, nothing to act on" came back six times, each under the
         # whole task's ledger. A check-in that acted keeps it.
         from mimir.client.query_engine.jobs.wakes import CHECKIN_HEAD
         agent, _ = self._agent()
-        query = f"{CHECKIN_HEAD} Still running in this conversation:\n- '56450' (batch-job): running"
+        query = f"{CHECKIN_HEAD} Still running in this conversation:\n- '4150' (batch-job): running"
         opening = {"role": "user", "content": query}
         agent.turn.opening_message = opening
         ec = build_execution_context(dirty_written_files={"a.py"})

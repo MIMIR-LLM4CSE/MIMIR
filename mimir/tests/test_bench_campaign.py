@@ -87,7 +87,7 @@ class SetupTests(_Bench):
         self.assertFalse(self.store.dir.startswith(self.real))
 
     def test_store_dir_puts_the_bench_and_its_trials_where_it_names(self) -> None:
-        # Pangea3: the nodes did not see MIMIR's state, and the only way to move the store
+        # The nodes did not see MIMIR's state, and the only way to move the store
         # was a variable of the server's own environment. The session moves the bench now.
         away = os.path.join(os.path.dirname(self.real), "shared", "benches")
         res = campaign.setup(self.store, self.link, "kern", fields=_fields(), store_dir=away)
@@ -663,7 +663,7 @@ class ServerTests(_Bench):
             self.assertEqual(asyncio.run(server_bench.bench_decide(name="kern", action="end"))["status"], "ok")
 
     def test_the_state_keeps_the_last_campaign_and_says_why_a_setup_failed_since(self) -> None:
-        # Pangea3: a setup refused by busy GPUs left no campaign open, and the drawer lost
+        # A setup refused by busy GPUs left no campaign open, and the drawer lost
         # the curve of the campaign before it and said nothing of the failure.
         from mimir.servers.bench import server_bench
         with mock.patch("mimir.servers.bench.server_bench.BenchStore.at", return_value=self.store):

@@ -914,9 +914,9 @@ class LearnedSchedulersTests(unittest.TestCase):
     def test_a_command_that_reached_the_scheduler_answers_with_the_gap(self):
         """A command that reached the scheduler reports the running ids no descriptor covers."""
         result = self._ran(["squeue", "-u", "me"],
-                           queued=["15306620", "15306621_1", "15306621_2"])
+                           queued=["4100", "4101_1", "4101_2"])
         # By array, because adoption is by array: two task rows are one descriptor.
-        self.assertEqual(result["unwatched"], ["15306620", "15306621"])
+        self.assertEqual(result["unwatched"], ["4100", "4101"])
         self.assertIn("cluster_watch", result["unwatched_hint"])
 
     def test_a_remote_queue_read_answers_with_it_too(self):

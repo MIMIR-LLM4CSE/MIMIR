@@ -314,8 +314,8 @@ def adopt(job_id: str, note: str = "", scheduler: str = "") -> dict:
                         "what is running.")
     if not JOB_ID_RE.fullmatch(job_id):
         return err(f"{job_id!r} is not a job id.",
-                   hint="One job, or one array task: 15306620, 15306621_3 (Slurm) "
-                        "or 15306621[3] (LSF).")
+                   hint="One job, or one array task: 4100, 4101_3 (Slurm) "
+                        "or 4101[3] (LSF).")
 
     # The disk first, and the scheduler only on the path that writes something. An id
     # already recorded is the common answer when a model adopts an array task by task,
