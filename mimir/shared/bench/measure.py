@@ -45,6 +45,40 @@ def run_time(text: str, wall_s: float, region: dict | None, source: TimeSource |
     return wall_s, "wall"
 
 
+def phases_of(text: str, source: TimeSource) -> dict[str, float]:
+    """The seconds *source* reads in *text* for each phase: the last printed under its name."""
+    out = {}
+    for match in re.finditer(source.regex, text, re.MULTILINE):
+        try:
+            out[match["name"].strip()] = float(match["time"]) * TIME_UNITS[source.unit]
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return out
+
+
+def phases(cases: list[dict]) -> dict[str, float]:
+    """Each phase's median over the draws, its time added over the cases that print it."""
+    draws: dict[str, list[float]] = {}
+    for rows in zip(*(c.get("draws") or [] for c in cases)):
+        total: dict[str, float] = {}
+        for row in rows:
+            for name, seconds in (row.get("phases") or {}).items():
+                total[name] = total.get(name, 0.0) + seconds
+        for name, seconds in total.items():
+            draws.setdefault(name, []).append(seconds)
+    return {name: round(statistics.median(v), 6) for name, v in draws.items()}
+
+
+def phases_moved(new: dict[str, float], old: dict[str, float]) -> dict[str, dict]:
+    """The phases of a trial beside the best's (None for one a side does not print)."""
+    out = {}
+    for name in [*new, *(n for n in old if n not in new)]:
+        now, before = new.get(name), old.get(name)
+        out[name] = {"s": now, "best_s": before,
+                     "delta_pct": round((now - before) / before * 100, 2) if now is not None and before else None}
+    return out
+
+
 def reduce(cases: list[dict]) -> tuple[dict[str, float], dict[str, list[float]]]:
     """``(values, draws)``: each metric's median over the draws, and the draws themselves,
     a draw being one run of every case (``cases[i]["draws"][k]`` for draw k)."""

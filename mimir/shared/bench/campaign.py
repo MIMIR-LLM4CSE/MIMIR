@@ -15,6 +15,7 @@ import shutil
 import subprocess
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from functools import partial
 
 from .. import exec_seals, jobs
 from ..atomic import read_json, write_json
@@ -25,7 +26,7 @@ from ..paths.state import workspace_id
 from ..paths.work_root import PROXY_STORE_DIRNAME, workspace_root
 from . import (build_trace, ceiling, cluster, config as config_mod, measure, measure_queue, migrate, replies, runner,
                snapshots, uncompared)
-from .config import BenchConfig
+from .config import BenchConfig, Case
 from .errors import BenchError
 from .metric_catalog import NOISY_METRICS
 from .metrics import evaluate_requirements
@@ -376,7 +377,8 @@ def _bounds(rules: dict[str, dict], baseline: dict, precision: float) -> list[di
 
 def run_trial(b: Bench, number: int) -> dict:
     """Build and run trial *number*: its record, ``outcome`` measured, build_failed, crashed,
-    timeout or no_time, with its values and draws. The baseline (trial 0) keeps its first
+    timeout, no_time, or check_failed for an answer wrong at its first draw
+    (``_FirstDraw``), with its values and draws. The baseline (trial 0) keeps its first
     draw's outputs (``_baseline_reference``)."""
     tdir = b.trial_dir(number)
     record: dict = {"trial": number, "started": _now()}
@@ -386,17 +388,59 @@ def run_trial(b: Bench, number: int) -> dict:
         return {**record, "outcome": "build_failed", "cause": built.get("error") or built["status"]}
     draws = effective_repeat(b.cfg.run.repeat, b.cfg.goal.metric)
     uncompared.mark(tdir)
-    cases = []
+    cases: list[dict] = []
+    asked = runner.cases_of(b.cfg)
+    first = _FirstDraw(b, tdir) if number else None
     with measure_queue.measuring(f"bench {b.name}, trial {number}") as queued:
         record["measure"] = queued
-        for case in runner.cases_of(b.cfg):
-            ran = runner.run_case(b.ws, b.cfg, case, tdir, draws, DRAW_TIMEOUT_S, keep_first=number == 0)
+        for case in asked:
+            # With nothing left to run after it, the check at the end sees the same draw.
+            wrong = partial(first.wrong, case) if first and (draws > 1 or case is not asked[-1]) else None
+            ran = runner.run_case(b.ws, b.cfg, case, tdir, draws, DRAW_TIMEOUT_S, keep_first=number == 0, wrong=wrong)
             cases.append(ran)
             if ran["status"] != "ok":
-                return {**record, "cases": cases, "outcome": ran["status"],
+                # A wrong answer's time is still worth reading, once every case gave one.
+                timed = measure.reduce(cases)[0] if ran["status"] == "check_failed" and case is asked[-1] else {}
+                return {**record, "cases": cases, "outcome": ran["status"], **(first.seen(timed) if first else {}),
                         "cause": f"{case.name}: {ran.get('cause')}", "stderr_tail": ran.get("stderr_tail", "")}
     values, series = measure.reduce(cases)
-    return {**record, "cases": cases, "values": values, "draws": series, "outcome": "measured"}
+    return {**record, "cases": cases, "values": values, "draws": series, "outcome": "measured",
+            **(first.seen(values) if first else {})}
+
+
+class _FirstDraw:
+    """A trial's answer looked at once its first draw is in, so that a wrong one does not pay
+    for the others: what no later draw nor case can mend. Its check commands are not run
+    again at the end (``checks``); the fields, compared here, are, on the last draw."""
+
+    def __init__(self, b: Bench, trial_dir: str) -> None:
+        self.b, self.dir, self.reference = b, trial_dir, b.reference_dir()
+        self.held = _held_to(b, b.campaign())
+        self.raw = b.cfg.check.raw if b.cfg.check else {}
+        self.checks: list[dict] = []
+        self.bounds: list[dict] = []
+
+    def wrong(self, case: Case) -> str:
+        """Why *case*'s answer is wrong already, "" when nothing says it is."""
+        checked, failed = _checked_case(self.b, self.dir, case, self.reference, None)
+        self.checks.append(checked)
+        got = checked["metrics"]
+        rules = _rules(self.b.cfg, any(n in got for n in runner.NORMS))
+        # Over the cases a metric is its worst, the largest: only an upper bound is settled.
+        upper = [r for r in _bounds(rules, self.held, runner.field_precision(self.reference, self.raw))
+                 if r["operator"] in ("lt", "lte") and r["metric"] in got and r["metric"] != "finite"]
+        self.bounds = evaluate_requirements(got, upper)["results"]
+        failed += _unmet(self.bounds)
+        return "; ".join(failed) + ", at the first draw: the others were not run" if failed else ""
+
+
+    def seen(self, values: dict) -> dict:
+        """What a trial's record holds of the checks run so far, *values* with what they measured."""
+        return {"values": _with_checks(values, self.checks), "checks": self.checks, "bounds": self.bounds}
+
+
+def _unmet(results: list[dict]) -> list[str]:
+    return [f"{r['metric']} {r['operator']} {r['threshold']} (got {r['actual']})" for r in results if not r["met"]]
 
 
 def _baseline_reference(b: Bench) -> str:
@@ -406,38 +450,52 @@ def _baseline_reference(b: Bench) -> str:
     return first if os.path.isdir(first) else b.trial_dir(0)
 
 
+def _checked_case(b: Bench, trial_dir: str, case: Case, reference_dir: str, ran: dict | None) -> tuple[dict, list[str]]:
+    """*case*'s check (*ran*, when its command has run already) with its fields held to the
+    reference's, and why its answer is wrong whatever the bounds."""
+    raw = b.cfg.check.raw if b.cfg.check else {}
+    checked = ran or runner.check_case(b.ws, b.cfg, case, trial_dir, reference_dir, DRAW_TIMEOUT_S)
+    compared = runner.compare_outputs(trial_dir, reference_dir, case.name, raw)
+    missing = compared.pop("fields_missing", [])
+    checked = {**checked, "metrics": {**checked["metrics"], **compared}, **({"fields_missing": missing} if missing else {})}
+    failed = []
+    if checked["status"] in ("failed", "timeout"):
+        failed.append(f"the check failed on {case.name}")
+    if missing:
+        failed.append(f"{case.name} lacks the reference's {', '.join(missing[:5])}")
+    if compared.get("finite") == 0:
+        failed.append(f"{case.name}'s outputs hold NaN or Inf")
+    return checked, failed
+
+
+def _with_checks(values: dict[str, float], checks: list[dict]) -> dict[str, float]:
+    """*values* with what the *checks* measured, each metric at its worst over the cases."""
+    out = dict(values)
+    for checked in checks:
+        for metric, value in checked["metrics"].items():
+            out[metric] = (min if metric == "finite" else max)(out.get(metric, value), value)
+    return out
+
+
 def check_trial(b: Bench, record: dict, reference_dir: str, baseline: dict | None) -> dict:
-    """*record* checked: every case's check command (run here, or on the node already), its
+    """*record* checked: every case's check command (run here, or already: ``checks``), its
     fields against the reference's, and the bounds (``_rules``), ``of_baseline`` read on
     *baseline*'s values, or on the record's own when it is the baseline (None); ``outcome``
     check_failed when one fails."""
     tdir = b.trial_dir(record["trial"])
-    values = dict(record["values"])
     checks, failed = [], []
-    ran_there = {c["case"]: c for c in record.get("node_checks") or []}
-    raw = b.cfg.check.raw if b.cfg.check else {}
+    ran = {c["case"]: c for c in record.get("checks") or []}
     for case in runner.cases_of(b.cfg):
-        checked = ran_there.get(case.name) or runner.check_case(b.ws, b.cfg, case, tdir, reference_dir, DRAW_TIMEOUT_S)
-        compared = runner.compare_outputs(tdir, reference_dir, case.name, raw)
-        checked["metrics"] = {**checked["metrics"], **{k: v for k, v in compared.items() if k != "fields_missing"}}
-        if compared.get("fields_missing"):
-            checked["fields_missing"] = compared["fields_missing"]
+        checked, wrong = _checked_case(b, tdir, case, reference_dir, ran.get(case.name))
         checks.append(checked)
-        if checked["status"] in ("failed", "timeout"):
-            failed.append(f"the check failed on {case.name}")
-        if compared.get("fields_missing"):
-            failed.append(f"{case.name} lacks the reference's {', '.join(compared['fields_missing'][:5])}")
-        if compared.get("finite") == 0:
-            failed.append(f"{case.name}'s outputs hold NaN or Inf")
-        for metric, value in checked["metrics"].items():
-            values[metric] = min(values.get(metric, value), value) if metric == "finite" else max(values.get(metric, value), value)
+        failed += wrong
+    values = _with_checks(record["values"], checks)
     rules = _rules(b.cfg, any(n in values for n in runner.NORMS))
-    asked = _bounds(rules, values if baseline is None else baseline, runner.field_precision(reference_dir, raw))
+    asked = _bounds(rules, values if baseline is None else baseline, runner.field_precision(reference_dir, b.cfg.check.raw if b.cfg.check else {}))
     bounds = evaluate_requirements(values, asked)
     out = {**record, "checks": checks, "values": values, "bounds": bounds["results"]}
-    unmet = [f"{r['metric']} {r['operator']} {r['threshold']} (got {r['actual']})" for r in bounds["results"] if not r["met"]]
-    if failed or unmet:
-        return {**out, "outcome": "check_failed", "cause": "; ".join(failed + unmet)}
+    if failed := [*failed, *_unmet(bounds["results"])]:
+        return {**out, "outcome": "check_failed", "cause": "; ".join(failed)}
     return out
 
 
@@ -577,8 +635,8 @@ def _changes(old: BenchConfig, new: BenchConfig, tables: list[str]) -> dict[str,
 def _counts(changes: dict[str, object]) -> bool:
     """Whether what *changes* gives or costs belongs to the campaign's gain: another build or
     another command is an improvement like an edit, as long as the same machine is timed in
-    the same way. Another target or time source moves the scale, and draws change nothing."""
-    moved = {k for k in changes if k != "run.repeat"}
+    the same way. Another target or time source moves the scale; draws and phases, nothing."""
+    moved = set(changes) - {"run.repeat", "run.phases"}
     return bool(moved) and all(k.startswith("build.") or k == "run.cmd" for k in moved)
 
 
@@ -735,7 +793,11 @@ def _finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
         warnings.append(f"the reference's outputs take {held / 1024**3:.1f} GB: every trial writes as much and its "
                         "fields are compared with them on this machine. Smaller cases, or fewer fields written, "
                         "make each trial cheaper")
-    steps.append({"step": "baseline", "ok": True, "value": record["values"][primary], "noise_pct": round(noise * 100, 2),
+    phases = measure.phases(record.get("cases") or [])
+    if b.cfg.run.phases and not phases:
+        warnings.append("run.phases.regex found no phase in the run's output: no trial will say where its time moved")
+    steps.append({"step": "baseline", "ok": True, "value": record["values"][primary],
+                  **({"phases": phases} if phases else {}), "noise_pct": round(noise * 100, 2),
                   "margin_pct": round(margin * 100, 2), "draws": record["draws"].get(primary)})
     b.save_campaign({**b.campaign(), "status": "active", "machine": machine, "noise": noise, "margin": margin,
                      "baseline": record["values"]})
@@ -1215,6 +1277,8 @@ def _settle(b: Bench, rec: dict, record: dict, verdict: str, kind: str, incumben
            "best": _gain(b, rec, b.best() or best)["best"],
            "machine": _machine_said(read_json(os.path.join(b.trial_dir(record["trial"]), "machine.json"), {}) or {},
                                     kind != "machine")}
+    if phases := measure.phases(record.get("cases") or []):
+        out["phases"] = measure.phases_moved(phases, _phases_of(b, best.get("trial")))
     if record.get("stderr_tail"):
         out["stderr_tail"] = record["stderr_tail"]
     if (used := b.store.usage(b.name)["bytes"]) > WARN_BYTES:
@@ -1230,6 +1294,12 @@ def _settle(b: Bench, rec: dict, record: dict, verdict: str, kind: str, incumben
     if rebaseline and verdict != "baseline":
         nxt = None
     return replies.success(out, next=nxt, warnings=warnings, why=why)
+
+
+def _phases_of(b: Bench, trial: int | None) -> dict[str, float]:
+    """The time of each phase *trial* printed, as ``run.phases`` reads them."""
+    held = read_json(os.path.join(b.trial_dir(trial), "trial.json"), {}) if b.cfg.run.phases and trial is not None else {}
+    return measure.phases((held or {}).get("cases") or [])
 
 
 def _prune(b: Bench) -> None:
@@ -1599,7 +1669,9 @@ bench.toml:
   [build]  cmd (with {workspace}, {harness.dir}, {bench.dir}), cwd, env = {...}, timeout_s
                                                         run before every trial
   [run]    cmd (with {case.<key>}, {trial.outputs}, {bench.dir}), repeat,
-           time = { regex = '<one group>', unit = 's' | 'ms' | 'us' | 'min' }
+           time = { regex = '<one group>', unit = 's' | 'ms' | 'us' | 'min' },
+           phases = { regex = '(?P<name>...) ... (?P<time>...)', unit }   the time of each part
+                                                        the code prints, given beside the best's
   [[cases]] name, <key> = <value> ...
   [check]  cmd (with {trial.outputs}, {reference.outputs}),
            metrics = { l2_rel = { lte = 1e-5 }, time_s = { of_baseline = 1.0 } },
@@ -1618,6 +1690,7 @@ and stops at once when it holds fewer GPUs than asked; a [budget] is required th
 lab_profile is a job there too, read by the call its answer names; no trial runs beside it.
 {bench.dir} is the bench's own folder in the store, for a wrapper or a conversion it runs:
 write there (no approval asked), never in the project.
+Here the check runs once a case's first draw is in: a wrong answer stops the trial there.
 The time is the regex's, else the region the harness marks (here only), else the wall time.
 A harness marks its region with the helpers in {harness.dir}: mimir_region.py (on sys.path),
 mimir_region.h (C, C++: -I {harness.dir}), mimir_region.f90 (Fortran). Fields

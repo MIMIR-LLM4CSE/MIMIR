@@ -55,6 +55,8 @@ class TimeSource:
 class Run:
     cmd: str
     time: TimeSource | None = None
+    # The time of each part of the run, as its code prints it: groups ``name`` and ``time``.
+    phases: TimeSource | None = None
     repeat: int = 0
 
 
@@ -210,25 +212,34 @@ def _build(r: _Reader, data: dict) -> Build | None:
                  env=dict(env), timeout_s=float(timeout))
 
 
+def _time_source(r: _Reader, run: dict, key: str, groups: tuple[str, ...], needs: str) -> TimeSource | None:
+    """``run.<key>``, its regex holding a group, and the named *groups*, as *needs* tells."""
+    path = f"run.{key}"
+    if (t := r.get(run, "run", key, dict)) is None:
+        return None
+    r.table(t, path, ("regex", "unit"))
+    regex, unit = r.get(t, path, "regex", str, "", required=True), r.get(t, path, "unit", str, "s")
+    try:
+        compiled = re.compile(regex)
+        if compiled.groups < 1 or not set(groups) <= set(compiled.groupindex):
+            r.problem(f"{path}.regex", needs)
+    except re.error as exc:
+        r.problem(f"{path}.regex", f"is not a regular expression: {exc}")
+    if unit not in TIME_UNITS:
+        r.problem(f"{path}.unit", f"is one of {', '.join(TIME_UNITS)}")
+    return TimeSource(regex, unit)
+
+
 def _run(r: _Reader, data: dict) -> Run:
     raw = r.get(data, "", "run", dict, {}, required=True)
-    r.table(raw, "run", ("cmd", "time", "repeat"))
-    time = None
-    if (t := r.get(raw, "run", "time", dict)) is not None:
-        r.table(t, "run.time", ("regex", "unit"))
-        regex, unit = r.get(t, "run.time", "regex", str, "", required=True), r.get(t, "run.time", "unit", str, "s")
-        try:
-            if re.compile(regex).groups < 1:
-                r.problem("run.time.regex", "needs one group, the number: 'Time:\\s+([0-9.eE+-]+)'")
-        except re.error as exc:
-            r.problem("run.time.regex", f"is not a regular expression: {exc}")
-        if unit not in TIME_UNITS:
-            r.problem("run.time.unit", f"is one of {', '.join(TIME_UNITS)}")
-        time = TimeSource(regex, unit)
+    r.table(raw, "run", ("cmd", "time", "phases", "repeat"))
+    time = _time_source(r, raw, "time", (), "needs one group, the number: 'Time:\\s+([0-9.eE+-]+)'")
+    phases = _time_source(r, raw, "phases", ("name", "time"),
+                          "needs two named groups: '(?P<name>\\w+) took (?P<time>[0-9.eE+-]+)'")
     repeat = r.get(raw, "run", "repeat", int, 0)
     if repeat < 0:
         r.problem("run.repeat", "is 0 (decided from the metric's noise) or more")
-    return Run(cmd=r.get(raw, "run", "cmd", str, "", required=True), time=time, repeat=repeat)
+    return Run(cmd=r.get(raw, "run", "cmd", str, "", required=True), time=time, phases=phases, repeat=repeat)
 
 
 def _cases(r: _Reader, data: dict) -> tuple[Case, ...]:

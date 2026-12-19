@@ -49,8 +49,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`python -m mimir.evals.gpu_control` checks a GPU profile on a real machine**: CUDA, HIP
   and OpenACC programs whose kernels, time and memory are known are profiled, here or on a
   partition, and the answer compared with what they measure of themselves.
+- **A trial says which part of the code its time moved in.** `[run] phases` in `bench.toml`
+  reads the times a code prints of its own parts; each trial gives them beside the best's.
 
 ### Changed
+- **A wrong trial stops at its first draw.** The answer was checked once every draw of every
+  case had run; here it is now checked as soon as a case's first draw is in, and a wrong one
+  pays for no other.
+- **The code map of a Python project is read two and a half times faster**, from its
+  statements alone.
 - **A profile names the hot lines of a build without `-g`.** Its build asks GCC and Clang,
   behind MPI wrappers too, for line tables, which change no generated code, and compiles
   again the sources that had none.

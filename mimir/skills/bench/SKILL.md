@@ -71,7 +71,9 @@ writes and nothing compares: bring into the check those that are part of the ans
 
 ## The loop
 
-1. Choose where the time goes, not where the code looks expensive:
+1. Choose where the time goes, not where the code looks expensive. A code that prints the
+   time of its parts gives them to every trial, beside the best's, through `run.phases`.
+   Else, or inside a part:
    `lab_profile(name, level='file')`, then `function` or `line`; `counters`, `kernel`,
    `memory` and `asm` go deeper. A profile measures nothing. Read its `note` first: it
    says what was not seen (another rank, a GPU tool that was missing and what stood in for
@@ -88,7 +90,8 @@ writes and nothing compares: bring into the check those that are part of the ans
      the idea may be right and the version wrong; then `bench_decide(action='revert')`.
      `overlapping`: the median moved but the draws do not bear it out; raise `run.repeat`
      through `bench_setup` and try the same files again when the gain is worth it.
-     `check_failed`: the answer changed beyond its bound. `build_failed`, `crashed`,
+     `check_failed`: the answer changed beyond its bound (seen at the first draw, the
+     others are not run, and its time is that draw's alone). `build_failed`, `crashed`,
      `timeout`, `no_time`: `stderr_tail` and `bench_status(what='log')` say why.
    - **tradeoff**: better on one objective, worse on another. Keep it only with a reason,
      `bench_decide(action='keep', trial=n, reason=...)`; ask the user when it is close.

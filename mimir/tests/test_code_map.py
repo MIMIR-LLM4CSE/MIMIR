@@ -77,6 +77,26 @@ class PythonTests(unittest.TestCase):
         self.assertEqual(self.m["components"][0]["external"].get("numpy"), 1)
         self.assertEqual(self.m["unresolved"].get("computed_import"), 1)
 
+    def test_an_import_is_found_wherever_a_statement_or_a_call_holds_it(self) -> None:
+        from mimir.shared.code_map.python_reader import read_python
+        refs = read_python(textwrap.dedent("""\
+            try:
+                import a
+            except ImportError:
+                with open(x):
+                    import b
+            else:
+                for _ in y:
+                    from c import d
+            class K:
+                async def f(self):
+                    while True:
+                        import e
+            table = {"g": lambda: [importlib.import_module("g")]}
+            """)).refs
+        self.assertEqual({(r.name, r.deferred) for r in refs},
+                         {("a", False), ("b", False), ("c", False), ("e", True), ("g", False)})
+
 
 class CppTests(unittest.TestCase):
     FILES = {

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from unittest import mock
 
@@ -345,6 +346,79 @@ class NoiseTests(_Bench):
             cores = json.load(fh)["cases"][0]["cores"]
         if cores["allowed"]:  # /proc says nothing on some systems
             self.assertEqual((len(cores["run"]), len(cores["others"])), (3, 3))
+
+
+class FirstDrawTests(_Bench):
+    """A wrong answer is seen at the first draw, and the others are not paid for."""
+
+    def draws(self, trial: int) -> list[str]:
+        logs = os.path.join(campaign.Bench.open(self.store, "kern").trial_dir(trial), "logs")
+        return sorted(f for f in os.listdir(logs) if not f.endswith("check.log"))
+
+    def test_a_wrong_trial_runs_once_and_still_says_its_time(self) -> None:
+        self.setup_bench()
+        self.kernel(cost="1.0", scale="1.5")
+        res = campaign.try_trial(self.store, "kern", "fast and wrong")
+        self.assertEqual((res["verdict"], res["kind"], res["value"]), ("reject", "check_failed", 1.0), res)
+        self.assertIn("at the first draw", res["why"])
+        self.assertIn("l2_rel", res["why"])
+        self.assertEqual(self.draws(1), ["default.0.log"])
+        self.kernel(cost="1.0")
+        self.assertEqual(campaign.try_trial(self.store, "kern", "fast")["verdict"], "accept")
+        self.assertEqual(len(self.draws(2)), 3)
+
+    def test_a_check_command_runs_once_a_trial_and_a_wrong_case_stops_the_next(self) -> None:
+        _write(os.path.join(self.real, "check.py"),
+               "import os, sys\nimport numpy as np\nopen(sys.argv[2], 'a').write('x')\n"
+               "sys.exit(int(np.load(os.path.join(sys.argv[1], 'field.npy'))[1] != 1.0))\n")
+        count = os.path.join(self.real, "counted.txt")
+        fields = {**_fields(), "cases": [{"name": "a"}, {"name": "b"}],
+                  "check": {"cmd": f"{sys.executable} check.py {{trial.outputs}} {count}"}}
+        self.assertEqual(campaign.setup(self.store, self.link, "kern", fields=fields)["status"], "ok")
+        os.remove(count)
+        self.kernel(cost="1.0")
+        self.assertEqual(campaign.try_trial(self.store, "kern", "fast")["verdict"], "accept")
+        with open(count) as fh:
+            self.assertEqual(fh.read(), "xx")
+        self.kernel(cost="0.5", scale="2.0")
+        res = campaign.try_trial(self.store, "kern", "wrong")
+        self.assertIn("the check failed on a", res["why"])
+        self.assertEqual(self.draws(2), ["a.0.log"])
+
+
+class PhaseTests(_Bench):
+    """``run.phases`` reads what the code prints of its own parts, beside the best's."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _write(os.path.join(self.real, "solve.py"), SOLVER + textwrap.dedent("""\
+            cost = float(cfg["cost"])
+            print("  solve took", cost / 2, "ms")
+            print("  solve took", cost, "ms")
+            print("  write took 500.0 ms")
+            """))
+
+    def setup_phases(self, regex: str = r"(?P<name>\w+) took (?P<time>[0-9.]+)") -> dict:
+        fields = _fields()
+        fields["run"]["phases"] = {"regex": regex, "unit": "ms"}
+        return campaign.setup(self.store, self.link, "kern", fields=fields)
+
+    def test_a_trial_says_which_phase_its_time_moved_in(self) -> None:
+        res = self.setup_phases()
+        base = next(s for s in res["steps"] if s["step"] == "baseline")
+        self.assertEqual(base["phases"], {"solve": 0.002, "write": 0.5})
+        self.kernel(cost="1.0")
+        res = campaign.try_trial(self.store, "kern", "a faster solve")
+        self.assertEqual(res["phases"], {"solve": {"s": 0.001, "best_s": 0.002, "delta_pct": -50.0},
+                                         "write": {"s": 0.5, "best_s": 0.5, "delta_pct": 0.0}})
+
+    def test_a_regex_that_finds_no_phase_is_said(self) -> None:
+        res = self.setup_phases(r"(?P<name>\w+) lasted (?P<time>[0-9.]+)")
+        self.assertIn("run.phases.regex", " ".join(res["warnings"]))
+
+    def test_a_regex_without_its_two_groups_is_refused(self) -> None:
+        with self.assertRaisesRegex(BenchError, "run.phases.regex"):
+            self.setup_phases(r"(\w+) took ([0-9.]+)")
 
 
 # The first draw of a run is off by -noise, the later ones by +noise: a spread the baseline

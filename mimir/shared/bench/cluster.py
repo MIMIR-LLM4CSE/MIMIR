@@ -306,4 +306,4 @@ def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], d
             res = _fields(os.path.join(results, f"check.{case.name}.0"))
             checks.append(check_row(case.name, int(res.get("rc", "1")) if res else 1,
                                     os.path.join(trial_dir, "logs", f"{case.name}.check.log")))
-    return {**record, "cases": cases, "node_checks": checks, "outcome": "ran"}
+    return {**record, "cases": cases, "checks": checks, "outcome": "ran"}

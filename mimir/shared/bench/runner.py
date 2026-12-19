@@ -15,12 +15,13 @@ import statistics
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 
 from ..cluster.cpu_facts import busy_seconds, frequency_sample
 from . import build as build_mod, harness, proc_run
 from .config import BenchConfig, Case
 from .errors import BenchError, tail
-from .measure import run_time
+from .measure import phases_of, run_time
 from .metrics import field_dtypes, field_norms, finite_check, load_field, parse_metrics_block, strip_reserved_metrics
 from .workspace import Workspace
 
@@ -127,13 +128,12 @@ def read_text(path: str) -> str:
 
 
 def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws: int, timeout: float,
-             keep_first: bool = False) -> dict:
-    """*draws* runs of *case*: ``status`` ok, crashed, timeout or no_time, each draw's
-    ``time_s`` (with where it came from), ``wall_s``, peak memory and printed metrics, and
-    the clock each ran at (``clocks_khz``, where sysfs says) and the cores busy meanwhile
-    (``cores``: the run's own and the other processes' per draw, and the cores it may use,
-    where /proc says) and what it ran (``fingerprint``: programs, runtimes). With *keep_first* and more than one draw, the first draw's outputs are
-    copied under ``first_draw_dir``."""
+             keep_first: bool = False, wrong: Callable[[], str] | None = None) -> dict:
+    """*draws* runs of *case*: ``status`` ok, crashed, timeout, no_time, or check_failed when
+    *wrong*, asked once the first draw is in, gives a cause; a row per draw (``draw_row``),
+    the clock each ran at (``clocks_khz``), the cores it and the rest of the machine kept busy
+    (``cores``) where the system says, and what ran (``fingerprint``). *keep_first* copies the
+    first of several draws' outputs under ``first_draw_dir``."""
     values = case_values(ws, case, trial_dir)
     argv = render(cfg.run.cmd, values)
     os.makedirs(values["trial.outputs"], exist_ok=True)
@@ -170,6 +170,8 @@ def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws:
             kept = outputs_dir(first_draw_dir(trial_dir), case.name)
             shutil.rmtree(kept, ignore_errors=True)
             shutil.copytree(values["trial.outputs"], kept)
+        if k == 0 and wrong is not None and (cause := wrong()):
+            return {**out, "status": "check_failed", "cause": cause, "log": log}
     return {**out, "status": "ok", "log": log}
 
 
@@ -198,7 +200,8 @@ def draw_row(cfg: BenchConfig, text: str, wall: float, region: dict | None, peak
     seconds, source = run_time(text, wall, region, cfg.run.time)
     if seconds is None:
         return None
-    return {**printed_metrics(text), "time_s": seconds, "time_from": source, "wall_s": round(wall, 6),
+    parts = phases_of(text, cfg.run.phases) if cfg.run.phases else {}
+    return {**printed_metrics(text), **({"phases": parts} if parts else {}), "time_s": seconds, "time_from": source, "wall_s": round(wall, 6),
             **({"peak_rss_mb": round(peak_kb / 1024, 1)} if peak_kb else {}),
             **({"peak_rss_total_mb": round(total_kb / 1024, 1)} if total_kb else {}),
             **_region_metrics(region)}

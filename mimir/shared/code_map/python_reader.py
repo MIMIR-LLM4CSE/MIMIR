@@ -20,7 +20,7 @@ def read_python(text: str) -> Facts:
         facts.refs.extend(_regex_imports(text))
         return facts
     handles: set[str] = set()
-    for node, deferred in _statements(tree):
+    for node, deferred in _nodes(tree, text):
         if isinstance(node, ast.Import):
             facts.refs.extend(Ref(IMPORT, a.name, node.lineno, deferred=deferred) for a in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -38,25 +38,32 @@ def read_python(text: str) -> Facts:
                 facts.refs.append(Ref(IMPORT, arg.value, node.lineno))
             else:
                 facts.refs.append(Ref(IMPORT, "", node.lineno, computed=True))
-    for node in ast.walk(tree):
+    for node in ast.walk(tree) if handles else ():
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and isinstance(node.func.value, ast.Name) and node.func.value.id in handles):
             facts.refs.append(Ref(LIBRARY_CALL, node.func.attr, node.lineno))
     return facts
 
 
-def _statements(tree: ast.AST):
-    """Every node with whether it runs only inside a function; ``if TYPE_CHECKING:``
-    bodies are left out, as they never run."""
+# What holds statements: a tree's expressions, most of its nodes, hold none.
+_HOLDS_STATEMENTS = (ast.stmt, ast.ExceptHandler, *((ast.match_case,) if hasattr(ast, "match_case") else ()))
+
+
+def _nodes(tree: ast.AST, text: str):
+    """The statements of *tree*, its expressions too when *text* names a dynamic import, each
+    with whether it runs only inside a function; ``if TYPE_CHECKING:`` bodies are left out,
+    as they never run."""
+    kinds = ast.AST if any(name in text for name in _DYNAMIC_IMPORTS) else _HOLDS_STATEMENTS
+    typed = "TYPE_CHECKING" in text
     todo: list[tuple[ast.AST, bool]] = [(tree, False)]
     while todo:
         node, deferred = todo.pop()
         yield node, deferred
-        if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.unparse(node.test):
+        if typed and isinstance(node, ast.If) and "TYPE_CHECKING" in ast.unparse(node.test):
             todo.extend((n, deferred) for n in node.orelse)
             continue
         inner = deferred or isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
-        todo.extend((n, inner) for n in ast.iter_child_nodes(node))
+        todo.extend((n, inner) for n in ast.iter_child_nodes(node) if isinstance(n, kinds))
 
 
 def _call_name(func: ast.expr) -> str:
