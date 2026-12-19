@@ -40,12 +40,12 @@ def campaign_of(b: Bench) -> str:
 # ── one bench ────────────────────────────────────────────────────────────────
 
 def _missed(kind: str | None, moved: float | None, direction: str) -> dict:
-    """A rejected trial's gain the margin did not let through (``near_miss``), or its loss
+    """A rejected trial's gain the margin or the rank test did not let through (``near_miss``), or its loss
     past the margin (``regressed``), as a fraction of the best's value."""
     if moved is None:
         return {}
     gain = -moved if direction != "max" else moved
-    if kind == "within_margin" and gain > 0:
+    if kind in ("within_margin", "overlapping") and gain > 0:
         return {"near_miss": gain}
     return {"regressed": -gain} if kind == "regressed" and gain < 0 else {}
 
@@ -98,6 +98,7 @@ def _build(store: BenchStore, b: Bench, cid: str) -> dict:
             "n": n, "bench": b.name, "ts": row.get("at", ""), "run_id": str(n), "axis": row.get("note", ""),
             "verdict": "accept" if judged == "keep" else row.get("verdict", ""),
             **({"retired": (row.get("judged") or {}).get("reason", "")} if judged == "judge" else {}),
+            **({"configured": row["configured"]} if row.get("configured") else {}),
             **_missed(row.get("kind"), moved, b.cfg.goal.direction),
             "value": value, "incumbent_run_id": str(inc_n), "incumbent_value": inc_value, "delta": moved,
             **{f"{pre}{k}": v.get(k) for k in ("peak_rss_mb", "peak_rss_total_mb")
@@ -226,7 +227,8 @@ def _gain(store: BenchStore, name: str) -> tuple[float | None, float | None]:
     s = session(store, name)
     if not s:
         return None, None
-    best = next((st["value"] for st in reversed(s["steps"]) if st["verdict"] == "accept" and "retired" not in st),
+    best = next((st["value"] for st in reversed(s["steps"])
+                 if st["verdict"] in ("accept", "baseline") and "retired" not in st),
                 s["baseline"]["value"])
     rel = relative(best, s["baseline"]["value"], s["goal"])
     return rel, None if rel is None else round(1 - rel, 6)

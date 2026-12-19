@@ -76,16 +76,19 @@ async def bench_setup(
                                                 "scheduler's nodes see and write it, for its jobs' logs, "
                                                 "plans and outputs. Moves an existing bench; refused while "
                                                 "a campaign is open.")] = "",
+    slower: Annotated[bool, Field(description="In an open campaign: keep the new build or command even if the "
+                                              "best measures slower under it (a portable flag, a safer option).")] = False,
 ) -> dict:
     """Make a bench and measure its baseline in one call: writes bench.toml, runs the doctor,
     builds, runs every case, keeps the outputs as the reference, checks them and opens a
     campaign. A failed step names itself; fix it and call again with from_step. While a
     campaign is open, fields may change build, run and target (the doctor, then the best
     measured again under them, bench.toml put back if either fails), budget and
-    keep_outputs; not what is measured or how it is judged. On a scheduler whose nodes do
+    keep_outputs; not what is measured or how it is judged. A build or command the best is
+    slower under is put back too, unless slower=true; a faster one counts in the gain. On a scheduler whose nodes do
     not see MIMIR's state, store_dir puts the bench where they do."""
     return await _answer(campaign.setup, _store(), root, name, fields=fields, from_file=from_file,
-                         from_step=from_step, from_proxy=from_proxy, store_dir=store_dir)
+                         from_step=from_step, from_proxy=from_proxy, store_dir=store_dir, slower=slower)
 
 
 @mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,

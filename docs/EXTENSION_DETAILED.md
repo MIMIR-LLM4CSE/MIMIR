@@ -693,7 +693,8 @@ pill (green when it goes the way the goal points, with the factor won), tried an
 then every run in the order it settled — kept filled in the section's accent, not kept
 hollow, another machine's dashed, a run that measured nothing a red ✕ on the floor —
 the best so far as a step line from the dashed baseline, the room won between them
-shaded. Hovering a run's column reads it out below the plot (number, axis, value, how it
+shaded. The best measured again is a dashed line across the plot, a solid one when it was
+under a new configuration. Hovering a run's column reads it out below the plot (number, axis, value, how it
 went); otherwise the latest run is read out. The plot takes the drawer's width from a
 `ResizeObserver`, so its marks stay round. The client passes `chart` through unread. Until a campaign holds a trial, the Bench section draws the last campaign's curve (`previous`) under a "last campaign" line, and a setup that failed since says where in its state line and why in its detail.
 

@@ -37,6 +37,7 @@ const KIND_LABEL: Record<string, string> = {
   failed: "failed",
   elsewhere: "other machine",
   rebaseline: "measured again",
+  reconfigured: "new configuration",
 };
 
 /**
@@ -152,10 +153,10 @@ export const PanelCurve: React.FC<Props> = ({ chart }) => {
                 d={`M${cx - 3},${cy - 3} L${cx + 3},${cy + 3} M${cx - 3},${cy + 3} L${cx + 3},${cy - 3}`} />
             );
           }
-          if (p.kind === "rebaseline") {
+          if (p.kind === "rebaseline" || p.kind === "reconfigured") {
             // The best measured again: a mark across the plot, the base of what follows.
             return (
-              <line key={p.run || i} className={`science-curve-rebaseline${active ? " is-active" : ""}`}
+              <line key={p.run || i} className={`science-curve-rebaseline is-${p.kind}${active ? " is-active" : ""}`}
                 x1={cx} x2={cx} y1={PAD.top} y2={floor} />
             );
           }

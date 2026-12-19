@@ -14,9 +14,12 @@ const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB`
 
 /** How a trial is drawn on the curve: kept moves the best; not kept was measured and lost;
  *  failed measured nothing; elsewhere ran on another machine than the baseline's; rebaseline
- *  measured the best again as the base the next trials are judged on. */
+ *  measured the best again as the base the next trials are judged on, reconfigured did so
+ *  under another bench.toml. */
 function kindOf(point: Data): string {
-  if (str(point.kind) === "rebaseline" && str(point.verdict) === "baseline") return "rebaseline";
+  if (str(point.kind) === "rebaseline" && str(point.verdict) === "baseline") {
+    return arr(point.configured).length ? "reconfigured" : "rebaseline";
+  }
   if (str(point.verdict) === "incomparable") return "elsewhere";
   if (num(point.value) === null) return "failed";
   return bool(point.kept) ? "kept" : "not kept";

@@ -222,6 +222,16 @@ class MapTests(_Lab):
         fork = mapview.answer(self.store, root=found["trees"][0]["root"])
         self.assertEqual(fork["benches_meta"][0]["fork_of"], "kern")
 
+    def test_a_configuration_kept_is_a_step_whose_gain_counts(self) -> None:
+        fields = _fields()
+        _write(os.path.join(self.real, "quick.py"),
+               open(os.path.join(self.real, "solve.py"), encoding="utf-8").read() + 'print("Elapsed: 0.5 s")\n')
+        fields["run"]["cmd"] = fields["run"]["cmd"].replace("solve.py", "quick.py")
+        self.assertEqual(campaign.setup(self.store, self.real, "kern", fields=fields)["verdict"], "baseline")
+        found = mapview.answer(self.store, root=self.real)
+        self.assertEqual((found["steps"][0]["configured"], found["steps"][0]["value"]), (["run"], 0.5))
+        self.assertEqual(found["benches_meta"][0]["gain"], 0.75)
+
     def test_the_picker_says_how_a_closed_campaign_ended(self) -> None:
         self.assertEqual(mapview.answer(self.store, root=self.real)["benches_meta"][0]["closed"], "")
         campaign.decide(self.store, "kern", "end")

@@ -35,6 +35,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   timeout.
 
 ### Changed
+- **A build or a command the best is slower under is put back.** Changing `[build]` or
+  `run.cmd` in an open campaign measured the best again and took whatever came out as the
+  new base. One the best is worse under, beyond the margin, is now refused and
+  `bench.toml` comes back; `bench_setup(..., slower=true)` keeps it when that is meant.
+- **The ledger and the drawer say what a rebaseline changed.** Its note gives each key and
+  its new value (`run.cmd = '...'`), and the curve and the code map tell a new
+  configuration from the same one measured again.
+- **The baseline names what nothing compares.** Files the run writes that are no field, no
+  raw file `[check]` types and nothing the check command reads are listed: a trial that
+  breaks only those is accepted.
 - **A job that ran to its end without its log is filed as evidence.** The directory it
   was to write in, and the filesystem it is on, are recorded as unseen by that
   partition's nodes: the next job there (`cluster_submit`, over ssh too) and the next
@@ -69,6 +79,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   wakes the conversation, which did not ask for it.
 
 ### Fixed
+- **The gain counts what another build or command wins.** Each rebaseline rescaled the
+  campaign as if the machine had changed: a command eight times faster left the gain
+  where it was, and so did one ten times slower. Another target, time source or machine
+  still moves the scale and not the gain.
+- **A trial refused because its draws overlap the best's says so.** It read "within the
+  margin" with a median well past it; its kind is now `overlapping`, and the reason
+  proposes more draws.
+- **A stopped or abandoned change of configuration leaves `bench.toml` as it was**, and a
+  stopped rebaseline no longer spends a trial of the budget.
 - **A call waiting for approval no longer looks finished.** Its row froze with a duration
   and "(no output)" while the command had not run. The row now stays running until the
   result, or the end of the turn, settles it.

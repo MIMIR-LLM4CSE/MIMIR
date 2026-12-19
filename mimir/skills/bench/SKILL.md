@@ -66,7 +66,8 @@ fields={
 Read the baseline before any edit: its value, its noise, the margin a trial must clear
 (`max(2 %, noise)`, the noise being how much the middle half of the best's draws spreads,
 per objective; it follows the best). A noisy baseline, or other processes taking cores
-under the draws, is said in `warnings`: quiet the machine first.
+under the draws, is said in `warnings`: quiet the machine first. So are the files the run
+writes and nothing compares: bring into the check those that are part of the answer.
 
 ## The loop
 
@@ -81,6 +82,8 @@ under the draws, is said in `warnings`: quiet the machine first.
    - **accept** (`improved`): the new best. Try a further idea.
    - **reject**: read `kind`. `regressed` or `within_margin`: profile before reverting,
      the idea may be right and the version wrong; then `bench_decide(action='revert')`.
+     `overlapping`: the median moved but the draws do not bear it out; raise `run.repeat`
+     through `bench_setup` and try the same files again when the gain is worth it.
      `check_failed`: the answer changed beyond its bound. `build_failed`, `crashed`,
      `timeout`, `no_time`: `stderr_tail` and `bench_status(what='log')` say why.
    - **tradeoff**: better on one objective, worse on another. Keep it only with a reason,
@@ -94,7 +97,9 @@ under the draws, is said in `warnings`: quiet the machine first.
      it is no trial, and the gain is still read from where the campaign started.
    To change how the bench builds, runs or where, call `bench_setup(fields=...)` within
    the campaign: the doctor, then a rebaseline under the new settings, the old
-   `bench.toml` back if either fails. What is measured or how it is judged (`code`,
+   `bench.toml` back if either fails, or if the best is slower under the new build or
+   command (`slower=true` keeps it when that is meant). What a faster build or command
+   wins counts in the gain. What is measured or how it is judged (`code`,
    `cases`, `check`, `goal`) needs `bench_decide(action='end')` and a new campaign.
 5. `bench_decide(action='apply', trial=n)` brings an earlier trial's edit onto the files
    beside what they hold, to measure two gains together.

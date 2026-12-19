@@ -287,6 +287,22 @@ class ClusterCampaignTests(unittest.TestCase):
         b = campaign.Bench.open(self.store, "kern")
         self.assertEqual((b.campaign().get("base"), b.campaign().get("pending"), b.best()["trial"]), (1, None, 1))
 
+    def test_a_slower_command_on_the_nodes_is_put_back_when_its_job_ends(self) -> None:
+        campaign.setup(self.store, self.real, "kern", fields=self.fields())
+        self.assertFalse(campaign.status(self.store, "kern", "trial").get("warnings"))
+        before = campaign.status(self.store, "kern", "config")["text"]
+        _write(os.path.join(self.real, "slow.py"), SOLVER + 'print("Elapsed: 9.0 s")\nopen("extra.csv", "w").write("1")\n')
+        fields = self.fields()
+        fields["run"]["cmd"] = f"{sys.executable} slow.py {{trial.outputs}}"
+        self.assertEqual(campaign.setup(self.store, self.real, "kern", fields=fields)["state"], "running")
+        settled = campaign.status(self.store, "kern", "trial")
+        self.assertEqual((settled["verdict"], settled["kind"]), ("reject", "regressed"), settled)
+        self.assertEqual(campaign.status(self.store, "kern", "config")["text"], before)
+        campaign.decide(self.store, "kern", "end")
+        campaign.setup(self.store, self.real, "kern", fields=fields)
+        said = campaign.status(self.store, "kern", "trial")["warnings"]
+        self.assertTrue(any("extra.csv" in w for w in said), said)
+
     def test_a_baseline_on_a_node_is_held_to_its_own_spread(self) -> None:
         _write(os.path.join(self.real, "solve.py"), SOLVER + (
             "import numpy as np\nlater = 1 if os.listdir(sys.argv[1]) else -1\n"

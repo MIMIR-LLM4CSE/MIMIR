@@ -5077,6 +5077,7 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 .science-curve-point.is-failed { fill: none; stroke: var(--danger); stroke-width: 1.5; }
 .science-curve-point.is-active { stroke: var(--fg); stroke-width: 1.5; }
 .science-curve-rebaseline { stroke: var(--curve-best); stroke-opacity: .55; stroke-width: 1; stroke-dasharray: 2 3; }
+.science-curve-rebaseline.is-reconfigured { stroke-dasharray: none; }
 .science-curve-rebaseline.is-active { stroke-opacity: 1; }
 .science-curve-hit { fill: transparent; cursor: crosshair; }
 
@@ -5097,6 +5098,7 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 .science-curve-key.is-failed { border-radius: 0; width: 8px; height: 2px; background: var(--danger); transform: rotate(45deg); }
 .science-curve-key.is-best { width: 12px; height: 2px; border-radius: 1px; background: var(--curve-best); }
 .science-curve-key.is-baseline { width: 12px; height: 0; border-radius: 0; border-top: 1px dashed var(--fg-dim); }
+.science-curve-key.is-reconfigured { width: 0; height: 10px; border-radius: 0; border-left: 1px solid var(--curve-best); }
 .science-curve-key.is-rebaseline { width: 0; height: 10px; border-radius: 0; border-left: 1px dashed var(--curve-best); }
 
 /* A section's small map (the code's components): cards in bands by tier, the links drawn

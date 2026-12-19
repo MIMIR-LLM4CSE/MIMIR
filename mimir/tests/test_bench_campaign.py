@@ -530,6 +530,55 @@ class OutsideTests(_Bench):
             self.assertNotEqual(res["verdict"], "incomparable", res)
 
 
+class UncomparedOutputTests(_Bench):
+    """The baseline names the files its run writes and nothing holds to the reference."""
+
+    def uncompared(self, extra: str, check: str = "") -> list[str]:
+        _write(os.path.join(self.real, "solve.py"), SOLVER + extra)
+        fields = _fields()
+        if check:
+            _write(os.path.join(self.real, "check.py"), "")
+            fields["check"]["cmd"] = check
+        res = campaign.setup(self.store, self.link, "kern", fields=fields)
+        self.assertEqual(res["status"], "ok", res)
+        return [w for w in res.get("warnings", []) if "compare" in w]
+
+    def test_a_result_no_rule_reads_is_named_wherever_it_is_written(self) -> None:
+        extra = ('open(os.path.join(sys.argv[1], "energy.dat"), "w").write("1")\n'
+                 'os.makedirs("out", exist_ok=True); open("out/flux.csv", "w").write("2")\n'
+                 'open(".cache", "w").write("3")\n')
+        said, = self.uncompared(extra)
+        self.assertIn("energy.dat", said)
+        self.assertIn("out/flux.csv", said)
+        self.assertNotIn(".cache", said)
+        self.assertNotIn("field.npy", said)
+
+    def test_what_the_check_command_reads_is_not_named(self) -> None:
+        extra = ('open(os.path.join(sys.argv[1], "energy.dat"), "w").write("1")\n'
+                 'open("flux.csv", "w").write("2")\n')
+        self.assertEqual(self.uncompared(extra, f"{sys.executable} check.py {{trial.outputs}} flux.csv"), [])
+
+    def test_a_run_that_writes_its_fields_only_says_nothing(self) -> None:
+        self.assertEqual(self.uncompared(""), [])
+
+
+class OverlappingDrawsTests(_Bench):
+    def test_a_gain_the_draws_do_not_bear_out_is_said_as_such(self) -> None:
+        # Medians 2.0 then 1.0, yet the draws overlap: no margin refused it, the rank test did.
+        _write(os.path.join(self.real, "solve.py"), SOLVER.replace(
+            'cfg["cost"], "s")', 'cfg["cost"].split(",")[(n := int(open("n").read()))], "s")\n'
+            'open("n", "w").write(str((n + 1) % 3))'))
+        _write(os.path.join(self.real, "n"), "0")
+        self.kernel(cost="2.0,2.0,2.1")
+        self.assertEqual(self.setup_bench()["status"], "ok")
+        self.kernel(cost="1.0,1.0,2.3")
+        res = campaign.try_trial(self.store, "kern", "noisy")
+        self.assertEqual((res["verdict"], res["kind"]), ("reject", "overlapping"), res)
+        self.assertIn("overlap", res["why"])
+        self.assertIn("run.repeat", res["why"])
+        self.assertNotIn("within", res["why"])
+
+
 class RebaselineTests(_Bench):
     """A rebaseline is a trial of the open campaign: the best measured again, under what
     changed outside its files, becomes the base the next trials are judged on, and the
@@ -606,7 +655,63 @@ class RebaselineTests(_Bench):
         self.assertEqual((res["verdict"], res["kind"], res["steps"][0]["changed"]), ("baseline", "rebaseline", ["run"]))
         b = campaign.Bench.open(self.store, "kern")
         self.assertEqual((b.active(), b.cfg.run.repeat, b.campaign().get("base")), (self.cid, 4, 2))
-        self.assertNotIn("config_before", b.campaign())
+        self.assertNotIn("reconfiguring", b.campaign())
+
+    def reconfigure(self, slower: bool = False, **tables) -> dict:
+        """The bench set up again in its campaign, *tables* merged into its fields."""
+        fields = _fields()
+        for table, values in tables.items():
+            fields[table] = {**fields.get(table, {}), **values}
+        return campaign.setup(self.store, self.link, "kern", fields=fields, slower=slower)
+
+    def option(self, factor: str) -> dict:
+        """[run] with a command that costs *factor* times the code's own time."""
+        _write(os.path.join(self.real, "fast.py"),
+               open(os.path.join(self.real, "solve.py"), encoding="utf-8").read().replace(
+                   'float(cfg["cost"])', f'{factor} * float(cfg["cost"])'))
+        return {"cmd": f"{sys.executable} fast.py {{trial.outputs}}"}
+
+    def test_a_faster_way_to_run_counts_in_the_gain(self) -> None:
+        res = self.reconfigure(run=self.option("0.25"))
+        self.assertEqual((res["verdict"], res["delta_pct"]), ("baseline", -75.0), res)
+        over = campaign.status(self.store, "kern")
+        self.assertEqual((over["best"], over["gain_pct"]), ({"trial": 2, "value": 0.25, "on_start": 0.25}, 87.5))
+        row = campaign.Bench.open(self.store, "kern").ledger()[-1]
+        self.assertEqual((row["configured"], row["counted"]), (["run"], True))
+        self.assertIn("run.cmd = ", row["note"])
+        self.assertIn("fast.py", row["note"])
+
+    def test_a_slower_way_to_run_is_put_back_unless_asked(self) -> None:
+        path = self.store.config_path("kern")
+        before = open(path, encoding="utf-8").read()
+        res = self.reconfigure(run=self.option("3"))
+        self.assertEqual((res["verdict"], res["kind"], res.get("next")), ("reject", "regressed", None), res)
+        self.assertIn("slower=true", res["why"])
+        self.assertIn("bench.toml is as it was", res["why"])
+        self.assertEqual(open(path, encoding="utf-8").read(), before)
+        self.assertEqual(campaign.status(self.store, "kern")["gain_pct"], 50.0)
+        res = self.reconfigure(run=self.option("3"), slower=True)
+        self.assertEqual(res["verdict"], "baseline", res)
+        self.assertEqual(campaign.status(self.store, "kern")["gain_pct"], -50.0)
+
+    def test_what_moves_the_scale_is_not_a_gain(self) -> None:
+        # The time read from another line, or another kind of machine under the same change.
+        res = self.reconfigure(run={"time": {"regex": r"Elapsed:\s+([0-9.]+)", "unit": "min"}})
+        self.assertEqual(res["verdict"], "baseline", res)
+        over = campaign.status(self.store, "kern")
+        self.assertEqual((over["best"]["value"], over["gain_pct"]), (60.0, 50.0))
+        rec = campaign.Bench.open(self.store, "kern").campaign()
+        elsewhere = {**rec["machine"], "machine_signature": "another", "host": "node2"}
+        with mock.patch.object(campaign, "local_machine", return_value=elsewhere):
+            res = self.reconfigure(run=self.option("3"))
+        self.assertEqual(res["verdict"], "baseline", res)
+        self.assertEqual(campaign.status(self.store, "kern")["gain_pct"], 50.0)
+
+    def test_a_changed_way_to_run_has_no_profile_of_the_old_one(self) -> None:
+        _write(os.path.join(self.store.lab("kern"), "profiles", self.cid, "trial-1", campaign.PROFILE_FILE),
+               json.dumps({"level": "file"}))
+        self.reconfigure(run=self.option("0.5"))
+        self.assertIsNone(campaign.Bench.open(self.store, "kern").profile(2))
 
     def test_a_change_whose_rebaseline_fails_puts_the_config_back(self) -> None:
         path = self.store.config_path("kern")
@@ -620,7 +725,7 @@ class RebaselineTests(_Bench):
         self.assertEqual(open(path, encoding="utf-8").read(), before)
         b = campaign.Bench.open(self.store, "kern")
         self.assertEqual((b.campaign().get("base"), b.best()["trial"]), (None, 1))
-        self.assertNotIn("config_before", b.campaign())
+        self.assertNotIn("reconfiguring", b.campaign())
 
     def test_what_is_measured_cannot_change_in_a_campaign(self) -> None:
         path = self.store.config_path("kern")

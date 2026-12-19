@@ -147,6 +147,15 @@ describe("the Bench section", () => {
     expect([section.chart?.best, section.chart?.tried, section.chart?.kept]).toEqual([0.9, 2, 2]);
   });
 
+  it("tells a new configuration from the same one measured again", () => {
+    const faster = { ...point(2, "baseline", 0.5, true, 0.5, "run.cmd = './fast'"), kind: "rebaseline", base: true,
+      on_start: 0.5, configured: ["run"] };
+    const [section] = stateSections([state([bench("kern", { best: { trial: 2, value: 0.5, on_start: 0.5 }, points: [
+      point(0, "baseline", 2, true, 2), point(1, "accept", 1, true, 1), faster] })])]);
+    expect(section.chart?.points[2]).toMatchObject({ kind: "reconfigured", value: 0.5, axis: "run.cmd = './fast'" });
+    expect([section.chart?.best, section.chart?.tried]).toEqual([0.5, 1]);
+  });
+
   it("says the baseline before a trial, and a trial running", () => {
     const [section] = stateSections([state([bench("kern", { running: 1, target: "slurm:gpu" })])]);
     expect(section.chart).toBeUndefined();
