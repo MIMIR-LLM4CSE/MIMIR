@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 from unittest import mock
 
@@ -256,14 +255,17 @@ class ToolTests(_Dir):
             self.assertEqual(tools.find("nsys"), (os.path.join(self.root, "cuda/bin/nsys"), ""))
 
     def test_a_tool_is_found_in_the_site_s_modules(self) -> None:
-        self.install("rocprofv3", where="site")
-        init = self.write("modules/init/bash", textwrap.dedent(f"""\
-            module() {{ [ "$1 $2" = "load rocm" ] && PATH={self.root}/site:$PATH; }}
-            """))
-        env = {"PATH": f"{os.path.dirname(sys.executable)}:/usr/bin:/bin", "ROCM_PATH": "", "ROCM_HOME": "",
-               "MODULESHOME": os.path.dirname(os.path.dirname(init))}
-        with mock.patch.dict(os.environ, env):
-            self.assertEqual(tools.find("rocprofv3")[0], os.path.join(self.root, "site/rocprofv3"))
+        self.write("site/valgrind", "#!/bin/sh\n", 0o755)
+        self.write("modules/init/bash",
+                   f'module() {{ [ "$1 $2" = "load valgrind" ] && PATH={self.root}/site:$PATH; }}\n')
+        # Only what the script calls: neither this machine's modules nor its own valgrind are what is tested.
+        os.makedirs(os.path.join(self.root, "bin"))
+        for command in ("bash", "timeout", "sort", "tail", "rm", "mktemp"):
+            if real := shutil.which(command):
+                os.symlink(real, os.path.join(self.root, "bin", command))
+        env = {"PATH": f"{self.root}/bin", "MODULESHOME": f"{self.root}/modules"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(tools.find("valgrind"), (os.path.join(self.root, "site/valgrind"), ""))
 
     def test_a_tool_that_does_not_work_says_why_and_is_tried_again(self) -> None:
         self.write("bin/nvidia-smi", "#!/bin/sh\necho 'cannot talk to the driver'; exit 9\n", 0o755)
