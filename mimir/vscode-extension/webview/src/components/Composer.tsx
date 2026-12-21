@@ -22,6 +22,8 @@ interface Props {
   onStop: () => void;
   /** Left of the card's foot, before the approval mode. */
   mode: React.ReactNode;
+  /** After the approval mode. */
+  model: React.ReactNode;
   /** Right of the foot, before send. */
   controls: React.ReactNode;
   /** The skills a "/name" in the draft invokes, tinted as typed. */
@@ -29,7 +31,7 @@ interface Props {
 }
 
 export const Composer: React.FC<Props> = ({
-  composer, busy, enabled, approvalMode, onApprovalModeChange, onStop, mode, controls, skills,
+  composer, busy, enabled, approvalMode, onApprovalModeChange, onStop, mode, model, controls, skills,
 }) => {
   const {
     input, activeEditor, textareaRef,
@@ -96,6 +98,7 @@ export const Composer: React.FC<Props> = ({
           <div className="composer-foot">
             {mode}
             <ApprovalSwitcher mode={approvalMode} onModeChange={onApprovalModeChange} />
+            {model}
             <div className="composer-foot-end">
               {controls}
               {busy ? (

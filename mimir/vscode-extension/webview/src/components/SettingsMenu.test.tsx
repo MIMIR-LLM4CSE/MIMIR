@@ -14,13 +14,11 @@ const menu = (over: Partial<Props> = {}) =>
   renderToStaticMarkup(
     <SettingsMenuView
       view="root" onView={noop} onClose={noop} settings={settings}
-      model="org/big-model" servedModels={[]} onSwitchModel={noop}
       contextUsage={{ used_tokens: 30_000, total_tokens: 110_000, reserved_tokens: 10_000 }}
       subAgentLevel="explore" onSubAgentLevelChange={noop}
       serverToggles={[{ name: "files", description: "", enabled: true },
                       { name: "web", description: "", enabled: false }]}
       skillToggles={[]} nudgeToggles={[]} send={noop}
-      detached={false} onDetach={noop} onReattach={noop}
       {...over}
     />,
   );
@@ -29,18 +27,9 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "
 describe("SettingsMenu", () => {
   it("says where each setting stands", () => {
     const read = text(menu());
-    expect(read).toContain("Model big-model");
     expect(read).toContain("Thinking medium");
     expect(read).toContain("Context 30% · full");
     expect(read).toContain("Servers 1 of 2");
-  });
-
-  it("offers the model as a choice only when the endpoint serves several", () => {
-    expect(menu()).toContain("menu-row--fact");
-    expect(menu({ servedModels: ["org/big-model", "org/small"] })).not.toContain("menu-row--fact");
-    const list = text(menu({ view: "model", servedModels: ["org/small"] }));
-    expect(list).toContain("small");
-    expect(list).toContain("big-model in use");
   });
 
   it("opens the agent's settings on the one asked for", () => {
@@ -56,10 +45,5 @@ describe("SettingsMenu", () => {
     const list = menu({ view: "nudges", nudgeToggles });
     expect(list).toContain("doc_nudge");
     expect(list).toContain('aria-pressed="false"');
-  });
-
-  it("holds the switch that keeps the run alive without the window", () => {
-    expect(menu({ detached: true })).toContain('role="switch" aria-checked="true"');
-    expect(menu()).toContain('role="switch" aria-checked="false"');
   });
 });

@@ -9,6 +9,7 @@ const bar = (over: Partial<React.ComponentProps<typeof StatusBar>> = {}) =>
     <StatusBar
       connection="connected" title="Slow solver" runningSubAgents={0} drawerOpen={false}
       onToggleDrawer={noop} onNewSession={noop} onCancelConnect={noop} onDisconnect={noop}
+      approvalMode="manual" detached={false} onDetach={noop} onReattach={noop}
       {...over}
     />,
   );
@@ -26,6 +27,13 @@ describe("StatusBar", () => {
   it("offers a way out of a connection being made, and only then", () => {
     expect(bar({ connection: "connecting" })).toContain(">Cancel<");
     expect(bar()).not.toContain(">Cancel<");
+  });
+
+  it("holds the switch that keeps the run alive without the window", () => {
+    const pressed = (html: string) =>
+      /aria-label="Keep working without this window" aria-pressed="(\w+)"/.exec(html)?.[1];
+    expect(pressed(bar())).toBe("false");
+    expect(pressed(bar({ detached: true }))).toBe("true");
   });
 
   it("offers to disconnect, once connected", () => {

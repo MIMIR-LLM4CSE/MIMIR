@@ -249,9 +249,12 @@ webview/src/
 │                               arg role first) and whether it runs a shell (`isShell`, by kind)
 └── components/
     ├── StatusBar.tsx          ← the line above the chat: the drawer's button, the
-    │                            conversation's title, a new one
+    │                            conversation's title, detaching, disconnecting,
+    │                            a new one
+    ├── DetachButton.tsx       ← keeps the run alive without this window, and says it is so
     ├── Composer.tsx           ← one card: the attachments, the message box, and under it
     │                            the mode, the approvals, the context, the settings, send
+    ├── ModelSwitcher.tsx      ← the model, a choice when the endpoint serves several
     ├── SettingsMenu.tsx       ← the composer's one settings button: a line per setting
     │                            with where it stands, each opening its view
     ├── ChatThread.tsx         ← the scrolling transcript
@@ -310,7 +313,7 @@ webview/src/
     ├── panelWidthUtils.ts     ← clamping and storing that width (unit-tested)
     ├── Picker.tsx             ← a choice drawn like the other menus (a button and a
     │                            listbox, the keys a select has, a filter past 8): the
-    │                            backend and the model to connect
+    │                            backend and the model to connect, the model in use
     ├── AgentSettings.tsx      ← the settings menu's views on the agent's settings
     ├── ConnectForm.tsx        ← connection form (backend · address · model)
     ├── ContextRing.tsx        ← context-window usage, the figure written past 70%
@@ -462,11 +465,11 @@ them: a failure that no later call of the same tool made good, a last verdict ot
 pass, and a job still running in the background. The answer, an approval card and what the
 user said are never folded. This is how the transcript is drawn, not how it is stored.
 
-**The composer is one card.** Under the text: the mode, the approvals, the context ring,
+**The composer is one card.** Under the text: the mode, the approvals, the model, the context ring,
 the settings, and send or stop. Everything set once in a while is behind the one settings
-button (`SettingsMenu`): the model, the thinking depth, the context memory, the sub-agents,
-the servers, the skills, keeping the run alive without the window. Disconnecting is in the
-header, which stays when a question of the agent stands in for the composer.
+button (`SettingsMenu`): the thinking depth, the context memory, the sub-agents,
+the servers, the skills. Detaching (`DetachButton`, coloured while on) and disconnecting are
+in the header, one click away, which stays when a question of the agent stands in for the composer.
 
 ---
 

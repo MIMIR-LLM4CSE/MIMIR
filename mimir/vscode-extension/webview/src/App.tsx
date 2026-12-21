@@ -43,8 +43,8 @@ import { BatchReviewBar } from "./components/BatchReviewBar";
 import { Composer } from "./components/Composer";
 import { StatusBar } from "./components/StatusBar";
 import { SettingsMenu } from "./components/SettingsMenu";
+import { ModelSwitcher } from "./components/ModelSwitcher";
 import { ModeSwitcher } from "./components/ModeSwitcher";
-import { DetachedMark } from "./components/DetachedMark";
 import { EmptyState } from "./components/EmptyState";
 import { EndpointForm } from "./components/EndpointForm";
 import { ReconnectPanel } from "./components/ReconnectPanel";
@@ -465,6 +465,10 @@ export const App: React.FC = () => {
           onToggleDrawer={toggleDrawer}
           onNewSession={startNewSession}
           onCancelConnect={endpoint.cancelConnect}
+          approvalMode={approvalMode}
+          detached={departure.detached}
+          onDetach={departure.detach}
+          onReattach={departure.reattach}
           onDisconnect={departure.requestDisconnect}
         />
 
@@ -591,17 +595,18 @@ export const App: React.FC = () => {
             onApprovalModeChange={approvals.changeMode}
             onStop={() => send({ type: "command", text: "/cancel" })}
             mode={<ModeSwitcher mode={agentMode} onModeChange={settings.changeMode} />}
+            model={
+              <ModelSwitcher
+                model={model}
+                served={endpointModels}
+                onSwitch={(name) => send({ type: "set_model", model: name })}
+              />
+            }
             controls={
               <>
                 {workspace.contextUsage && <ContextRing usage={workspace.contextUsage} />}
-                {departure.detached && (
-                  <DetachedMark mode={approvalMode} onReattach={departure.reattach} />
-                )}
                 <SettingsMenu
                   settings={settings}
-                  model={model}
-                  servedModels={endpointModels}
-                  onSwitchModel={(name: string) => send({ type: "set_model", model: name })}
                   contextUsage={workspace.contextUsage}
                   subAgentLevel={subAgentLevel}
                   onSubAgentLevelChange={panels.changeSubAgentLevel}
@@ -609,9 +614,6 @@ export const App: React.FC = () => {
                   skillToggles={workspace.skillToggles}
                   nudgeToggles={workspace.nudgeToggles}
                   send={send}
-                  detached={departure.detached}
-                  onDetach={departure.detach}
-                  onReattach={departure.reattach}
                 />
               </>
             }

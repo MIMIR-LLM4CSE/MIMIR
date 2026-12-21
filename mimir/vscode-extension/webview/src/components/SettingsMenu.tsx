@@ -1,22 +1,17 @@
-// The one settings button of the composer, and its menu: the model, the agent's settings,
-// the servers and skills, keeping the run alive without this window.
+// The one settings button of the composer, and its menu: the agent's settings,
+// the servers and skills.
 
 import React, { useEffect, useRef, useState } from "react";
 import type { ClientMessage, SubAgentLevel, ToggleItem } from "../types";
 import type { useAgentSettings } from "../hooks/useAgentSettings";
 import { AgentSettings, thinkingLabel, type SettingsSection } from "./AgentSettings";
 import { contextReading, type ContextUsage } from "./ContextRing";
-import { detachTitle } from "./DetachedMark";
 import { ChevronIcon, SlidersIcon } from "./icons";
-import { modelDisplayName } from "./modelName";
 import { SUBAGENT_LEVEL_OPTIONS } from "./subAgentLevels";
 import { TogglesPanel } from "./TogglesPanel";
 
 interface Props {
   settings: ReturnType<typeof useAgentSettings>;
-  model: string;
-  servedModels: string[];
-  onSwitchModel: (model: string) => void;
   contextUsage: ContextUsage | null;
   subAgentLevel: SubAgentLevel;
   onSubAgentLevelChange: (level: SubAgentLevel) => void;
@@ -24,12 +19,9 @@ interface Props {
   skillToggles: ToggleItem[];
   nudgeToggles: ToggleItem[];
   send: (msg: ClientMessage) => void;
-  detached: boolean;
-  onDetach: () => void;
-  onReattach: () => void;
 }
 
-type View = "root" | "model" | "servers" | "skills" | "nudges" | SettingsSection;
+type View = "root" | "servers" | "skills" | "nudges" | SettingsSection;
 
 const enabledOf = (items: ToggleItem[]): string =>
   `${items.filter((i) => i.enabled).length} of ${items.length}`;
@@ -46,24 +38,13 @@ const Row: React.FC<{ label: string; value?: string; onClick: () => void }> = ({
 export const SettingsMenuView: React.FC<Props & {
   view: View; onView: (view: View) => void; onClose: () => void;
 }> = ({
-  view, onView, onClose, settings, model, servedModels, onSwitchModel, contextUsage,
+  view, onView, onClose, settings, contextUsage,
   subAgentLevel, onSubAgentLevelChange, serverToggles, skillToggles, nudgeToggles, send,
-  detached, onDetach, onReattach,
 }) => {
-  // The current model is always an option, even if the probe missed it.
-  const models = Array.from(new Set([...servedModels, model].filter(Boolean)));
   if (view === "root") {
     const used = contextUsage ? `${contextReading(contextUsage).label} · ` : "";
     return (
       <>
-        {models.length > 1 ? (
-          <Row label="Model" value={modelDisplayName(model)} onClick={() => onView("model")} />
-        ) : (
-          <div className="menu-row menu-row--fact" title={model}>
-            <span>Model</span>
-            <span className="menu-row-value">{modelDisplayName(model)}</span>
-          </div>
-        )}
         <Row label="Thinking" value={thinkingLabel(settings.thinkingProfile, settings.thinkingLevel)}
              onClick={() => onView("thinking")} />
         <Row label="Context" value={used + settings.contextMode} onClick={() => onView("context")} />
@@ -77,17 +58,6 @@ export const SettingsMenuView: React.FC<Props & {
         {nudgeToggles.length > 0 && (
           <Row label="Nudges" value={enabledOf(nudgeToggles)} onClick={() => onView("nudges")} />
         )}
-        <div className="settings-divider" />
-        <button
-          className="menu-row"
-          role="switch"
-          aria-checked={detached}
-          title={detachTitle(settings.approvalMode, detached)}
-          onClick={detached ? onReattach : onDetach}
-        >
-          <span>Keep working without this window</span>
-          <span className={`settings-toggle ${detached ? "on" : "off"}`} aria-hidden="true" />
-        </button>
       </>
     );
   }
@@ -97,23 +67,7 @@ export const SettingsMenuView: React.FC<Props & {
         <ChevronIcon />
         <span>Settings</span>
       </button>
-      {view === "model" ? (
-        <div role="listbox" aria-label="Model">
-          {models.map((name) => (
-            <button
-              key={name}
-              className="menu-row"
-              role="option"
-              aria-selected={name === model}
-              title={name}
-              onClick={() => { if (name !== model) onSwitchModel(name); onClose(); }}
-            >
-              <span className="menu-model-name">{modelDisplayName(name)}</span>
-              {name === model && <span className="menu-row-value">in use</span>}
-            </button>
-          ))}
-        </div>
-      ) : view === "servers" ? (
+      {view === "servers" ? (
         <TogglesPanel title="Servers" items={serverToggles}
           onToggle={(name, enabled) => send({ type: "toggle_server", name, enabled })} />
       ) : view === "skills" ? (
