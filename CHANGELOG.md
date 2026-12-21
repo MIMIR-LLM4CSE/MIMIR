@@ -28,8 +28,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the turn ends they fold into one line ("8 steps, 1 failure retried · 4m 12s") that a click
   reopens; an unresolved failure, a verdict that is not a pass and a job still running stay
   visible. The composer is one card holding the mode, the approvals, the context as a ring
-  and one settings button, whose menu also has the model, the servers and skills, and
-  disconnecting. The header is the drawer's button, the conversation's title and a new one.
+  and one settings button, whose menu also has the model, the servers and skills.
+  The header is the drawer's button, the conversation's title, disconnecting and a new one.
   The files changed are a line at the end of the chat, the plan a line above the composer.
 - **A sent message keeps the colour of the mode it was sent in.** Switching modes recoloured
   every message of the conversation.

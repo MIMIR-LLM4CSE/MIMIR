@@ -3775,7 +3775,6 @@ button.ctx-mention:focus-visible {
 .menu-row:not(.menu-row--fact):hover,
 .menu-back:hover { background: var(--ui-hover); }
 .menu-row--fact { cursor: default; }
-.menu-row--quiet { color: var(--fg-dim); }
 .menu-row .ui-icon, .menu-back .ui-icon { color: var(--fg-dim); font-size: 12px; }
 .menu-row-value, .menu-model-name {
   min-width: 0;

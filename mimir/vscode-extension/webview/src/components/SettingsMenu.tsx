@@ -1,5 +1,5 @@
 // The one settings button of the composer, and its menu: the model, the agent's settings,
-// the servers and skills, keeping the run alive without this window, disconnecting.
+// the servers and skills, keeping the run alive without this window.
 
 import React, { useEffect, useRef, useState } from "react";
 import type { ClientMessage, SubAgentLevel, ToggleItem } from "../types";
@@ -27,7 +27,6 @@ interface Props {
   detached: boolean;
   onDetach: () => void;
   onReattach: () => void;
-  onDisconnect: () => void;
 }
 
 type View = "root" | "model" | "servers" | "skills" | "nudges" | SettingsSection;
@@ -49,7 +48,7 @@ export const SettingsMenuView: React.FC<Props & {
 }> = ({
   view, onView, onClose, settings, model, servedModels, onSwitchModel, contextUsage,
   subAgentLevel, onSubAgentLevelChange, serverToggles, skillToggles, nudgeToggles, send,
-  detached, onDetach, onReattach, onDisconnect,
+  detached, onDetach, onReattach,
 }) => {
   // The current model is always an option, even if the probe missed it.
   const models = Array.from(new Set([...servedModels, model].filter(Boolean)));
@@ -88,9 +87,6 @@ export const SettingsMenuView: React.FC<Props & {
         >
           <span>Keep working without this window</span>
           <span className={`settings-toggle ${detached ? "on" : "off"}`} aria-hidden="true" />
-        </button>
-        <button className="menu-row menu-row--quiet" onClick={() => { onClose(); onDisconnect(); }}>
-          Disconnect
         </button>
       </>
     );

@@ -24,6 +24,12 @@ export const PlusIcon = () => (
   </Svg>
 );
 
+export const EjectIcon = () => (
+  <Svg>
+    <path d="M8 3l5 6H3zM3 12.5h10" />
+  </Svg>
+);
+
 export const PlanIcon = () => (
   <Svg>
     <path d="M6 4h8M6 8h8M6 12h8" />

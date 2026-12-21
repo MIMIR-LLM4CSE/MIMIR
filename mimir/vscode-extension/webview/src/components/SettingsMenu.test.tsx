@@ -20,7 +20,7 @@ const menu = (over: Partial<Props> = {}) =>
       serverToggles={[{ name: "files", description: "", enabled: true },
                       { name: "web", description: "", enabled: false }]}
       skillToggles={[]} nudgeToggles={[]} send={noop}
-      detached={false} onDetach={noop} onReattach={noop} onDisconnect={noop}
+      detached={false} onDetach={noop} onReattach={noop}
       {...over}
     />,
   );
@@ -33,7 +33,6 @@ describe("SettingsMenu", () => {
     expect(read).toContain("Thinking medium");
     expect(read).toContain("Context 30% · full");
     expect(read).toContain("Servers 1 of 2");
-    expect(read).toContain("Disconnect");
   });
 
   it("offers the model as a choice only when the endpoint serves several", () => {

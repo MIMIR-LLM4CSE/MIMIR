@@ -8,7 +8,7 @@ const bar = (over: Partial<React.ComponentProps<typeof StatusBar>> = {}) =>
   renderToStaticMarkup(
     <StatusBar
       connection="connected" title="Slow solver" runningSubAgents={0} drawerOpen={false}
-      onToggleDrawer={noop} onNewSession={noop} onCancelConnect={noop}
+      onToggleDrawer={noop} onNewSession={noop} onCancelConnect={noop} onDisconnect={noop}
       {...over}
     />,
   );
@@ -28,8 +28,8 @@ describe("StatusBar", () => {
     expect(bar()).not.toContain(">Cancel<");
   });
 
-  it("offers to disconnect when the composer's menu is not there to", () => {
-    expect(bar({ onDisconnect: noop })).toContain(">Disconnect<");
-    expect(bar()).not.toContain(">Disconnect<");
+  it("offers to disconnect, once connected", () => {
+    expect(bar()).toContain('aria-label="Disconnect"');
+    expect(bar({ connection: "connecting" })).not.toContain('aria-label="Disconnect"');
   });
 });

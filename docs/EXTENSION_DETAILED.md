@@ -465,8 +465,8 @@ user said are never folded. This is how the transcript is drawn, not how it is s
 **The composer is one card.** Under the text: the mode, the approvals, the context ring,
 the settings, and send or stop. Everything set once in a while is behind the one settings
 button (`SettingsMenu`): the model, the thinking depth, the context memory, the sub-agents,
-the servers, the skills, keeping the run alive without the window, disconnecting. While a
-question of the agent stands in for the composer, the header offers to disconnect.
+the servers, the skills, keeping the run alive without the window. Disconnecting is in the
+header, which stays when a question of the agent stands in for the composer.
 
 ---
 

@@ -1,9 +1,9 @@
-// The line above the chat: the drawer's button, the conversation's title, a new one. While
-// a connection is being made, what it is doing and the way out.
+// The line above the chat: the drawer's button, the conversation's title, disconnecting, a
+// new one. While a connection is being made, what it is doing and the way out.
 
 import React from "react";
 import type { ConnectionState } from "../types";
-import { PanelIcon, PlusIcon } from "./icons";
+import { EjectIcon, PanelIcon, PlusIcon } from "./icons";
 
 interface Props {
   connection: ConnectionState;
@@ -14,8 +14,7 @@ interface Props {
   onToggleDrawer: () => void;
   onNewSession: () => void;
   onCancelConnect: () => void;
-  /** Given while a question stands in for the composer, whose menu holds it otherwise. */
-  onDisconnect?: () => void;
+  onDisconnect: () => void;
 }
 
 export const StatusBar: React.FC<Props> = ({
@@ -52,9 +51,9 @@ export const StatusBar: React.FC<Props> = ({
         {runningSubAgents > 0 && <span className="subagent-badge">{runningSubAgents}</span>}
       </button>
       <span className="status-title" title={title}>{title}</span>
-      {onDisconnect && (
-        <button className="status-text-btn" onClick={onDisconnect}>Disconnect</button>
-      )}
+      <button className="status-btn" title="Disconnect" aria-label="Disconnect" onClick={onDisconnect}>
+        <EjectIcon />
+      </button>
       <button className="status-btn" title="New session" aria-label="New session" onClick={onNewSession}>
         <PlusIcon />
       </button>

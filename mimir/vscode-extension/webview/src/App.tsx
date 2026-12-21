@@ -465,7 +465,7 @@ export const App: React.FC = () => {
           onToggleDrawer={toggleDrawer}
           onNewSession={startNewSession}
           onCancelConnect={endpoint.cancelConnect}
-          onDisconnect={question.userQuestion ? departure.requestDisconnect : undefined}
+          onDisconnect={departure.requestDisconnect}
         />
 
         {/* Asked only when disconnecting would end work in flight. Held, not fired:
@@ -612,7 +612,6 @@ export const App: React.FC = () => {
                   detached={departure.detached}
                   onDetach={departure.detach}
                   onReattach={departure.reattach}
-                  onDisconnect={departure.requestDisconnect}
                 />
               </>
             }
