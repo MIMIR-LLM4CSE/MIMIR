@@ -311,6 +311,11 @@ class ChildVisibilityTests(unittest.TestCase):
         self.assertIsNone(output.compact_event({"type": "token", "text": "hello"}))
         self.assertIsNone(output.compact_event({"type": "diff", "file": "a.py"}))
 
+    def test_a_step_s_tokens_are_forwarded(self):
+        self.assertEqual(
+            output.compact_event({"type": "tool_tokens", "id": "c1", "call": 12, "result": 300}),
+            {"v": 1, "t": "tk", "i": "c1", "c": 12, "r": 300})
+
     def test_a_forwarded_event_is_clipped_to_a_notification_sized_payload(self):
         out = output.compact_event({
             "type": "tool_call", "id": "c1", "name": "grep",

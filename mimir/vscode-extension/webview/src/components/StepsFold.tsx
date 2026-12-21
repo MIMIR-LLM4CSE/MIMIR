@@ -3,6 +3,7 @@ import type { ToolActivity } from "../types";
 import { formatDuration } from "../hooks/useElapsed";
 import { ToolActivityList } from "./ToolActivityList";
 import { ChevronIcon } from "./icons";
+import { formatTokens } from "./tokens";
 import { foldLabel, type StepSummary } from "./threadBlocks";
 
 interface Props {
@@ -31,6 +32,11 @@ export const StepsFold: React.FC<Props> = ({ summary, pinned, children }) => {
         )}
         {summary.durationMs > 0 && (
           <span className="steps-fold-time">{formatDuration(summary.durationMs)}</span>
+        )}
+        {summary.tokens > 0 && (
+          <span className="steps-fold-time" title="Estimated tokens: the reasoning, the calls and their results">
+            {formatTokens(summary.tokens)}
+          </span>
         )}
       </button>
       {open ? (

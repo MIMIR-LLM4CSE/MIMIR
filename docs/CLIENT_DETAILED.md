@@ -2180,6 +2180,11 @@ Every message is one JSON object per send.
                                                        # read off its run channel once a
                                                        # second. Transient: never
                                                        # recorded in the transcript.
+    {"type": "tool_tokens",    "id": "...", "call": 0, "result": 0}
+                                                       # what the call costs the context,
+                                                       # estimated once its bounded result
+                                                       # has joined the history: the call
+                                                       # as written, the result as read
     {"type": "tool_backgrounded", "id": "...", "job_key": "..."}
                                                        # a watcher took this call's run;
                                                        # the row settles but the work

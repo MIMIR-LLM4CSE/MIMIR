@@ -18,7 +18,7 @@ import type { CancelRunMessage, PanelCallMessage, CodeMapMessage, CodeMapRequest
 import type { ApprovalMessage, ApprovalResponseMessage, BatchReviewAcceptFileMessage, BatchReviewAcceptMessage, BatchReviewRevertFileMessage, BatchReviewRevertMessage, BatchStatusMessage, PromptExpiredMessage, UserQuestionMessage, UserQuestionResponseMessage } from "./prompts";
 import type { ClearTodosMessage, CreateSessionMessage, DeleteSessionMessage, RenameSessionMessage, ReplayMessage, SessionLoadedMessage, SessionsListMessage, SwitchSessionMessage, TodoMessage, TranscriptMessage, TranscriptResyncMessage } from "./session";
 import type { AgentModeMessage, ApprovalModeMessage, ContextModeMessage, EnforcementModeMessage, ListTogglesMessage, StreamingStateMessage, SubAgentLevelMessage, TemperatureMessage, ThinkingDepthMessage, ToggleNudgeMessage, ToggleServerMessage, ToggleSkillMessage, TogglesListMessage } from "./settings";
-import type { DiffMessage, DivertToBackgroundMessage, FileProgressMessage, SubAgentEventMessage, ToolBackgroundedMessage, ToolCallMessage, ToolProgressMessage, ToolResultMessage, VerdictMessage } from "./tools";
+import type { DiffMessage, DivertToBackgroundMessage, FileProgressMessage, SubAgentEventMessage, ToolBackgroundedMessage, ToolCallMessage, ToolProgressMessage, ToolResultMessage, ToolTokensMessage, VerdictMessage } from "./tools";
 import type { AgentStartingMessage, AnswerMessage, AssistantTextMessage, CommandMessage, CommandOutputMessage, ContextUsageMessage, ErrorMessage, NudgeInjectedMessage, OutputMessage, QueryMessage, QueuedMessage, RewindMessage, RewindPlanMessage, RewindPreviewMessage, RewoundMessage, NoticeMessage, SteerInjectedMessage, SteerMessage, StreamResetMessage, ThinkingEndMessage, ThinkingMessage, ThinkingStartMessage, TokenMessage } from "./turn";
 
 export type ServerMessage =
@@ -38,6 +38,7 @@ export type ServerMessage =
   | ToolResultMessage
   | ToolProgressMessage
   | ToolBackgroundedMessage
+  | ToolTokensMessage
   | JobProgressMessage
   | VerdictMessage
   | SubAgentEventMessage

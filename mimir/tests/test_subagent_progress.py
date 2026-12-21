@@ -86,6 +86,12 @@ class EnvelopeTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["duration_ms"], 41)
 
+    def test_a_child_s_tokens_land_on_its_row(self):
+        call = self._emitted({"v": 1, "t": "tc", "i": "c1", "n": "grep"})[0]
+        event = self._emitted({"v": 1, "t": "tk", "i": "c1", "c": 12, "r": 300})[0]
+        self.assertEqual((event["kind"], event["id"]), ("tool_tokens", call["id"]))
+        self.assertEqual(event["tokens"], {"call": 12, "result": 300})
+
     def test_child_ids_are_namespaced_under_the_parent(self):
         """Child ids come from the child's own model, so two concurrent explorers
         both produce "c1" — un-namespaced, one would patch the other's row."""

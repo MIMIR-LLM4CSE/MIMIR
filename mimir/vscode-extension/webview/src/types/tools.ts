@@ -101,6 +101,20 @@ export interface ToolProgressMessage {
   percent?: number;
 }
 
+/** A call's size in the context, in tokens, estimated by the client: the call as the
+ *  model wrote it, and its result as the model reads it. */
+export interface CallTokens {
+  call: number;
+  result: number;
+}
+
+/** Sent once a step's results have joined the history, after their `tool_result`. */
+export interface ToolTokensMessage extends CallTokens {
+  type: "tool_tokens";
+  /** Correlation id matching an earlier tool_call. */
+  id: string;
+}
+
 /** A tool call whose work outlived it: a watcher now holds the run.
  *
  *  Sent only once a watcher has actually taken the job, so a row never claims to be
@@ -122,7 +136,7 @@ export interface SubAgentEventMessage {
   type: "subagent_event";
   /** The tool_call id of the delegating call these belong to. */
   parent_id: string;
-  kind: "tool_call" | "tool_result" | "end" | "heartbeat";
+  kind: "tool_call" | "tool_result" | "tool_tokens" | "end" | "heartbeat";
   /** Child row id, already namespaced under parent_id (siblings reuse "c1"). */
   id?: string;
   name?: string;
@@ -138,6 +152,8 @@ export interface SubAgentEventMessage {
   duration_ms?: number;
   /** On "tool_result": the file the step touched, as on a tool_result. */
   target?: FileTarget | null;
+  /** On "tool_tokens": what the step costs the child's context. */
+  tokens?: CallTokens;
   /** On "end": how many of the child's events were shed rather than forwarded. */
   dropped?: number;
   /** On "heartbeat": seconds the child has been running with nothing to report. */

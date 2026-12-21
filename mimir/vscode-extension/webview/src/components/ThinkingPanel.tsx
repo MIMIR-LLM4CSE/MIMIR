@@ -1,6 +1,7 @@
 import React, { useLayoutEffect } from "react";
 import { useElapsed, formatDuration } from "../hooks/useElapsed";
 import { useStickToBottom } from "../hooks/useStickToBottom";
+import { formatTokens } from "./tokens";
 
 interface Props {
   /** Accumulated reasoning text. */
@@ -13,11 +14,6 @@ interface Props {
   durationMs?: number;
   /** Reasoning size in tokens, reported by the server when the block closed. */
   tokens?: number;
-}
-
-/** Compact token readout: "820 tokens", "1.2k tokens". */
-function formatTokens(n: number): string {
-  return n < 1000 ? `${n} tokens` : `${(n / 1000).toFixed(1)}k tokens`;
 }
 
 /**
@@ -51,14 +47,16 @@ export const ThinkingPanel: React.FC<Props> = ({ text, live, startedAt, duration
 
   return (
     <details className="thinking-block rail-step" data-tone="think">
-      <summary
-        className="thinking-summary"
-        title={tokens ? formatTokens(tokens) : undefined}
-      >
+      <summary className="thinking-summary">
         <span className="step-dot" aria-hidden="true" />
         <span className="thinking-summary-label">Thinking</span>
         {durationMs !== undefined && (
           <span className="thinking-duration">{formatDuration(durationMs)}</span>
+        )}
+        {!!tokens && (
+          <span className="thinking-duration step-tokens" title={`About ${tokens.toLocaleString("en-US")} tokens of reasoning`}>
+            {formatTokens(tokens)}
+          </span>
         )}
       </summary>
       <pre className="thinking-content">{text}</pre>

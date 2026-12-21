@@ -621,6 +621,24 @@ class RunPlanModeTests(unittest.TestCase):
             m["role"] == "tool" and "approved the plan" in m["content"] for m in messages
         ))
 
+    def test_each_call_says_what_it_costs_the_context(self) -> None:
+        """Counted on the result as the history holds it, after the bound."""
+        agent = types.SimpleNamespace(
+            thinking_depth="off", context_mode="", intra_query_compaction=False,
+            max_context_tokens=0, max_answer_tokens=0)
+        loop = loop_base_module.StepLoop(types.SimpleNamespace(
+            agent=agent, messages=[], execution_context=None, thinking=False,
+            count_tokens=len), "agent", "")
+        calls = [_tool_call("read", '{"path": "a"}'), _tool_call("unrun", call_id="2")]
+        events: list[dict] = []
+        with capture_events(events.append):
+            loop.report_call_tokens(calls[:1], [
+                {"role": "tool", "tool_call_id": calls[0]["id"], "content": "bounded"}])
+            loop.report_call_tokens(calls[1:], [])
+        self.assertEqual(events, [{
+            "type": "tool_tokens", "id": calls[0]["id"],
+            "call": len('read{"path": "a"}'), "result": len("bounded")}])
+
     def test_prose_plan_alone_is_recorded_and_delivered(self) -> None:
         # Regression (the wave2d plan-mode hang): the model records its plan as the
         # prose document, which is now the only form plan mode produces. The loop used

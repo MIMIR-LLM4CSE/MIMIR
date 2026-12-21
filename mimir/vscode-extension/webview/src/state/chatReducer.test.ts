@@ -579,6 +579,18 @@ describe("chatReducer", () => {
     expect(state.liveToolCalls[0].phase).toBeUndefined();
   });
 
+  it("puts what a call costs the context on its row, a sub-agent's step included", () => {
+    const state = run([
+      { type: "tool_call", id: "c1", name: "spawn", label: "Explore", detail: "" },
+      { type: "subagent_event", kind: "tool_call", parent_id: "c1", id: "c1:a", name: "grep" },
+      { type: "subagent_event", kind: "tool_tokens", parent_id: "c1", id: "c1:a", tokens: { call: 1, result: 2 } },
+      { type: "tool_result", id: "c1", name: "spawn", ok: true, summary: "", duration_ms: 9 },
+      { type: "tool_tokens", id: "c1", call: 40, result: 900 },
+    ]);
+    expect(state.liveToolCalls.map((t) => t.tokens))
+      .toEqual([{ call: 40, result: 900 }, { call: 1, result: 2 }]);
+  });
+
   it("ties a settled row to the run that outlived it", () => {
     const state = run([
       { type: "tool_call", id: "c1", name: "bench_try", label: "Bench: try", detail: "" },

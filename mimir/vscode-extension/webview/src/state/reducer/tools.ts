@@ -102,6 +102,15 @@ export const TOOL_HANDLERS: ChatHandlers = {
     );
   },
 
+  tool_tokens: (state, action) => {
+    const { id, call, result } = action;
+    return (
+      patchToolById(state, id, (tools) =>
+        tools.map((t) => (t.id === id ? { ...t, tokens: { call, result } } : t))
+      ) ?? state
+    );
+  },
+
   tool_backgrounded: (state, action) => {
     // The row is done, the work is not. Marked here rather than inferred from the
     // result, because only the client knows whether a watcher actually took the
@@ -272,6 +281,14 @@ export const TOOL_HANDLERS: ChatHandlers = {
                 }
               : t
           )
+        ) ?? state
+      );
+    }
+    if (action.kind === "tool_tokens") {
+      const { id: childId = "", tokens } = action;
+      return (
+        patchToolById(state, childId, (tools) =>
+          tools.map((t) => (t.id === childId ? { ...t, tokens } : t))
         ) ?? state
       );
     }

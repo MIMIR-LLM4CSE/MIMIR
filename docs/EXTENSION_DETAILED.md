@@ -258,6 +258,7 @@ webview/src/
     ├── threadBlocks.ts        ← the transcript laid out as messages, rails of steps and
     │                            folded turns, and what a fold must not hide (unit-tested)
     ├── StepsFold.tsx          ← a finished turn's steps on one line, which opens on them
+    ├── tokens.ts              ← how a step's tokens are written (unit-tested)
     ├── toolKinds.ts           ← a work family's word on its row and the tone of its dot
     ├── ChatMessage.tsx        ← one message (text / thinking / approval / tools / error)
     ├── MessageEditor.tsx      ← a sent message reopened for editing, and the card saying
@@ -455,7 +456,8 @@ The chat itself is flat, and colour means one of two things there:
 each, joined by a thin line; the step at work is a ring that beats. While the turn works,
 the rail is open. Once it is over, `layoutThread` (`threadBlocks.ts`) folds its steps, with
 the prose between them, into one line: how many, how many failures were retried, the last
-verdict, the time. Three things stay under the closed line, since a fold must not hide
+verdict, the time, the tokens they cost the context (a sub-agent's own steps apart, since
+they fill its context). Three things stay under the closed line, since a fold must not hide
 them: a failure that no later call of the same tool made good, a last verdict other than
 pass, and a job still running in the background. The answer, an approval card and what the
 user said are never folded. This is how the transcript is drawn, not how it is stored.
@@ -972,6 +974,7 @@ never holds a running row.
 | family | `kind`, capitalised (`labelForKind`) | `--fg`, medium weight, never truncated |
 | description | `doing`, written by the model per call | `--fg-dim`, the elastic slot |
 | detail | the call's salient argument (`tool_arg_preview`) | `--fg-dim`, mono, yields first |
+| time, tokens | `duration_ms` of the result, then `tool_tokens` | in the tail; the tokens hide in a narrow pane |
 
 Both of the first two come from **one** declared fact. A server names its tool's family
 of work in its own declaration — `tool_caps(kind="edit")`, vocabulary in

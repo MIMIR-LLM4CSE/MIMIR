@@ -5,6 +5,7 @@ import type { ExecResult, FileTarget, MathResult, ToolActivity } from "../types"
 import { vscodePostMessage } from "../hooks/useWebSocket";
 import { subAgentTail } from "./subAgentUtils";
 import { labelForKind, toneForKind } from "./toolKinds";
+import { callTokensDetail, formatTokens, totalTokens } from "./tokens";
 import { useElapsed, formatDuration } from "../hooks/useElapsed";
 
 /** Terminal-style in/out panel for an exec-shaped result: the command (IN) and its
@@ -403,6 +404,11 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
           {verdictBadge}
           {hasProgress && <span className="tool-percent">{Math.round(pct)}%</span>}
           <span className="tool-duration">{formatDuration(duration)}</span>
+          {tool.tokens && (
+            <span className="tool-duration step-tokens" title={callTokensDetail(tool.tokens)}>
+              {formatTokens(totalTokens(tool.tokens))}
+            </span>
+          )}
           {canExpand && (
             <span className="tool-chevron" aria-hidden="true">
               {expanded ? "▾" : "▸"}

@@ -2,6 +2,7 @@
 // the turn is over. A view of the messages, computed at render; none is changed.
 
 import type { ChatMessage, ToolActivity } from "../types";
+import { totalTokens } from "./tokens";
 
 /** What a folded run of steps says on its line. */
 export interface StepSummary {
@@ -11,6 +12,8 @@ export interface StepSummary {
   /** The last verdict the model gave on the run. */
   verdict?: "pass" | "fail" | "unknown";
   durationMs: number;
+  /** What the steps cost the context; 0 when none was counted. */
+  tokens: number;
 }
 
 export type ThreadBlock =
@@ -74,6 +77,8 @@ function summarise(messages: ChatMessage[], open: Set<ToolActivity>): StepSummar
     verdict: rows.filter((r) => r.verdict).pop()?.verdict,
     durationMs: rows.reduce((ms, r) => ms + (r.durationMs ?? 0), 0)
       + thoughts.reduce((ms, m) => ms + (m.thinkingDurationMs ?? 0), 0),
+    tokens: rows.reduce((n, r) => n + totalTokens(r.tokens), 0)
+      + thoughts.reduce((n, m) => n + (m.thinkingTokens ?? 0), 0),
   };
 }
 

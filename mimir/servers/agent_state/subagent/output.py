@@ -83,6 +83,9 @@ def compact_event(ev: dict) -> dict | None:
         if isinstance(ev.get("target"), dict):
             out["f"] = ev["target"]
         return out
+    if kind == "tool_tokens":
+        return {"v": 1, "t": "tk", "i": str(ev.get("id") or ""),
+                "c": int(ev.get("call") or 0), "r": int(ev.get("result") or 0)}
     if kind == "notice":
         # As data, worded by whoever shows the log; a string field clipped as the rest.
         fields = {k: clip(v, 160) if isinstance(v, str) else v

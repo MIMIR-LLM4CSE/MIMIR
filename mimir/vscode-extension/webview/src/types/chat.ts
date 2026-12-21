@@ -2,7 +2,7 @@
 
 import type { ApprovalMessage } from "./prompts";
 import type { AgentMode } from "./settings";
-import type { ExecResult, FileTarget, MathResult } from "./tools";
+import type { CallTokens, ExecResult, FileTarget, MathResult } from "./tools";
 import type { CommandOutputMessage } from "./turn";
 
 export type MessageRole = "user" | "agent";
@@ -38,6 +38,8 @@ export interface ToolActivity {
   /** The file a successful call touched: its name in the row opens it. */
   target?: FileTarget;
   durationMs?: number;
+  /** What the call costs the context, once its result has joined it. */
+  tokens?: CallTokens;
   /** What the model said this run's output showed — set when a verdict settled it. */
   verdict?: "pass" | "fail" | "unknown";
   /** Epoch ms when the call started — drives the live elapsed timer. */

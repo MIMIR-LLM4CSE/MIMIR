@@ -2237,6 +2237,11 @@ button.ctx-mention:focus-visible {
   flex-shrink: 0;
 }
 
+/* Beside the time; the first to go in a narrow pane. */
+.step-tokens { min-width: 5.2em; text-align: right; }
+.thinking-duration + .step-tokens { margin-left: 0; }
+@media (max-width: 340px) { .step-tokens { display: none; } }
+
 .tool-chevron { font-size: 0.72em; color: var(--fg-dim); opacity: 0.7; flex-shrink: 0; }
 
 /* ── Exec in/out panel (expanded row of a shell / code-runner tool) ─────────── */

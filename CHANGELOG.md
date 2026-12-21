@@ -17,6 +17,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [2.2.0] — 2026-12-21
 
+### Added
+- **Each step says what it costs the context**, beside its time: an estimate, in tokens, of
+  the call and of its result as the model reads it, split in the tooltip. A folded turn has
+  the total. A sub-agent's steps have theirs, which fill its own context and not this one.
+
 ### Changed
 - **A quieter chat.** A turn's steps are a line each on a rail, their dot coloured by what
   they do (read, think, edit, run), in place of a framed card and an emoji per call. When

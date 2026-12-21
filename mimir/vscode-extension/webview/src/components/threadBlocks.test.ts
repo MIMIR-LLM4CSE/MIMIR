@@ -37,6 +37,14 @@ describe("a finished turn", () => {
     expect(foldOf(blocks).summary).toMatchObject({ steps: 3, retried: 0, durationMs: 250 });
   });
 
+  it("adds up what its steps cost the context, a sub-agent's own steps apart", () => {
+    const own = tool({ tokens: { call: 40, result: 1000 } });
+    const child = tool({ parentId: own.id, tokens: { call: 9, result: 9000 } });
+    const thought = { ...thinking(), thinkingTokens: 60 };
+    const blocks = layoutThread([query(), thought, tools(own, child, tool()), answer()], false);
+    expect(foldOf(blocks).summary.tokens).toBe(1100);
+  });
+
   it("stays folded while the next one works", () => {
     const blocks = layoutThread(
       [query("a"), tools(tool(), tool()), answer("A"), query("b"), tools(tool(), tool())], true);

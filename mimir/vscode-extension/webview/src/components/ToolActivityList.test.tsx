@@ -93,6 +93,12 @@ describe("the tool row", () => {
     expect(read).toBe("✕ Bash running the whole suite pytest -q 12ms ▸ boom");
   });
 
+  it("says beside the time what the call costs the context, once it is known", () => {
+    const counted = row({ kind: "read", doing: "reading the loop", tokens: { call: 45, result: 1195 } });
+    expect(asRead([counted])).toBe("Read reading the loop 12ms 1.2k tok");
+    expect(asRead([row({ kind: "read", doing: "reading the loop" })])).not.toContain("tok");
+  });
+
   it("marks a step by the family of its work, red kept for a failure", () => {
     const html = (p: Partial<ToolActivity>) =>
       renderToStaticMarkup(<ToolActivityList tools={[row(p)]} />);

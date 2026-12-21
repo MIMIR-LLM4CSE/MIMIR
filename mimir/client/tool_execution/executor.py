@@ -293,6 +293,11 @@ def _make_subagent_progress_cb(call_id: str):
                 "summary": payload.get("s", ""), "duration_ms": payload.get("ms"),
                 "target": payload.get("f"),
             })
+        elif kind == "tk":
+            emit_event({
+                "type": "subagent_event", "kind": "tool_tokens", "parent_id": call_id,
+                "id": child_id, "tokens": {"call": payload.get("c", 0), "result": payload.get("r", 0)},
+            })
         elif kind == "end":
             emit_event({
                 "type": "subagent_event", "kind": "end", "parent_id": call_id,
