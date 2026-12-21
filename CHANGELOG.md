@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.1.0] — 2026-12-21
+
 ### Added
 - **A bench lives where a scheduler's nodes see it, moved from the session.** On a
   cluster whose nodes do not mount MIMIR's state, a bench's jobs died without a log, and
