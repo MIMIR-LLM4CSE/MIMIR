@@ -1,9 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import type { SubAgentLevel, TemperatureState, ThinkingProfile } from "../types";
 import { SUBAGENT_LEVEL_OPTIONS } from "./subAgentLevels";
 
-// Mode lives in its own toolbar control (ModeSwitcher), not in this popover.
+/** The settings a view of the menu shows. */
+export type SettingsSection = "context" | "thinking" | "subagents" | "other";
+
+// The mode and the approvals have their own controls in the composer.
 interface Props {
+  section: SettingsSection;
   thinkingLevel: number;
   thinkingProfile?: ThinkingProfile;
   streaming: boolean;
@@ -17,7 +21,6 @@ interface Props {
   onStreamingToggle: (val: boolean) => void;
   onContextModeChange: (val: "compact" | "full") => void;
   onEnforcementChange: (val: "strict" | "light" | "off") => void;
-  onClose: () => void;
 }
 
 // Mirrors THINKING_DEPTH_LABELS / THINKING_DEPTH_BUDGETS in client/config/constants.py.
@@ -100,9 +103,9 @@ function buildScale(profile: ThinkingProfile | undefined): DepthScale {
 }
 
 const ENFORCEMENT_OPTIONS = [
-  { value: "strict", label: "🛡 strict", title: "All guidance nudges on (discovery, doc, state, etc.) — best for smaller models" },
-  { value: "light", label: "⚖ light", title: "Drop the chatty discovery nudge, keep the rest of the guidance layer" },
-  { value: "off", label: "🚀 off", title: "No guidance nudges — verification & safety guards still on; best for strong models" },
+  { value: "strict", label: "strict", title: "All guidance nudges on (discovery, doc, state, etc.) — best for smaller models" },
+  { value: "light", label: "light", title: "Drop the chatty discovery nudge, keep the rest of the guidance layer" },
+  { value: "off", label: "off", title: "No guidance nudges — verification & safety guards still on; best for strong models" },
 ] as const;
 
 const ENFORCEMENT_HINTS: Record<"strict" | "light" | "off", string> = {
@@ -132,10 +135,23 @@ function temperatureHint(value: number, thinkingOn: boolean): { text: string; wa
   return { text: "⚠ Incoherent output and malformed tool calls likely", warn: true };
 }
 
-// Approvals live in their own toolbar control (ApprovalSwitcher), not in this
-// popover: the mode answers cards on the user's behalf and is switched mid-run, so
-// its state has to be readable without opening anything.
+/** Where *level* sits on *scale*; a depth the model cannot express (e.g. "off" on one
+ *  that always reasons) reads as the nearest rung. */
+function rungOf(scale: DepthScale, level: number): number {
+  const exact = scale.depths.indexOf(level);
+  if (exact >= 0) return exact;
+  return scale.depths.reduce(
+    (best, d, i) => (Math.abs(d - level) < Math.abs(scale.depths[best] - level) ? i : best), 0);
+}
+
+/** The reasoning depth in the model's own words. */
+export function thinkingLabel(profile: ThinkingProfile | undefined, level: number): string {
+  const scale = buildScale(profile);
+  return scale.labels[rungOf(scale, level)];
+}
+
 export const AgentSettings: React.FC<Props> = ({
+  section,
   thinkingLevel,
   thinkingProfile,
   streaming,
@@ -149,21 +165,9 @@ export const AgentSettings: React.FC<Props> = ({
   onStreamingToggle,
   onContextModeChange,
   onEnforcementChange,
-  onClose,
 }) => {
-  // The depths this model can express, and where the current level sits on them.
-  // An unavailable depth (e.g. "off" on a model that always reasons) falls back to
-  // the nearest rung rather than showing an empty selection.
   const scale = buildScale(thinkingProfile);
-  const exact = scale.depths.indexOf(thinkingLevel);
-  const rung = exact >= 0
-    ? exact
-    : scale.depths.reduce(
-        (best, d, i) => (Math.abs(d - thinkingLevel) < Math.abs(scale.depths[best] - thinkingLevel) ? i : best),
-        0,
-      );
-
-  const ref = useRef<HTMLDivElement>(null);
+  const rung = rungOf(scale, thinkingLevel);
 
   // The slider moves a local draft; the value is sent on release only, since each
   // send is a write to the preferences file.
@@ -176,177 +180,169 @@ export const AgentSettings: React.FC<Props> = ({
   };
   const tempHint = temperatureHint(tempDraft, thinkingLevel > 0);
 
-  // Close on click outside
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.closest(".settings-wrapper")?.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [onClose]);
-
   return (
-    <div className="settings-popover" ref={ref}>
-      {/* Context window strategy */}
-      <div className="settings-section-label">Context memory</div>
-      <div className="settings-row">
-        <button
-          className={`settings-option-btn ${contextMode === "compact" ? "active" : ""}`}
-          title="Compact: summarise history after each write — efficient for small models"
-          onClick={() => { onContextModeChange("compact"); onClose(); }}
-        >
-          compact
-        </button>
-        <button
-          className={`settings-option-btn settings-option-btn--full ${contextMode === "full" ? "active" : ""}`}
-          title="Full: keep all tool messages in history — best on large-context models"
-          onClick={() => { onContextModeChange("full"); onClose(); }}
-        >
-          full
-        </button>
-      </div>
-      <div className="settings-context-hint">
-        {contextMode === "compact"
-          ? "History compacted after writes — best for small models"
-          : "All tool results kept in history — best on large-context models"}
-      </div>
-
-      <div className="settings-divider" />
-
-      {/* Enforcement (guidance-nudge tiering) */}
-      <div className="settings-section-label">Enforcement</div>
-      <div className="settings-row">
-        {ENFORCEMENT_OPTIONS.map((opt) => (
-          <button
-            key={opt.value}
-            className={`settings-option-btn ${enforcement === opt.value ? "active" : ""}`}
-            title={opt.title}
-            onClick={() => { onEnforcementChange(opt.value); onClose(); }}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-      <div className="settings-context-hint">{ENFORCEMENT_HINTS[enforcement]}</div>
-
-      <div className="settings-divider" />
-
-      {/* How far a sub-agent may go. An agent setting, like the two above: it is set
-          once for the session and read by every delegation, which is why it is here
-          rather than in the drawer that lists the sub-agents at work. */}
-      <div className="settings-section-label">Sub-agents</div>
-      <div className="settings-row">
-        {SUBAGENT_LEVEL_OPTIONS.map((opt) => (
-          <button
-            key={opt.value}
-            className={`settings-option-btn ${subAgentLevel === opt.value ? "active" : ""}`}
-            title={opt.desc}
-            aria-pressed={subAgentLevel === opt.value}
-            onClick={() => onSubAgentLevelChange(opt.value)}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-      <div className="settings-context-hint">
-        {SUBAGENT_LEVEL_OPTIONS.find((o) => o.value === subAgentLevel)?.desc}
-      </div>
-
-      <div className="settings-divider" />
-
-      {/* Thinking depth slider — rungs come from the model's mechanism */}
-      <div className="settings-section-label">Thinking depth</div>
-      <div className="settings-depth-wrap">
-        <div className="settings-depth-header">
-          <span className={`settings-depth-badge ${scale.depths[rung] === 0 ? "off" : "on"}`}>
-            {scale.labels[rung]}
-          </span>
-          <span className="settings-depth-budget">{scale.budgets[rung]}</span>
-        </div>
-        <input
-          type="range"
-          min={0}
-          max={scale.depths.length - 1}
-          step={1}
-          value={rung}
-          className="settings-depth-slider"
-          style={{ "--pct": `${(rung * 100) / Math.max(1, scale.depths.length - 1)}%` } as React.CSSProperties}
-          onChange={(e) => onThinkingLevelChange(scale.depths[Number(e.target.value)])}
-        />
-        <div className="settings-depth-ticks">
-          {scale.labels.map((label, i) => (
-            <span
-              key={i}
-              className={`settings-depth-tick ${i === rung ? "active" : ""}`}
-              title={scale.hints[i]}
-              onClick={() => onThinkingLevelChange(scale.depths[i])}
-            >
-              {label}
-            </span>
-          ))}
-        </div>
-        <div className="settings-context-hint">{scale.hints[rung]}</div>
-        {scale.note && <div className="settings-context-hint settings-depth-note">{scale.note}</div>}
-      </div>
-
-      {temperature.supported && (
+    <>
+      {section === "context" && (
         <>
-          <div className="settings-divider" />
-
-          {/* Sampling temperature — per model; the default sends none */}
-          <div className="settings-section-label">Temperature</div>
-          <div
-            className="settings-toggle-row"
-            title="Send no temperature: the server applies the model's own recommended sampling"
-            onClick={() => onTemperatureChange(temperature.value === null ? TEMP_START : null)}
-          >
-            <span className="settings-toggle-label">Model default</span>
-            <span className={`settings-toggle ${temperature.value === null ? "on" : "off"}`}>
-              {temperature.value === null ? "on" : "off"}
-            </span>
+          {/* Context window strategy */}
+          <div className="settings-section-label">Context memory</div>
+          <div className="settings-row">
+            <button
+              className={`settings-option-btn ${contextMode === "compact" ? "active" : ""}`}
+              title="Compact: summarise history after each write — efficient for small models"
+              onClick={() => { onContextModeChange("compact"); }}
+            >
+              compact
+            </button>
+            <button
+              className={`settings-option-btn settings-option-btn--full ${contextMode === "full" ? "active" : ""}`}
+              title="Full: keep all tool messages in history — best on large-context models"
+              onClick={() => { onContextModeChange("full"); }}
+            >
+              full
+            </button>
           </div>
-          {temperature.value !== null && (
-            <div className="settings-depth-wrap">
-              <div className="settings-depth-header">
-                <span className="settings-depth-badge on">{tempDraft.toFixed(2)}</span>
-                <span className="settings-depth-budget">this model only</span>
-              </div>
-              <input
-                type="range"
-                min={TEMP_MIN}
-                max={TEMP_MAX}
-                step={TEMP_STEP}
-                value={tempDraft}
-                className="settings-depth-slider"
-                style={{ "--pct": `${((tempDraft - TEMP_MIN) * 100) / (TEMP_MAX - TEMP_MIN)}%` } as React.CSSProperties}
-                onChange={(e) => setTempDraft(Math.round(Number(e.target.value) * 100) / 100)}
-                onPointerUp={commitTemp}
-                onKeyUp={commitTemp}
-                onBlur={commitTemp}
-              />
-              <div className={`settings-context-hint ${tempHint.warn ? "settings-temp-warn" : ""}`}>
-                {tempHint.text}
-              </div>
-            </div>
-          )}
-          <div className="settings-context-hint settings-depth-note">
-            Recommended values differ per model; "Model default" uses its publisher's.
+          <div className="settings-context-hint">
+            {contextMode === "compact"
+              ? "History compacted after writes — best for small models"
+              : "All tool results kept in history — best on large-context models"}
           </div>
         </>
       )}
+      {section === "subagents" && (
+        <>
+          {/* How far a sub-agent may go: set once for the session, read by every delegation. */}
+          <div className="settings-section-label">Sub-agents</div>
+          <div className="settings-row">
+            {SUBAGENT_LEVEL_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                className={`settings-option-btn ${subAgentLevel === opt.value ? "active" : ""}`}
+                title={opt.desc}
+                aria-pressed={subAgentLevel === opt.value}
+                onClick={() => onSubAgentLevelChange(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="settings-context-hint">
+            {SUBAGENT_LEVEL_OPTIONS.find((o) => o.value === subAgentLevel)?.desc}
+          </div>
+        </>
+      )}
+      {section === "thinking" && (
+        <>
+          {/* Thinking depth slider — rungs come from the model's mechanism */}
+          <div className="settings-section-label">Thinking depth</div>
+          <div className="settings-depth-wrap">
+            <div className="settings-depth-header">
+              <span className={`settings-depth-badge ${scale.depths[rung] === 0 ? "off" : "on"}`}>
+                {scale.labels[rung]}
+              </span>
+              <span className="settings-depth-budget">{scale.budgets[rung]}</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={scale.depths.length - 1}
+              step={1}
+              value={rung}
+              className="settings-depth-slider"
+              style={{ "--pct": `${(rung * 100) / Math.max(1, scale.depths.length - 1)}%` } as React.CSSProperties}
+              onChange={(e) => onThinkingLevelChange(scale.depths[Number(e.target.value)])}
+            />
+            <div className="settings-depth-ticks">
+              {scale.labels.map((label, i) => (
+                <span
+                  key={i}
+                  className={`settings-depth-tick ${i === rung ? "active" : ""}`}
+                  title={scale.hints[i]}
+                  onClick={() => onThinkingLevelChange(scale.depths[i])}
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
+            <div className="settings-context-hint">{scale.hints[rung]}</div>
+            {scale.note && <div className="settings-context-hint settings-depth-note">{scale.note}</div>}
+          </div>
 
-      <div className="settings-divider" />
+          {temperature.supported && (
+            <>
+              {/* Sampling temperature — per model; the default sends none */}
+              <div className="settings-section-label">Temperature</div>
+              <div
+                className="settings-toggle-row"
+                title="Send no temperature: the server applies the model's own recommended sampling"
+                onClick={() => onTemperatureChange(temperature.value === null ? TEMP_START : null)}
+              >
+                <span className="settings-toggle-label">Model default</span>
+                <span className={`settings-toggle ${temperature.value === null ? "on" : "off"}`}>
+                  {temperature.value === null ? "on" : "off"}
+                </span>
+              </div>
+              {temperature.value !== null && (
+                <div className="settings-depth-wrap">
+                  <div className="settings-depth-header">
+                    <span className="settings-depth-badge on">{tempDraft.toFixed(2)}</span>
+                    <span className="settings-depth-budget">this model only</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={TEMP_MIN}
+                    max={TEMP_MAX}
+                    step={TEMP_STEP}
+                    value={tempDraft}
+                    className="settings-depth-slider"
+                    style={{ "--pct": `${((tempDraft - TEMP_MIN) * 100) / (TEMP_MAX - TEMP_MIN)}%` } as React.CSSProperties}
+                    onChange={(e) => setTempDraft(Math.round(Number(e.target.value) * 100) / 100)}
+                    onPointerUp={commitTemp}
+                    onKeyUp={commitTemp}
+                    onBlur={commitTemp}
+                  />
+                  <div className={`settings-context-hint ${tempHint.warn ? "settings-temp-warn" : ""}`}>
+                    {tempHint.text}
+                  </div>
+                </div>
+              )}
+              <div className="settings-context-hint settings-depth-note">
+                Recommended values differ per model; "Model default" uses its publisher's.
+              </div>
+            </>
+          )}
+        </>
+      )}
+      {section === "other" && (
+        <>
+          {/* Enforcement (guidance-nudge tiering) */}
+          <div className="settings-section-label">Enforcement</div>
+          <div className="settings-row">
+            {ENFORCEMENT_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                className={`settings-option-btn ${enforcement === opt.value ? "active" : ""}`}
+                title={opt.title}
+                onClick={() => { onEnforcementChange(opt.value); }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="settings-context-hint">{ENFORCEMENT_HINTS[enforcement]}</div>
 
-      {/* Streaming toggle */}
-      <div className="settings-section-label">Capabilities</div>
-      <div className="settings-toggle-row" onClick={() => onStreamingToggle(!streaming)}>
-        <span className="settings-toggle-label">Streaming</span>
-        <span className={`settings-toggle ${streaming ? "on" : "off"}`}>
-          {streaming ? "on" : "off"}
-        </span>
-      </div>
-    </div>
+          <div className="settings-divider" />
+
+          {/* Streaming toggle */}
+          <div className="settings-section-label">Capabilities</div>
+          <div className="settings-toggle-row" onClick={() => onStreamingToggle(!streaming)}>
+            <span className="settings-toggle-label">Streaming</span>
+            <span className={`settings-toggle ${streaming ? "on" : "off"}`}>
+              {streaming ? "on" : "off"}
+            </span>
+          </div>
+        </>
+      )}
+    </>
   );
 };

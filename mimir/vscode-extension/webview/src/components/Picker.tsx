@@ -12,8 +12,6 @@ interface Props {
   options: PickerOption[];
   onChange: (value: string) => void;
   ariaLabel: string;
-  /** Where the list opens: under the button (the status bar) or over it. */
-  placement?: "down" | "up";
   className?: string;
   title?: string;
 }
@@ -28,7 +26,7 @@ const FILTER_FROM = 8;
  * once the list is long.
  */
 export const Picker: React.FC<Props> = ({
-  value, options, onChange, ariaLabel, placement = "down", className = "", title,
+  value, options, onChange, ariaLabel, className = "", title,
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -121,7 +119,7 @@ export const Picker: React.FC<Props> = ({
         <span className="picker-caret" aria-hidden="true" />
       </button>
       {open && (
-        <div className={`picker-menu is-${placement}`} onKeyDown={onKeyDown}>
+        <div className="picker-menu" onKeyDown={onKeyDown}>
           {options.length > FILTER_FROM && (
             <input
               ref={filterRef}

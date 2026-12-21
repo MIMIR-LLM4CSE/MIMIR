@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { ApprovalMode } from "../types";
-import { BoltCircleIcon, BoltIcon, LockIcon } from "./icons";
+import { BoltCircleIcon, BoltIcon, ChevronIcon, LockIcon } from "./icons";
 
 interface Props {
   mode: ApprovalMode;
@@ -38,9 +38,8 @@ export const APPROVAL_OPTIONS: {
   },
 ];
 
-/** Approval-mode picker, stacked directly above the send button: switched mid-run and
- *  answering for the user, so always visible. Icon-only; the tooltip carries the words.
- */
+/** Approval-mode picker, beside the mode in the composer: switched mid-run and answering
+ *  for the user, so always visible. */
 export const ApprovalSwitcher: React.FC<Props> = ({ mode, onModeChange }) => {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -57,7 +56,7 @@ export const ApprovalSwitcher: React.FC<Props> = ({ mode, onModeChange }) => {
   }, [open]);
 
   return (
-    <div className="approval-wrapper" ref={wrapRef}>
+    <div ref={wrapRef}>
       <button
         className={`settings-btn approval-btn${mode !== "manual" ? " approval-btn--auto" : ""}`}
         title={`Approvals: ${active.label} — ${active.desc}`}
@@ -65,7 +64,8 @@ export const ApprovalSwitcher: React.FC<Props> = ({ mode, onModeChange }) => {
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="approval-btn-icon">{active.icon}</span>
+        <span>{active.label}</span>
+        <ChevronIcon />
       </button>
       {open && (
         <div className="settings-popover approval-popover">

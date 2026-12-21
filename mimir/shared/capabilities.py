@@ -96,7 +96,7 @@ DIVERTIBLE = "divertible"              # publishes a run channel under its own n
                                        # to the background mid-flight (see shared/run_channel.py)
 
 
-# ── Work families: the word a tool-activity row shows, and its icon ───────────
+# ── Work families: the word a tool-activity row shows, and its tone ───────────
 # Declared because it cannot always be derived (the client's ``kind_for`` derives one
 # for a tool that declares none); the row's sentence comes from the model's ``doing``
 # argument.
@@ -182,7 +182,7 @@ def _norm_approval(reversibility: str | None, non_batch: bool,
 
 def _norm_kind(kind: str | None) -> str | None:
     """The work family (see TOOL_KINDS), normalised but not restricted: a pack's own
-    family gets its word on the row with the default icon."""
+    family gets its word on the row with a neutral dot."""
     if isinstance(kind, str) and kind.strip():
         return " ".join(kind.lower().split())[:16]
     return None

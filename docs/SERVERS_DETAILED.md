@@ -2042,8 +2042,8 @@ def read_file_lines(path: str, start_line: int = 1, end_line: int = 200) -> dict
 def write_file(path: str, content: str) -> dict: ...
 ```
 
-`kind` is the tool's **family of work** — the word its activity row shows, and the icon
-the UI draws beside it, from the one declaration. The vocabulary is `TOOL_KINDS`, next
+`kind` is the tool's **family of work** — the word its activity row shows, and what
+colours the dot beside it, from the one declaration. The vocabulary is `TOOL_KINDS`, next
 to the capabilities and read by the client from the same module.
 It is a family and never a tool's identity: several tools share one, and
 `test_phase_b_servers` fails a tool that declares none. It is declared rather than derived

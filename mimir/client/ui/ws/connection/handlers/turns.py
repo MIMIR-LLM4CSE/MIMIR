@@ -11,6 +11,7 @@ import logging
 from .....protocol.messages import pair_safe_tail_start, reconcile_tool_pairs
 from .....session.conversation import trim_front
 from .....config import paths
+from .....config.models import VALID_MODES
 from ......shared import run_channel
 from ......shared.checklist import read_deps
 from .....context.todo import load_todo_items
@@ -179,7 +180,10 @@ class TurnHandlers(Handlers):
             record.todos, record.todo_deps = (load_todo_items(todo_file),
                                               read_deps(todo_file))
             self.screen.conv.open_checkpoint(message_id, carry)
-        self.screen.conv.add_user_message(text, show=True, message_id=message_id or None)
+        mode = msg.get("mode")
+        self.screen.conv.add_user_message(
+            text, show=True, message_id=message_id or None,
+            mode=mode if mode in VALID_MODES else None)
         self.pool.bus.record_client_event(
             self.screen.session_id, {"type": "query", "text": text})
         # Save on arrival so a reconnect mid-turn (e.g. while waiting for an edit

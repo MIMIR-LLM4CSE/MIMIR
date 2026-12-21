@@ -4,14 +4,14 @@ import katex from "katex";
 import type { ExecResult, FileTarget, MathResult, ToolActivity } from "../types";
 import { vscodePostMessage } from "../hooks/useWebSocket";
 import { subAgentTail } from "./subAgentUtils";
-import { iconForKind, labelForKind } from "./toolIcons";
+import { labelForKind, toneForKind } from "./toolKinds";
 import { useElapsed, formatDuration } from "../hooks/useElapsed";
 
 /** Terminal-style in/out panel for an exec-shaped result: the command (IN) and its
  *  output (OUT), each scrolling inside its own cap. stderr turns red only on a failed
  *  exit. While `pending` (it runs, or waits for approval) an empty OUT is not
  *  "(no output)". */
-const ExecOutput: React.FC<{ exec: ExecResult; pending?: boolean }> = ({
+export const ExecOutput: React.FC<{ exec: ExecResult; pending?: boolean }> = ({
   exec,
   pending,
 }) => {
@@ -198,7 +198,7 @@ function withFileLink(text: string, target?: FileTarget): React.ReactNode {
 
 /** What the row says: the tool's family of work, then what this call is doing.
  *
- *  The family is one declared word ("edit", "bash"), the one the icon is drawn from
+ *  The family is one declared word ("edit", "bash"), the one the dot is coloured from
  *  (`labelForKind` capitalises it). Beside it, dim, the model's sentence about this call;
  *  without one, the derived label, which is also the tooltip. */
 const ToolHead: React.FC<{
@@ -223,15 +223,9 @@ interface RowProps {
   onDivert?: (id: string) => void;
 }
 
-/** The custom properties the progress fill is drawn from. The count is passed twice:
- *  as a width, and as a bare number the stylesheet uses to stretch the MIMIR gradient
- *  over the whole row, so the fill uncovers it as the run advances instead of
- *  squeezing all of it into whatever width is done. Floored at 1 — it is a divisor. */
+/** How far the run is, for the strip the stylesheet draws along the row's foot. */
 export function progressStyle(pct: number): CSSProperties {
-  return {
-    "--tool-progress": `${pct}%`,
-    "--tool-progress-n": Math.max(1, pct),
-  } as CSSProperties;
+  return { "--tool-progress": `${pct}%` } as CSSProperties;
 }
 
 const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
@@ -248,12 +242,11 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
   // cropped mid-sentence. Failed rows keep it clear — the ✕ carries the status and
   // the full command/error is one click away.
   const tailSummary = isError ? "" : tool.summary;
-  // Successful exec rows open by default (the IN/OUT panel visible), others stay
-  // collapsed. Derived during render, so the panel opens in the same commit as the
-  // result and the bottom-pinned thread sees its full height; a click overrides it.
+  // A row is one line until it is opened, but for a typeset calculation: the equation is
+  // the result. Derived during render, so it opens in the same commit as the result and
+  // the bottom-pinned thread sees its full height; a click overrides it.
   const [toggled, setToggled] = useState<boolean | null>(null);
-  // A typeset calculation opens the same way: the equation is the result.
-  const openByDefault = (hasExec && !isError) || hasMath;
+  const openByDefault = hasMath;
   const expanded = toggled ?? openByDefault;
   const setExpanded = (next: boolean | ((prev: boolean) => boolean)) =>
     setToggled((prev) => {
@@ -261,13 +254,9 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
       return typeof next === "function" ? next(current) : next;
     });
 
-  // A row whose panel below carries the same thing in full does not say it on the line
-  // too: the command of an exec row, the expression under its typeset equation. The
-  // panel exists from the moment the call is made — the IN half is sent with the
-  // `tool_call` event — so this holds whether it is open or closed. A failed exec row
-  // is collapsed and still has its command one click away, which is where it belongs:
-  // cropped at 38% of a line, it was a fragment of a command pretending to be one.
-  const panelRestatesIt = (hasExec && !!tool.exec?.command) || hasMath;
+  // An open panel carries the command or the expression in full: the line does not say it
+  // too. Closed, the line is the only place that names it.
+  const panelRestatesIt = expanded && ((hasExec && !!tool.exec?.command) || hasMath);
 
   // The file name opens the file only once the call has succeeded on it: a failed
   // read or edit says nothing reliable about the file, and a running write may not
@@ -279,14 +268,8 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
   const said = tool.doing || tool.label;
   const linkInDoing = !!fileTarget && said.includes(fileTarget.name);
 
-  // The family of work: the word the row shows, and what its icon is drawn from. Both
-  // derived here rather than carried on the row, because the icon is a *function* of the
-  // family — and because one of them is an element (the GitHub mark), which would not
-  // survive the trip through the stored transcript's JSON and would come back as a dead
-  // object React refuses to render.
-  //
-  // Defaulted here and not only server-side: a row restored from a session recorded
-  // before the field existed has no family, and the generic glyph is the honest answer.
+  // The family of work: the word the row shows, and the tone of its mark. Defaulted here
+  // and not only server-side: a row restored from a session recorded without it has none.
   const kind = tool.kind || "tool";
 
   // Beside the description, the salient argument (the url, the job id, the file): what
@@ -308,6 +291,8 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
   const pct = hasProgress ? Math.max(0, Math.min(100, tool.percent as number)) : 0;
   const elapsed = useElapsed(tool.startedAt, running);
   const duration = tool.durationMs ?? elapsed;
+  // Why it failed, in one line under a closed row; the panel has the whole of it.
+  const errorLine = hasError && !expanded ? tool.error!.trim().split("\n")[0] : "";
 
   // A run's exit code and its result are different facts: the badge carries what the
   // model said the output showed, and only appears once it has said it.
@@ -322,17 +307,14 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
 
   return (
     <div
-      className={`tool-row tool-row--${tool.status}${tool.parentId ? " tool-row--child" : ""}`}
+      className={`tool-row tool-row--${tool.status}${tool.parentId ? " tool-row--child" : " rail-step"}`}
+      data-tone={isError ? "failed" : toneForKind(kind)}
       // How anything outside this list finds the row again: the progress dock
       // watches it to know whether it has scrolled away, and scrolls back to it.
       data-tool-id={tool.id}
     >
       <div
         className={`tool-row-line${hasProgress ? " tool-row-line--progress" : ""}`}
-        // The fill is a custom property rather than an element: the row is a button
-        // whose hover paints its own background, so a bar *under* it would vanish on
-        // hover and one beside it would cost the row a second line. The stylesheet
-        // draws it as a translucent overlay from this one number.
         style={hasProgress ? progressStyle(pct) : undefined}
         role={hasProgress ? "progressbar" : undefined}
         aria-valuenow={hasProgress ? pct : undefined}
@@ -356,12 +338,8 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
             ✕
           </span>
         )}
-        {/* The bar already says the run is moving; a spinner on top of it only
-            adds motion. It stays for runs that report no count. */}
-        {running && !hasProgress ? (
-          <span className="tb-spinner" aria-hidden="true" />
-        ) : (
-          <span className="tool-icon" aria-hidden="true">{iconForKind(kind)}</span>
+        {!isError && (
+          <span className={`step-dot${running ? " step-dot--live" : ""}`} aria-hidden="true" />
         )}
         {/* Whose work this is. Several sub-agents run at once, and their rows sit in
             the same list as the agent's own — without the badge a reader cannot tell
@@ -457,6 +435,7 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
         </button>
       )}
       </div>
+      {errorLine && <div className="tool-error-line" title={tool.error}>{errorLine}</div>}
       {expanded && tool.exec && (
         <ExecOutput exec={tool.exec} pending={running} />
       )}
@@ -481,7 +460,7 @@ interface Props {
   onDivert?: (id: string) => void;
 }
 
-/** Renders a list of tool invocations (live or frozen) as a compact card.
+/** Renders a list of tool invocations (live or frozen) as steps of the rail.
  *
  *  A sub-agent's steps are its parent's content, not siblings of the agent's own
  *  work: a delegated run can be dozens of rows, and flat they buried the turn. They

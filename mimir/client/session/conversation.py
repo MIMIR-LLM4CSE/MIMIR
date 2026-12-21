@@ -165,17 +165,19 @@ class Conversation:
             todos=self.record.todos, todo_deps=self.record.todo_deps)
 
     def add_user_message(self, text: str, *, show: bool = False,
-                         message_id: str | None = None) -> None:
+                         message_id: str | None = None, mode: str | None = None) -> None:
         """A turn's opening message: to the window and the record, and — when *show* —
-        as a bubble, under the client's *message_id* when it gave one. A wake or a
-        check-in is addressed to the model, not to a reader; the bubble that announces
-        it is the caller's to write."""
+        as a bubble, under the client's *message_id* and in the agent *mode* it was sent in,
+        when it gave them. A wake or a check-in is addressed to the model, not to a
+        reader; the bubble that announces it is the caller's to write."""
         self.history.append({"role": "user", "content": text})
         self.history_full.append({"role": "user", "content": text})
         if show:
             bubble = {"role": "user", "kind": "text", "text": text}
             if message_id:
                 bubble.update(id=message_id, opensTurn=True)  # type: ignore[call-overload]
+            if mode:
+                bubble["mode"] = mode
             self.display.append(bubble)
         self.submitted_len = len(self.history)
 

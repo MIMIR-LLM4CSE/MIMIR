@@ -1,5 +1,5 @@
-// The message box and the controls beside it: attachments, dropdowns, the approval
-// mode, and send or stop.
+// The composer: one card with the attachments, the message box, and under it the mode, the
+// approval mode, the context, the settings, and send or stop.
 
 import React from "react";
 import type { ApprovalMode } from "../types";
@@ -10,7 +10,7 @@ import { DraftHighlight } from "./DraftHighlight";
 import type { SkillNames } from "./mentionHighlight";
 import { MentionAutocomplete } from "./MentionAutocomplete";
 import { SlashAutocomplete } from "./SlashAutocomplete";
-import { SendIcon, StopIcon } from "./icons";
+import { PlusIcon, SendIcon, StopIcon } from "./icons";
 import { wrapIndex } from "./mentionUtils";
 
 interface Props {
@@ -20,12 +20,16 @@ interface Props {
   approvalMode: ApprovalMode;
   onApprovalModeChange: (mode: ApprovalMode) => void;
   onStop: () => void;
+  /** Left of the card's foot, before the approval mode. */
+  mode: React.ReactNode;
+  /** Right of the foot, before send. */
+  controls: React.ReactNode;
   /** The skills a "/name" in the draft invokes, tinted as typed. */
   skills?: SkillNames;
 }
 
 export const Composer: React.FC<Props> = ({
-  composer, busy, enabled, approvalMode, onApprovalModeChange, onStop, skills,
+  composer, busy, enabled, approvalMode, onApprovalModeChange, onStop, mode, controls, skills,
 }) => {
   const {
     input, activeEditor, textareaRef,
@@ -35,7 +39,7 @@ export const Composer: React.FC<Props> = ({
     onChange, onSelect, onBlur,
   } = composer;
   return (
-    <>
+    <div className="composer">
           {activeEditor && enabled && (
             <div className="active-file-bar">
               <button
@@ -43,12 +47,11 @@ export const Composer: React.FC<Props> = ({
                 onClick={attachActiveEditor}
                 title="Attach the active editor file (and selection) to your message"
               >
-                <span className="af-icon">📎</span>
+                <PlusIcon />
                 <span className="af-name">
                   {activeEditor.file}
                   {activeEditor.selection ? `:${activeEditor.selection}` : ""}
                 </span>
-                <span className="af-add">＋</span>
               </button>
             </div>
           )}
@@ -75,11 +78,11 @@ export const Composer: React.FC<Props> = ({
           <textarea
             ref={textareaRef}
             className="chat-input"
-            rows={3}
+            rows={2}
             placeholder={
               busy
-                ? "Steer MIMIR while it works…  (Enter to send)"
-                : "Message MIMIR  (Enter to send, Shift+Enter for newline, @ to attach, / for commands)"
+                ? "Steer MIMIR while it works"
+                : "Message MIMIR, @ to attach, / for commands"
             }
             value={input}
             disabled={!enabled}
@@ -89,45 +92,46 @@ export const Composer: React.FC<Props> = ({
             onKeyDown={handleKeyDown}
           />
           </div>
-          {/* Right-hand column: who answers the approval cards, directly above the
-              button that sends the work off — the mode is switched mid-run, so it
-              belongs where the user already is rather than behind a settings gear. */}
-          <div className="input-actions">
+          </div>
+          <div className="composer-foot">
+            {mode}
             <ApprovalSwitcher mode={approvalMode} onModeChange={onApprovalModeChange} />
-            {busy ? (
-              <>
-                {input.trim() && (
+            <div className="composer-foot-end">
+              {controls}
+              {busy ? (
+                <>
+                  {input.trim() && (
+                    <button
+                      className="send-btn"
+                      onClick={submitQuery}
+                      title="Send steer (Enter) — queued for the agent's next step"
+                      aria-label="Send steer message"
+                    >
+                      <SendIcon />
+                    </button>
+                  )}
                   <button
-                    className="send-btn"
-                    onClick={submitQuery}
-                    title="Send steer (Enter) — queued for the agent's next step"
-                    aria-label="Send steer message"
+                    className="stop-btn"
+                    onClick={onStop}
+                    title="Stop (cancel current query)"
+                    aria-label="Stop current query"
                   >
-                    <SendIcon />
+                    <StopIcon />
                   </button>
-                )}
+                </>
+              ) : (
                 <button
-                  className="stop-btn"
-                  onClick={onStop}
-                  title="Stop (cancel current query)"
-                  aria-label="Stop current query"
+                  className="send-btn"
+                  onClick={submitQuery}
+                  disabled={!input.trim() || !enabled}
+                  title="Send (Enter)"
+                  aria-label="Send message"
                 >
-                  <StopIcon />
+                  <SendIcon />
                 </button>
-              </>
-            ) : (
-              <button
-                className="send-btn"
-                onClick={submitQuery}
-                disabled={!input.trim() || !enabled}
-                title="Send (Enter)"
-                aria-label="Send message"
-              >
-                <SendIcon />
-              </button>
-            )}
+              )}
+            </div>
           </div>
-          </div>
-    </>
+    </div>
   );
 };

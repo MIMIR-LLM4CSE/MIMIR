@@ -1,6 +1,7 @@
 // The chat as the panel holds it: messages by kind, tool rows, diffs.
 
 import type { ApprovalMessage } from "./prompts";
+import type { AgentMode } from "./settings";
 import type { ExecResult, FileTarget, MathResult } from "./tools";
 import type { CommandOutputMessage } from "./turn";
 
@@ -17,10 +18,8 @@ export interface ToolActivity {
   name: string;
   label: string;
   detail: string;
-  /** The family of work this call belongs to: the word shown in the row, in full
-   *  colour, and what its icon is derived from at render time. The icon is deliberately
-   *  NOT stored here: it is a function of this, and one of them is an element that
-   *  would not survive the stored transcript's JSON. See ToolCallMessage.kind. */
+  /** The family of work this call belongs to: the word its row shows, and what the tone
+   *  of its dot is derived from. See ToolCallMessage.kind. */
   kind?: string;
   /** The model's sentence about this call, shown dim beside the family. */
   doing?: string;
@@ -112,6 +111,9 @@ export interface ChatMessage {
   queued?: boolean;
   /** A user message that opened a turn: it can be edited, which rewinds to it. */
   opensTurn?: boolean;
+  /** The agent mode a user message was sent in: its bubble keeps that colour whatever the
+   *  chat is switched to later. Absent on messages stored without it. */
+  mode?: AgentMode;
   /** Prose committed out of `draft` before the turn that wrote it was accepted —
    *  because the turn parked on a question, or the connection dropped under it.
    *  Kept so an interruption cannot lose the only copy, and dropped again by the

@@ -54,3 +54,25 @@ describe("an agent being built", () => {
     expect(thread([])).not.toContain("Starting MIMIR");
   });
 });
+
+describe("a turn on screen", () => {
+  const turn = [
+    { id: "q", role: "user", kind: "text", text: "faster please", mode: "plan" },
+    { id: "t1", role: "agent", kind: "tools", seq: 1, tools: [
+      { id: "a", name: "read_file", label: "", detail: "cg.f90", status: "ok", kind: "read", startedAt: 0, durationMs: 5 }] },
+    { id: "t2", role: "agent", kind: "tools", seq: 2, tools: [
+      { id: "b", name: "bash", label: "", detail: "make", status: "ok", kind: "bash", startedAt: 0, durationMs: 5 }] },
+    { id: "a1", role: "agent", kind: "text", text: "Done." },
+  ] as unknown as ChatMessage[];
+
+  it("folds its steps once it is over, the answer in full", () => {
+    const html = thread(turn);
+    expect(html).toContain("steps-fold-line");
+    expect(html).not.toContain("cg.f90");
+    expect(html).toContain("Done.");
+  });
+
+  it("keeps the colour of the mode it was sent in", () => {
+    expect(thread(turn)).toContain('class="chat-message user" data-mode="plan"');
+  });
+});

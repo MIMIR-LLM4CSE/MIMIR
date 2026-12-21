@@ -23,7 +23,7 @@ export function DraftAttachments({ text, onRemove }: Props) {
 
   return (
     <div className="draft-attachments">
-      {mentions.map((seg, i) => {
+      {mentions.map((seg) => {
         if (seg.kind !== "mention") return null;
         const label = seg.isFile ? seg.target.split("/").pop() || seg.target : seg.target;
         const range = seg.line

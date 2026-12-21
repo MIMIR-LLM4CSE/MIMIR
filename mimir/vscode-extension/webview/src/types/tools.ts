@@ -15,7 +15,7 @@ export interface ToolCallMessage {
   /** Short arg preview, e.g. a command line or search pattern (may be empty). */
   detail: string;
   /** The tool's family of work — "edit", "shell", "bench" (see TOOL_KINDS
-   *  server-side). The word the row shows, and what its icon is picked from.
+   *  server-side). The word the row shows, and what colours its dot.
    *  Absent on rows from a session recorded before the row carried one. */
   kind?: string;
   /** The model's own sentence about THIS call, under ~15 words: "fixing the

@@ -1,6 +1,5 @@
 import React from "react";
 import type { ApprovalMessage } from "../types";
-import { iconForKind } from "./toolIcons";
 import { asText, subjectOf } from "../approvalSubject";
 
 interface Props {
@@ -41,15 +40,13 @@ export const GlobalApprovalBar: React.FC<Props> = ({ approval, onRespond }) => {
   const subject = subjectOf(approval);
   // Don't repeat the subject when the header already ends with it.
   const showSubject = subject && !header.endsWith(subject);
-  // Same family, same glyph as the row for this call — the server sends the kind.
-  const icon = iconForKind(approval.kind);
   // `oow_paths` is the list; `oow_path` is the single-path payload of an older server.
   const oowPaths = approval.oow_paths ?? (approval.oow_path ? [approval.oow_path] : []);
 
   return (
     <div className={`ap-row${isHigh ? " ap-row--high" : isMed ? " ap-row--med" : ""}`}>
       <div className="ap-head">
-        <span className="ap-icon" aria-hidden="true">{icon}</span>
+        <span className="step-dot" aria-hidden="true" />
         <span className="ap-title">{header}</span>
         {(isHigh || isMed) && (
           <span className={`ap-risk ap-risk--${riskClass}`}>{badge}</span>
@@ -75,9 +72,9 @@ export const GlobalApprovalBar: React.FC<Props> = ({ approval, onRespond }) => {
       )}
       <div className="ap-actions">
         <button className="ap-btn ap-btn--allow" onClick={() => onRespond("y")}>Allow</button>
-        <button className="ap-btn ap-btn--block" onClick={() => onRespond("n")}>Block</button>
         <button className="ap-btn ap-btn--always" onClick={() => onRespond("a")}
           title={`Always allow for ${approval.scope}`}>Always</button>
+        <button className="ap-btn ap-btn--block" onClick={() => onRespond("n")}>Block</button>
       </div>
     </div>
   );

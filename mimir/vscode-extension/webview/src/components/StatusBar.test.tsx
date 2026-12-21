@@ -7,26 +7,29 @@ const noop = () => {};
 const bar = (over: Partial<React.ComponentProps<typeof StatusBar>> = {}) =>
   renderToStaticMarkup(
     <StatusBar
-      connection="connected" model="org/big-model" servedModels={[]} runningSubAgents={0}
-      showSessions={false} showSubAgents={false} showScience={false}
-      onToggleSessions={noop} onNewSession={noop} onToggleSubAgents={noop}
-      onToggleScience={noop} onSwitchModel={noop} onCancelConnect={noop} onDisconnect={noop}
+      connection="connected" title="Slow solver" runningSubAgents={0} drawerOpen={false}
+      onToggleDrawer={noop} onNewSession={noop} onCancelConnect={noop}
       {...over}
     />,
   );
 
 describe("StatusBar", () => {
-  it("names the model by its last path segment", () => {
-    expect(bar()).toContain(">big-model<");
+  it("names the conversation on screen", () => {
+    expect(bar()).toContain(">Slow solver<");
   });
 
-  it("offers a picker only when connected to an endpoint serving several models", () => {
-    expect(bar({ servedModels: ["org/big-model", "org/small"] })).toContain('aria-haspopup="listbox"');
-    expect(bar({ connection: "connecting", servedModels: ["org/big-model", "org/small"] }))
-      .not.toContain('aria-haspopup="listbox"');
-  });
-
-  it("counts the sub-agents at work on their toggle", () => {
+  it("counts the sub-agents at work on the drawer's button", () => {
     expect(bar({ runningSubAgents: 2 })).toContain('class="subagent-badge">2<');
+    expect(bar()).not.toContain("subagent-badge");
+  });
+
+  it("offers a way out of a connection being made, and only then", () => {
+    expect(bar({ connection: "connecting" })).toContain(">Cancel<");
+    expect(bar()).not.toContain(">Cancel<");
+  });
+
+  it("offers to disconnect when the composer's menu is not there to", () => {
+    expect(bar({ onDisconnect: noop })).toContain(">Disconnect<");
+    expect(bar()).not.toContain(">Disconnect<");
   });
 });

@@ -4,7 +4,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import type { ClientMessage, DiffEntry, TodoItem, ToggleItem } from "../types";
-import type { ContextUsage } from "../components/ContextBar";
+import type { ContextUsage } from "../components/ContextRing";
 import type { SkillNames } from "../components/mentionHighlight";
 import { withDiff } from "../components/batchUtils";
 import type { ServerHandlers } from "../state/serverMessages";

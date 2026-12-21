@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MimirMark } from "./MimirMark";
-import { AskIcon, PlanIcon } from "./icons";
+import { AskIcon, ChevronIcon, PlanIcon } from "./icons";
 import type { AgentMode } from "../types";
 
 interface Props {
@@ -38,7 +38,7 @@ const MODE_OPTIONS: {
   },
 ];
 
-/** Mode picker as its own toolbar control, separate from agent settings. */
+/** The agent mode, first control of the composer's foot. */
 export const ModeSwitcher: React.FC<Props> = ({ mode, onModeChange }) => {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -55,7 +55,7 @@ export const ModeSwitcher: React.FC<Props> = ({ mode, onModeChange }) => {
   }, [open]);
 
   return (
-    <div className="mode-wrapper" ref={wrapRef}>
+    <div ref={wrapRef}>
       <button
         className="settings-btn mode-btn"
         title={`Mode: ${active.label} — ${active.desc}`}
@@ -63,9 +63,9 @@ export const ModeSwitcher: React.FC<Props> = ({ mode, onModeChange }) => {
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="mode-btn-icon">{active.icon}</span>
-        <span className="mode-btn-label">{active.label}</span>
-        <span className="mode-btn-caret">▾</span>
+        <span className="mode-dot" aria-hidden="true" />
+        <span>{active.label}</span>
+        <ChevronIcon />
       </button>
       {open && (
         <div className="settings-popover mode-popover">

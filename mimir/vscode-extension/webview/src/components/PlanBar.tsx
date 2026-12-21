@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { TodoItem } from "../types";
+import { ChevronIcon } from "./icons";
+
+/** Past this many steps the dashes would crowd the step's own words out. */
+const MAX_DASHES = 8;
 
 interface Props {
   items: TodoItem[];
@@ -10,11 +14,9 @@ interface Props {
 export const PlanBar: React.FC<Props> = ({ items, busy, onClear }) => {
   const [expanded, setExpanded] = useState(false);
 
-  if (items.length === 0) return null;
-
   const doneCount = items.filter((i) => i.done).length;
   const total = items.length;
-  const allDone = doneCount === total;
+  const allDone = total > 0 && doneCount === total;
 
   // Current step: first pending item, or last item when all done.
   const currentIdx = allDone
@@ -34,6 +36,8 @@ export const PlanBar: React.FC<Props> = ({ items, busy, onClear }) => {
     currentRef.current?.scrollIntoView({ block: "nearest" });
   }, [expanded, currentIdx]);
 
+  if (total === 0) return null;
+
   return (
     <div className={`plan-bar ${expanded ? "plan-bar--expanded" : ""} ${allDone ? "plan-bar--done" : ""}`}>
       {/* ── Collapsed header (always visible) ──────────────────────── */}
@@ -44,24 +48,23 @@ export const PlanBar: React.FC<Props> = ({ items, busy, onClear }) => {
         tabIndex={0}
         onKeyDown={(e) => e.key === "Enter" && setExpanded((v) => !v)}
       >
-        {/* Progress bar */}
-        <div className="plan-bar-progress-track">
-          <div
-            className="plan-bar-progress-fill"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
+        {/* One dash per step while they fit, a filling bar past that */}
+        {total <= MAX_DASHES ? (
+          <span className="plan-bar-dashes" aria-hidden="true">
+            {items.map((item, i) => <span key={i} className={item.done ? "done" : ""} />)}
+          </span>
+        ) : (
+          <div className="plan-bar-progress-track">
+            <div className="plan-bar-progress-fill" style={{ width: `${progressPct}%` }} />
+          </div>
+        )}
 
         {/* Current step label */}
         <div className="plan-bar-current">
-          {busy && !allDone && (
-            <span className="plan-bar-spinner" aria-hidden>⟳</span>
-          )}
           {allDone ? (
-            <span className="plan-bar-done-label">✔ Plan complete</span>
+            <span className="plan-bar-done-label">Plan complete</span>
           ) : (
             <span className="plan-bar-step-label">
-              <span className="plan-bar-step-counter">{doneCount + 1}/{total}</span>
               {currentItem?.text}
             </span>
           )}
@@ -79,6 +82,8 @@ export const PlanBar: React.FC<Props> = ({ items, busy, onClear }) => {
           </button>
         )}
 
+        <span className="plan-bar-step-counter">{allDone ? total : currentIdx + 1} of {total}</span>
+
         {/* Expand chevron */}
         <button
           className="plan-bar-chevron"
@@ -86,7 +91,7 @@ export const PlanBar: React.FC<Props> = ({ items, busy, onClear }) => {
           onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
           tabIndex={-1}
         >
-          {expanded ? "▲" : "▼"}
+          <ChevronIcon />
         </button>
       </div>
 

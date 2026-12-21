@@ -431,7 +431,7 @@ class HumanBridge:
                 shorten_display_args(tool_name, arguments or {}, agent.tool_caps),
                 agent.tool_caps,
             ),
-            # Same family (and so the same icon) as the row for this call.
+            # Same family as the row for this call.
             "kind": kind_for(tool_name, agent.tool_caps),
             "oow_paths": list(paths),
             # Why they hold the call: outside the workspace, or where code runs later.

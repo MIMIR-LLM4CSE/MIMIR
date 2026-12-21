@@ -177,6 +177,12 @@ class ConversationRewindTests(_Case):
         self.assertEqual(self.conv.display[0]["id"], "m1")
         self.assertTrue(self.conv.display[0]["opensTurn"])
 
+    def test_the_bubble_carries_the_mode_it_was_sent_in(self):
+        self.conv.add_user_message("study it", show=True, message_id="m1", mode="plan")
+        self.conv.add_user_message("go on", show=True, message_id="m2")
+        self.assertEqual(self.conv.display[0]["mode"], "plan")
+        self.assertNotIn("mode", self.conv.display[1])
+
 
 class _Agent:
     def __init__(self, root: str) -> None:

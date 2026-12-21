@@ -21,12 +21,10 @@ function formatTokens(n: number): string {
 }
 
 /**
- * Renders a model reasoning ("thinking") block as a deliberately secondary
- * element — a dim one-liner, no box, no accent color:
- *   - live  → "◌ <animated word> · 12s" with the reasoning streaming below in
- *             dim italics (reduced height);
- *   - frozen → a collapsed <details> line "✻ Thinking · 3.2s" the user can
- *              re-open. Native <details> handles toggle, so no reducer wiring.
+ * A model reasoning ("thinking") block, a step of the rail like the tool rows:
+ *   - live  → its line, with the reasoning streaming below in dim italics;
+ *   - frozen → a collapsed <details> line the user can re-open. Native <details>
+ *              handles the toggle, so no reducer wiring.
  */
 export const ThinkingPanel: React.FC<Props> = ({ text, live, startedAt, durationMs, tokens }) => {
   const elapsed = useElapsed(startedAt ?? Date.now(), live);
@@ -40,11 +38,11 @@ export const ThinkingPanel: React.FC<Props> = ({ text, live, startedAt, duration
 
   if (live) {
     return (
-      <div className="thinking-block thinking-block--live">
+      <div className="thinking-block thinking-block--live rail-step" data-tone="think">
         <div className="thinking-summary">
-          <span className="tb-spinner" aria-hidden="true" />
-          <span className="thinking-summary-label">Thinking…</span>
-          <span className="thinking-duration">· {formatDuration(elapsed)}</span>
+          <span className="step-dot step-dot--live" aria-hidden="true" />
+          <span className="thinking-summary-label">Thinking</span>
+          <span className="thinking-duration">{formatDuration(elapsed)}</span>
         </div>
         <pre className="thinking-content" ref={contentRef} onScroll={onScroll}>{text}</pre>
       </div>
@@ -52,15 +50,15 @@ export const ThinkingPanel: React.FC<Props> = ({ text, live, startedAt, duration
   }
 
   return (
-    <details className="thinking-block">
-      <summary className="thinking-summary">
-        <span className="thinking-glyph" aria-hidden="true">✻</span>
+    <details className="thinking-block rail-step" data-tone="think">
+      <summary
+        className="thinking-summary"
+        title={tokens ? formatTokens(tokens) : undefined}
+      >
+        <span className="step-dot" aria-hidden="true" />
         <span className="thinking-summary-label">Thinking</span>
         {durationMs !== undefined && (
-          <span className="thinking-duration">· {formatDuration(durationMs)}</span>
-        )}
-        {tokens !== undefined && tokens > 0 && (
-          <span className="thinking-duration">· {formatTokens(tokens)}</span>
+          <span className="thinking-duration">{formatDuration(durationMs)}</span>
         )}
       </summary>
       <pre className="thinking-content">{text}</pre>

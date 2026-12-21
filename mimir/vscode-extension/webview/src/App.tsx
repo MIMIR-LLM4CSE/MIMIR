@@ -7,6 +7,7 @@ import React, {
   useMemo,
 } from "react";
 import type {
+  AgentMode,
   ClientMessage,
   ServerMessage,
   TodoItem,
@@ -36,12 +37,14 @@ import { SubAgentsPanel } from "./components/SubAgentsPanel";
 import { SciencePanel } from "./components/SciencePanel";
 import { Drawer } from "./components/Drawer";
 import type { DrawerTab } from "./components/drawerUtils";
-import { ContextBar } from "./components/ContextBar";
+import { ContextRing } from "./components/ContextRing";
 import { RunProgressDock } from "./components/RunProgressDock";
 import { BatchReviewBar } from "./components/BatchReviewBar";
 import { Composer } from "./components/Composer";
 import { StatusBar } from "./components/StatusBar";
-import { BottomToolbar } from "./components/BottomToolbar";
+import { SettingsMenu } from "./components/SettingsMenu";
+import { ModeSwitcher } from "./components/ModeSwitcher";
+import { DetachedMark } from "./components/DetachedMark";
 import { EmptyState } from "./components/EmptyState";
 import { EndpointForm } from "./components/EndpointForm";
 import { ReconnectPanel } from "./components/ReconnectPanel";
@@ -76,7 +79,7 @@ export const App: React.FC = () => {
   const sendRef = useRef<(msg: ClientMessage) => void>(() => {});
   const sendVia = useCallback((msg: ClientMessage) => sendRef.current(msg), []);
   const settings = useAgentSettings(sendVia);
-  const { agentMode, contextMode, approvalMode } = settings;
+  const { agentMode, approvalMode } = settings;
   const workspace = useWorkspaceState(sendVia);
   const { onSessionLoaded: workspaceLoaded, reset: resetWorkspace } = workspace;
   // Last submitted query text, so an error card can offer a one-click Retry.
@@ -109,11 +112,13 @@ export const App: React.FC = () => {
     },
     [workspaceLoaded],
   );
-  // The one drawer beside the chat, and the tab it shows; null when it is closed. A
-  // toggle on the status bar opens its tab, or closes the drawer when that tab is shown.
+  // The one drawer beside the chat, and the tab it shows; null when it is closed. Its
+  // button opens it on the tab it was last on.
   const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
+  const lastTabRef = useRef<DrawerTab>("sessions");
+  if (drawerTab) lastTabRef.current = drawerTab;
   const toggleDrawer = useCallback(
-    (tab: DrawerTab) => setDrawerTab((open) => (open === tab ? null : tab)),
+    () => setDrawerTab((open) => (open ? null : lastTabRef.current)),
     [],
   );
   const conversations = useSessions({
@@ -140,7 +145,7 @@ export const App: React.FC = () => {
   const tablesRef = useRef<ServerHandlers[]>([]);
   // The chat's own send, for a request the code map's buttons asked for (`prompt_text`);
   // set below once it exists.
-  const sendPromptRef = useRef<(text: string) => void>(() => undefined);
+  const sendPromptRef = useRef<(text: string, mode?: AgentMode) => void>(() => undefined);
 
   /** A request asked for by the map tab, once its conversation is the one on screen: the
    *  turn its message opened, scrolled to the agent's last answer in it (the study), else
@@ -181,7 +186,7 @@ export const App: React.FC = () => {
         // user's own, in agent mode whatever the chat was in: a study profiles and measures too.
         if (msg.text) {
           if (settingsRef.current.agentMode !== "agent") settingsRef.current.changeMode("agent");
-          sendPromptRef.current(msg.text);
+          sendPromptRef.current(msg.text, "agent");
         }
         return;
 
@@ -315,23 +320,24 @@ export const App: React.FC = () => {
    * for approval.
    */
   // A new turn, under the id of the bubble it opens: editing that bubble rewinds to it.
-  const startQuery = useCallback((text: string) => {
+  // *mode* when the caller has just switched to it: the setting read here is the last render's.
+  const startQuery = useCallback((text: string, mode: AgentMode = settingsRef.current.agentMode) => {
     lastQueryRef.current = text;
     const id = makeId();
-    dispatch({ type: "submit_query", text, id });
-    send({ type: "query", text, message_id: id });
+    dispatch({ type: "submit_query", text, id, mode });
+    send({ type: "query", text, message_id: id, mode });
     anchorNewQuery();
   }, [send, anchorNewQuery]);
 
-  const sendPrompt = useCallback((text: string) => {
+  const sendPrompt = useCallback((text: string, mode?: AgentMode) => {
     // Chat-while-busy: a message sent during a run is a "steer" — queued and
     // injected into the agent's current turn at its next step, not a new query.
     if (busy) {
-      dispatch({ type: "steer_query", text });
+      dispatch({ type: "steer_query", text, mode: mode ?? settingsRef.current.agentMode });
       send({ type: "steer", text });
       return;
     }
-    startQuery(text);
+    startQuery(text, mode);
   }, [busy, send, startQuery]);
   sendPromptRef.current = sendPrompt;
   switchSessionRef.current = switchSession;
@@ -453,19 +459,13 @@ export const App: React.FC = () => {
       <div className="main">
         <StatusBar
           connection={connection}
-          model={model}
-          servedModels={endpointModels}
+          title={sessions.find((x) => x.id === activeSessionId)?.title || "New session"}
           runningSubAgents={runningSubAgents}
-          showSessions={drawerTab === "sessions"}
-          showSubAgents={drawerTab === "subagents"}
-          showScience={drawerTab === "science"}
-          onToggleSessions={() => toggleDrawer("sessions")}
+          drawerOpen={drawerTab !== null}
+          onToggleDrawer={toggleDrawer}
           onNewSession={startNewSession}
-          onToggleSubAgents={() => toggleDrawer("subagents")}
-          onToggleScience={() => toggleDrawer("science")}
-          onSwitchModel={(name: string) => send({ type: "set_model", model: name })}
           onCancelConnect={endpoint.cancelConnect}
-          onDisconnect={departure.requestDisconnect}
+          onDisconnect={question.userQuestion ? departure.requestDisconnect : undefined}
         />
 
         {/* Asked only when disconnecting would end work in flight. Held, not fired:
@@ -524,6 +524,19 @@ export const App: React.FC = () => {
           onDivert={handleDivert}
           rewind={editThread}
           skills={workspace.skillNames}
+          parked={question.userQuestion !== null}
+          tail={
+            // What the turns so far changed, until it is kept or reverted.
+            connection === "connected" && workspace.batchFiles.length > 0 && (
+              <BatchReviewBar
+                files={workspace.batchFiles}
+                onAccept={workspace.batch.acceptAll}
+                onRevert={workspace.batch.revertAll}
+                onAcceptFile={workspace.batch.acceptFile}
+                onRevertFile={workspace.batch.revertFile}
+              />
+            )
+          }
           emptyState={
             <EmptyState
               connection={connection}
@@ -553,20 +566,7 @@ export const App: React.FC = () => {
         {/* Input area — only when connected */}
         {connection === "connected" && (
         <>
-        {/* Batch review bar — accumulates file edits across queries until user accepts/reverts */}
-        {workspace.batchFiles.length > 0 && (
-          <BatchReviewBar
-            files={workspace.batchFiles}
-            onAccept={workspace.batch.acceptAll}
-            onRevert={workspace.batch.revertAll}
-            onAcceptFile={workspace.batch.acceptFile}
-            onRevertFile={workspace.batch.revertFile}
-          />
-        )}
-        {/* Plan bar — shown above input box when todos exist */}
-        {workspace.todos.length > 0 && (
-          <PlanBar items={workspace.todos} busy={busy} onClear={workspace.clearTodos} />
-        )}
+        <PlanBar items={workspace.todos} busy={busy} onClear={workspace.clearTodos} />
         {/* Clarification / plan-approval question — anchored just above the
             input box (not floating at the top of the chat) so the decision
             point sits where the user is already acting. */}
@@ -583,18 +583,6 @@ export const App: React.FC = () => {
             is the way to say something else. */}
         {!question.userQuestion && (
         <div className="input-area">
-          <BottomToolbar
-            settings={settings}
-            subAgentLevel={subAgentLevel}
-            onSubAgentLevelChange={panels.changeSubAgentLevel}
-            serverToggles={workspace.serverToggles}
-            skillToggles={workspace.skillToggles}
-            nudgeToggles={workspace.nudgeToggles}
-            send={send}
-            detached={departure.detached}
-            onDetach={departure.detach}
-            onReattach={departure.reattach}
-          />
           <Composer
             composer={composer}
             busy={busy}
@@ -602,13 +590,35 @@ export const App: React.FC = () => {
             approvalMode={approvalMode}
             onApprovalModeChange={approvals.changeMode}
             onStop={() => send({ type: "command", text: "/cancel" })}
+            mode={<ModeSwitcher mode={agentMode} onModeChange={settings.changeMode} />}
+            controls={
+              <>
+                {workspace.contextUsage && <ContextRing usage={workspace.contextUsage} />}
+                {departure.detached && (
+                  <DetachedMark mode={approvalMode} onReattach={departure.reattach} />
+                )}
+                <SettingsMenu
+                  settings={settings}
+                  model={model}
+                  servedModels={endpointModels}
+                  onSwitchModel={(name: string) => send({ type: "set_model", model: name })}
+                  contextUsage={workspace.contextUsage}
+                  subAgentLevel={subAgentLevel}
+                  onSubAgentLevelChange={panels.changeSubAgentLevel}
+                  serverToggles={workspace.serverToggles}
+                  skillToggles={workspace.skillToggles}
+                  nudgeToggles={workspace.nudgeToggles}
+                  send={send}
+                  detached={departure.detached}
+                  onDetach={departure.detach}
+                  onReattach={departure.reattach}
+                  onDisconnect={departure.requestDisconnect}
+                />
+              </>
+            }
             skills={workspace.skillNames}
           />
         </div>
-        )}
-        {/* Context usage bar — shown below the input box */}
-        {workspace.contextUsage && (
-          <ContextBar usage={workspace.contextUsage} contextMode={contextMode} />
         )}
         </>
         )}

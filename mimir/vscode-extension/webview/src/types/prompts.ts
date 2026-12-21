@@ -32,8 +32,7 @@ export interface ApprovalMessage extends Attributed {
   scope: string;
   /** Canonical human label ("Bench: try"); absent for tools with no template. */
   label?: string;
-  /** The tool's family of work, so the card carries the same icon as the activity row
-   *  for this call. Absent on a card from a server that predates the field. */
+  /** The tool's family of work, the one its activity row shows for this call. Absent on a card from a server that predates the field. */
   kind?: string;
   /** The args the tool says the call is about (its `subject` role), in its order. */
   subject?: string[];

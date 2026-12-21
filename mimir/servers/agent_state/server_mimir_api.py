@@ -261,7 +261,7 @@ _TYPES: dict[str, dict] = {
             "Declare `reversibility` instead of `sensitive`: approval-gating is derived "
             "from it, so the tool states one fact about its effect rather than two.",
             "Declare a `kind`: the tool's family of work (`tool_caps(kind=\"edit\")`), "
-            "which is the word its activity row shows and the icon drawn beside it. Ask "
+            "which is the word its activity row shows and what colours its dot. Ask "
             "topic `capabilities` for the vocabulary.",
             "A tool that names a file takes an absolute path (see workspace/root_paths).",
             "Answer with the `ok()` / `err()` payload shape from shared/responses.",
@@ -429,8 +429,8 @@ def mimir_api(topic: str = "index", name: str = "") -> dict:
                 "`is_write` (edit ∪ content_write ∪ remove) and `clears_edit_loop` "
                 "(read ∪ validate) are derived helpers, not declarable flags.",
                 "`kinds` is a separate vocabulary from the flags: a tool's `kind` is its "
-                "family of work — the word its activity row shows, and the icon drawn "
-                "from it. One per tool, several tools per family. Declared because the "
+                "family of work — the word its activity row shows, and what "
+                "colours its dot. One per tool, several tools per family. Declared because the "
                 "distinction is often invisible in the flags (nothing tells a symbolic "
                 "solver apart from a calculator); omitted, one is derived from the "
                 "capabilities, so a tool still renders correctly either way.",

@@ -22,7 +22,7 @@ describe("EmptyState", () => {
 
   it("says the agent is coming up until it is ready, and invites a message once it is", () => {
     expect(render({ agentReady: false })).toContain("waiting for the model backend");
-    expect(render()).toContain("Type a message to start");
+    expect(render()).toContain("Where do we start?");
   });
 
   it("reads a failed attempt the host still retries as connecting, with a way out", () => {

@@ -15,8 +15,10 @@ export function useElapsed(startedAt: number, running: boolean): number {
   return Math.max(0, now - startedAt);
 }
 
-/** Human-readable duration: "420ms" under a second, else "3.2s". */
+/** Human-readable duration: "420ms" under a second, "3.2s" under a minute, "4m 12s" past it. */
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }

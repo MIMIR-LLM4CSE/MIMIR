@@ -236,7 +236,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M316,98 C316,355 529,355 529,612" stroke-width="2"><title>client.ui.ws → client.llm · 1 import(s)</title></path>
 <path class="edge" d="M316,98 C316,166 485.5,166 485.5,234" stroke-width="2"><title>client.ui.ws → client.query_engine · 1 import(s)</title></path>
 <path class="edge" d="M316,98 C316,514 432,514 432,930" stroke-width="2"><title>client.ui.ws → shared.paths · 1 import(s)</title></path>
-<path class="edge" d="M410.5,98 C410.5,382 518.5,382 518.5,666" stroke-width="3"><title>client.ui.ws.connection → client.config · 3 import(s)</title></path>
+<path class="edge" d="M410.5,98 C410.5,382 518.5,382 518.5,666" stroke-width="3.3"><title>client.ui.ws.connection → client.config · 4 import(s)</title></path>
 <path class="edge" d="M410.5,98 C410.5,328 562,328 562,558" stroke-width="3.8"><title>client.ui.ws.connection → client.context · 6 import(s)</title></path>
 <path class="edge" d="M410.5,98 C410.5,382 598.5,382 598.5,666" stroke-width="3.8"><title>client.ui.ws.connection → client.protocol · 6 import(s)</title></path>
 <path class="edge" d="M410.5,98 C410.5,166 485.5,166 485.5,234" stroke-width="2"><title>client.ui.ws.connection → client.query_engine · 1 import(s)</title></path>

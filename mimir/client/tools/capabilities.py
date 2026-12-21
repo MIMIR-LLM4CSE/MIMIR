@@ -82,7 +82,7 @@ class ToolCaps:
     fallbacks: tuple[str, ...] = ()
     label: str | None = None
     # The work family this tool belongs to (see TOOL_KINDS) — the word its activity row
-    # shows and the icon drawn beside it. None -> `kind_for` derives one.
+    # shows and the colour of its dot. None -> `kind_for` derives one.
     kind: str | None = None
     # Session-approval scope narrowing: {"args": [...], "kind": "<kind>", "noun": ...}.
     # Lets "always" narrow to one command family / host / package set instead of the

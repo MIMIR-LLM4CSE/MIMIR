@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import type { DiffEntry } from "../types";
 import { vscodePostMessage } from "../hooks/useWebSocket";
 import { FileDiff } from "./FileDiff";
+import { ChevronIcon } from "./icons";
 import { countDiffLines } from "./diffUtils";
 
 interface Props {
@@ -13,7 +14,7 @@ interface Props {
 }
 
 export const BatchReviewBar: React.FC<Props> = ({ files, onAccept, onRevert, onAcceptFile, onRevertFile }) => {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   // Per-file inline-diff disclosure state, keyed by file path.
   const [openDiffs, setOpenDiffs] = useState<Record<string, boolean>>({});
   const toggleDiff = (file: string) =>
@@ -28,32 +29,32 @@ export const BatchReviewBar: React.FC<Props> = ({ files, onAccept, onRevert, onA
       <div className="brb-header">
         <button
           className="brb-toggle"
+          aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
           title={expanded ? "Collapse file list" : "Expand file list"}
         >
-          <span className="brb-chevron">{expanded ? "▾" : "▸"}</span>
-          <span className="brb-icon">✏️</span>
           <span className="brb-title">
-            {files.length === 1 ? "1 file changed" : `${files.length} files changed`}
+            {files.length === 1 ? files[0].file.split("/").pop() : `${files.length} files changed`}
           </span>
           <span className="brb-stat brb-stat--add">+{totalAdds}</span>
           <span className="brb-stat brb-stat--del">−{totalDels}</span>
+          <ChevronIcon />
         </button>
 
         <div className="brb-actions">
-          <button
-            className="brb-btn brb-btn--accept"
-            onClick={onAccept}
-            title="Keep all changes"
-          >
-            Keep all
-          </button>
           <button
             className="brb-btn brb-btn--revert"
             onClick={onRevert}
             title="Revert all changes"
           >
-            Revert all
+            Revert
+          </button>
+          <button
+            className="brb-btn brb-btn--accept"
+            onClick={onAccept}
+            title="Keep all changes"
+          >
+            Keep
           </button>
         </div>
       </div>
@@ -76,7 +77,6 @@ export const BatchReviewBar: React.FC<Props> = ({ files, onAccept, onRevert, onA
                   >
                     <span className={`brb-file-chevron${diffOpen ? " brb-file-chevron--open" : ""}`}>▸</span>
                   </button>
-                  <span className="brb-file-icon">{f.is_new ? "🆕" : "✏️"}</span>
                   <button
                     className="brb-file-name"
                     title={`Open diff: ${f.file}`}

@@ -210,7 +210,7 @@ declaring `EDIT` is enough, there is no umbrella to forget.
 ### The work family (`kind`) — what your tool's row says
 
 Alongside the flags, declare the **family of work** your tool belongs to. It is the word
-its activity row shows, and the icon the UI draws beside it comes from the same word — so
+its activity row shows, and the colour of the dot beside it comes from the same word — so
 the two cannot disagree:
 
 ```python

@@ -83,7 +83,7 @@ export interface ServedModelsMessage {
   models: string[];
 }
 
-/** The served model changed mid-session — the status bar and derived controls follow. */
+/** The served model changed mid-session — the settings menu and derived controls follow. */
 export interface ModelChangedMessage {
   type: "model_changed";
   model: string;

@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChatMessage, ToolActivity } from "../types";
 import type { ThinkingBlock } from "../state/chatReducer";
 import { ChatMessage as ChatMessageView } from "./ChatMessage";
@@ -7,7 +7,9 @@ import { ToolActivityList } from "./ToolActivityList";
 import { ThinkingPanel } from "./ThinkingPanel";
 import { GlobalApprovalBar } from "./GlobalApprovalBar";
 import { StreamingStatus } from "./StreamingStatus";
+import { StepsFold } from "./StepsFold";
 import { orderLiveStream } from "./liveStreamUtils";
+import { isStep, layoutThread, type ThreadBlock } from "./threadBlocks";
 import type { Rewind } from "../hooks/useRewind";
 import type { SkillNames } from "./mentionHighlight";
 
@@ -34,6 +36,10 @@ interface Props {
   liveThinkingBlocks?: ThinkingBlock[];
   /** Rendered in place of the message list when there are no messages. */
   emptyState?: React.ReactNode;
+  /** The turn waits on the user's answer to a question: not over, though not busy. */
+  parked?: boolean;
+  /** Shown at the end of the thread, under the last message. */
+  tail?: React.ReactNode;
   /** When true, a spinner replaces the thread (e.g. while a session loads). */
   loading?: boolean;
   chatThreadRef: React.RefObject<HTMLDivElement>;
@@ -65,6 +71,8 @@ export const ChatThread: React.FC<Props> = ({
   liveToolCalls = [],
   liveThinkingBlocks = [],
   emptyState,
+  parked = false,
+  tail,
   loading,
   chatThreadRef,
   bottomRef,
@@ -104,7 +112,6 @@ export const ChatThread: React.FC<Props> = ({
     if (seq === undefined || seq <= liveFloor) break;
     settledCount--;
   }
-  const settled = visible.slice(0, settledCount);
   const duringStep = visible.slice(settledCount);
 
   // Only the tail of a long history is rendered: a session of thousands of rows cost
@@ -138,6 +145,13 @@ export const ChatThread: React.FC<Props> = ({
     el.scrollTop = anchor.top + (el.scrollHeight - anchor.height);
   }, [start, chatThreadRef]);
 
+  const working = busy || starting || parked
+    || messages.some((m) => m.kind === "approval" && !!m.approval);
+  const blocks = useMemo(
+    () => layoutThread(messages.slice(start, settledCount), working),
+    [messages, start, settledCount, working],
+  );
+
   const handleScroll = useCallback(() => {
     onScroll();
     const el = chatThreadRef.current;
@@ -164,7 +178,7 @@ export const ChatThread: React.FC<Props> = ({
   );
 
   // ── One message → one render path, dispatched by kind ──────────────────────
-  const renderMessage = (msg: ChatMessage, idx: number) => {
+  const renderMessage = (msg: ChatMessage) => {
     if (msg.kind === "approval" && msg.approval) {
       return (
         <div className="inline-approval-wrap" key={msg.id}>
@@ -179,14 +193,13 @@ export const ChatThread: React.FC<Props> = ({
     // Skip approval shells that carry no content.
     if (msg.kind === "approval") return null;
 
-    const isLastUser = idx === lastUserIdx;
-    const isLatestError = msg.kind === "error" && idx === lastIdx;
+    const isLastUser = msg === visible[lastUserIdx];
+    const isLatestError = msg.kind === "error" && msg === visible[lastIdx];
 
     return (
       <div key={msg.id} data-msg-id={msg.id} ref={isLastUser ? lastUserMsgRef : undefined}>
         <ChatMessageView
           message={msg}
-          onApprovalResponse={onApprovalResponse}
           onRetry={isLatestError ? onRetry : undefined}
           onEdit={rewind?.start}
           edit={rewind && rewind.editingId === msg.id ? rewind : undefined}
@@ -195,6 +208,65 @@ export const ChatThread: React.FC<Props> = ({
       </div>
     );
   };
+
+  const renderBlock = (block: ThreadBlock): React.ReactNode => {
+    if (block.kind === "message") return renderMessage(block.message);
+    if (block.kind === "rail") {
+      return <div className="rail" key={`rail-${block.id}`}>{block.messages.map(renderMessage)}</div>;
+    }
+    return (
+      <StepsFold key={`fold-${block.id}`} summary={block.summary} pinned={block.pinned}>
+        {() => block.blocks.map(renderBlock)}
+      </StepsFold>
+    );
+  };
+
+  /** One element of the step in flight, and whether it goes on the rail. */
+  const renderLive = (entry: (typeof liveEntries)[number]): { step: boolean; node: React.ReactNode } => {
+    switch (entry.kind) {
+      case "message":
+        return { step: isStep(entry.message), node: renderMessage(entry.message) };
+      case "thinking":
+        return {
+          step: true,
+          node: (
+            <ThinkingPanel
+              key={entry.block.id}
+              text={entry.block.text}
+              live
+              startedAt={entry.block.startedAt}
+            />
+          ),
+        };
+      case "tools":
+        return {
+          step: true,
+          node: <ToolActivityList key={`tools-${entry.seq}`} tools={entry.tools} onDivert={onDivert} />,
+        };
+      // The turn in flight. It joins the transcript only once the loop accepts it; until
+      // then it lives here, where clearing it reads as "still working" rather than as an
+      // answer being taken away.
+      default:
+        return {
+          step: false,
+          node: (
+            <div className="chat-message agent chat-draft" key="draft">
+              <div className="message-body">
+                <MarkdownContent text={draft} />
+              </div>
+            </div>
+          ),
+        };
+    }
+  };
+  // Neighbouring steps share a rail, as they do once frozen.
+  const live: { step: boolean; nodes: React.ReactNode[] }[] = [];
+  for (const entry of liveEntries) {
+    const { step, node } = renderLive(entry);
+    const last = live[live.length - 1];
+    if (step && last?.step) last.nodes.push(node);
+    else live.push({ step, nodes: [node] });
+  }
 
   return (
     <div
@@ -222,51 +294,20 @@ export const ChatThread: React.FC<Props> = ({
               Show earlier messages ({start} hidden)
             </button>
           )}
-          {settled.slice(start).map((m, i) => renderMessage(m, start + i))}
+          {blocks.map(renderBlock)}
 
           {/* The step in flight, in the order it arrived: prose, reasoning and
               tool rows are three separate streams, and orderLiveStream reads
               their arrival stamps back into one list. The freeze goes through
               the same function, so nothing moves when the step ends. */}
-          {liveEntries.map((entry) => {
-            if (entry.kind === "message") {
-              return renderMessage(entry.message, visible.indexOf(entry.message));
-            }
-            if (entry.kind === "thinking") {
-              return (
-                <ThinkingPanel
-                  key={entry.block.id}
-                  text={entry.block.text}
-                  live
-                  startedAt={entry.block.startedAt}
-                />
-              );
-            }
-            if (entry.kind === "tools") {
-              return (
-                <ToolActivityList
-                  key={`tools-${entry.seq}`}
-                  tools={entry.tools}
-                  onDivert={onDivert}
-                />
-              );
-            }
-            // The turn in flight. It joins the transcript only once the loop
-            // accepts it; until then it lives here, where clearing it reads as
-            // "still working" rather than as an answer being taken away.
-            return (
-              <div className="chat-message agent chat-draft" key="draft">
-                <div className="message-body">
-                  <MarkdownContent text={draft} />
-                </div>
-              </div>
-            );
-          })}
+          {live.map(({ step, nodes }, i) =>
+            step ? <div className="rail" key={`live-rail-${i}`}>{nodes}</div> : nodes)}
 
           {/* Animated status line — pinned to the bottom while the agent is busy */}
           {statusLine}
         </>
       )}
+      {!loading && tail}
       <div ref={bottomRef} />
     </div>
   );

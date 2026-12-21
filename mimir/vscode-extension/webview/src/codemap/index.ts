@@ -175,7 +175,7 @@ function selectedModules(v: View): Set<string> {
   if (sel?.kind === "comp") return new Set(map!.modules.filter((x) => x.component === sel!.id).map((x) => x.id));
   if (sel?.kind === "request") {
     const r = requests.find((x) => x.id === sel!.id);
-    return new Set(r ? [...v.modFiles].filter(([id, fs]) => requestOn(r, v, id, fs)).map(([id]) => id) : []);
+    return new Set(r ? [...v.modFiles].filter(([id, fs]) => requestOn(r, id, fs)).map(([id]) => id) : []);
   }
   const one = selectedModule(v);
   return new Set(one ? [one] : []);
@@ -189,7 +189,7 @@ function stillThere(v: View, s: Selection): boolean {
 }
 
 /** Whether request *r* is about module *id*, whose files are *files*. */
-function requestOn(r: { targets: Target[] }, v: View, id: string, files: File[]): boolean {
+function requestOn(r: { targets: Target[] }, id: string, files: File[]): boolean {
   return touches(r, id, files[0]?.component ?? "", new Set(files.map((f) => f.id)));
 }
 
@@ -344,7 +344,7 @@ function renderMap(v: View, ov: Overlay | null, time: TimeView | null): void {
     }
     const room = (stepPills ? BW - 52 - (stepPills - 1) * 54 - 6 : BW - 9) - 9;
     const fit = Math.max(0, Math.min(3, Math.floor((room + 6) / 42)));
-    const asked = requests.filter((r) => r.status !== "dropped" && requestOn(r, v, id, files));
+    const asked = requests.filter((r) => r.status !== "dropped" && requestOn(r, id, files));
     asked.slice(asked.length - Math.min(fit, asked.length)).forEach((r, i) => {
       const pl = svg("g", { class: "rq-pill st-" + r.status, transform: `translate(${9 + i * 42},-8)` }, g);
       svg("rect", { width: 36, height: 15, rx: 7.5 }, pl);

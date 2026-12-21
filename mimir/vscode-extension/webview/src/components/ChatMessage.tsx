@@ -17,7 +17,6 @@ import type { Rewind } from "../hooks/useRewind";
 
 interface Props {
   message: IChatMessage;
-  onApprovalResponse: (id: string, choice: "y" | "n" | "a", approvedFiles?: string[]) => void;
   /** When provided, an error card shows a "Retry" button that re-runs the turn. */
   onRetry?: () => void;
   /** Reopen this message for editing (a double-click); offered on the user messages that opened a turn. */
@@ -28,8 +27,7 @@ interface Props {
   skills?: SkillNames;
 }
 
-
-const ChatMessageInner: React.FC<Props> = ({ message, onApprovalResponse, onRetry, onEdit, edit, skills }) => {
+const ChatMessageInner: React.FC<Props> = ({ message, onRetry, onEdit, edit, skills }) => {
   // Per-file disclosure state of the editing card, keyed by file path (stable
   // across file_progress merges). Declared before any early return — hooks
   // must run unconditionally.
@@ -83,24 +81,12 @@ const ChatMessageInner: React.FC<Props> = ({ message, onApprovalResponse, onRetr
           const open = !!openDiffs[d.file];
           const hasPatch = !!d.patch;
           return (
-            <div key={i} className="edit-file">
+            <div key={i} className="edit-file rail-step" data-tone="edit">
               <div className={`edit-file-row${message.live ? " edit-file-row--live" : ""}`}>
-                {hasPatch ? (
-                  <button
-                    className="edit-file-disclose"
-                    onClick={() => setOpenDiffs((prev) => ({ ...prev, [d.file]: !prev[d.file] }))}
-                    aria-expanded={open}
-                    aria-label={open ? `Hide diff: ${d.file}` : `Show diff: ${d.file}`}
-                  >
-                    <span className={`edit-file-chevron${open ? " edit-file-chevron--open" : ""}`}>▸</span>
-                  </button>
-                ) : (
-                  <span className="edit-file-disclose edit-file-disclose--spacer" aria-hidden="true" />
-                )}
-                {message.live
-                  ? <span className="tb-spinner" style={{ flexShrink: 0 }} aria-hidden="true" />
-                  : <span className="edit-icon">{isDelete ? "🗑" : isNew ? "＋" : "✎"}</span>
-                }
+                <span className={`step-dot${message.live ? " step-dot--live" : ""}`} aria-hidden="true" />
+                <span className="tool-kind">
+                  {message.live ? "Changing" : isDelete ? "Deleted" : isNew ? "Created" : "Changed"}
+                </span>
                 <button
                   className="edit-file-name"
                   title={d.file}
@@ -122,6 +108,16 @@ const ChatMessageInner: React.FC<Props> = ({ message, onApprovalResponse, onRetr
                     <span className="edit-stat edit-stat--add">+{adds}</span>
                     <span className="edit-stat edit-stat--del">−{dels}</span>
                   </>
+                )}
+                {hasPatch && (
+                  <button
+                    className="edit-file-disclose"
+                    onClick={() => setOpenDiffs((prev) => ({ ...prev, [d.file]: !prev[d.file] }))}
+                    aria-expanded={open}
+                    aria-label={open ? `Hide diff: ${d.file}` : `Show diff: ${d.file}`}
+                  >
+                    <span className={`edit-file-chevron${open ? " edit-file-chevron--open" : ""}`}>▸</span>
+                  </button>
                 )}
               </div>
               {open && hasPatch && (
@@ -160,7 +156,8 @@ const ChatMessageInner: React.FC<Props> = ({ message, onApprovalResponse, onRetr
   } : { className: edit ? "message-body message-body--editing" : "message-body" };
 
   return (
-    <div className={`chat-message ${isUser ? "user" : "agent"}`}>
+    // A user message keeps the colour of the mode it was sent in.
+    <div className={`chat-message ${isUser ? "user" : "agent"}`} data-mode={isUser && !edit ? message.mode : undefined}>
       <div {...editProps}>
         {/* Main content */}
         {message.kind === "error" ? (

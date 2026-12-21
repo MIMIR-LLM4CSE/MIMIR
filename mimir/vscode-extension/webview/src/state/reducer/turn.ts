@@ -16,7 +16,7 @@ export const TURN_HANDLERS: ChatHandlers = {
     // Under the id the query was sent with: editing this bubble rewinds to it.
     const userMsg: ChatMessage = {
       id: action.id ?? makeId(), role: "user", kind: "text", text: action.text,
-      opensTurn: action.id !== undefined,
+      opensTurn: action.id !== undefined, mode: action.mode,
     };
     return {
       ...flushed,
@@ -51,7 +51,7 @@ export const TURN_HANDLERS: ChatHandlers = {
     // a message the user had not sent yet.
     const userMsg: ChatMessage = {
       id: makeId(), seq: state.nextSeq,
-      role: "user", kind: "text", text: action.text, queued: true,
+      role: "user", kind: "text", text: action.text, queued: true, mode: action.mode,
     };
     return {
       ...state,

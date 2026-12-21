@@ -3,6 +3,7 @@
 
 import type { ChatMessage } from "./chat";
 import type { Attributed } from "./prompts";
+import type { AgentMode } from "./settings";
 import type { TodoItem } from "./session";
 
 export interface OutputMessage {
@@ -172,6 +173,8 @@ export interface QueryMessage {
   text: string;
   /** The id of the bubble it opens: editing that bubble later rewinds to here. */
   message_id?: string;
+  /** The mode it is sent in, kept on the server's copy of the bubble. */
+  mode?: AgentMode;
 }
 
 /** Ask what editing the message *message_id* would undo. */

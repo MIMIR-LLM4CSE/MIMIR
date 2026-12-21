@@ -243,15 +243,22 @@ webview/src/
 │   └── serverMessages.ts     ← routing a server message to the handler tables of the
 │                               hooks that hold its state
 ├── App.tsx                   ← root component: wires the hooks, the reducer and the layout
-│                               (BottomToolbar, EmptyState, ReconnectPanel, EndpointForm)
+│                               (EmptyState, ReconnectPanel, EndpointForm)
 ├── notices.ts                ← the notices worded as cards (`noticeCard`)
 ├── approvalSubject.ts        ← what an approval is about (`subjectOf`: the tool's `subject`
 │                               arg role first) and whether it runs a shell (`isShell`, by kind)
 └── components/
-    ├── StatusBar.tsx          ← the bar above the chat: the drawer's tabs as toggles,
-    │                            connection, model
-    ├── Composer.tsx           ← the message box and the controls beside it
+    ├── StatusBar.tsx          ← the line above the chat: the drawer's button, the
+    │                            conversation's title, a new one
+    ├── Composer.tsx           ← one card: the attachments, the message box, and under it
+    │                            the mode, the approvals, the context, the settings, send
+    ├── SettingsMenu.tsx       ← the composer's one settings button: a line per setting
+    │                            with where it stands, each opening its view
     ├── ChatThread.tsx         ← the scrolling transcript
+    ├── threadBlocks.ts        ← the transcript laid out as messages, rails of steps and
+    │                            folded turns, and what a fold must not hide (unit-tested)
+    ├── StepsFold.tsx          ← a finished turn's steps on one line, which opens on them
+    ├── toolKinds.ts           ← a work family's word on its row and the tone of its dot
     ├── ChatMessage.tsx        ← one message (text / thinking / approval / tools / error)
     ├── MessageEditor.tsx      ← a sent message reopened for editing, and the card saying
     │                            what going back to it undoes (RewindConfirm)
@@ -269,13 +276,13 @@ webview/src/
     ├── GlobalApprovalBar.tsx  ← approval banner (allow / always / deny), for sensitive
     │                            tools and out-of-workspace paths: one card per call,
     │                            listing every outside path it names
-    ├── BatchReviewBar.tsx     ← sticky bar of accumulated file changes after a turn
-    ├── ApprovalSwitcher.tsx   ← approval-mode picker (manual / auto / all), stacked above
-    │                            the send button rather than in the settings popover,
-    │                            since an auto mode answers cards for the user
+    ├── BatchReviewBar.tsx     ← the files changed and not yet kept, at the thread's end
+    ├── ApprovalSwitcher.tsx   ← approval-mode picker (manual / auto / all), beside the
+    │                            mode rather than in the settings menu, since an auto mode
+    │                            answers cards for the user
     ├── ModeSwitcher.tsx       ← mode button and picker; the active mode colours the chat
     ├── UserQuestion.tsx       ← a structured question the agent asked (elicitation)
-    ├── PlanBar.tsx            ← plan-mode progress bar above the input
+    ├── PlanBar.tsx            ← the plan in progress, one line above the composer
     ├── Drawer.tsx             ← the one drawer beside the chat: its tabs (History,
     │                            Sub-agents, Science), beside the chat or over it
     ├── drawerUtils.ts         ← where the drawer goes, and the History tab's days and
@@ -284,12 +291,12 @@ webview/src/
     │                            rename / delete; each row shows a model-generated
     │                            one-sentence description, and a hand-picked rename wins
     │                            over it
-    ├── TogglesPanel.tsx       ← server / skill / nudge toggles
+    ├── TogglesPanel.tsx       ← the switches of the servers, the skills or the nudges
     ├── SubAgentsPanel.tsx     ← the Sub-agents tab: the sub-agents this session started,
     │                            one open at a time (its checklist's progress, its steps as
     │                            a timeline); opening a card is also what fetches its detail
     ├── subAgentLevels.ts      ← the rung a sub-agent may be given (unit-tested); read by
-    │                            the settings popover, since it is an agent setting
+    │                            the settings menu, since it is an agent setting
     ├── subAgentPanelUtils.ts  ← what a sub-agent card says, by its state (unit-tested)
     ├── SciencePanel.tsx       ← the Science tab: each server's own section as a card,
     │                            nearest machine first
@@ -302,10 +309,10 @@ webview/src/
     ├── panelWidthUtils.ts     ← clamping and storing that width (unit-tested)
     ├── Picker.tsx             ← a choice drawn like the other menus (a button and a
     │                            listbox, the keys a select has, a filter past 8): the
-    │                            model in the status bar, the backend and model to connect
-    ├── AgentSettings.tsx      ← the settings popover
+    │                            backend and the model to connect
+    ├── AgentSettings.tsx      ← the settings menu's views on the agent's settings
     ├── ConnectForm.tsx        ← connection form (backend · address · model)
-    ├── ContextBar.tsx         ← context-window usage
+    ├── ContextRing.tsx        ← context-window usage, the figure written past 70%
     ├── MentionAutocomplete.tsx / mentionUtils.ts   ← the `@` attach dropdown: the MCP
     │                            resources, then the workspace files the host ranked
     ├── MentionText.tsx / mentionHighlight.ts       ← the `@`-attachments of a sent
@@ -424,18 +431,40 @@ The chat reducer's state (`state/chatState.ts`):
 
 ## The look
 
-One visual language across the panel, written once in `main.css`'s tokens and applied by its
-last section (*The 2.0 look, across the chat*): accents that read on a light theme as on a
-dark one (`--ui-blue`, `--ui-violet`, `--ui-cyan`, `--ui-coral`, `--ui-green`, `--ui-red`,
-`--ui-yellow`); surfaces and lines mixed from the theme's own foreground (`--ui-card`,
-`--ui-hover`, `--ui-line`), so they follow whatever theme VS Code has; rounder corners
-(`--radius-sm` to `--radius-xl`) and one easing (`--ui-ease`). The mode keeps its own colour
-(`--mode-accent`): the reading area glows faintly with it, the user's bubbles are tinted with
-it, and the send button is drawn in it. Tool calls, approval cards, the batch review and the
-questions the agent asks are cards with a lit edge in their colour; the menus (the popovers,
-the `@` and `/` lists) are lifted, and open with a short rise; the status bar's toggles are
-line icons. The code map's tab has its own sheet (`codemap/style.ts`) in the same language.
-A reader who asked the system for reduced motion gets none of the motion.
+One visual language across the panel, written once in `main.css`'s tokens: accents that
+read on a light theme as on a dark one (`--ui-blue`, `--ui-violet`, `--ui-cyan`,
+`--ui-coral`, `--ui-green`, `--ui-red`, `--ui-yellow`); surfaces and lines mixed from the
+theme's own foreground (`--ui-card`, `--ui-hover`, `--ui-line`), so they follow whatever
+theme VS Code has; rounder corners (`--radius-sm` to `--radius-xl`) and one easing
+(`--ui-ease`). The menus are lifted and open with a short rise. The code map's tab has its
+own sheet (`codemap/style.ts`) in the same language. A reader who asked the system for
+reduced motion gets none of the motion.
+
+The chat itself is flat, and colour means one of two things there:
+
+- **The mode** (`--mode-accent`, from `data-mode`): blue for agent, red for plan, green for
+  ask. The mode in force colours the mode's dot, the composer's focus, send and the plan's
+  progress. A sent message keeps the mode it was sent in (`ChatMessage.mode`, stored with
+  the transcript by both sides), so switching modes never recolours what was said; a
+  message stored without one is neutral.
+- **What a step does** (`data-tone` → `--step-tone`): cyan reads, violet thinks or
+  delegates, yellow edits, coral runs or measures. Red is a failure's alone, with a ✕, and
+  none of these is a mode's colour.
+
+**A turn's steps are a rail**: tool calls, reasoning and edited files, a dot and a line
+each, joined by a thin line; the step at work is a ring that beats. While the turn works,
+the rail is open. Once it is over, `layoutThread` (`threadBlocks.ts`) folds its steps, with
+the prose between them, into one line: how many, how many failures were retried, the last
+verdict, the time. Three things stay under the closed line, since a fold must not hide
+them: a failure that no later call of the same tool made good, a last verdict other than
+pass, and a job still running in the background. The answer, an approval card and what the
+user said are never folded. This is how the transcript is drawn, not how it is stored.
+
+**The composer is one card.** Under the text: the mode, the approvals, the context ring,
+the settings, and send or stop. Everything set once in a while is behind the one settings
+button (`SettingsMenu`): the model, the thinking depth, the context memory, the sub-agents,
+the servers, the skills, keeping the run alive without the window, disconnecting. While a
+question of the agent stands in for the composer, the header offers to disconnect.
 
 ---
 
@@ -443,8 +472,8 @@ A reader who asked the system for reduced motion gets none of the motion.
 
 One drawer sits beside the chat (`Drawer`), its tabs the session list (History), the
 sub-agents and the scientific-computing sections (Science). `App` holds which tab is
-shown, or none; the status bar's three toggles open their tab, or close the drawer when
-that tab is already shown. One drawer rather than one per view, so opening a second
+shown, or none; the button at the left of the header opens the drawer on the tab it was
+last on, or closes it, and counts the sub-agents at work. One drawer rather than one per view, so opening a second
 view swaps the tab instead of adding a column the chat pays for.
 
 It sits beside the chat while the chat keeps `CHAT_MIN_WIDTH` (420px) next to it
@@ -506,8 +535,7 @@ below it.
 A user bubble that opened a turn carries `opensTurn` and the id its query was sent under
 (`startQuery` in `App.tsx` makes the id, the reducer's `submit_query` puts it on the
 bubble). A double-click on it (or Enter once it has focus) opens `MessageEditor` in place
-of the text; a deeper tint on hover is what says it can be, and the right edge keeps the
-colour of the mode the turn was asked in. Selecting a word on the double-click is
+of the text; a deeper tint on hover is what says it can be. Selecting a word on the double-click is
 prevented, since the editor replaces the text at once. Being edited, the bubble becomes a
 card the width of the thread, ringed in the mode's colour: the text at the chat's size,
 growing with it up to half the window, the keys under it, and everything after the message
@@ -616,7 +644,7 @@ summary (`chat_session.format_ledger_summary`, `/ledger` to expand).
 
 ## The scientific-computing panel
 
-The drawer's Science tab, opened with the atom button of the status bar. Each section is a card with its
+The drawer's Science tab. Each section is a card with its
 glyph and a `summary` line under its title (the host and its CPU, the clusters and the
 user's jobs, the bench and where it stands, the code's size), read folded or open. Its sections are the
 states the servers publish (`mimir://<name>`, data of a versioned schema), drawn by
@@ -624,7 +652,7 @@ states the servers publish (`mimir://<name>`, data of a versioned schema), drawn
 `architecture`, `bench`), the drawer's order is decided there (`orderSections`),
 and a schema it does not know is shown by its fields (`generic`), which is what lets a
 plugin server add a section with no change here. The sub-agent rung is not here: how far
-delegation may go is an agent setting, and it sits in the settings popover beside
+delegation may go is an agent setting, and it sits in the settings menu beside
 thinking depth and enforcement.
 
 **Two asks, and they are not the same request.** Opening the drawer and the 20s timer
@@ -940,28 +968,26 @@ never holds a running row.
 
 | Slot | Comes from | How it reads |
 | --- | --- | --- |
-| icon | `kind`, via `KIND_ICONS` (`components/toolIcons.tsx`) | one glyph per family of work |
-| family | `kind`, capitalised (`labelForKind`) | `--fg`, semibold, never truncated |
+| dot | `kind`, via `KIND_TONES` (`components/toolKinds.ts`) | a colour per kind of effect; a red ✕ on a failure |
+| family | `kind`, capitalised (`labelForKind`) | `--fg`, medium weight, never truncated |
 | description | `doing`, written by the model per call | `--fg-dim`, the elastic slot |
 | detail | the call's salient argument (`tool_arg_preview`) | `--fg-dim`, mono, yields first |
 
 Both of the first two come from **one** declared fact. A server names its tool's family
 of work in its own declaration — `tool_caps(kind="edit")`, vocabulary in
-`shared/capabilities.py` — and the row shows that word and draws its icon from
-it, so the glyph and the label cannot disagree, and the reducer keys on no tool name. A
+`shared/capabilities.py` — and the row shows that word and takes the tone of its dot from
+it, so the two cannot disagree, and the reducer keys on no tool name. A
 tool that declares no
 family gets one derived from its capabilities (`kind_for`), so a third-party server
-still lands on a sensible glyph without the client knowing anything about it.
+still lands on a sensible tone without the client knowing anything about it.
 
 The declared value is lower case — that is what the servers write, the wire carries and
-the icon table is keyed on — and the row writes it with a capital: `Bash`, `Code intel`.
+the tone table is keyed on — and the row writes it with a capital: `Bash`, `Code intel`.
 The first letter only, since a family is a phrase in sentence case and not a title, with
 `KIND_LABELS` holding the one brand whose capital is not its first letter (`GitHub`).
 
-The icon is **derived at render time** and never stored on the row. It is a function of
-the family, so a second copy could only go stale — and one of them is an element rather
-than a character (the GitHub mark), which would not survive the stored transcript's JSON
-and would come back as a dead object React refuses to render.
+The tone is **derived at render time** and never stored on the row: it is a function of
+the family, and a second copy could only go stale.
 
 The description is the model's own sentence about **this** call, under 15 words, and it
 is the only part of the row that knows *why* the call is happening. It arrives as a
@@ -983,12 +1009,10 @@ seven take no arguments at all, and the rest carry only a payload — a plan's t
 json body — which the description describes better than an excerpt would.
 
 It is dropped in two cases: when the model's own description already names it
-(`dedup_row_detail`, server-side), and when the panel below carries it in full — the
-command of an exec row, the expression under its typeset equation. The second holds
-whether that panel is open or closed, because it exists from the moment the call is made:
-the IN half travels on the `tool_call` event itself, so a failed exec row is collapsed
-rather than empty and its command is one click away. Cropped into a share of a line, a
-command was a fragment pretending to be one.
+(`dedup_row_detail`, server-side), and when the open panel below carries it in full — the
+command of an exec row, the expression under its typeset equation. A row is one line until
+it is opened, a typeset calculation apart, so a closed row's line is the only place that
+names the command. A failed one adds a line under itself with the first line of its error.
 
 Visually the slot is subordinate on every axis: dimmer, monospaced, capped at 38% of the
 line, and `flex-shrink: 3` against the description's `1`, so it is the first thing to
@@ -1150,7 +1174,7 @@ Chat messages are rendered by `ChatMessage.tsx` based on `msg.kind`. To add a ne
 
 ### Example 1 — Change the default collapsed state of a component
 
-`BatchReviewBar.tsx` — open by default instead of collapsed:
+`BatchReviewBar.tsx` — its list of files open by default instead of collapsed:
 ```tsx
 // Before
 const [expanded, setExpanded] = useState(false);
@@ -1158,14 +1182,14 @@ const [expanded, setExpanded] = useState(false);
 const [expanded, setExpanded] = useState(true);
 ```
 
-### Example 2 — Add an icon for a new tool category in "Working…" blocks
+### Example 2 — Give a new tool category its colour on the rail
 
-A tool row's glyph is picked from the *work family* its server declares, never from the
-tool's name — so a new category is one entry in `components/toolIcons.tsx`:
+A step's dot is coloured from the *work family* its server declares, never from the
+tool's name — so a new category is one entry in `components/toolKinds.ts`:
 ```tsx
-export const KIND_ICONS: Record<string, ReactNode> = {
+export const KIND_TONES: Record<string, StepTone> = {
   // ...
-  benchmark: "⏱️",   // ← add this
+  benchmark: "run",   // ← add this
 };
 ```
 Then declare the family on the tools that belong to it, server-side, and add it to
@@ -1173,9 +1197,9 @@ Then declare the family on the tools that belong to it, server-side, and add it 
 ```python
 @mcp.tool(**tool_caps(kind="benchmark", caps=[CODE_EXEC], label="Benchmarking {target}"))
 ```
-The declared word is both what the row shows and what the icon is drawn from, so the
-two cannot disagree. A family with no icon still renders — its word, with the default
-glyph — and `mimir/tests/test_phase_b_servers.py` fails if a tool declares none at all.
+The declared word is both what the row shows and what its dot is coloured from, so the
+two cannot disagree. A family with no tone still renders — its word, with a neutral
+dot — and `mimir/tests/test_phase_b_servers.py` fails if a tool declares none at all.
 
 ### Example 3 — Word a new notice, or leave one unshown
 

@@ -1,6 +1,6 @@
 // The chat's state: the transcript, the live step, and the actions that change them.
 
-import type { ChatMessage, DiffEntry, ServerMessage, ToolActivity } from "../types";
+import type { AgentMode, ChatMessage, DiffEntry, ServerMessage, ToolActivity } from "../types";
 
 // A reasoning block — reasoning TEXT only. Tool calls are tracked separately
 // (see `liveToolCalls`); thinking and tools are fully decorrelated.
@@ -69,8 +69,8 @@ export const initialChatState: ChatState = {
 // The server messages the reducer acts on, and the actions the panel dispatches itself.
 export type ChatAction =
   | ServerMessage
-  | { type: "submit_query"; text: string; id?: string }
-  | { type: "steer_query"; text: string }
+  | { type: "submit_query"; text: string; id?: string; mode?: AgentMode }
+  | { type: "steer_query"; text: string; mode?: AgentMode }
   | { type: "reset" }
   | { type: "connection_lost" }
   | { type: "session_loaded_messages"; messages: ChatMessage[] }

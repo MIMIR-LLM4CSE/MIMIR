@@ -2,7 +2,7 @@ import React from "react";
 import type { ToolActivity } from "../types";
 import { useElapsed, formatDuration } from "../hooks/useElapsed";
 import { progressStyle } from "./ToolActivityList";
-import { labelForKind } from "./toolIcons";
+import { labelForKind } from "./toolKinds";
 
 interface Props {
   /** Runs still in flight whose row has scrolled out of the thread. */

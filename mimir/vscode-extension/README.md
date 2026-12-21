@@ -73,10 +73,10 @@ free port, so several windows run side by side. No `.vscode/settings.json` is ne
 
 | Feature | What it does |
 |---|---|
-| Modes | **agent** explores, edits, runs and checks. **plan** only reads, then proposes a plan you approve before any change. **ask** answers questions about the code without changing it. The mode colours the chat and applies from the next step, even mid-turn. |
+| Modes | **agent** explores, edits, runs and checks. **plan** only reads, then proposes a plan you approve before any change. **ask** answers questions about the code without changing it. Each message you send keeps the colour of its mode. A change of mode applies from the next step, even mid-turn. |
 | Approval modes | **manual**: every sensitive call and every path outside the workspace asks you. **auto**: sensitive tools run unasked, leaving the workspace still asks. **all**: nothing asks. The shell denylist and the workspace sandbox apply in every mode. |
 | Approval cards | One card per call, listing every outside path it names. Allow, always allow, or deny. A denial tells the agent what you meant; it does not retry the same thing. |
-| Batch review | Collects the file changes of a turn into one review bar, with inline diffs, instead of one card per write. |
+| Batch review | Collects the file changes into one line at the end of the chat, with inline diffs, to keep or revert, instead of one card per write. |
 | Questions from the agent | When a choice is yours to make, the agent asks it as a short form in the chat. |
 | Steering | Type while the agent works. The message reaches it at the next step. |
 | Editing a sent message | Double-click a message you sent to reopen it, also while the agent is working; it takes a deeper tint on hover. Sending the edit first shows what going back undoes, then removes everything after that message, puts back the files the agent wrote since (a file someone else changed since is left alone), stops the runs it started since, and sends the edited message. |
@@ -91,15 +91,15 @@ free port, so several windows run side by side. No `.vscode/settings.json` is ne
 | Feature | What it does |
 |---|---|
 | Streaming | Answers and reasoning stream as they are written. Reasoning sits in a collapsible block. |
-| Tool rows | One row per call. File names are links: a click opens the file on the lines that were read or edited. |
-| Terminal panel | A command shows its input as soon as it starts, and its output when it ends. |
+| Steps | One line per call, its dot coloured by what it does: read, think, edit or run. When a turn ends, its steps fold into one line that a click reopens; a failure left unresolved or a failed check stays visible. File names are links: a click opens the file on the lines that were read or edited. |
+| Terminal panel | Open a command's step to see what it ran and what it printed. |
 | Long runs | A build or job shows its current phase, and a progress bar when the tool counts its own progress. A run whose row scrolled away stays visible as a small card in the corner; a click brings you back to it. |
 | Background runs | A running command can be sent to the background with one click. The turn goes on, and the row settles when the run ends. |
 | Plan and todo panel | The current plan and its checklist, updated as steps close. An unfinished checklist is offered again when you reopen the session. |
 | Scientific computing panel | One drawer for what this work needs: how far sub-agents may go and what each is doing, the optimisation in progress, the machine MIMIR detected, and the runs still going outside the current turn. Each section is filled by the part of MIMIR that owns those facts. |
 | Sub-agents panel | What this session delegated: one row per sub-agent, with the tools it was given, whether it finished, and the checklist it kept. Sub-agents are not chat sessions, so they stay out of the history list and go when the session does. |
 | Verification | Under each answer, a collapsed line says what was checked and what was not. |
-| Context bar | How full the model's context window is. |
+| Context ring | How full the model's context window is; the figure appears past 70%. |
 | Notifications | A VS Code notification when a task ends or MIMIR needs you while the panel is hidden. |
 
 ### Sessions and tuning

@@ -364,7 +364,7 @@ describe("chatReducer", () => {
     // Tools live in their own stream — decorrelated from thinking.
     expect(state.liveThinkingBlocks).toHaveLength(0);
     expect(state.liveToolCalls).toHaveLength(1);
-    // The row carries the declared family; the icon is derived from it at render
+    // The row carries the declared family; its tone is derived from it at render
     // time (see ToolActivityList) and is deliberately not state.
     expect(state.liveToolCalls[0]).toMatchObject({
       id: "c1", name: "find_references", label: "Searching",
@@ -377,7 +377,7 @@ describe("chatReducer", () => {
   it("leaves a row that declares no family without one", () => {
     // A session recorded before the row carried a kind, or a third-party server whose
     // tool declares nothing and whose capabilities derive no family. The row still
-    // renders — ToolActivityList defaults it to "tool" and its generic glyph.
+    // renders — ToolActivityList defaults it to "tool" and its neutral dot.
     const state = run([
       { type: "tool_call", id: "c1", name: "whatever", label: "Doing", detail: "" },
     ]);

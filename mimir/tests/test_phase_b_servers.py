@@ -19,8 +19,8 @@ class DeclaredClassificationTest(unittest.TestCase):
                 self.assertEqual(caps.names_with_cap(cap, self.reg), expected)
 
     def test_every_tool_declares_a_known_work_family(self):
-        """Every tool declares a work family from the shared vocabulary; its row's word and icon
-        come from it.
+        """Every tool declares a work family from the shared vocabulary; its row's word and
+        colour come from it.
         """
         from mimir.shared import capabilities as srv
         for name, declared in sorted(self.reg.items()):
@@ -31,7 +31,7 @@ class DeclaredClassificationTest(unittest.TestCase):
     def test_families_group_tools_rather_than_naming_them(self):
         """A kind is a family of work, not a tool's identity.
 
-        One kind per tool would be the icon-per-tool table under another name. The
+        One kind per tool would be a per-tool table under another name. The
         bound is deliberately loose — it catches the drift, not the exact catalog.
         """
         kinds = {c.kind for c in self.reg.values()}
