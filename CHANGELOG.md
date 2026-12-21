@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.2.0] — 2026-12-21
+
 ### Changed
 - **A quieter chat.** A turn's steps are a line each on a rail, their dot coloured by what
   they do (read, think, edit, run), in place of a framed card and an emoji per call. When
