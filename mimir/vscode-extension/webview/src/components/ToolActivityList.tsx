@@ -330,7 +330,7 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
         // and the file name inside it must still open the file.
         aria-disabled={!canExpand || undefined}
         tabIndex={canExpand ? undefined : -1}
-        title={tool.error || tool.label || tool.detail}
+        title={tool.error || [tool.label, tool.detail].filter(Boolean).join("\n")}
       >
         {/* Success is the norm and needs no mark; only failure gets a glyph, and it
             leads the row so the status is read before the label. */}

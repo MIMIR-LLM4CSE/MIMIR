@@ -19,7 +19,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **Each step says what it costs the context**, beside its time: an estimate, in tokens, of
-  the call and of its result as the model reads it, split in the tooltip. A folded turn has
+  the call and of its result as the model reads it, split in the tooltip. While it runs, a
+  step shows what it has written so far. A folded turn has
   the total. A sub-agent's steps have theirs, which fill its own context and not this one.
 
 ### Changed

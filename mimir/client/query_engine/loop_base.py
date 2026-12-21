@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -19,8 +18,8 @@ from ..config.models import READONLY_MODES, VALID_MODES
 from ..config.settings import THINKING_DEPTH_AUTO
 from ..protocol.event_sink import emit
 from ..protocol.notices import notice
-from ..protocol.messages import tools_wire_form
-from ..protocol.tool_call import as_dict
+from ..protocol.messages import IMAGE_TOKEN_ESTIMATE, tools_wire_form
+from ..protocol.tool_call import as_dict, written_form
 from ..guardrails.nudges import drop_transient_reminders, inject_reminder
 from ..guardrails.nudges.messages import empty_turn_retry_message, message
 from ..llm.base import is_context_overflow
@@ -321,18 +320,17 @@ class StepLoop:
     def report_call_tokens(self, tool_calls: list[Any], replies: list[dict]) -> None:
         """What each call costs the context, for its row: the call as the model wrote it,
         and its result as the model reads it, once bounded. Best effort."""
-        read = {m.get("tool_call_id"): m.get("content") for m in replies if m.get("role") == "tool"}
+        read = {m.get("tool_call_id"): m for m in replies if m.get("role") == "tool"}
         for tc in tool_calls:
             try:
                 call = as_dict(tc)
-                call_id, fn = call.get("id"), as_dict(call.get("function", {}))
-                if not call_id or call_id not in read:
+                reply = read.get(call.get("id"))
+                if reply is None:
                     continue
-                args = fn.get("arguments") or ""
-                written = args if isinstance(args, str) else json.dumps(args, default=str)
-                emit({"type": "tool_tokens", "id": call_id,
-                      "call": self.turn.count_tokens(f"{fn.get('name', '')}{written}"),
-                      "result": self.turn.count_tokens(str(read[call_id] or ""))})
+                emit({"type": "tool_tokens", "id": call["id"],
+                      "call": self.turn.count_tokens(written_form(call.get("function"))),
+                      "result": self.turn.count_tokens(str(reply.get("content") or ""))
+                      + IMAGE_TOKEN_ESTIMATE * len(reply.get("images") or ())})
             except Exception:  # noqa: BLE001 — a readout must not cost the step
                 logger.debug("report_call_tokens: a best-effort step failed and was skipped", exc_info=True)
 
@@ -497,7 +495,7 @@ class StepLoop:
         tool_calls = self.prepare_calls(tool_calls)
         before = len(self.messages)
         await dispatch_tool_calls(tool_calls, self.agent, self.messages, self.ec, bound=self.bound_results)
-        self.report_call_tokens(tool_calls, self.messages[before:])
+        await self._off_loop(self.report_call_tokens, tool_calls, self.messages[before:])
         self.note_live_step()
         if end_deferred_calls(self.agent, self.messages, tool_calls,
                               query=self.turn.query, mode=self.mode):

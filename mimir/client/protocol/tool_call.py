@@ -34,6 +34,16 @@ def as_dict(obj: Any) -> dict:
     return {}
 
 
+def written_form(function: Any) -> str:
+    """A call as the model wrote it, name and arguments: what its size is counted on."""
+    fn = as_dict(function)
+    args = fn.get("arguments") or ""
+    if not isinstance(args, str):
+        # Not escaped: an accent is one token or two to the model, its escape is five.
+        args = json.dumps(args, ensure_ascii=False, default=str)
+    return f"{fn.get('name') or ''}{args}"
+
+
 def normalize_arguments(arguments: Any) -> dict[str, Any]:
     """Tool-call arguments as a dict, whichever shape the provider sent them in.
 

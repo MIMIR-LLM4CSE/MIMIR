@@ -49,16 +49,15 @@ class Usage:
         return asyncio.run_coroutine_threadsafe(_run(), loop)
 
     def count_tokens(self, text: str) -> int:
-        """Token count for *text* — exact when the backend has a tokenizer.
+        """Token count for *text* — exact when the backend has a tokenizer. Never raises.
 
-        ``allow_network=False``: this runs inline on the streaming path, which must
-        not stall on a tokenize round-trip mid-answer; the cached-or-heuristic value
-        is close enough for a size readout. Never raises.
+        A round trip to it, so once per block and off the event loop: a ratio measured on
+        whole prompts is wrong on prose alone.
         """
         if not text:
             return 0
         try:
-            return get_backend().count_text_tokens(self._model(), text, allow_network=False)
+            return get_backend().count_text_tokens(self._model(), text)
         except Exception:
             logger.debug("count_tokens: a best-effort step failed and was skipped", exc_info=True)
             return 0

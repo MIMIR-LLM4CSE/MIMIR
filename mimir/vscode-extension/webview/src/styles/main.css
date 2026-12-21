@@ -2240,10 +2240,15 @@ button.ctx-mention:focus-visible {
   flex-shrink: 0;
 }
 
-/* Beside the time; the first to go in a narrow pane. */
+/* Beside the time. A narrow pane gives them the room of the call's argument, which the
+   row's tooltip still has; a file that opens stays. */
 .step-tokens { min-width: 5.2em; text-align: right; }
 .thinking-duration + .step-tokens { margin-left: 0; }
-@media (max-width: 340px) { .step-tokens { display: none; } }
+@media (max-width: 340px) {
+  .step-tokens { min-width: 0; }
+  .tool-detail:not(:has(.tool-file-link)), .tool-phase { display: none; }
+  .tool-row-tail:has(> .tool-phase):not(:has(> .tool-summary)) { flex-shrink: 0; }
+}
 
 .tool-chevron { font-size: 0.72em; color: var(--fg-dim); opacity: 0.7; flex-shrink: 0; }
 

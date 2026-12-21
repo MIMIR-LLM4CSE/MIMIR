@@ -24,6 +24,8 @@ export interface ToolCallMessage {
   /** Whether this row may be detached to the background while it runs. Decided by
    *  the server from the tool registry — the UI never learns which tool is a shell. */
   divertible?: boolean;
+  /** What the call itself costs the context, estimated; its result comes in `tool_tokens`. */
+  tokens?: number;
   /** The IN half of the terminal panel, for a run whose output is still to come:
    *  the command, with empty streams. Present only for exec-shaped calls (the
    *  server decides from the registry). Replaced by the full panel on tool_result. */

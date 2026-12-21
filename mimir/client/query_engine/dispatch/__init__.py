@@ -21,6 +21,7 @@ from ...tools.capabilities import (
 from ..skill_invocation import joined_skill_block
 from ...context.execution_context import ExecutionContext
 from ...core.ports import DispatchAgent
+from ...llm.factory import get_backend
 from ...protocol.event_sink import emit
 from ...protocol.notices import notice
 from ...tools.bash_classify import call_may_write
@@ -91,6 +92,10 @@ class ToolDispatcher:
             # Whether the row may offer to detach the run: DIVERTIBLE (it publishes a channel while
             # it blocks), read off the registry.
             "divertible": has_cap(display_name, DIVERTIBLE, self.agent.tool_caps),
+            # The call alone, for a row still running: ``tool_tokens`` counts it with its
+            # result once that is in the history. No network: the call is about to start.
+            "tokens": get_backend().count_text_tokens(
+                self.agent.model, call.written, allow_network=False),
         }
         # The IN half of the terminal panel, sent now so the command shows while it runs. Gated
         # on CODE_EXEC: there is no payload yet to recognise an exec by.

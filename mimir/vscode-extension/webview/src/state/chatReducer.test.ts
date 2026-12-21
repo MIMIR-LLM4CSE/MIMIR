@@ -603,6 +603,18 @@ describe("chatReducer", () => {
     expect(state.messages).toEqual([]);
   });
 
+  it("shows a stretch of reasoning as over, with its size, while its calls run", () => {
+    const state = run([
+      { type: "thinking_start" }, { type: "thinking", text: "first" }, { type: "thinking_end", tokens: 7 },
+      { type: "tool_call", id: "c1", name: "bash", label: "Bash", detail: "", tokens: 12 },
+      { type: "thinking_start" }, { type: "thinking", text: "second" },
+    ]);
+    expect(state.liveThinkingBlocks.map((b) => [b.text, b.done, b.tokens]))
+      .toEqual([["first", true, 7], ["second", false, undefined]]);
+    expect(state.liveThinkingBlocks[0].durationMs).toBeTypeOf("number");
+    expect(state.liveToolCalls[0].tokens).toEqual({ call: 12, result: 0 });
+  });
+
   it("puts what a call costs the context on its row, a sub-agent's step included", () => {
     const state = run([
       { type: "tool_call", id: "c1", name: "spawn", label: "Explore", detail: "" },

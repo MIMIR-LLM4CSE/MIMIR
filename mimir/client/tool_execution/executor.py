@@ -285,6 +285,7 @@ def _make_subagent_progress_cb(call_id: str):
                 # `tool_kind`, not `kind`: this event's own `kind` already says which
                 # half of the child's activity it carries.
                 "tool_kind": payload.get("k", ""), "doing": payload.get("w", ""),
+                "tokens": {"call": payload.get("c", 0), "result": 0},
             })
         elif kind == "tr":
             emit_event({

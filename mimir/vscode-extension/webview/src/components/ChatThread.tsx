@@ -233,8 +233,10 @@ export const ChatThread: React.FC<Props> = ({
             <ThinkingPanel
               key={entry.block.id}
               text={entry.block.text}
-              live
+              live={!entry.block.done}
               startedAt={entry.block.startedAt}
+              durationMs={entry.block.durationMs}
+              tokens={entry.block.tokens}
             />
           ),
         };

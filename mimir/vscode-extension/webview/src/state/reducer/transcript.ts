@@ -109,7 +109,7 @@ export function flushLive(
         kind: "thinking" as const,
         text: e.block.text,
         live: false, // start collapsed — user can click to expand
-        thinkingDurationMs: Math.max(0, frozenAt - e.block.startedAt),
+        thinkingDurationMs: e.block.durationMs ?? Math.max(0, frozenAt - e.block.startedAt),
         thinkingTokens: e.block.tokens,
       };
     }

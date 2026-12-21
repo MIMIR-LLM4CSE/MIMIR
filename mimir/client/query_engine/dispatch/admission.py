@@ -22,7 +22,7 @@ from ...context.execution_context import ExecutionContext
 from ...core.ports import DispatchAgent
 from ...protocol.event_sink import emit
 from ...protocol.notices import notice
-from ...protocol.tool_call import DOING_ARG, UNPARSED_ARGUMENTS, as_dict, normalize_arguments
+from ...protocol.tool_call import DOING_ARG, UNPARSED_ARGUMENTS, as_dict, normalize_arguments, written_form
 from ...protocol.tool_result import json_error_payload
 from ...tool_execution.normalizer import make_hashable
 from ...tools.display import clip_doing, tool_arg_preview
@@ -39,6 +39,8 @@ class Call:
     # it is display, and everything downstream — dedup, policy, execution — must see
     # the arguments the tool will actually be given.
     doing: str = ""
+    # The call as the model wrote it, description included.
+    written: str = ""
     # A synthetic result answering the call instead of running it.
     refused: str | None = None
 
@@ -70,7 +72,7 @@ def _read_call(agent: DispatchAgent, idx: int, tc: Any) -> Call:
         doing = clip_doing(args[DOING_ARG])
         args = {k: v for k, v in args.items() if k != DOING_ARG}
     call_id = tc.get("id") if isinstance(tc.get("id"), str) and tc.get("id") else f"call_{idx}"
-    return Call(fn.get("name", ""), args, call_id, doing)
+    return Call(fn.get("name", ""), args, call_id, doing, written_form(fn))
 
 
 def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionContext) -> Admission:

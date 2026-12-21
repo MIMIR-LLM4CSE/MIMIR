@@ -1,7 +1,7 @@
 import React, { useLayoutEffect } from "react";
 import { useElapsed, formatDuration } from "../hooks/useElapsed";
 import { useStickToBottom } from "../hooks/useStickToBottom";
-import { formatTokens } from "./tokens";
+import { estimateTokens, formatTokens } from "./tokens";
 
 interface Props {
   /** Accumulated reasoning text. */
@@ -22,6 +22,12 @@ interface Props {
  *   - frozen → a collapsed <details> line the user can re-open. Native <details>
  *              handles the toggle, so no reducer wiring.
  */
+const TokenCount: React.FC<{ tokens: number }> = ({ tokens }) => (
+  <span className="thinking-duration step-tokens" title={`About ${tokens.toLocaleString("en-US")} tokens of reasoning`}>
+    {formatTokens(tokens)}
+  </span>
+);
+
 export const ThinkingPanel: React.FC<Props> = ({ text, live, startedAt, durationMs, tokens }) => {
   const elapsed = useElapsed(startedAt ?? Date.now(), live);
   // The reasoning stream follows its own bottom as tokens land, and lets go when
@@ -39,6 +45,7 @@ export const ThinkingPanel: React.FC<Props> = ({ text, live, startedAt, duration
           <span className="step-dot step-dot--live" aria-hidden="true" />
           <span className="thinking-summary-label">Thinking</span>
           <span className="thinking-duration">{formatDuration(elapsed)}</span>
+          <TokenCount tokens={estimateTokens(text)} />
         </div>
         <pre className="thinking-content" ref={contentRef} onScroll={onScroll}>{text}</pre>
       </div>
@@ -53,11 +60,7 @@ export const ThinkingPanel: React.FC<Props> = ({ text, live, startedAt, duration
         {durationMs !== undefined && (
           <span className="thinking-duration">{formatDuration(durationMs)}</span>
         )}
-        {!!tokens && (
-          <span className="thinking-duration step-tokens" title={`About ${tokens.toLocaleString("en-US")} tokens of reasoning`}>
-            {formatTokens(tokens)}
-          </span>
-        )}
+        {!!tokens && <TokenCount tokens={tokens} />}
       </summary>
       <pre className="thinking-content">{text}</pre>
     </details>

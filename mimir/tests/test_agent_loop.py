@@ -15,8 +15,11 @@ import unittest
 from unittest.mock import patch
 
 import mimir.client.query_engine.dispatch.execution as dispatch_execution
+from mimir.client.protocol.messages import IMAGE_TOKEN_ESTIMATE
+from mimir.client.protocol.tool_call import written_form
 from mimir.client.protocol.event_sink import event_sink as capture_events
 import mimir.client.query_engine.agent_loop as agent_loop_module
+import mimir.client.ui.ws.worker.usage as usage_module
 import mimir.client.query_engine.streaming as streaming_module
 import mimir.client.query_engine.history as history_module
 import mimir.client.query_engine.finalize as finalize_module
@@ -633,11 +636,23 @@ class RunPlanModeTests(unittest.TestCase):
         events: list[dict] = []
         with capture_events(events.append):
             loop.report_call_tokens(calls[:1], [
-                {"role": "tool", "tool_call_id": calls[0]["id"], "content": "bounded"}])
+                {"role": "tool", "tool_call_id": calls[0]["id"], "content": "bounded",
+                 "images": ["png"]}])
             loop.report_call_tokens(calls[1:], [])
         self.assertEqual(events, [{
             "type": "tool_tokens", "id": calls[0]["id"],
-            "call": len('read{"path": "a"}'), "result": len("bounded")}])
+            "call": len('read{"path": "a"}'), "result": len("bounded") + IMAGE_TOKEN_ESTIMATE}])
+
+    def test_reasoning_is_counted_by_the_backend_s_tokenizer(self) -> None:
+        backend = ScriptedBackend(tokenize=lambda _model, text: 3)
+        with patch.object(usage_module, "get_backend", lambda: backend):
+            usage = usage_module.Usage(lambda: "m", lambda: None, lambda: None)
+            self.assertEqual(usage.count_tokens("a thought far longer than three tokens"), 3)
+
+    def test_a_call_is_counted_as_written(self) -> None:
+        self.assertEqual(written_form({"name": "run", "arguments": {"doing": "vérifie"}}),
+                         'run{"doing": "vérifie"}')
+        self.assertEqual(written_form({"name": "run", "arguments": '{"a":1}'}), 'run{"a":1}')
 
     def test_prose_plan_alone_is_recorded_and_delivered(self) -> None:
         # Regression (the wave2d plan-mode hang): the model records its plan as the

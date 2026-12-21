@@ -734,6 +734,7 @@ class TheDispatchAdoptsHandedOverRunsTests(unittest.TestCase):
             get_tool_file_targets=lambda n, a: [],
             approvals=approvals,
             run_tool=run_tool,
+            model="m",
             rewrite_tool_for_context=lambda n, a: (n, a),
             workspace_root="", registered=[], turn=TurnState(), tools=[])
 

@@ -977,7 +977,7 @@ never holds a running row.
 | family | `kind`, capitalised (`labelForKind`) | `--fg`, medium weight, never truncated |
 | description | `doing`, written by the model per call | `--fg-dim`, the elastic slot |
 | detail | the call's salient argument (`tool_arg_preview`) | `--fg-dim`, mono, yields first |
-| time, tokens | `duration_ms` of the result, then `tool_tokens` | in the tail; the tokens hide in a narrow pane |
+| time, tokens | `duration_ms` of the result, then `tool_tokens` | in the tail; a narrow pane drops the detail before them, unless it opens a file |
 
 Both of the first two come from **one** declared fact. A server names its tool's family
 of work in its own declaration — `tool_caps(kind="edit")`, vocabulary in

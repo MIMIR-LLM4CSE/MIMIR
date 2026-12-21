@@ -69,6 +69,7 @@ def compact_event(ev: dict) -> dict | None:
             # second: `d` is already the argument preview.
             "k": clip(ev.get("kind"), 16),
             "w": clip(ev.get("doing"), 120),
+            "c": int(ev.get("tokens") or 0),
         }
     if kind == "tool_result":
         out = {

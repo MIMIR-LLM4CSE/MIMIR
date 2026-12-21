@@ -99,15 +99,16 @@ export const STREAM_HANDLERS: ChatHandlers = {
   },
 
   thinking_end: (state, action) => {
-    // Block stays live to accumulate tool calls; closed by next start/answer.
-    // Its reported size is banked onto the block so freezing carries it over.
-    const tokens = action.tokens;
+    // It stays in the live stream, above the calls it led to, until the step freezes.
     const lastIdx = state.liveThinkingBlocks.length - 1;
-    if (!tokens || lastIdx < 0) return state;
+    if (lastIdx < 0 || state.liveThinkingBlocks[lastIdx].done) return state;
+    const now = Date.now();
     return {
       ...state,
       liveThinkingBlocks: state.liveThinkingBlocks.map((b, i) =>
-        i === lastIdx ? { ...b, tokens: (b.tokens ?? 0) + tokens } : b
+        i === lastIdx
+          ? { ...b, done: true, tokens: action.tokens, durationMs: Math.max(0, now - b.startedAt) }
+          : b
       ),
     };
   },

@@ -7,16 +7,16 @@ import type { AgentMode, ChatMessage, DiffEntry, ServerMessage, ToolActivity } f
 export type ThinkingBlock = {
   id: string;
   text: string;
+  /** Its reasoning is over: a later stretch opens a block of its own. */
   done: boolean;
+  durationMs?: number;
   collapsed: boolean;
   /** Epoch ms when this block opened — drives the live timer and frozen duration. */
   startedAt: number;
   /** Arrival stamp, used to place the block among this step's prose and tool
    *  rows (see orderLiveStream). */
   seq: number;
-  /** Reasoning tokens reported by the server as the block closed. Accumulated,
-   *  since a block that reopens (reasoning resumed before the answer) is fed by
-   *  more than one `thinking_end`. */
+  /** Reasoning tokens reported by the server as the block closed. */
   tokens?: number;
 };
 

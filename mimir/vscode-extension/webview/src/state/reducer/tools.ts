@@ -20,6 +20,7 @@ export const TOOL_HANDLERS: ChatHandlers = {
       doing: action.doing,
       status: "running",
       divertible: action.divertible,
+      tokens: action.tokens ? { call: action.tokens, result: 0 } : undefined,
       // Present for an exec-shaped call: the command, with no output yet. It
       // opens the terminal panel on IN alone, and tool_result completes it.
       exec: action.exec,
@@ -252,6 +253,7 @@ export const TOOL_HANDLERS: ChatHandlers = {
             detail: action.detail ?? "",
             kind: action.tool_kind,
             doing: action.doing,
+            tokens: action.tokens?.call ? action.tokens : undefined,
             status: "running",
             startedAt: Date.now(),
             parentId,
