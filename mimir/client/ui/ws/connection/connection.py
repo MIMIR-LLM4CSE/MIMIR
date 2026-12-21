@@ -258,5 +258,7 @@ class Connection:
         # Only now: a gate raised before the frames were sent would have discarded the
         # live events that arrived between the read and the send.
         self.view.sub.rendered_through(session_id, through)
+        # The events may stop short of an ending, when the turn died with its server.
+        await self.screen.settle_if_idle()
         logger.info("replay: session %s resent %d event(s) from seq %d",
                     session_id, len(events), self.view.rendered_seq)

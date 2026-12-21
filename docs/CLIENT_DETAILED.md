@@ -1647,6 +1647,14 @@ The no-duplicate / no-gap argument is an **ordering**, and `run()` is where it l
    state, not a journal line — which is why `_resend_parked_prompt` exists beside the replay
    rather than being replaced by it.
 
+A journal can stop without an ending: a server that went mid-turn wrote the call and never
+its result. `Screen.settle_if_idle` therefore closes the replay with `turn_idle` when no turn
+runs or is due, and the chat settles its rows, drops the cards nobody waits on and stops
+showing as at work; a deferred card is sent again after it. A `/cancel` or a card's answer
+that reaches nothing says it too. For a turn that does run, `restore_live_rows` reads from
+the journal the calls it waits on, or a click to move one to the background would find
+nothing.
+
 A `replay` frame is a bundle of ordinary events and goes through the webview's ordinary
 handler, which is what rebuilds the tool rows, diff cards and reasoning panels for a stretch
 the window was not there for — one reducer for what happened live and what happened while
@@ -2276,6 +2284,9 @@ Every message is one JSON object per send.
                                                        # not replayed — a resumed turn
                                                        # arrives as the aggregates that
                                                        # closed its blocks
+    {"type": "turn_idle",      "session_id": "..."}    # no turn is at work or due here:
+                                                       # the chat settles what it still
+                                                       # shows as running
     {"type": "context_usage",  "used_tokens": 0, "total_tokens": 0, "reserved_tokens": 0,
                                "overhead_tokens": 0,
                                "overhead_measured": false,  # true once server-reported

@@ -173,6 +173,21 @@ def read_transcript(session_id: str) -> list[dict]:
     return events
 
 
+def open_divertible_calls(session_id: str) -> dict[str, str]:
+    """The calls of the session's last turn that can move to the background and have no
+    result yet, as ``{call id: tool name}``."""
+    calls: dict[str, str] = {}
+    for event in read_transcript(session_id):
+        kind, call_id = event.get("type"), str(event.get("id") or "")
+        if kind in ("answer", "error"):
+            calls.clear()
+        elif kind == "tool_call" and event.get("divertible"):
+            calls[call_id] = str(event.get("name") or "")
+        elif kind == "tool_result":
+            calls.pop(call_id, None)
+    return calls
+
+
 def nudge_counts(session_ids: list[str]) -> dict[str, int]:
     """How often each reminder category reached the model in these sessions' journals."""
     counts: dict[str, int] = {}

@@ -111,7 +111,7 @@ export function useSessions({ dispatch, chatStateRef, scrollToBottom, redeliver,
       );
       dispatch({ type: "session_loaded_messages", messages: restore.messages });
       // After the restore, which resets the turn state this window arrives with.
-      if (msg.turn_running) dispatch({ type: "turn_resumed" });
+      dispatch({ type: msg.turn_running ? "turn_resumed" : "turn_idle" });
       onLoaded(msg, prevSessionId !== msg.session_id, restore.push);
       setSessionLoading(false);
       scrollToBottom();

@@ -67,6 +67,7 @@ class CancelCommand(Command[WsCommandHost]):
         if host.screen.worker.cancel():
             # The run ending is what the user sees; a card would only say it twice.
             return CommandResult(card=False)
+        await host.screen.settle_if_idle()
         return CommandResult("Nothing to cancel", tone="empty")
 
 

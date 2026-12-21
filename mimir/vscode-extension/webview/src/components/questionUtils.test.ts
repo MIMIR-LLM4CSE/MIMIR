@@ -19,10 +19,14 @@ describe("questionAfterLoad", () => {
   const card = pendingQuestion(asked, "s1", 0);
 
   it("keeps the card on a reconnect to the conversation that asked", () => {
-    expect(questionAfterLoad(card, "s1")).toBe(card);
+    expect(questionAfterLoad(card, "s1", true)).toBe(card);
   });
 
   it("drops it when another conversation comes on screen", () => {
-    expect(questionAfterLoad(card, "s2")).toBeNull();
+    expect(questionAfterLoad(card, "s2", true)).toBeNull();
+  });
+
+  it("drops it when the turn that asked is gone", () => {
+    expect(questionAfterLoad(card, "s1", false)).toBeNull();
   });
 });

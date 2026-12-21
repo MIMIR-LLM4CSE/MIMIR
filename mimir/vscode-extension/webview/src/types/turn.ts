@@ -126,6 +126,13 @@ export interface SteerInjectedMessage {
   starts_turn?: boolean;
 }
 
+/** No turn of this conversation is at work, whatever the chat shows: sent after a replay
+ *  that has no ending, and when a stop or a card's answer found nothing to reach. */
+export interface TurnIdleMessage {
+  type: "turn_idle";
+  session_id?: string;
+}
+
 /** A workflow reminder the guardrail layer injected into the agent's user turn.
  *  Signals that the turn the model just streamed was not accepted as its answer.
  *  Not rendered — the reducer uses it to drop the superseded draft. */

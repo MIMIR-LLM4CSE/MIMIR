@@ -62,6 +62,8 @@ class CardHandlers(Handlers):
         if worker is not None:
             worker.human.resolve_approval(answer["choice"], answer["approved_files"],
                                     str(msg.get("id") or ""))
+        # A card whose turn is gone: the client took it as answered, and waits.
+        await self.screen.settle_if_idle()
 
     async def on_user_question_response(self, msg: dict) -> None:
         if await self._answer_deferred(msg, {"answers": msg.get("answers") or []}):
@@ -71,6 +73,7 @@ class CardHandlers(Handlers):
             # With the card's id: an answer reaches the card it was shown on, and one
             # naming a card that is gone settles nothing.
             worker.human.resolve_question(msg.get("answers"), str(msg.get("id") or ""))
+        await self.screen.settle_if_idle()
 
     async def _answer_deferred(self, msg: dict, answer: dict) -> bool:
         """Route an answer to a deferred card into a resume turn. True when handled.
@@ -80,6 +83,7 @@ class CardHandlers(Handlers):
         """
         msg_id = msg.get("id")
         if msg_id and msg_id in self.view.stale_prompt_ids:
+            await self.screen.settle_if_idle()
             return True
         conv = self.screen.conv
         record = conv.pending_interaction

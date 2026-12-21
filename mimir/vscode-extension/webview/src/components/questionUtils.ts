@@ -31,11 +31,11 @@ export function pendingQuestion(
 
 /**
  * The card still standing once conversation *loadedSessionId* is on screen: the one it
- * asked keeps it (a reconnect, whose worker will not send it again); any other drops
- * it, and the server sends it again when the user goes back.
+ * asked keeps it while its turn runs (a reconnect, whose worker will not send it again);
+ * otherwise it goes, and the server sends again one still owed an answer.
  */
 export function questionAfterLoad(
-  card: PendingQuestion | null, loadedSessionId: string,
+  card: PendingQuestion | null, loadedSessionId: string, turnRunning: boolean,
 ): PendingQuestion | null {
-  return card && card.sessionId !== loadedSessionId ? null : card;
+  return turnRunning && card?.sessionId === loadedSessionId ? card : null;
 }

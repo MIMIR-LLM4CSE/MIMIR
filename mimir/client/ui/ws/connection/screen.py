@@ -10,6 +10,7 @@ import logging
 from typing import Any
 
 from ....session.conversation import Conversation
+from ....session.journal import open_divertible_calls
 from ..pool.pool import AgentPool
 from ..runtime import context_budget_for, get_backend
 from ..worker.worker import AgentWorker
@@ -70,6 +71,30 @@ class Screen:
         """Whether the conversation on screen has a turn in flight. Several can be
         working at once; a message typed here steers this one's turn or starts one."""
         return self.pool.is_busy(self.view.active_session_id)
+
+    async def settle_if_idle(self) -> None:
+        """Tell the client no turn is at work here (``turn_idle``), when none is or is due.
+
+        A turn that died with its server left no answer to end it on screen. A deferred
+        card outlives its turn, so it is put back after.
+        """
+        session_id = self.view.active_session_id
+        if not session_id or self.pool.queued_position(session_id) is not None:
+            return
+        worker = self.pool.get(session_id)
+        if worker is not None and worker.has_work_pending():
+            return
+        await self.out.try_send({"type": "turn_idle", "session_id": session_id})
+        await self.resend_deferred_prompt()
+
+    def restore_live_rows(self) -> None:
+        """Find again the divertible calls the turn on screen is waiting on, which this
+        connection did not see start."""
+        session_id = self.view.active_session_id
+        rows = self.view.rows_for(session_id)
+        rows.clear()
+        if session_id and self.running_turn_is_ours():
+            rows.update(open_divertible_calls(session_id))
 
     def is_foreign_event(self, ev: dict) -> bool:
         """True when *ev* was produced for a session other than the one on screen.

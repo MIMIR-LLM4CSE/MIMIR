@@ -160,6 +160,29 @@ export const TURN_HANDLERS: ChatHandlers = {
     return state.busy ? state : { ...state, busy: true };
   },
 
+  // Read back in a replay: the card is off the turn, which went on.
+  card_answered: (state, action) => ({
+    ...state,
+    messages: state.messages.filter((m) => m.kind !== "approval" || m.approval?.id !== action.id),
+    busy: true,
+  }),
+
+  // No turn is at work here: one that died with its server left rows running, a card
+  // nobody waits on, and no answer to end it. A deferred card is sent again after.
+  turn_idle: (state, _action, makeId) => {
+    const s = flushLive({ ...state, toolCallAfterToken: false }, makeId, { provisional: true });
+    const stale = (m: ChatMessage) =>
+      (m.kind === "approval" && !!m.approval) || (m.kind === "editing" && !!m.live);
+    return {
+      ...s,
+      messages: s.messages.some(stale)
+        ? s.messages.filter((m) => m.kind !== "approval" || !m.approval)
+            .map((m) => (stale(m) ? { ...m, live: false } : m))
+        : s.messages,
+      busy: false, starting: false, pendingDiffs: [], pendingThinking: "",
+    };
+  },
+
   // The turn parked on a question for the user: a plan awaiting approval or a
   // clarification batch. Rendering the card is App's business; what belongs
   // here is that the turn stopped producing.

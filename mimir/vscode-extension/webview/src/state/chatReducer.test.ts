@@ -579,6 +579,30 @@ describe("chatReducer", () => {
     expect(state.liveToolCalls[0].phase).toBeUndefined();
   });
 
+  it("stops showing as at work a turn that died with its server", () => {
+    const died: ChatAction[] = [
+      { type: "session_loaded_messages", messages: [] },
+      { type: "tool_call", id: "c1", name: "bash", label: "Bash", detail: "make" },
+      { type: "approval", id: "a1", tool: "bash", args: {} } as unknown as ChatAction,
+    ];
+    // Left alone, and with its card answered to nobody.
+    for (const more of [[], [{ type: "approval_response", id: "a1", choice: "y" }]] as ChatAction[][]) {
+      const state = run([...died, ...more, { type: "turn_idle" }]);
+      expect(state.busy).toBe(false);
+      expect(state.messages.some((m) => m.kind === "approval")).toBe(false);
+      expect(state.messages.flatMap((m) => m.tools ?? []).map((t) => t.status)).toEqual(["ok"]);
+    }
+  });
+
+  it("takes an answered card down in a replay, and goes on", () => {
+    const state = run([
+      { type: "approval", id: "a1", tool: "bash", args: {} } as unknown as ChatAction,
+      { type: "card_answered", id: "a1" },
+    ]);
+    expect(state.busy).toBe(true);
+    expect(state.messages).toEqual([]);
+  });
+
   it("puts what a call costs the context on its row, a sub-agent's step included", () => {
     const state = run([
       { type: "tool_call", id: "c1", name: "spawn", label: "Explore", detail: "" },

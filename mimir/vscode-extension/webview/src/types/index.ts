@@ -15,11 +15,11 @@ import type { AutoConnectMessage, ConfigMessage, DetachMessage, DetachedMessage,
 import type { ActiveEditorMessage, FileResultsMessage, ListResourcesMessage, OpenEditorMessage, ResourcesMessage } from "./editor";
 import type { JobCheckinMessage, JobCompleteMessage, JobProgressMessage } from "./jobs";
 import type { CancelRunMessage, PanelCallMessage, CodeMapMessage, CodeMapRequestMessage, StateChangedMessage, PanelPromptMessage, PromptTextMessage, RevealRequestMessage, ListPanelMessage, ListSubagentsMessage, PanelReportMessage, ReadSubagentMessage, SubAgentMessage, SubAgentsListMessage } from "./panels";
-import type { ApprovalMessage, ApprovalResponseMessage, BatchReviewAcceptFileMessage, BatchReviewAcceptMessage, BatchReviewRevertFileMessage, BatchReviewRevertMessage, BatchStatusMessage, PromptExpiredMessage, UserQuestionMessage, UserQuestionResponseMessage } from "./prompts";
+import type { ApprovalMessage, ApprovalResponseMessage, BatchReviewAcceptFileMessage, BatchReviewAcceptMessage, BatchReviewRevertFileMessage, BatchReviewRevertMessage, BatchStatusMessage, CardAnsweredMessage, PromptExpiredMessage, UserQuestionMessage, UserQuestionResponseMessage } from "./prompts";
 import type { ClearTodosMessage, CreateSessionMessage, DeleteSessionMessage, RenameSessionMessage, ReplayMessage, SessionLoadedMessage, SessionsListMessage, SwitchSessionMessage, TodoMessage, TranscriptMessage, TranscriptResyncMessage } from "./session";
 import type { AgentModeMessage, ApprovalModeMessage, ContextModeMessage, EnforcementModeMessage, ListTogglesMessage, StreamingStateMessage, SubAgentLevelMessage, TemperatureMessage, ThinkingDepthMessage, ToggleNudgeMessage, ToggleServerMessage, ToggleSkillMessage, TogglesListMessage } from "./settings";
 import type { DiffMessage, DivertToBackgroundMessage, FileProgressMessage, SubAgentEventMessage, ToolBackgroundedMessage, ToolCallMessage, ToolProgressMessage, ToolResultMessage, ToolTokensMessage, VerdictMessage } from "./tools";
-import type { AgentStartingMessage, AnswerMessage, AssistantTextMessage, CommandMessage, CommandOutputMessage, ContextUsageMessage, ErrorMessage, NudgeInjectedMessage, OutputMessage, QueryMessage, QueuedMessage, RewindMessage, RewindPlanMessage, RewindPreviewMessage, RewoundMessage, NoticeMessage, SteerInjectedMessage, SteerMessage, StreamResetMessage, ThinkingEndMessage, ThinkingMessage, ThinkingStartMessage, TokenMessage } from "./turn";
+import type { AgentStartingMessage, AnswerMessage, AssistantTextMessage, CommandMessage, CommandOutputMessage, ContextUsageMessage, ErrorMessage, NudgeInjectedMessage, OutputMessage, QueryMessage, QueuedMessage, RewindMessage, RewindPlanMessage, RewindPreviewMessage, RewoundMessage, NoticeMessage, SteerInjectedMessage, SteerMessage, StreamResetMessage, ThinkingEndMessage, ThinkingMessage, ThinkingStartMessage, TokenMessage, TurnIdleMessage } from "./turn";
 
 export type ServerMessage =
   | ReadyMessage
@@ -50,6 +50,7 @@ export type ServerMessage =
   | ModelChangedMessage
   | DiffMessage
   | SteerInjectedMessage
+  | TurnIdleMessage
   | NudgeInjectedMessage
   | FileProgressMessage
   | BatchStatusMessage
@@ -80,6 +81,7 @@ export type ServerMessage =
   | OpenEditorMessage
   | UserQuestionMessage
   | PromptExpiredMessage
+  | CardAnsweredMessage
   | ReplayMessage
   | AssistantTextMessage
   | DetachedMessage

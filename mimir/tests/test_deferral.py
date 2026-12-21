@@ -217,6 +217,9 @@ class _FakeWorker:
     def is_busy(self) -> bool:
         return True
 
+    def has_work_pending(self) -> bool:
+        return True
+
     def defer(self) -> bool:
         self.calls.append("defer")
         return self.parked

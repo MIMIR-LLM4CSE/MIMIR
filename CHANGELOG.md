@@ -35,6 +35,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   every message of the conversation.
 
 ### Fixed
+- **A turn cut short by its server no longer looks at work for ever.** Reconnecting after
+  the server had stopped mid-turn (a lost ssh session, say) replayed a command with no end:
+  it kept running on screen, moving it to the background found nothing, and stopping it said
+  "Nothing to cancel" and changed nothing. The chat is now told that no turn is at work, on
+  reconnecting and whenever a stop or an answer finds nothing to reach. A run that did
+  survive can be moved to the background after a reconnect.
 - **A duration past a minute reads in minutes**: "4m 12s", not "252.0s".
 
 ## [2.1.0] — 2026-12-21

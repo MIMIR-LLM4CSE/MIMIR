@@ -135,6 +135,57 @@ class NoDuplicateNoGapTests(_ReplayCase):
         self.assertIn("during", self._replayed())
 
 
+class TheTurnIsGoneTests(_ReplayCase):
+    """A server that stopped mid-turn leaves a journal with no ending."""
+
+    def _idle(self) -> list[dict]:
+        return [m for m in self.sess.ws.sent if m.get("type") == "turn_idle"]
+
+    def _call(self, call_id: str = "c1") -> None:
+        self.worker.out_q.put({"type": "tool_call", "id": call_id, "name": "bash",
+                               "divertible": True})
+        self.pool.bus.pump_once()
+
+    async def test_the_client_is_told_after_the_replay(self):
+        self._call()
+        self._attach()
+        await self.sess.send_replay()
+        self.assertEqual([m["type"] for m in self.sess.ws.sent], ["replay", "turn_idle"])
+
+    async def test_a_card_still_owed_an_answer_comes_back_after_it(self):
+        self._call()
+        self._attach()
+        self.sess.view.conv.pending_interaction = {"prompt": {"type": "approval", "id": "a1"}}
+        await self.sess.send_replay()
+        self.assertEqual([m["type"] for m in self.sess.ws.sent],
+                         ["replay", "turn_idle", "approval"])
+
+    async def test_a_turn_still_at_work_is_left_alone(self):
+        self._call()
+        self._attach()
+        with mock.patch.object(self.worker, "has_work_pending", return_value=True):
+            await self.sess.send_replay()
+        self.assertEqual(self._idle(), [])
+
+    async def test_a_stop_or_an_answer_that_reaches_nothing_says_so(self):
+        for msg in ({"type": "command", "text": "/cancel"},
+                    {"type": "approval_response", "id": "gone", "choice": "y",
+                     "session_id": "s1"}):
+            self.sess.ws.sent.clear()
+            await self.sess.handle(json.dumps(msg))
+            self.assertEqual(len(self._idle()), 1, msg["type"])
+
+    async def test_a_running_call_can_be_moved_after_a_reconnect(self):
+        self._call("done")
+        self.worker.out_q.put({"type": "tool_result", "id": "done", "ok": True})
+        self._call("c2")
+        with mock.patch.object(self.pool, "is_busy", return_value=True):
+            self.sess.screen.restore_live_rows()
+        self.assertEqual(self.sess.view.rows_for("s1"), {"c2": "bash"})
+        self.sess.screen.restore_live_rows()
+        self.assertEqual(self.sess.view.rows_for("s1"), {})
+
+
 class FramingTests(_ReplayCase):
     async def test_a_long_run_is_sent_in_several_frames(self):
         with mock.patch("mimir.client.ui.ws.connection.connection._REPLAY_CHUNK", 2):

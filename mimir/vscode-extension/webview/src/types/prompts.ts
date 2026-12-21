@@ -93,6 +93,12 @@ export interface PromptExpiredMessage extends Attributed {
   timeout_secs?: number;
 }
 
+/** What was answered to a card, which only a replay carries: the turn went on. */
+export interface CardAnsweredMessage extends Attributed {
+  type: "card_answered";
+  id: string;
+}
+
 export interface QuestionAnswer {
   selected: string[];
   otherText?: string;

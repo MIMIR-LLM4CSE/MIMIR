@@ -142,6 +142,7 @@ class ConversationHandlers(Handlers):
             })
         except Exception:
             logger.debug("_load_session: the client went away mid-send", exc_info=True)
+        self.screen.restore_live_rows()
         await self.screen.resend_deferred_prompt()
         await self._remind_untracked_jobs(session.id)
         self.view.last_context_usage = None  # client cleared its bar on session_loaded

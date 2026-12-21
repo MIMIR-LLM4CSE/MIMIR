@@ -66,7 +66,17 @@ export function useUserQuestion({
       setUserQuestion((prev) => (prev && prev.id !== msg.id ? prev : null));
       dispatch({ type: "prompt_answered", resumes: true });
     },
-    session_loaded: (msg) => setUserQuestion((prev) => questionAfterLoad(prev, msg.session_id)),
+    session_loaded: (msg) => setUserQuestion((prev) => questionAfterLoad(
+      prev, msg.session_id, !!msg.turn_running)),
+    card_answered: (msg) => {
+      setUserQuestion((prev) => (prev && prev.id !== msg.id ? prev : null));
+      dispatch(msg);
+    },
+    // Its turn is gone; a card still owed an answer is sent again.
+    turn_idle: (msg) => {
+      setUserQuestion(null);
+      dispatch(msg);
+    },
   }), [dispatch, activeSessionIdRef, isForeign, rememberForeign, forgetForeign, scrollToBottom]);
 
   return { userQuestion, answer, clear, on };
