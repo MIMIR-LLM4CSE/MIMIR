@@ -22,9 +22,18 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Every draw's answer is checked**, not the first and the last alone (the last alone on a
   scheduler's nodes): a code that is wrong now and then is refused, the draw named.
 - **A short run whose draws disagree is drawn more**, up to 11 times.
+- **The best can run beside each trial on a scheduler's nodes**: `[target] pair = true` runs both by
+  turns in the trial's job, so a node slower than the best's no longer reads as a loss, nor a
+  faster one as a gain. Off by default. Without it, a modest gain timed on another node says so.
+- **A bench's job can span nodes**: `[target] nodes` and `ntasks`. The facts of every node are read,
+  a job of mixed kinds is not compared, and its node-hours count each node.
+- `python -m mimir.evals.same_code <bench>` tries the best's own files again and counts how many
+  such trials a bench keeps.
 
 ### Changed
 - Each draw starts on an empty `{trial.outputs}`, as the first always did.
+- On a scheduler's nodes, the peak memory of a run started by a launcher (`srun`, `mpirun`) is no
+  longer given: it was the launcher's. A bench that judges on it is stopped by the doctor.
 
 ### Fixed
 - **The gain of a metric to maximise has the right sign.** A bench whose goal is a throughput

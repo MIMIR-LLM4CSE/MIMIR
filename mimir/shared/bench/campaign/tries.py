@@ -64,7 +64,7 @@ def try_trial(store: BenchStore, name: str, note: str, rebaseline: bool = False)
         return record_verdict(b, rec, not_run, "incomparable", "outside", incumbent, note, warnings,
                               f"files outside code.paths changed since the last run ({', '.join(moved[:10])}): "
                               "put them back, or rebaseline to measure against them")
-    record = start_trial(b, number, b.reference_dir())
+    record = start_trial(b, number, b.reference_dir(), None if rebaseline else incumbent)
     if record["outcome"] == "pending":
         b.save_campaign({**b.campaign(), "pending": number})
         write_record(b, number, {**record, "note": note, "incumbent": incumbent, "warnings": warnings,

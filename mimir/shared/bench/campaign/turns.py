@@ -19,10 +19,7 @@ def copy_of(b: Bench, trial: int) -> str:
 
 def keep_copy(b: Bench, trial: int) -> str:
     """Copy the project as trial *trial* left it, built: "" once it runs there, else why not."""
-    try:
-        began = os.stat(os.path.join(b.trial_dir(trial), uncompared.MARK)).st_mtime
-    except OSError:
-        began = 0.0
+    began = uncompared.began(b.trial_dir(trial)) or 0.0
     return versions.keep(b.ws, b.cfg, b.files(trial), copy_of(b, trial), began)
 
 

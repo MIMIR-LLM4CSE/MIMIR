@@ -80,10 +80,15 @@ class Target:
     scheduler: str = "local"
     partition: str = ""
     gpus: int = 0
+    # A job's nodes and tasks, for a run its command starts on them (srun, mpirun); 0 says neither.
+    nodes: int = 0
+    ntasks: int = 0
     cpus_per_task: int = 0
     mem: str = ""
     constraint: str = ""
     exclusive: bool = False
+    # Every trial's job runs the best by turns with it.
+    pair: bool = False
     wall_time: str = ""
     build_on: str = "login"
     on_login: bool = False
@@ -302,10 +307,13 @@ def _target(r: _Reader, data: dict) -> Target:
         scheduler=r.get(raw, "target", "scheduler", str, "local"),
         partition=r.get(raw, "target", "partition", str, ""),
         gpus=r.get(raw, "target", "gpus", int, 0),
+        nodes=r.get(raw, "target", "nodes", int, 0),
+        ntasks=r.get(raw, "target", "ntasks", int, 0),
         cpus_per_task=r.get(raw, "target", "cpus_per_task", int, 0),
         mem=r.get(raw, "target", "mem", str, ""),
         constraint=r.get(raw, "target", "constraint", str, ""),
         exclusive=r.get(raw, "target", "exclusive", bool, False),
+        pair=r.get(raw, "target", "pair", bool, False),
         wall_time=r.get(raw, "target", "wall_time", str, ""),
         build_on=r.get(raw, "target", "build_on", str, "login"),
         on_login=r.get(raw, "target", "on_login", bool, False),
@@ -313,8 +321,12 @@ def _target(r: _Reader, data: dict) -> Target:
     )
     if t.partition and not _PARTITION_RE.fullmatch(t.partition):
         r.problem("target.partition", f"{t.partition!r} is not a partition or queue name")
-    if t.gpus < 0 or t.cpus_per_task < 0:
-        r.problem("target", "gpus and cpus_per_task are 0 or more")
+    if min(t.gpus, t.cpus_per_task, t.nodes, t.ntasks) < 0:
+        r.problem("target", "gpus, cpus_per_task, nodes and ntasks are 0 or more")
+    if t.nodes > 1 and t.ntasks < t.nodes:
+        r.problem("target.ntasks", f"is {t.nodes} or more, a task a node at least")
+    if t.local and (t.nodes or t.ntasks or t.pair):
+        r.problem("target", "nodes, ntasks and pair are a job's: give the scheduler, or run mpirun from run.cmd here")
     if t.peak_bandwidth_gbytes_per_s < 0:
         r.problem("target.peak_bandwidth_gbytes_per_s", "is 0 or more")
     if t.mem and not validate_mem(t.mem):

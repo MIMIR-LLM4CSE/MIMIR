@@ -255,10 +255,13 @@ def bsub_header(
         "#!/bin/bash",
         f"#BSUB -J {shlex.quote(job_name)}",
         f"#BSUB -q {shlex.quote(partition)}",
-        f"#BSUB -n {max(1, (ntasks or 1) * max(1, cpus_per_task))}",
+        f"#BSUB -n {max(1, (ntasks or nodes or 1) * max(1, cpus_per_task))}",
     ]
     if nodes == 1:
         lines.append('#BSUB -R "span[hosts=1]"')
+    elif nodes:
+        # LSF counts slots, not hosts: so many on each spreads the tasks over the nodes asked.
+        lines.append(f'#BSUB -R "span[ptile={math.ceil((ntasks or nodes) / nodes) * max(1, cpus_per_task)}]"')
     lines.append(f"#BSUB -W {minutes // 60}:{minutes % 60:02d}")
     if mem:
         lines.append(f"#BSUB -M {_lsf_mem(mem)}")

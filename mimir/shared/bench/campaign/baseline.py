@@ -12,7 +12,7 @@ from .. import build_trace, measure, replies, snapshots, uncompared
 from ..errors import BenchError
 from ..ratchet import NOISE_CEILING
 from ..store import tree_bytes
-from .judging import keep_best, margins_of, prune
+from .judging import keep_runnable, margins_of, prune
 from .launch import gpu_warning, machine_said, no_profile_running, pending_answer, start_trial
 from .outside import outside_left, outside_state
 from .records import Bench, close_campaign, ledger_row, now_utc, seal_program, unit_of, write_record
@@ -79,7 +79,7 @@ def finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
     steps.append({"step": "run", "ok": True, "values": record["values"]})
     record = check_trial(b, record, baseline_reference(b), None)
     if record["outcome"] != "measured":
-        return stop("check", "The baseline fails its own check, its last draw against its first: the code does "
+        return stop("check", "The baseline fails its own check, its draws against its first: the code does "
                              "not give the same answer twice (bound the error with of_baseline, which reads "
                              "that spread) or the check is wrong.",
                     record["cause"], checks=record["checks"])
@@ -127,7 +127,7 @@ def finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
                {"trial": 0, "values": record["values"], "draws": record["draws"]}, indent=2)
     b.write_ledger([ledger_row(record, "baseline", "baseline", None, "the baseline")])
     outside_left(b)
-    keep_best(b)
+    keep_runnable(b, record)
     prune(b)
     seal_program(b)
     steps.append({"step": "campaign", "ok": True, "campaign": cid})

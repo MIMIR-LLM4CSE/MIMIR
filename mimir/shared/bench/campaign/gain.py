@@ -18,7 +18,8 @@ def to_start(b: Bench, cid: str = "") -> dict[int, float]:
     """Each trial's factor onto the scale where the campaign started: 1, then at each
     rebaseline the best before it over the rebaseline's value, multiplied along. A time
     measured after a rebaseline on another machine, so scaled, reads as the start's would,
-    and the gain over the campaign is the product of each stretch's. A rebaseline whose
+    and the gain over the campaign is the product of each stretch's. A trial the best ran
+    ``beside``, on its node, is scaled by that run likewise. A rebaseline whose
     configuration is an improvement like an edit (``counted``) moves no scale."""
     primary, factor, best, out = b.cfg.goal.metric, 1.0, None, {}
     for row in b.ledger(cid):
@@ -26,9 +27,10 @@ def to_start(b: Bench, cid: str = "") -> dict[int, float]:
         if (row.get("kind") == "rebaseline" and row.get("verdict") == "baseline" and best and value
                 and not row.get("counted")):
             factor *= best / value
-        out[row["trial"]] = factor
+        beside = (row.get("beside") or {}).get(primary)
+        out[row["trial"]] = own = factor * best / beside if best and beside else factor
         if _kept(row) and value is not None:
-            best = value
+            best, factor = value, own
     return out
 
 

@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import os
+
 from ... import jobs
-from .. import cluster, measure, replies, runner
+from ...atomic import read_json
+from ...cluster.schedulers import lsf_minutes
+from .. import cluster, measure, replies, runner, versions
 from ..errors import BenchError
 from ..ratchet import effective_repeat
+from ..workspace import Workspace
 from .records import Bench, now_utc
 from .trial import DRAW_TIMEOUT_S, run_trial
+from .turns import copy_of
+
+# The share of a job's wall time a trial and the best beside it may be expected to take.
+_WALL_SHARE = 0.9
 
 
 def _watcher(b: Bench, number: int) -> dict:
@@ -28,8 +37,23 @@ def no_profile_running(b: Bench) -> None:
                               "with cancel=true it is cancelled.")
 
 
-def start_trial(b: Bench, number: int, reference_dir: str) -> dict:
-    """Trial *number* measured here (its record), or submitted (``outcome`` pending, its jobs)."""
+def _alone(b: Bench, best: int) -> str:
+    """Why trial *best* cannot run by turns in another's job; "" when it can."""
+    if why := versions.unusable(b.ws, copy_of(b, best)):
+        return why
+    held = read_json(os.path.join(b.trial_dir(best), "trial.json"), {}) or {}
+    run_s = sum(d.get("wall_s") or 0.0 for c in held.get("cases") or [] for d in c.get("draws") or [])
+    build_s = float((held.get("build") or {}).get("duration_s") or 0.0) if b.cfg.target.build_on == "node" else 0.0
+    needs, asked = (2 * run_s + build_s) / 60, lsf_minutes(b.cfg.target.wall_time) if b.cfg.target.wall_time else 0
+    if asked and needs > _WALL_SHARE * asked:
+        return f"both need about {needs:.0f} min and [target] wall_time asks {asked}: raise it"
+    return ""
+
+
+def start_trial(b: Bench, number: int, reference_dir: str, best: int | None = None) -> dict:
+    """Trial *number* measured here (its record), or submitted (``outcome`` pending, its jobs);
+    with [target] pair, trial *best* runs by turns with it in that job (``paired_with``), or
+    ``unpaired`` says why not."""
     if b.cfg.target.local:
         return run_trial(b, number)
     tdir = b.trial_dir(number)
@@ -42,14 +66,20 @@ def start_trial(b: Bench, number: int, reference_dir: str) -> dict:
     draws = effective_repeat(b.cfg.run.repeat, b.cfg.goal.metric)
     if number == 0 and draws > 1:
         reference_dir = runner.draw_dir(tdir, 0)
-    submitted = cluster.start(b.ws, b.cfg, tdir, reference_dir, draws, DRAW_TIMEOUT_S, _watcher(b, number))
+    beside = None
+    if b.cfg.target.pair and best is not None:
+        if why := _alone(b, best):
+            record["unpaired"] = why
+        else:
+            record["paired_with"], beside = best, Workspace(copy_of(b, best), b.ws.files)
+    submitted = cluster.start(b.ws, b.cfg, tdir, reference_dir, draws, DRAW_TIMEOUT_S, _watcher(b, number), beside)
     return {**record, "outcome": "pending", "jobs": submitted, "draws_asked": draws}
 
 
 def collected(b: Bench, pending: dict) -> dict:
     """A submitted trial's record once its jobs ended, shaped as one measured here."""
     got = cluster.collect(b.ws, b.cfg, b.trial_dir(pending["trial"]), pending["jobs"], pending["draws_asked"],
-                          bench_dir=b.dir())
+                          bench_dir=b.dir(), paired=pending.get("paired_with") is not None)
     record = {**pending, **got, **({"build": pending["build"]} if pending.get("build") else {})}
     if got["outcome"] == "ran":
         values, series = measure.reduce(got["cases"])
@@ -63,9 +93,15 @@ def pending_answer(b: Bench, record: dict, *, why: str) -> dict:
                             "jobs": [{k: j[k] for k in ("id", "plan", "log")} for j in record["jobs"]],
                             jobs.LAUNCHED: _watcher(b, record["trial"]),
                             **({"node_view": job["node_view"]} if job.get("node_view") else {})},
-                           warnings=["leave code.paths as it is until the trial settles: the job builds or "
+                           warnings=[*([unpaired_said(record)] if record.get("unpaired") else []),
+                                     "leave code.paths as it is until the trial settles: the job builds or "
                                      "runs the files as they are when it starts"],
                            why=why)
+
+
+def unpaired_said(record: dict) -> str:
+    return (f"the best does not run beside this trial ({record['unpaired']}): it is judged against the best's own "
+            "record, from another job")
 
 
 def machine_said(machine: dict, same: bool) -> dict:

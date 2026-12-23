@@ -11,10 +11,10 @@ from ...atomic import read_json, write_json
 from .. import ceiling, measure, replies, snapshots
 from ..config import BenchConfig
 from ..metric_catalog import NOISY_METRICS
-from ..ratchet import RANK_MIN_DRAWS, better_by_rank, objectives_verdict
-from .confirm import doubtful, measured_again
+from ..ratchet import RANK_MIN_DRAWS, better_by_rank, objectives_verdict, relative
+from .confirm import MODEST, doubtful, measured_again
 from .gain import campaign_gain
-from .launch import gpu_warning, gpus_said, machine_said
+from .launch import gpu_warning, gpus_said, machine_said, unpaired_said
 from .outside import outside_left
 from .records import Bench, WARN_BYTES, ledger_row, unit_of, write_record
 from .trial import check_trial, held_to
@@ -82,6 +82,26 @@ def _against(b: Bench, best: dict, record: dict) -> _Judged:
     return _Judged(verdict, better, worse, margins[primary], moved)
 
 
+def _as_run_beside(best: dict, record: dict) -> dict:
+    """*best* as it ran by turns with *record* in the same job; as recorded when it did not."""
+    beside = record.get("beside")
+    if not beside:
+        return best
+    return {**best, **{k: {**(best.get(k) or {}), **beside[k]} for k in ("values", "draws")}}
+
+
+def _node_warning(b: Bench, best: dict, record: dict) -> str:
+    """Said of a modest gain timed on other nodes than the best's; "" for any other."""
+    there = read_json(os.path.join(b.trial_dir(best["trial"]), "machine.json"), {}) or {}
+    ran, held = (sorted(m.get("hosts") or [m.get("host") or ""]) for m in (record.get("machine") or {}, there))
+    primary = b.cfg.goal.metric
+    share = relative(record["values"].get(primary), best["values"].get(primary), b.cfg.goal.direction)
+    if b.cfg.target.local or record.get("beside") or ran == held or share is None or 1 - share >= MODEST:
+        return ""
+    return (f"this gain is modest and was timed on {', '.join(ran)}, the best on {', '.join(held)}: two nodes of a kind "
+            "differ by a few percent. [target] pair = true runs both in each job")
+
+
 def _looked_at_again(b: Bench, best: dict, record: dict, held: _Judged, warnings: list[str]) -> tuple[_Judged, dict]:
     """*held* once a modest gain on the goal its draws leave in doubt was measured again beside
     the best (``confirm``), kept in *record*; a gain past the margin that the draws did not
@@ -103,7 +123,7 @@ def _looked_at_again(b: Bench, best: dict, record: dict, held: _Judged, warnings
 
 def judge_trial(b: Bench, rec: dict, record: dict, incumbent: int, note: str, warnings: list[str]) -> dict:
     """A measured trial checked and judged against the best."""
-    best = b.best()
+    best = _as_run_beside(b.best(), record)
     primary = b.cfg.goal.metric
     there = record.get("machine")
     if there and there.get("machine_signature") != (rec.get("machine") or {}).get("machine_signature"):
@@ -122,6 +142,8 @@ def judge_trial(b: Bench, rec: dict, record: dict, incumbent: int, note: str, wa
         warnings.append(clock)
     if load := measure.load_warning(record.get("cases") or []):
         warnings.append(load)
+    if record.get("unpaired"):
+        warnings.append(unpaired_said(record))
     held = _against(b, best, record)
     held, again = _looked_at_again(b, best, record, held, warnings)
     refuted = again.get("confirmed") is False
@@ -138,6 +160,10 @@ def judge_trial(b: Bench, rec: dict, record: dict, incumbent: int, note: str, wa
     if "confirmed" in again:
         why += (f" ({'again' if refuted else 'confirmed'}, by turns: {again['trial']:.4g} against the best's "
                 f"{again['best']:.4g}, p = {again['p_value']:.2g} over both measures)")
+    if record.get("beside") and primary in record["beside"]["values"]:
+        why += f" (the best ran by turns with it in this job: {best['values'][primary]:.4g})"
+    if held.verdict == "accept" and (elsewhere := _node_warning(b, best, record)):
+        warnings.append(elsewhere)
     if held.verdict == "accept" and (grew := measure.memory_warning(record["values"], best.get("values") or {}, primary)):
         warnings.append(grew)
     return record_verdict(b, rec, record, held.verdict or "reject", kind, incumbent, note, warnings, why)
@@ -192,7 +218,7 @@ def config_settled(b: Bench, kept: bool) -> bool:
 def record_verdict(b: Bench, rec: dict, record: dict, verdict: str, kind: str, incumbent: int, note: str,
                    warnings: list[str], why: str, rebaseline: bool = False) -> dict:
     primary = b.cfg.goal.metric
-    best = b.best()
+    best = _as_run_beside(b.best(), record)
     write_record(b, record["trial"], {**record, "verdict": verdict, "kind": kind, "why": why, "note": note})
     with b.store.lock(b.name):
         rows = b.ledger()
@@ -205,8 +231,8 @@ def record_verdict(b: Bench, rec: dict, record: dict, verdict: str, kind: str, i
             outside_left(b)
         if config_settled(b, kept=verdict == "baseline"):
             why += "; bench.toml is as it was before the change"
-    if verdict in ("accept", "baseline") and not os.path.isdir(copy_of(b, record["trial"])):
-        keep_best(b)
+    if verdict in ("accept", "baseline", "tradeoff") and not os.path.isdir(copy_of(b, record["trial"])):
+        keep_runnable(b, record)
     prune(b)
     value, base = record.get("values", {}).get(primary), best.get("values", {}).get(primary)
     out = {"bench": b.name, "trial": record["trial"], "verdict": verdict, "kind": kind,
@@ -218,6 +244,8 @@ def record_verdict(b: Bench, rec: dict, record: dict, verdict: str, kind: str, i
                                     kind != "machine")}
     if phases := measure.phases(record.get("cases") or []):
         out["phases"] = measure.phases_moved(phases, _phases_of(b, best.get("trial")))
+    if record.get("beside"):
+        out["beside"] = base
     if again := record.get("again"):
         out["again"] = {k: v for k, v in again.items() if k != "draws"}
     if record.get("stderr_tail"):
@@ -243,22 +271,26 @@ def _phases_of(b: Bench, trial: int | None) -> dict[str, float]:
     return measure.phases((held or {}).get("cases") or [])
 
 
-def keep_best(b: Bench) -> None:
-    """Keep a runnable copy of the best as the project holds it now, built, for the gains that
-    will be measured again beside it; a bench of too few draws to doubt one needs none."""
-    best = b.best()
-    if b.cfg.target.local and len((best.get("draws") or {}).get(b.cfg.goal.metric) or []) >= RANK_MIN_DRAWS:
-        keep_copy(b, best["trial"])
+def keep_runnable(b: Bench, record: dict) -> None:
+    """Keep a runnable copy of *record*'s trial, which the project holds built, for the trials the
+    best will run by turns with; a bench that never does so needs none."""
+    enough = len((record.get("draws") or {}).get(b.cfg.goal.metric) or []) >= RANK_MIN_DRAWS
+    if enough if b.cfg.target.local else b.cfg.target.pair:
+        keep_copy(b, record["trial"])
 
 
 def prune(b: Bench) -> None:
     """Drop the outputs ``keep_outputs`` does not keep: every trial's but the best's and the
     baseline's (``best``), every trial's (``none``), none (``all``); those of the draws set aside
-    for their check; and every runnable copy but the best's and the baseline's."""
+    for their check; and every runnable copy but the best's, the baseline's and those a
+    judgement may make the best (the last trial's, the one the best replaced)."""
     tdir = os.path.join(b.campaign_dir(), "trials")
     held = [n for n in (os.listdir(tdir) if os.path.isdir(tdir) else []) if n.isdigit()]
+    rows = b.ledger()
+    runnable = {0, b.best().get("trial"), *(r["trial"] for r in rows[-1:]),
+                *(r.get("incumbent") for r in rows if r["trial"] == b.best().get("trial"))}
     for n in held:
-        if int(n) not in (0, b.best().get("trial")):
+        if int(n) not in runnable:
             shutil.rmtree(copy_of(b, int(n)), ignore_errors=True)
     if b.cfg.keep_outputs == "all":
         return

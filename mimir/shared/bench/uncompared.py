@@ -27,7 +27,7 @@ def mark(trial_dir: str) -> None:
         pass
 
 
-def _began(trial_dir: str) -> float | None:
+def began(trial_dir: str) -> float | None:
     """When the run began by the filesystem's own clock: the mark's date, else that of what
     the node wrote last before its first draw (the build's result, or the machine's facts)."""
     for name in (MARK, os.path.join("results", "build.-.0"), "machine.txt"):
@@ -83,7 +83,7 @@ def files(ws: Workspace, cfg: BenchConfig, trial_dir: str) -> list[str]:
             for d, _dirs, names in os.walk(root):
                 rels = (os.path.relpath(os.path.join(d, n), root) for n in names if not n.startswith("."))
                 out.update("{trial.outputs}/" + rel for rel in rels if rel not in compared)
-    if (since := _began(trial_dir)) is not None:
+    if (since := began(trial_dir)) is not None:
         read = _check_text(ws, cmd) if cmd else ""
         own = os.path.realpath(ws.files) + os.sep if ws.files else ""
         out.update(rel for rel in _written(ws, since)

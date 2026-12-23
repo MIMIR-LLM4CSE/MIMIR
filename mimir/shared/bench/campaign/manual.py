@@ -39,7 +39,8 @@ bench.toml:
            metrics = { l2_rel = { lte = 1e-5 }, time_s = { of_baseline = 1.0 } },
            raw = { "*.bin" = "<f8" }   raw binary fields, by name, with their element type
   [target] scheduler = "local" (default: here) | "slurm" | "lsf" (this host's) | <host>,
-           partition, gpus, cpus_per_task, mem, constraint, exclusive, wall_time,
+           partition, gpus, nodes, ntasks, cpus_per_task, mem, constraint, exclusive, wall_time,
+           pair = true: each trial's job runs the best by turns with it, twice the run's time,
            build_on = "login" | "node" | "partition:<name>",
            on_login = true to time a local target on a cluster's login node anyway,
            peak_bandwidth_gbytes_per_s: what a counters profile's DRAM traffic is a share of
@@ -49,6 +50,9 @@ bench.toml:
 On a scheduler a trial is a job: its answer says state=running and the verdict comes
 when it ends (bench_status(what='trial')). The job runs node/trial.sh, a shell script,
 and stops at once when it holds fewer GPUs than asked; a [budget] is required there.
+With pair the two are compared on one node, in one job (beside: the best's value there); a best
+that cannot run from its copy is said, and its own record judges. nodes and ntasks are the
+job's: run.cmd starts the program on them (srun, mpirun), whose peak memory is then not seen.
 lab_profile is a job there too, read by the call its answer names; no trial runs beside it.
 {bench.dir} is the bench's own folder in the store, for a wrapper or a conversion it runs:
 write there (no approval asked), never in the project.

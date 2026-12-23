@@ -130,7 +130,12 @@ the baseline and each trial are batch jobs running a shell script, with nothing 
 shell on the node. The answer says `state: running`; end your turn, the verdict comes when
 the job ends (`bench_status(what='trial')` reads it). A job holding fewer GPUs than asked
 stops at once with that reason. A trial on another kind of node than the baseline's is
-`incomparable`: pin `constraint`. `run-on-cluster` has the rest: partitions, node kinds,
+`incomparable`: pin `constraint`. Two nodes of one kind still differ by a few percent, and the
+best was timed in another job: `pair = true` runs the best by turns with each trial, in its job,
+for twice the run's time (`beside` is its value there); ask for the `wall_time` of both. Without
+it, a warning says when a modest gain came from another node. An MPI run over several nodes takes
+`nodes` and `ntasks`, its `run.cmd` starting the program with `srun` or `mpirun`: its peak memory
+is then the code's to print. `run-on-cluster` has the rest: partitions, node kinds,
 a store the nodes must see. A local target on a cluster's login node is refused by the
 doctor: other users' work shares its cores. Give it a scheduler; `on_login = true` times
 the login node anyway, when the user asks for it.

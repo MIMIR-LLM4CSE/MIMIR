@@ -221,7 +221,8 @@ Beside the client and the servers, two packages drive the agent without a person
   and `scicode` (each sub-step against SciCode's expected values), published benchmarks
   whose rows `_hub` loads from Hugging Face. `evals/meter` relays the calls to the served models and
   records each by the run that made it; `evals/baselines` runs other agents on the same
-  tasks as further conditions of the loop, measured by it.
+  tasks as further conditions of the loop, measured by it. `evals/same_code` tries a bench's best
+  against itself, any trial kept being noise.
 
 Both use the client's public names only; nothing in the client or the servers imports them.
 

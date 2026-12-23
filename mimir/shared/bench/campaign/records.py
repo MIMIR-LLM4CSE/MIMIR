@@ -141,6 +141,7 @@ def ledger_row(record: dict, verdict: str, kind: str, incumbent: int | None, why
     return {"trial": record["trial"], "at": now_utc(), "note": note, "verdict": verdict, "kind": kind,
             "incumbent": incumbent, "values": record.get("values", {}), "why": why,
             "feasible": record.get("outcome") == "measured",
+            **({"beside": record["beside"]["values"]} if record.get("beside") else {}),
             **{k: record[k] for k in ("node_hours", "configured", "counted") if k in record}}
 
 

@@ -3,6 +3,9 @@ and a campaign through submitted jobs, settled when they end."""
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import os
 import re
 import shlex
@@ -13,13 +16,14 @@ import tempfile
 import unittest
 from unittest import mock
 
+from mimir.evals import same_code
 from mimir.shared import exec_seals
 from mimir.shared.atomic import read_json
 from mimir.shared.bench import campaign, cluster
 from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.store import BenchStore
 from mimir.shared.cluster import cpu_facts, shared_roots, submit
-from mimir.shared.cluster.schedulers import JobState
+from mimir.shared.cluster.schedulers import JobState, Lsf
 from mimir.shared.jobs import SLURM_STATE, recorded_terminal_state
 from mimir.shared.paths.state import workspace_id
 from mimir.tests.support.scheduler import local_slurm
@@ -108,6 +112,28 @@ class TrialScriptTests(unittest.TestCase):
             self.assertEqual(fh.read().split(), ["same", "other", "same"])
         self.assertFalse(os.path.exists(os.path.join(self.dir, "results", "check.small.1")))
 
+    def facts(self, launcher: str, body: str, env: dict) -> dict:
+        """The machine read back from a job of two nodes whose *launcher* does *body*."""
+        extra = os.path.join(self.tmp, "launchers")
+        _write(os.path.join(extra, launcher), "#!/bin/bash\n" + body)
+        os.chmod(os.path.join(extra, launcher), 0o755)
+        res = self.run_plan([], {"PATH": f"{extra}:{os.path.join(self.tmp, 'node-bin')}", **env})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return cluster.machine(self.dir)
+
+    def test_every_node_of_a_job_gives_its_facts(self) -> None:
+        said = 'echo "node=n1|x86_64|Kind A"; echo "node=n2|x86_64|Kind B"\n'
+        slurm = self.facts("srun", said, {"SLURM_JOB_NUM_NODES": "2", "SLURM_JOB_NODELIST": "n[1-2]"})
+        self.assertEqual((slurm["hosts"], slurm["cpu_model"]), (["n1", "n2"], "Kind A + Kind B"))
+        shutil.rmtree(os.path.join(self.tmp, "node-bin"))
+        lsf = self.facts("blaunch", '[ "$1 $2" = "-z n1 n2" ] || exit 1\n' + said, {"LSB_MCPU_HOSTS": "n1 4 n2 4"})
+        self.assertEqual(lsf["machine_signature"], slurm["machine_signature"])
+
+    def test_nodes_whose_launcher_fails_are_named_at_least(self) -> None:
+        held = self.facts("srun", "exit 1\n", {"SLURM_JOB_NUM_NODES": "2", "SLURM_JOB_NODELIST": "n[1-2]"})
+        self.assertEqual(held["hosts"], ["n1", "n2"])
+        self.assertNotIn("+", held["cpu_model"])
+
     def test_a_step_reading_stdin_does_not_eat_the_plan(self) -> None:
         self.run_plan([
             f"run\tsmall\t0\t{self.tmp}\t60\t{shlex.join(['sh', '-c', 'cat > /dev/null'])}",
@@ -184,7 +210,7 @@ SOLVER = """\
 import os, sys
 cfg = dict(line.split("=") for line in open("src/kernel.txt").read().split())
 os.makedirs(sys.argv[1], exist_ok=True)
-print("Elapsed:", cfg["cost"], "s")
+print("Elapsed:", float(cfg["cost"]) * float(os.environ.get("NODE_SLOWNESS", "1")), "s")
 """
 
 
@@ -246,6 +272,111 @@ class ClusterCampaignTests(unittest.TestCase):
                 "target": {"scheduler": "slurm", "partition": "gpu", "gpus": 1, "wall_time": "00:10:00", **target},
                 "budget": {"max_trials": 5},
                 "goal": {"minimize": "time_s"}}
+
+    def settled_trial(self, note: str, slowness: str = "1") -> dict:
+        """A trial whose job runs on a node *slowness* times slower than the baseline's."""
+        self.sched.env["NODE_SLOWNESS"] = slowness
+        campaign.try_trial(self.store, "kern", note)
+        return campaign.status(self.store, "kern", "trial")
+
+    def open_paired(self, **target) -> "campaign.Bench":
+        campaign.setup(self.store, self.real, "kern", fields=self.fields(pair=True, **target))
+        campaign.status(self.store, "kern", "trial")
+        return campaign.Bench.open(self.store, "kern")
+
+    def test_the_best_runs_by_turns_in_each_trial_s_job(self) -> None:
+        b = self.open_paired()
+        same = self.settled_trial("nothing changed, on a faster node", "0.9")
+        self.assertEqual((same["verdict"], same["kind"], same["delta_pct"], same["beside"]),
+                         ("reject", "within_margin", 0.0, 1.8), same)
+        with open(os.path.join(b.trial_dir(1), "run.plan")) as fh:
+            turns = [line.split("\t")[0] for line in fh if line.split("\t")[0] in ("run", "beside")]
+        self.assertEqual(turns, ["run", "beside", "beside", "run", "run", "beside"])
+        self.assertFalse(os.path.exists(os.path.join(b.trial_dir(1), "beside", "outputs")))
+
+    def test_a_gain_on_a_slower_node_is_kept_and_read_on_the_start_s_scale(self) -> None:
+        b = self.open_paired()
+        self.kernel("1.9")
+        kept = self.settled_trial("5 % faster", "1.2")
+        self.assertEqual((kept["verdict"], kept["delta_pct"]), ("accept", -5.0), kept)
+        self.assertAlmostEqual(kept["best"]["on_start"], 1.9, places=5)
+        self.kernel("1.71")
+        again = self.settled_trial("10 % more", "0.8")
+        self.assertEqual((again["verdict"], again["delta_pct"]), ("accept", -10.0), again)
+        self.assertAlmostEqual(campaign.campaign_gain(b, b.campaign(), b.best())["gain_pct"], 14.5, places=2)
+
+    def test_a_best_that_cannot_run_beside_leaves_its_own_record_to_judge(self) -> None:
+        b = self.open_paired()
+        os.remove(os.path.join(b.trial_dir(0), "version", "solve.py"))
+        self.kernel("1.0")
+        lone = self.settled_trial("faster")
+        self.assertEqual(lone["verdict"], "accept", lone)
+        self.assertIn("does not run beside", str(lone["warnings"]))
+        self.assertNotIn("beside", lone)
+        shutil.rmtree(os.path.join(b.trial_dir(1), "version"))
+        self.kernel("0.5")
+        submitted = campaign.try_trial(self.store, "kern", "faster still")
+        self.assertIn("no copy of it was kept", str(submitted["warnings"]))
+
+    def test_the_same_code_tried_again_is_never_kept_beside_the_best(self) -> None:
+        self.open_paired()
+        self.sched.env["NODE_SLOWNESS"] = "0.9"
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            rows = same_code.measure(self.store, "kern", 2, 0.0)
+        self.assertEqual([(r["verdict"], r["beside"]) for r in rows], [("reject", True)] * 2, said.getvalue())
+
+    def test_a_kept_gain_of_noise_is_judged_out_and_the_next_still_runs_beside(self) -> None:
+        self.open_paired()
+        self.kernel("1.8")
+        self.assertEqual(self.settled_trial("faster")["verdict"], "accept")
+        campaign.decide(self.store, "kern", "judge", 1, "not worth it")
+        self.assertIn("beside", self.settled_trial("again"))
+
+    def test_a_job_too_short_for_both_runs_the_trial_alone(self) -> None:
+        b = self.open_paired(wall_time="00:01:00")
+        path = os.path.join(b.trial_dir(0), "trial.json")
+        held = read_json(path)
+        held["cases"][0]["draws"][0]["wall_s"] = 40.0
+        _write(path, json.dumps(held))
+        self.assertIn("wall_time", str(campaign.try_trial(self.store, "kern", "x")["warnings"]))
+
+    def test_a_modest_gain_timed_on_another_node_says_so(self) -> None:
+        campaign.setup(self.store, self.real, "kern", fields=self.fields())
+        campaign.status(self.store, "kern", "trial")
+        b = campaign.Bench.open(self.store, "kern")
+        path = os.path.join(b.trial_dir(0), "machine.json")
+        _write(path, json.dumps({**read_json(path), "host": "another"}))
+        self.kernel("1.9")
+        self.assertIn("pair = true", str(self.settled_trial("5 % faster")["warnings"]))
+
+    def test_nodes_and_tasks_are_asked_of_both_schedulers(self) -> None:
+        fields = self.fields(nodes=2, ntasks=8, cpus_per_task=4)
+        fields["target"]["build_on"] = "partition:build"
+        fields["build"] = {"cmd": "true"}
+        campaign.setup(self.store, self.real, "kern", fields=fields)
+        build, run = self.sched.scripts
+        self.assertNotIn("--nodes=2", build)
+        self.assertIn("#SBATCH --nodes=2", run)
+        self.assertIn("#SBATCH --ntasks=8", run)
+        lsf = Lsf.header(job_name="j", partition="q", cpus_per_task=4, wall_time="01:00:00", log_file="/l",
+                                    work_dir="/w", nodes=2, ntasks=8, mem="", gpus=0, constraint="", exclusive=False,
+                                    after_ok="")
+        self.assertIn("#BSUB -n 32", lsf)
+        self.assertIn('#BSUB -R "span[ptile=16]"', lsf)
+
+    def test_a_target_that_contradicts_itself_is_refused(self) -> None:
+        for target in ({"nodes": 2, "ntasks": 1}, {"nodes": -1}, {"scheduler": "local", "pair": True}):
+            with self.subTest(target), self.assertRaises(BenchError):
+                campaign.setup(self.store, self.real, "kern", fields=self.fields(**target))
+
+    def test_a_launcher_s_memory_is_not_the_program_s(self) -> None:
+        fields = self.fields()
+        fields["check"] = {"metrics": {"peak_rss_mb": {"of_baseline": 1.1}}}
+        _write(os.path.join(self.real, "go.sh"), "mpirun -n 4 ./solve\n")
+        fields["run"]["cmd"] = "bash go.sh"
+        answer = campaign.setup(self.store, self.real, "kern", fields=fields)
+        self.assertEqual((answer["status"], answer["stopped_at"]), ("error", "doctor"), answer)
+        self.assertIn("launcher", str(answer))
 
     def test_a_kind_this_host_does_not_run_is_refused_with_the_reason(self) -> None:
         # "lsf" meant this host's LSF, this host runs Slurm, and the bench went

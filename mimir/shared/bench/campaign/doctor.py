@@ -47,6 +47,17 @@ def _node_profilers(cfg: BenchConfig) -> dict | str:
             "lack": {name: row["lacks"] for name, row in wanted.items() if "path" not in row}}
 
 
+def _memory_unseen(ws: Workspace, cfg: BenchConfig) -> str:
+    """Why a peak memory the bench judges on is not one its nodes measure; "" when they do."""
+    asked = {cfg.goal.metric, *(o["metric"] for o in cfg.goal.also), *(cfg.check.metrics if cfg.check else {})}
+    if "peak_rss_total_mb" in asked:
+        return "peak_rss_total_mb is measured on this machine only: have the code print its memory, and name that metric"
+    if "peak_rss_mb" in asked and cluster.launches_elsewhere(ws, cfg):
+        return ("run.cmd starts the program through a launcher (srun, mpirun), and the peak memory seen would be the "
+                "launcher's: have the code print its own, and name that metric")
+    return ""
+
+
 def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
     """``{"ok", "checks": [{"check", "ok", "detail"}]}``, in order: the paths, the store,
     the nodes' view of both (else a login node refused), the GPUs, the budget, the machine,
@@ -112,6 +123,8 @@ def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
                         "hint": "Build where the same architecture can: build_on = 'partition:<one that can>', "
                                 "or build on the cluster's login host before the trial (over ssh, a step of "
                                 "its own) and let the job only run."})
+        if unseen := _memory_unseen(ws, cfg):
+            add("memory", False, unseen)
         with contextlib.suppress(BenchError):
             add("profilers", True, _node_profilers(cfg))
         add("budget", cfg.budget.max_trials is not None or cfg.budget.max_node_hours is not None,
