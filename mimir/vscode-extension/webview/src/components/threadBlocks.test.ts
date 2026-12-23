@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldLabel, layoutThread, type ThreadBlock } from "./threadBlocks";
+import { foldLabel, latestExecId, layoutThread, type ThreadBlock } from "./threadBlocks";
 import type { ChatMessage, ToolActivity } from "../types";
 
 let n = 0;
@@ -104,5 +104,27 @@ describe("what a fold keeps in sight", () => {
                         tool({ id: "kid", parentId: "job" }), tool());
     expect(fold.pinned.map((t) => t.id)).toEqual(["job", "kid"]);
     expect(fold.summary.steps).toBe(2);
+  });
+});
+
+describe("the latest command", () => {
+  const exec = { command: "make", stdout: "", stderr: "" };
+  const ran = tool({ exec });
+
+  it("is the last one of the transcript, whatever other steps follow it", () => {
+    const messages = [query(), tools(tool({ exec }), ran), thinking(), tools(tool()), answer()];
+    expect(latestExecId(messages, [])).toBe(ran.id);
+    expect(latestExecId(messages, [tool()])).toBe(ran.id);
+  });
+
+  it("gives way to the next as soon as it is called", () => {
+    const next = tool({ exec, status: "running" });
+    expect(latestExecId([query(), tools(ran)], [next])).toBe(next.id);
+  });
+
+  it("is never a sub-agent's, whose steps are behind its own row", () => {
+    const child = tool({ exec, parentId: "agent" });
+    expect(latestExecId([query(), tools(ran, child)], [child])).toBe(ran.id);
+    expect(latestExecId([query(), tools(child)], [])).toBeUndefined();
   });
 });

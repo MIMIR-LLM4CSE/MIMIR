@@ -51,6 +51,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its copy: the files, with the lines added and removed.
 
 ### Changed
+- **The latest command's IN / OUT panel is open in the chat**, and closes when the next command
+  starts. A command's line says what it is for, no longer the command itself.
 - Each draw starts on an empty `{trial.outputs}`, as the first always did.
 - On a scheduler's nodes, the peak memory of a run started by a launcher (`srun`, `mpirun`) is no
   longer given: it was the launcher's. A bench that judges on it is stopped by the doctor.

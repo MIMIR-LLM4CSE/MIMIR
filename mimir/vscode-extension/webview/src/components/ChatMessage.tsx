@@ -25,9 +25,11 @@ interface Props {
   edit?: Rewind;
   /** The skills a "/name" in a user message invokes, drawn as chips. */
   skills?: SkillNames;
+  /** The thread's latest command, set on the message that holds it only, as for `edit`. */
+  latestExec?: string;
 }
 
-const ChatMessageInner: React.FC<Props> = ({ message, onRetry, onEdit, edit, skills }) => {
+const ChatMessageInner: React.FC<Props> = ({ message, onRetry, onEdit, edit, skills, latestExec }) => {
   // Per-file disclosure state of the editing card, keyed by file path (stable
   // across file_progress merges). Declared before any early return — hooks
   // must run unconditionally.
@@ -42,7 +44,7 @@ const ChatMessageInner: React.FC<Props> = ({ message, onRetry, onEdit, edit, ski
   // Frozen tool-activity block (kind="tools") — a step's tool calls baked into
   // the message stream. Rendered without an avatar so it reads as a sub-step.
   if (message.kind === "tools") {
-    return <ToolActivityList tools={message.tools ?? []} />;
+    return <ToolActivityList tools={message.tools ?? []} latestExec={latestExec} />;
   }
 
   // The answer to a session command the user typed. Not agent prose, so it gets

@@ -276,8 +276,8 @@ webview/src/
     ├── mathDelimiters.ts      ← normalises LaTeX delimiters for remark-math
     ├── ThinkingPanel.tsx      ← collapsible reasoning block
     ├── StreamingStatus.tsx    ← the live "working…" indicator
-    ├── ToolActivityList.tsx   ← the tool rows under a turn
-    ├── CommandResult.tsx      ← terminal-style in/out panel for an exec-shaped result
+    ├── ToolActivityList.tsx   ← the tool rows under a turn, a command's IN / OUT panel among them
+    ├── CommandResult.tsx      ← the answer to a session command (`/memory list`), a line or a card
     ├── FileDiff.tsx           ← unified-diff renderer
     ├── diffUtils.ts           ← diff parsing helpers
     ├── ledgerUtils.ts         ← lifts the ledger block off an answer (unit-tested)
@@ -1028,10 +1028,16 @@ seven take no arguments at all, and the rest carry only a payload — a plan's t
 json body — which the description describes better than an excerpt would.
 
 It is dropped in two cases: when the model's own description already names it
-(`dedup_row_detail`, server-side), and when the open panel below carries it in full — the
-command of an exec row, the expression under its typeset equation. A row is one line until
-it is opened, a typeset calculation apart, so a closed row's line is the only place that
-names the command. A failed one adds a line under itself with the first line of its error.
+(`dedup_row_detail`, server-side), and when the row's panel says it in full — the command of
+an exec row, open or closed, and the expression under its typeset equation. A closed exec row
+still names its command in the head's tooltip.
+
+A row is one line until it is opened, with two exceptions: a typeset calculation, and the
+thread's **latest command**, whose IN / OUT panel is open from the call on and closes when the
+next command takes its place. `latestExecId` (`threadBlocks.ts`) picks it across the frozen
+messages and the step in flight, a sub-agent's own commands apart. Which row is open is
+derived at render, never stored, and a click overrides it. A failed row adds a line under
+itself with the first line of its error.
 
 Visually the slot is subordinate on every axis: dimmer, monospaced, capped at 38% of the
 line, and `flex-shrink: 3` against the description's `1`, so it is the first thing to

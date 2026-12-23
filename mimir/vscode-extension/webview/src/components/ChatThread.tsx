@@ -9,7 +9,7 @@ import { GlobalApprovalBar } from "./GlobalApprovalBar";
 import { StreamingStatus } from "./StreamingStatus";
 import { StepsFold } from "./StepsFold";
 import { orderLiveStream } from "./liveStreamUtils";
-import { isStep, layoutThread, type ThreadBlock } from "./threadBlocks";
+import { isStep, latestExecId, layoutThread, type ThreadBlock } from "./threadBlocks";
 import type { Rewind } from "../hooks/useRewind";
 import type { SkillNames } from "./mentionHighlight";
 
@@ -152,6 +152,9 @@ export const ChatThread: React.FC<Props> = ({
     [messages, start, settledCount, working],
   );
 
+  const latestExec = useMemo(
+    () => latestExecId(messages, liveToolCalls), [messages, liveToolCalls]);
+
   const handleScroll = useCallback(() => {
     onScroll();
     const el = chatThreadRef.current;
@@ -204,6 +207,7 @@ export const ChatThread: React.FC<Props> = ({
           onEdit={rewind?.start}
           edit={rewind && rewind.editingId === msg.id ? rewind : undefined}
           skills={skills}
+          latestExec={msg.tools?.some((t) => t.id === latestExec) ? latestExec : undefined}
         />
       </div>
     );
@@ -243,7 +247,14 @@ export const ChatThread: React.FC<Props> = ({
       case "tools":
         return {
           step: true,
-          node: <ToolActivityList key={`tools-${entry.seq}`} tools={entry.tools} onDivert={onDivert} />,
+          node: (
+            <ToolActivityList
+              key={`tools-${entry.seq}`}
+              tools={entry.tools}
+              onDivert={onDivert}
+              latestExec={latestExec}
+            />
+          ),
         };
       // The turn in flight. It joins the transcript only once the loop accepts it; until
       // then it lives here, where clearing it reads as "still working" rather than as an

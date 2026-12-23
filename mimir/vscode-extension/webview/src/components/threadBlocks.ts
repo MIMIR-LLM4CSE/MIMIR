@@ -49,6 +49,15 @@ function rails(messages: ChatMessage[]): ThreadBlock[] {
 const ownRows = (messages: ChatMessage[]): ToolActivity[] =>
   messages.flatMap((m) => m.tools ?? []).filter((t) => !t.parentId);
 
+/** The agent's latest row with an IN / OUT panel, the one the thread shows open. *live*,
+ *  the rows of the step in flight, come after every message. */
+export function latestExecId(messages: ChatMessage[], live: ToolActivity[]): string | undefined {
+  const last = (rows: ToolActivity[]) => rows.filter((t) => t.exec && !t.parentId).pop()?.id;
+  let id = last(live);
+  for (let i = messages.length - 1; i >= 0 && !id; i--) id = last(messages[i].tools ?? []);
+  return id;
+}
+
 /** The rows of a finished turn a fold must not hide: a failure no later call of the same
  *  tool made good, a verdict other than "pass" no later one replaced, a job still going. */
 function openRows(rows: ToolActivity[]): Set<ToolActivity> {

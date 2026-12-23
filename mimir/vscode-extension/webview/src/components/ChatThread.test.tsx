@@ -3,18 +3,19 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import React from "react";
 import { ChatThread, THREAD_WINDOW_STEP } from "./ChatThread";
-import type { ChatMessage } from "../types";
+import type { ChatMessage, ToolActivity } from "../types";
 
 const msgs = (n: number): ChatMessage[] =>
   Array.from({ length: n }, (_, i) => ({
     id: `m${i}`, role: i % 2 ? "assistant" : "user", kind: "text", text: `message ${i}`,
   }) as ChatMessage);
 
-const thread = (messages: ChatMessage[], starting = false) =>
+const thread = (messages: ChatMessage[], starting = false, live?: ToolActivity[]) =>
   renderToStaticMarkup(
     <ChatThread
       messages={messages}
-      busy={false}
+      busy={!!live}
+      liveToolCalls={live}
       starting={starting}
       emptyState={<p>empty</p>}
       chatThreadRef={React.createRef()}
@@ -74,5 +75,20 @@ describe("a turn on screen", () => {
 
   it("keeps the colour of the mode it was sent in", () => {
     expect(thread(turn)).toContain('class="chat-message user" data-mode="plan"');
+  });
+});
+
+describe("the panel of the latest command", () => {
+  const ran = (id: string, command: string): ToolActivity => ({
+    id, name: "bash", label: "", detail: command, status: "ok", kind: "bash", startedAt: 0,
+    exec: { command, stdout: `${command} done`, stderr: "", returncode: 0 },
+  });
+  const step = { id: "t1", role: "agent", kind: "tools", seq: 1, tools: [ran("a", "make")] } as ChatMessage;
+
+  it("stays open once its step is over, then closes for the next command's", () => {
+    expect(thread([step], false, [])).toContain("make done");
+    const html = thread([step], false, [ran("b", "ctest")]);
+    expect(html).toContain("ctest done");
+    expect(html).not.toContain("make done");
   });
 });

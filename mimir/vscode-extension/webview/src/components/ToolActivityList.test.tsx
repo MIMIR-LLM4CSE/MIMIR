@@ -19,8 +19,8 @@ function row(p: Partial<ToolActivity>): ToolActivity {
 }
 
 /** The row as a reader sees it: markup stripped. */
-function asRead(tools: ToolActivity[]): string {
-  return renderToStaticMarkup(<ToolActivityList tools={tools} />)
+function asRead(tools: ToolActivity[], latestExec?: string): string {
+  return renderToStaticMarkup(<ToolActivityList tools={tools} latestExec={latestExec} />)
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -68,12 +68,21 @@ describe("the tool row", () => {
       .toBe("Cluster cancelling the stuck allocation 12345 12ms");
   });
 
-  it("is one line until it is opened, the command on it", () => {
-    const read = asRead([row({
+  it("leaves the command to its panel, closed or open", () => {
+    const ran = row({
       kind: "bash", doing: "running the row-display tests", detail: "pytest -q",
       exec: { command: "pytest -q", stdout: "14 passed", stderr: "", returncode: 0 },
+    });
+    expect(asRead([ran])).toBe("Bash running the row-display tests 12ms ▸");
+    expect(asRead([ran], ran.id))
+      .toBe("Bash running the row-display tests 12ms ▾ IN $ pytest -q OUT 14 passed");
+  });
+
+  it("keeps the argument of a run whose panel has no command to show", () => {
+    const read = asRead([row({
+      kind: "bash", doing: "building it", detail: "make", exec: { stdout: "ok", stderr: "" },
     })]);
-    expect(read).toBe("Bash running the row-display tests pytest -q 12ms ▸");
+    expect(read).toBe("Bash building it make 12ms ▸");
   });
 
   it("does not say a command that has not finished gave no output", () => {
@@ -90,7 +99,7 @@ describe("the tool row", () => {
       detail: "pytest -q",
       exec: { command: "pytest -q", stdout: "", stderr: "" },
     })]);
-    expect(read).toBe("✕ Bash running the whole suite pytest -q 12ms ▸ boom");
+    expect(read).toBe("✕ Bash running the whole suite 12ms ▸ boom");
   });
 
   it("says beside the time what the call costs the context, once it is known", () => {

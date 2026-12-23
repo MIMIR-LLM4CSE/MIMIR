@@ -222,6 +222,8 @@ interface RowProps {
   childRows?: ToolActivity[];
   /** Detach this run, keeping what it has already done. Absent on frozen rows. */
   onDivert?: (id: string) => void;
+  /** The IN / OUT panel is open without a click: the thread's latest command. */
+  latest?: boolean;
 }
 
 /** How far the run is, for the strip the stylesheet draws along the row's foot. */
@@ -229,7 +231,7 @@ export function progressStyle(pct: number): CSSProperties {
   return { "--tool-progress": `${pct}%` } as CSSProperties;
 }
 
-const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
+const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert, latest = false }) => {
   const isError = tool.status === "error";
   const hasExec = tool.exec !== undefined;
   const hasError = isError && !!tool.error;
@@ -243,21 +245,18 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
   // cropped mid-sentence. Failed rows keep it clear — the ✕ carries the status and
   // the full command/error is one click away.
   const tailSummary = isError ? "" : tool.summary;
-  // A row is one line until it is opened, but for a typeset calculation: the equation is
-  // the result. Derived during render, so it opens in the same commit as the result and
-  // the bottom-pinned thread sees its full height; a click overrides it.
+  // A row is one line until it is opened, but for a typeset calculation, whose equation is
+  // the result, and the latest command, which closes when the next one takes its place.
+  // Derived during render, so the bottom-pinned thread sees the full height in the same
+  // commit. A click overrides it; a second one hands the row back to the default.
   const [toggled, setToggled] = useState<boolean | null>(null);
-  const openByDefault = hasMath;
+  const openByDefault = hasMath || (hasExec && latest);
   const expanded = toggled ?? openByDefault;
-  const setExpanded = (next: boolean | ((prev: boolean) => boolean)) =>
-    setToggled((prev) => {
-      const current = prev ?? openByDefault;
-      return typeof next === "function" ? next(current) : next;
-    });
+  const toggle = () => setToggled(expanded === openByDefault ? !expanded : null);
 
-  // An open panel carries the command or the expression in full: the line does not say it
-  // too. Closed, the line is the only place that names it.
-  const panelRestatesIt = expanded && ((hasExec && !!tool.exec?.command) || hasMath);
+  // The panel is where a command is read, open or a click away: the line never says it.
+  // An expression leaves the line only while its equation is on screen.
+  const panelSaysIt = !!tool.exec?.command || (expanded && hasMath);
 
   // The file name opens the file only once the call has succeeded on it: a failed
   // read or edit says nothing reliable about the file, and a running write may not
@@ -274,8 +273,8 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
   const kind = tool.kind || "tool";
 
   // Beside the description, the salient argument (the url, the job id, the file): what
-  // the call acts on. Dropped where the panel below restates it (an open IN pane, a
-  // typeset equation); the file name stands in when there is no preview.
+  // the call acts on. Dropped where the panel says it (a command, a typeset
+  // equation); the file name stands in when there is no preview.
   const detail = tool.detail || (!linkInDoing && fileTarget ? fileTarget.name : "");
 
   const running = tool.status === "running";
@@ -325,7 +324,7 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
       >
       <button
         className="tool-row-head"
-        onClick={() => canExpand && setExpanded((e) => !e)}
+        onClick={() => canExpand && toggle()}
         // Not `disabled`: a disabled button swallows the clicks of what it holds,
         // and the file name inside it must still open the file.
         aria-disabled={!canExpand || undefined}
@@ -356,7 +355,7 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
           label={tool.label}
           target={linkInDoing ? fileTarget : undefined}
         />
-        {detail && !panelRestatesIt && (
+        {detail && !panelSaysIt && (
           // Its own tooltip, because this is the slot that gets cut: it is capped at a
           // share of the line and ellipsised there, and a url or a repository path is
           // exactly the kind of value whose *end* was the point. The head's tooltip
@@ -447,7 +446,7 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert }) => {
       )}
       {expanded && hasMath && <MathOutput math={tool.math!} />}
       {expanded && hasError && (
-        <ErrorOutput error={tool.error!} onCollapse={() => setExpanded(false)} />
+        <ErrorOutput error={tool.error!} onCollapse={toggle} />
       )}
       {expanded && hasChildren && (
         <div className="tool-children">
@@ -464,6 +463,8 @@ interface Props {
   tools: ToolActivity[];
   /** Detach a running row. Passed only for the live list: frozen rows are settled. */
   onDivert?: (id: string) => void;
+  /** The thread's latest command (see latestExecId), when it may be in this list. */
+  latestExec?: string;
 }
 
 /** Renders a list of tool invocations (live or frozen) as steps of the rail.
@@ -472,7 +473,7 @@ interface Props {
  *  work: a delegated run can be dozens of rows, and flat they buried the turn. They
  *  are grouped under the delegating row and folded away until asked for. A child
  *  whose parent is gone from this list still gets rendered, flat, rather than lost. */
-export const ToolActivityList: React.FC<Props> = ({ tools, onDivert }) => {
+export const ToolActivityList: React.FC<Props> = ({ tools, onDivert, latestExec }) => {
   if (tools.length === 0) return null;
   const ids = new Set(tools.map((t) => t.id));
   const childrenOf = new Map<string, ToolActivity[]>();
@@ -491,6 +492,7 @@ export const ToolActivityList: React.FC<Props> = ({ tools, onDivert }) => {
             tool={t}
             childRows={childrenOf.get(t.id)}
             onDivert={onDivert}
+            latest={t.id === latestExec}
           />
         ))}
     </div>

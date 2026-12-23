@@ -91,7 +91,7 @@ free port, so several windows run side by side. No `.vscode/settings.json` is ne
 | Feature | What it does |
 |---|---|
 | Streaming | Answers and reasoning stream as they are written. Reasoning sits in a collapsible block. |
-| Steps | One line per call, its dot coloured by what it does: read, think, edit or run. When a turn ends, its steps fold into one line that a click reopens; a failure left unresolved or a failed check stays visible. File names are links: a click opens the file on the lines that were read or edited. |
+| Steps | One line per call, its dot coloured by what it does: read, think, edit or run. The latest command shows its input and output, until the next one starts. When a turn ends, its steps fold into one line that a click reopens; a failure left unresolved or a failed check stays visible. File names are links: a click opens the file on the lines that were read or edited. |
 | Terminal panel | Open a command's step to see what it ran and what it printed. |
 | Long runs | A build or job shows its current phase, and a progress bar when the tool counts its own progress. A run whose row scrolled away stays visible as a small card in the corner; a click brings you back to it. |
 | Background runs | A running command can be sent to the background with one click. The turn goes on, and the row settles when the run ends. |
