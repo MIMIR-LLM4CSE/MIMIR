@@ -3,7 +3,7 @@ import type { ChatMessage, ToolActivity } from "../types";
 import type { ThinkingBlock } from "../state/chatReducer";
 import { ChatMessage as ChatMessageView } from "./ChatMessage";
 import { MarkdownContent } from "./MarkdownContent";
-import { ToolActivityList } from "./ToolActivityList";
+import { RowChoices, ToolActivityList } from "./ToolActivityList";
 import { ThinkingPanel } from "./ThinkingPanel";
 import { GlobalApprovalBar } from "./GlobalApprovalBar";
 import { StreamingStatus } from "./StreamingStatus";
@@ -126,6 +126,10 @@ export const ChatThread: React.FC<Props> = ({
     setWin({ first: firstId, start });
   }
   start = Math.min(start, settledCount);
+
+  // What the reader opened or closed, forgotten with the conversation: row ids are only
+  // unique within one.
+  const rowChoices = useMemo(() => new Map<string, boolean | null>(), [firstId]);
 
   // Where the reader was when the window grew, so the rows they were looking at stay
   // put once the older ones are inserted above them.
@@ -301,7 +305,7 @@ export const ChatThread: React.FC<Props> = ({
           Loading session…
         </div>
       ) : (
-        <>
+        <RowChoices.Provider value={rowChoices}>
           {start > 0 && (
             <button className="thread-more" onClick={showEarlier}>
               Show earlier messages ({start} hidden)
@@ -318,7 +322,7 @@ export const ChatThread: React.FC<Props> = ({
 
           {/* Animated status line — pinned to the bottom while the agent is busy */}
           {statusLine}
-        </>
+        </RowChoices.Provider>
       )}
       {!loading && tail}
       <div ref={bottomRef} />

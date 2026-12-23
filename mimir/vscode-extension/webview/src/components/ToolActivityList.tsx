@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import katex from "katex";
 import type { ExecResult, FileTarget, MathResult, ToolActivity } from "../types";
@@ -8,15 +8,30 @@ import { labelForKind, toneForKind } from "./toolKinds";
 import { callTokensDetail, formatTokens, totalTokens } from "./tokens";
 import { useElapsed, formatDuration } from "../hooks/useElapsed";
 
+/** What the reader opened or closed in the rows of one conversation, by row id. Held by the
+ *  thread: a row is drawn anew when its step ends, and when its fold is opened again. */
+export const RowChoices = createContext<Map<string, boolean | null> | null>(null);
+
+/** A state of a row the reader sets, found again when the row is drawn anew. */
+function useRowChoice(key: string): [boolean | null, (next: boolean | null) => void] {
+  const kept = useContext(RowChoices);
+  const [choice, setChoice] = useState(() => kept?.get(key) ?? null);
+  return [choice, (next) => {
+    kept?.set(key, next);
+    setChoice(next);
+  }];
+}
+
 /** Terminal-style in/out panel for an exec-shaped result: the command (IN) and its
  *  output (OUT), each scrolling inside its own cap. stderr turns red only on a failed
  *  exit. While `pending` (it runs, or waits for approval) an empty OUT is not
  *  "(no output)". */
-export const ExecOutput: React.FC<{ exec: ExecResult; pending?: boolean }> = ({
+export const ExecOutput: React.FC<{ id: string; exec: ExecResult; pending?: boolean }> = ({
+  id,
   exec,
   pending,
 }) => {
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useRowChoice(`${id}:full`);
   const inRef = useRef<HTMLPreElement>(null);
   const outRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
@@ -37,7 +52,7 @@ export const ExecOutput: React.FC<{ exec: ExecResult; pending?: boolean }> = ({
       !!el && el.scrollHeight > el.clientHeight + 2;
     setOverflows(clipped(inRef.current) || clipped(outRef.current));
   }, [exec.command, exec.stdout, exec.stderr, full]);
-  const showResize = overflows || full;
+  const showResize = overflows || !!full;
 
   return (
     <div
@@ -97,7 +112,7 @@ export const ExecOutput: React.FC<{ exec: ExecResult; pending?: boolean }> = ({
           {showResize && (
             <button
               className="tool-exec-resize"
-              onClick={() => setFull((f) => !f)}
+              onClick={() => setFull(!full)}
             >
               {full ? "Collapse" : "Expand"}
             </button>
@@ -249,7 +264,7 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert, latest = 
   // the result, and the latest command, which closes when the next one takes its place.
   // Derived during render, so the bottom-pinned thread sees the full height in the same
   // commit. A click overrides it; a second one hands the row back to the default.
-  const [toggled, setToggled] = useState<boolean | null>(null);
+  const [toggled, setToggled] = useRowChoice(tool.id);
   const openByDefault = hasMath || (hasExec && latest);
   const expanded = toggled ?? openByDefault;
   const toggle = () => setToggled(expanded === openByDefault ? !expanded : null);
@@ -442,7 +457,7 @@ const ToolRow: React.FC<RowProps> = ({ tool, childRows = [], onDivert, latest = 
       </div>
       {errorLine && <div className="tool-error-line" title={tool.error}>{errorLine}</div>}
       {expanded && tool.exec && (
-        <ExecOutput exec={tool.exec} pending={running} />
+        <ExecOutput id={tool.id} exec={tool.exec} pending={running} />
       )}
       {expanded && hasMath && <MathOutput math={tool.math!} />}
       {expanded && hasError && (

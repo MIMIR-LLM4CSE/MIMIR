@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import React from "react";
-import { ExecOutput, ToolActivityList } from "./ToolActivityList";
+import { ExecOutput, RowChoices, ToolActivityList } from "./ToolActivityList";
 import type { ChatMessage, ToolActivity } from "../types";
 import { stored } from "../testing/stored";
 
@@ -78,6 +78,16 @@ describe("the tool row", () => {
       .toBe("Bash running the row-display tests 12ms ▾ IN $ pytest -q OUT 14 passed");
   });
 
+  it("is drawn anew as the reader left it, the latest command included", () => {
+    const ran = row({ exec: { command: "make", stdout: "built", stderr: "" } });
+    const drawn = (choice: boolean, latestExec?: string) => renderToStaticMarkup(
+      <RowChoices.Provider value={new Map([[ran.id, choice]])}>
+        <ToolActivityList tools={[ran]} latestExec={latestExec} />
+      </RowChoices.Provider>);
+    expect(drawn(false, ran.id)).not.toContain("built");
+    expect(drawn(true)).toContain("built");
+  });
+
   it("keeps the argument of a run whose panel has no command to show", () => {
     const read = asRead([row({
       kind: "bash", doing: "building it", detail: "make", exec: { stdout: "ok", stderr: "" },
@@ -87,10 +97,10 @@ describe("the tool row", () => {
 
   it("does not say a command that has not finished gave no output", () => {
     const exec = { command: "make", stdout: "", stderr: "" };
-    const waiting = renderToStaticMarkup(<ExecOutput exec={exec} pending />);
+    const waiting = renderToStaticMarkup(<ExecOutput id="c1" exec={exec} pending />);
     expect(waiting).toContain("no output yet");
     expect(waiting).not.toContain("(no output)");
-    expect(renderToStaticMarkup(<ExecOutput exec={{ ...exec, returncode: 0 }} />)).toContain("(no output)");
+    expect(renderToStaticMarkup(<ExecOutput id="c1" exec={{ ...exec, returncode: 0 }} />)).toContain("(no output)");
   });
 
   it("says why a call failed in one line, the rest behind the row", () => {

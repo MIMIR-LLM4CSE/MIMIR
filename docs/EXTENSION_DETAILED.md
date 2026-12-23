@@ -1036,8 +1036,9 @@ A row is one line until it is opened, with two exceptions: a typeset calculation
 thread's **latest command**, whose IN / OUT panel is open from the call on and closes when the
 next command takes its place. `latestExecId` (`threadBlocks.ts`) picks it across the frozen
 messages and the step in flight, a sub-agent's own commands apart. Which row is open is
-derived at render, never stored, and a click overrides it. A failed row adds a line under
-itself with the first line of its error.
+derived at render, and a click overrides it. The thread remembers the clicks of the
+conversation on screen (`RowChoices`), since a row is drawn anew when its step ends. A failed
+row adds a line under itself with the first line of its error.
 
 Visually the slot is subordinate on every axis: dimmer, monospaced, capped at 38% of the
 line, and `flex-shrink: 3` against the description's `1`, so it is the first thing to
