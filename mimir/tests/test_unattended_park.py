@@ -17,6 +17,7 @@ from mimir.client.ui.ws.pool.bus import EventBus
 from mimir.client.ui.ws.worker.human import detach_grace
 from mimir.client.ui.ws.worker.worker import AgentWorker
 from mimir.client.core.turn_state import TurnState
+from mimir.tests.support.pools import FakePool
 
 
 def _worker(session_id: str = "s1") -> AgentWorker:
@@ -33,14 +34,6 @@ def _card(w: AgentWorker, req_id: str = "a1", kind: str = "approval") -> str:
     w.human.emit_prompt({"type": kind, "id": req_id, "tool": "bash_run"},
                    questions=[] if kind == "user_question" else None)
     return req_id
-
-
-class _FakePool:
-    def __init__(self, workers: dict) -> None:
-        self._workers = workers
-
-    def items(self):
-        return list(self._workers.items())
 
 
 class GracePeriodTests(unittest.TestCase):
@@ -157,7 +150,7 @@ class ThePumpPublishesAttachmentTests(unittest.TestCase):
     def test_an_attached_bus_reports_nobody_waiting(self):
         async def run():
             w = _worker()
-            bus = EventBus(_FakePool({"s1": w}))
+            bus = EventBus(FakePool(workers={"s1": w}))
             bus.subscribe()
             bus.pump_once()
             self.assertIsNone(w.human.unattended_since)
@@ -165,14 +158,14 @@ class ThePumpPublishesAttachmentTests(unittest.TestCase):
 
     def test_a_bus_with_no_subscriber_starts_the_clock(self):
         w = _worker()
-        bus = EventBus(_FakePool({"s1": w}))
+        bus = EventBus(FakePool(workers={"s1": w}))
         bus.pump_once()
         self.assertIsNotNone(w.human.unattended_since)
 
     def test_the_clock_does_not_restart_on_every_tick(self):
         # Otherwise the grace never elapses and the card waits for ever anyway.
         w = _worker()
-        bus = EventBus(_FakePool({"s1": w}))
+        bus = EventBus(FakePool(workers={"s1": w}))
         bus.pump_once()
         first = w.human.unattended_since
         time.sleep(0.02)
@@ -182,7 +175,7 @@ class ThePumpPublishesAttachmentTests(unittest.TestCase):
     def test_a_client_arriving_stops_the_clock(self):
         async def run():
             w = _worker()
-            bus = EventBus(_FakePool({"s1": w}))
+            bus = EventBus(FakePool(workers={"s1": w}))
             bus.pump_once()
             self.assertIsNotNone(w.human.unattended_since)
             bus.subscribe()
@@ -193,7 +186,7 @@ class ThePumpPublishesAttachmentTests(unittest.TestCase):
     def test_a_client_leaving_restarts_it(self):
         async def run():
             w = _worker()
-            bus = EventBus(_FakePool({"s1": w}))
+            bus = EventBus(FakePool(workers={"s1": w}))
             sub = bus.subscribe()
             bus.pump_once()
             sub.close()
@@ -205,7 +198,7 @@ class ThePumpPublishesAttachmentTests(unittest.TestCase):
         # The thing being reported is the absence of events, so it cannot be carried
         # by one.
         w = _worker()
-        bus = EventBus(_FakePool({"s1": w}))
+        bus = EventBus(FakePool(workers={"s1": w}))
         self.assertEqual(bus.pump_once(), 0)
         self.assertIsNotNone(w.human.unattended_since)
 

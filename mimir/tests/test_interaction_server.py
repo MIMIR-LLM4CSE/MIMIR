@@ -10,11 +10,10 @@ MCP transport or any frontend.
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import types
 import unittest
 from pathlib import Path
-from mimir.tests.support.modules import spec_for
+from mimir.tests.support.modules import load
 from mimir.tests.support.agents import fake_agent
 
 SERVER_PATH = (
@@ -23,15 +22,7 @@ SERVER_PATH = (
 )
 
 
-def _load_server():
-    spec = spec_for(SERVER_PATH)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-server = _load_server()
+server = load(SERVER_PATH)
 
 
 class _FakeSession:

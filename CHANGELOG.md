@@ -65,6 +65,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   even when one has the edited file's name.
 - Each task of an eval has a scratchpad of its own, gone once it is graded: every task of a run
   shared the first one's, notes and scripts included.
+- **A wide table in an answer scrolls sideways** again, instead of being cut at the chat's edge.
 - `tree_summary` leaves out `site-packages`, `env`, `.ruff_cache` and `.eggs` again. The code
   navigation and the check after a replacement skip the same directories as the search.
 - **The gain of a metric to maximise has the right sign.** A bench whose goal is a throughput
@@ -3075,6 +3076,4 @@ in it. The main points:
 
 Initial public release.
 
-[Unreleased]: https://github.com/MIMIR-LLM4CSE/MIMIR/compare/v1.17.0...HEAD
-[1.0.0]: https://github.com/MIMIR-LLM4CSE/MIMIR/releases/tag/v1.0.0
-[0.1.0]: https://github.com/MIMIR-LLM4CSE/MIMIR/commits/main
+[Unreleased]: https://github.com/MIMIR-LLM4CSE/MIMIR/commits/main

@@ -7,7 +7,6 @@ every flag reported is a real constant, and the drop-in path handed to a user is
 the loader will scan. The rest covers the shapes a caller depends on.
 """
 
-import importlib.util
 import os
 import pathlib
 import tempfile
@@ -21,18 +20,10 @@ from mimir.client.config.servers import SERVERS
 from mimir.client.tools import capabilities as caps
 from mimir.client.extensions import resolve_skills_dir
 from mimir.shared.paths import extensions as extension_paths
-from mimir.tests.support.modules import spec_for
+from mimir.tests.support.modules import load
 
 
-def _load():
-    path = SERVERS_DIR / "agent_state" / "server_mimir_api.py"
-    spec = spec_for(path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-api = _load()
+api = load(SERVERS_DIR / "agent_state" / "server_mimir_api.py")
 
 #: The declared capability vocabulary, as the client publishes it.
 _CLIENT_FLAGS = {

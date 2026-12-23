@@ -4,7 +4,6 @@ Backend-selection ladder (LSP -> ctags -> scan) and graceful degradation are
 exercised with the higher tiers monkeypatched, so the suite is hermetic and does
 not require ctags or a language server to be installed.
 """
-import importlib.util
 import io
 import json
 import os
@@ -14,18 +13,11 @@ import types
 import unittest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
-from mimir.tests.support.modules import spec_for
+from mimir.tests.support.modules import load
 
 
-def _load(name: str, rel: str):
-    spec = spec_for(str(_ROOT / rel))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-lsp_client = _load("lsp_client_t", "servers/workspace/lsp_client.py")
-code_intel = _load("server_code_intel_t", "servers/workspace/server_code_intel.py")
+lsp_client = load(_ROOT / "servers/workspace/lsp_client.py")
+code_intel = load(_ROOT / "servers/workspace/server_code_intel.py")
 
 
 def _frame(obj: dict) -> bytes:

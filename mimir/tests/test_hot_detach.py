@@ -12,6 +12,7 @@ import types
 import unittest
 
 from mimir.client.ui.ws.process import detach as detach_mod
+from mimir.tests.support.connections import FakeWS
 from mimir.tests.support.state import pin_state_dir
 
 
@@ -187,6 +188,20 @@ class LeaveProcessGroupTests(unittest.TestCase):
         self.assertTrue(info["redirected"])
 
 
+class _Worker:
+    """A worker that has an approval level and nothing else."""
+
+    def __init__(self) -> None:
+        self.mode = "manual"
+
+    def apply_setting(self, name, value):
+        self.mode = value
+        return ""
+
+    def setting(self, name, default=None):
+        return self.mode
+
+
 class ComingBackToARunTests(unittest.IsolatedAsyncioTestCase):
     """A window opening onto a run that never stopped takes the server back: the claim is
     dropped, so closing the window ends the run.
@@ -202,24 +217,9 @@ class ComingBackToARunTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self._tmp.cleanup)
         pin_state_dir(self, self._tmp.name)
 
-        self.sent: list[dict] = []
-
-        class _WS:
-            async def send(_self, payload):
-                self.sent.append(json.loads(payload))
-
-        class _Worker:
-            def __init__(self) -> None:
-                self.mode = "manual"
-
-            def apply_setting(self, name, value):
-                self.mode = value
-                return ""
-
-            def setting(self, name, default=None):
-                return self.mode
-
-        self.sess = Connection(_WS(), FakePool(_Worker(), active="s1"))
+        ws = FakeWS()
+        self.sent = ws.sent
+        self.sess = Connection(ws, FakePool(_Worker(), active="s1"))
         self.sess.view.active_session_id = "s1"
         self.sess.screen.apply_setting = lambda name, *args: None
 
@@ -378,25 +378,10 @@ class DetachHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.detach_called = patcher.start()
         self.addCleanup(patcher.stop)
 
-        class _Worker:
-            def __init__(self) -> None:
-                self.mode = "manual"
-
-            def apply_setting(self, name, value):
-                self.mode = value
-                return ""
-
-            def setting(self, name, default=None):
-                return self.mode
-
         self.a, self.b = _Worker(), _Worker()
-        self.sent: list[dict] = []
-
-        class _WS:
-            async def send(_self, payload):
-                self.sent.append(json.loads(payload))
-
-        self.sess = Connection(_WS(), FakePool(self.a, active="s1",
+        ws = FakeWS()
+        self.sent = ws.sent
+        self.sess = Connection(ws, FakePool(self.a, active="s1",
                                   workers={"s1": self.a, "s2": self.b}))
         self.sess.view.active_session_id = "s1"
         # The subscription this view holds. ``on_detach`` passes it to
@@ -635,14 +620,10 @@ class ShutdownHandlerTests(unittest.IsolatedAsyncioTestCase):
         from mimir.client.ui.ws.connection.connection import Connection
         from mimir.tests.support.pools import FakePool
 
-        self.sent: list[dict] = []
-
-        class _WS:
-            async def send(_self, payload):
-                self.sent.append(json.loads(payload))
-
+        ws = FakeWS()
+        self.sent = ws.sent
         self.pool = FakePool(active="s1", idle_reasons=[])
-        self.sess = Connection(_WS(), self.pool)
+        self.sess = Connection(ws, self.pool)
         self.sess.view.sub = object()
 
     def _reply(self) -> dict:

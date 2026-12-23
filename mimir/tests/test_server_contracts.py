@@ -2,7 +2,6 @@ from mimir.servers.hpc import host_probe
 from mimir.servers.workspace import bash_exec
 from mimir.servers.workspace import bash_validation
 import contextlib
-import importlib.util
 import io
 import os
 import shutil
@@ -25,7 +24,7 @@ _SHARED_DIR = SERVERS_DIR.parent / "shared"
 # this file, it is always the tree this test belongs to.
 
 from mimir.shared.shell import vocabulary as _shell_vocabulary
-from mimir.tests.support.modules import spec_for
+from mimir.tests.support.modules import load
 
 
 # Mapping from logical module name to (subdirectory, filename).
@@ -53,12 +52,7 @@ def _load_server_module(module_name: str):
         module_path = (_SHARED_DIR if subdir == "shared" else SERVERS_DIR / subdir) / filename
     else:
         module_path = SERVERS_DIR / f"{module_name}.py"
-    spec = spec_for(module_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Cannot load module spec for {module_name}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load(module_path)
 
 
 shared_responses = _load_server_module("responses")

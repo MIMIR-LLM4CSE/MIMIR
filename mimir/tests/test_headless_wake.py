@@ -5,11 +5,9 @@ turn on its agent, and settles the run. The marker records delivery.
 """
 import json
 import os
-import queue as _queue
 import tempfile
 import unittest
 
-from mimir.client.ui.ws.worker.human import HumanBridge
 from mimir.client.session import journal
 from mimir.client.session.jobs_on_disk import scan_session
 from mimir.client.session.conversation import Conversations
@@ -18,40 +16,7 @@ from mimir.client.ui.ws.pool.pool import AgentPool
 from mimir.tests.support.pools import pool_with
 from mimir.tests.support.state import pin_state_dir
 from mimir.tests.support.jobs import already_scanned
-
-
-class _Worker:
-    """Only what the headless consumer asks of a worker."""
-
-    def __init__(self, session_id: str, *, busy: bool = False, prompt=None) -> None:
-        self.human = HumanBridge(self)
-        self.out_q = _queue.Queue()
-        self.session_id = session_id
-        self.active_session_id = None
-        self.query_session_id = None
-        self._busy = busy
-        self.human._pending_prompt = prompt
-        self.queries: list[dict] = []
-        self.steers: list[str] = []
-
-    def is_busy(self) -> bool:
-        return self._busy
-
-    def has_work_pending(self) -> bool:
-        return self._busy
-
-    def submit_query(self, text, history, session_id=None) -> None:
-        self.queries.append({"text": text, "history": list(history),
-                             "session_id": session_id})
-
-    def submit_steer(self, text: str) -> None:
-        self.steers.append(text)
-
-    def drain(self) -> list:
-        out = []
-        while not self.out_q.empty():
-            out.append(self.out_q.get_nowait())
-        return out
+from mimir.tests.support.workers import WakeWorker
 
 
 class _HeadlessCase(unittest.TestCase):
@@ -98,7 +63,7 @@ class _HeadlessCase(unittest.TestCase):
 class AWakeStartsATurnTests(_HeadlessCase):
     def test_a_finished_run_is_handed_to_its_conversation(self):
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         pool.wakes.consume(self._complete(s.id))
 
@@ -113,7 +78,7 @@ class AWakeStartsATurnTests(_HeadlessCase):
         # Not the history of whatever was last on screen: the run belongs to the
         # conversation that launched it, and that conversation lives on disk.
         s = self._session("validate J0 when the first cost appears")
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         pool.wakes.consume(self._complete(s.id))
 
@@ -125,7 +90,7 @@ class AWakeStartsATurnTests(_HeadlessCase):
         # The turn has to be answerable later by a process that never saw this event,
         # and `_commit_turn` writes its answer against the history stored here.
         s = self._session()
-        pool = self._pool({s.id: _Worker(s.id)})
+        pool = self._pool({s.id: WakeWorker(s.id)})
         pool.wakes.consume(self._complete(s.id))
 
         stored = self.store.load_session(s.id)
@@ -135,7 +100,7 @@ class AWakeStartsATurnTests(_HeadlessCase):
 
     def test_the_user_finds_the_wake_on_their_return(self):
         s = self._session()
-        pool = self._pool({s.id: _Worker(s.id)})
+        pool = self._pool({s.id: WakeWorker(s.id)})
         pool.wakes.consume(self._complete(s.id))
 
         stored = self.store.load_session(s.id)
@@ -145,7 +110,7 @@ class AWakeStartsATurnTests(_HeadlessCase):
         # A window opening later replays the journal. Without this it finds a turn with
         # no question in front of it.
         s = self._session()
-        pool = self._pool({s.id: _Worker(s.id)})
+        pool = self._pool({s.id: WakeWorker(s.id)})
         pool.wakes.consume(self._complete(s.id))
 
         events = journal.read_since(s.id, 0)[0]
@@ -157,7 +122,7 @@ class ItSettlesWhatItDeliversTests(_HeadlessCase):
     def test_a_delivered_run_is_left_out_of_the_next_scan(self):
         s = self._session()
         self._ended_job(s.id, "j1")
-        pool = self._pool({s.id: _Worker(s.id)})
+        pool = self._pool({s.id: WakeWorker(s.id)})
         self.assertEqual([j.job_key for j in scan_session(s.id)], ["j1"])
 
         pool.wakes.consume(self._complete(s.id))
@@ -178,7 +143,7 @@ class ItSettlesWhatItDeliversTests(_HeadlessCase):
         # run is recoverable; losing one is not.
         s = self._session()
         self._ended_job(s.id, "j1")
-        w = _Worker(s.id, busy=True)
+        w = WakeWorker(s.id, busy=True)
         pool = self._pool({s.id: w})
         pool.wakes.consume(self._complete(s.id))
 
@@ -192,7 +157,7 @@ class WhoseJobItIsTests(_HeadlessCase):
         # Two consumers starting a turn for one finished run is the duplicate no marker
         # can catch. There is one consumer: the client is told, it does not act.
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         w.out_q.put(self._complete(s.id))
         pool.bus.subscribe()
@@ -204,7 +169,7 @@ class WhoseJobItIsTests(_HeadlessCase):
         # The wiring, end to end: a watcher puts the event on the worker's queue and
         # the turn starts, with no socket anywhere in the path.
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         w.out_q.put(self._complete(s.id))
         pool.bus.pump_once()
@@ -214,8 +179,8 @@ class WhoseJobItIsTests(_HeadlessCase):
     def test_a_turn_still_starts_for_a_conversation_that_is_not_on_screen(self):
         s = self._session()
         other = self._session("something else")
-        w = _Worker(s.id)
-        pool = self._pool({s.id: w, other.id: _Worker(other.id)})
+        w = WakeWorker(s.id)
+        pool = self._pool({s.id: w, other.id: WakeWorker(other.id)})
         pool.active_session_id = other.id
         pool.wakes.consume(self._complete(s.id))
 
@@ -223,7 +188,7 @@ class WhoseJobItIsTests(_HeadlessCase):
         self.assertEqual(w.queries[0]["session_id"], s.id)
 
     def test_an_event_with_no_conversation_is_dropped(self):
-        pool = self._pool({"s1": _Worker("s1")})
+        pool = self._pool({"s1": WakeWorker("s1")})
         pool.wakes.consume(self._complete(None))
         self.assertEqual(pool._workers["s1"].queries, [])
 
@@ -231,7 +196,7 @@ class WhoseJobItIsTests(_HeadlessCase):
 class BulletinsTests(_HeadlessCase):
     def test_a_check_in_starts_its_short_turn(self):
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         pool.wakes.consume(self._checkin(s.id))
 
@@ -242,7 +207,7 @@ class BulletinsTests(_HeadlessCase):
         # A conversation checked on twenty times must not reopen on twenty blocks of an
         # instruction addressed to the model.
         s = self._session()
-        pool = self._pool({s.id: _Worker(s.id)})
+        pool = self._pool({s.id: WakeWorker(s.id)})
         pool.wakes.consume(self._checkin(s.id))
 
         stored = self.store.load_session(s.id)
@@ -252,7 +217,7 @@ class BulletinsTests(_HeadlessCase):
         # A bulletin carries "nothing to report". Steering that into a turn makes the
         # agent answer about the job instead of the work it was asked for.
         s = self._session()
-        w = _Worker(s.id, busy=True)
+        w = WakeWorker(s.id, busy=True)
         pool = self._pool({s.id: w})
         pool.wakes.consume(self._checkin(s.id))
 
@@ -261,7 +226,7 @@ class BulletinsTests(_HeadlessCase):
 
     def test_a_check_in_never_interrupts_a_card(self):
         s = self._session()
-        w = _Worker(s.id, prompt={"type": "approval"})
+        w = WakeWorker(s.id, prompt={"type": "approval"})
         pool = self._pool({s.id: w})
         pool.wakes.consume(self._checkin(s.id))
 
@@ -278,7 +243,7 @@ class TheNightThatWasLostTests(_HeadlessCase):
 
     def test_a_run_that_ends_after_the_window_closes_resumes_the_conversation(self):
         s = self._session("watch for the first cost, then validate J0")
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
 
         # The last answer of the evening, with a client still attached.
@@ -306,7 +271,7 @@ class TheNightThatWasLostTests(_HeadlessCase):
         # Asked, answered and written down, with no socket in the path at any point:
         # `WakeRouter.consume` submits it and `Writer.commit_turn` writes the answer back.
         s = self._session("watch for the first cost, then validate J0")
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         self._ended_job(s.id, "j1")
         w.out_q.put(self._complete(s.id))
@@ -331,7 +296,7 @@ class TheNightThatWasLostTests(_HeadlessCase):
         # The other half of the same failure: with nothing left to do, the server
         # stopped two hours after the job ended — owing a turn it had never started.
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         w.out_q.put({"type": "answer", "text": "waiting", "session_id": s.id})
         pool.bus.pump_once()

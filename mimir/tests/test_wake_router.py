@@ -6,59 +6,16 @@ a landing turn carries on with what it left unread; an agent owed a wake is kept
 import asyncio
 import json
 import os
-import queue as _queue
 import tempfile
 import unittest
 
 from mimir.client.session.conversation import Conversations
 from mimir.client.session.store import SessionStore
-from mimir.client.ui.ws.worker.human import HumanBridge
-from mimir.client.ui.ws.worker.jobs import JobWatcher
 from mimir.client.session import jobs_on_disk, journal
 from mimir.client.ui.ws.pool.pool import AgentPool
 from mimir.tests.support.pools import pool_with
 from mimir.tests.support.state import pin_state_dir
-
-
-class _Worker:
-    """Only what the headless consumer asks of a worker."""
-
-    def __init__(self, session_id: str, *, busy: bool = False) -> None:
-        self.human = HumanBridge(self)
-        self.jobs = JobWatcher(self)
-        self.out_q = _queue.Queue()
-        self.session_id = session_id
-        self.active_session_id = None
-        self.query_session_id = None
-        self._busy = busy
-        self.queries: list[dict] = []
-        self.steers: list[str] = []
-        self.watched: list[str] = []
-        self.jobs.watches: dict = {}
-
-    def is_busy(self) -> bool:
-        return self._busy
-
-    def has_work_pending(self) -> bool:
-        return self._busy
-
-    def submit_query(self, text, history, session_id=None) -> None:
-        self.queries.append({"text": text, "session_id": session_id})
-
-    def submit_steer(self, text: str) -> None:
-        self.steers.append(text)
-
-    def watched_job_keys(self) -> list[str]:
-        return list(self.watched)
-
-    def checkin_jobs(self) -> list[dict]:
-        return [{"job_key": k, "state": "running"} for k in self.watched]
-
-    def drain(self) -> list:
-        out = []
-        while not self.out_q.empty():
-            out.append(self.out_q.get_nowait())
-        return out
+from mimir.tests.support.workers import WakeWorker
 
 
 class _WakeCase(unittest.TestCase):
@@ -103,7 +60,7 @@ class NobodyAttachedTests(_WakeCase):
         # The detached case, and the latency it had when it was decided by a test on
         # the subscriber list: no view to grant first refusal to, so no waiting.
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         w.out_q.put(self._complete(s.id))
 
@@ -123,7 +80,7 @@ class AnAttachedViewChangesNothingTests(_WakeCase):
 
     def test_the_wake_is_taken_in_within_the_tick_all_the_same(self):
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         pool.bus.subscribe()          # subscribed, and nothing ever reads it
         w.out_q.put(self._complete(s.id))
@@ -136,7 +93,7 @@ class AnAttachedViewChangesNothingTests(_WakeCase):
     def test_the_view_is_told_a_turn_started(self):
         # So the chat can mark itself busy for a turn nobody pressed send for.
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         sub = pool.bus.subscribe()
         w.out_q.put(self._complete(s.id))
@@ -149,7 +106,7 @@ class AnAttachedViewChangesNothingTests(_WakeCase):
     def test_the_run_is_settled_as_it_is_delivered(self):
         s = self._session()
         self._ended_job(s.id)
-        pool = self._pool({s.id: _Worker(s.id)})
+        pool = self._pool({s.id: WakeWorker(s.id)})
         pool.bus.subscribe()
         self.assertEqual([j.job_key for j in jobs_on_disk.scan_session(s.id)], ["j1"])
         pool._workers[s.id].out_q.put(self._complete(s.id))
@@ -162,7 +119,7 @@ class AnAttachedViewChangesNothingTests(_WakeCase):
         # The watcher that held it and a scan that found it unspoken-for can both
         # speak before either delivers.
         s = self._session()
-        w = _Worker(s.id, busy=True)
+        w = WakeWorker(s.id, busy=True)
         pool = self._pool({s.id: w})
         pool.wakes.consume(self._complete(s.id))
         pool.wakes.consume(self._complete(s.id))
@@ -174,7 +131,7 @@ class CheckInsGoTheSameWayTests(_WakeCase):
         # The other half of the same silence: a run nobody is reassured about reads
         # exactly like one that died.
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         pool.bus.subscribe()
         w.out_q.put({"type": "job_checkin", "session_id": s.id,
@@ -209,7 +166,7 @@ class ATurnLandingCarriesTheWorkOnTests(_WakeCase):
         from mimir.client.query_engine.jobs.wakes import wake_text
 
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         self._steered(pool, w, s)
         never_read = wake_text(self._complete(s.id))
@@ -224,7 +181,7 @@ class ATurnLandingCarriesTheWorkOnTests(_WakeCase):
     def test_a_steered_wake_the_turn_did_read_is_not_told_twice(self):
         s = self._session()
         self._ended_job(s.id)
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         self._steered(pool, w, s)
 
@@ -239,7 +196,7 @@ class ATurnLandingCarriesTheWorkOnTests(_WakeCase):
         from mimir.client.query_engine.jobs.wakes import wake_text
 
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         self._steered(pool, w, s, "j1")
         self._steered(pool, w, s, "j2")
@@ -258,7 +215,7 @@ class ATurnLandingCarriesTheWorkOnTests(_WakeCase):
         # handed to a running turn leaves its bubble where it happened, so coming back
         # shows why the agent changed course.
         s = self._session()
-        pool = self._pool({s.id: _Worker(s.id)})
+        pool = self._pool({s.id: WakeWorker(s.id)})
         self._steered(pool, pool._workers[s.id], s)
 
         stored = self.store.load_session(s.id)
@@ -268,7 +225,7 @@ class ATurnLandingCarriesTheWorkOnTests(_WakeCase):
 
     def test_a_bulletin_held_back_is_delivered_when_the_turn_lands(self):
         s = self._session()
-        w = _Worker(s.id, busy=True)
+        w = WakeWorker(s.id, busy=True)
         w.watched = ["j1"]
         pool = self._pool({s.id: w})
         pool.wakes.consume(
@@ -285,7 +242,7 @@ class ATurnLandingCarriesTheWorkOnTests(_WakeCase):
     def test_a_bulletin_is_dropped_when_its_runs_have_since_finished(self):
         # Their completion wakes say everything it would, and better.
         s = self._session()
-        w = _Worker(s.id, busy=True)
+        w = WakeWorker(s.id, busy=True)
         w.watched = ["j1"]
         pool = self._pool({s.id: w})
         pool.wakes.consume(
@@ -309,7 +266,7 @@ class AWakeNeverArrivesForAClosedAgentTests(_WakeCase):
         # The window the clauses exist for: the watcher drops its job the instant it
         # reports it, and the conversation has been idle for hours by then.
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         pool._last_use[s.id] = 0.0
         w.jobs.watches = {}                       # the watcher has just let go
@@ -356,7 +313,7 @@ class AnAgentOwedAWakeIsNotIdleTests(_WakeCase):
 
     def test_an_agent_watching_a_run_is_never_released(self):
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         w.watched = ["j1"]                    # a watcher is holding a run
         pool = self._pool({s.id: w})
         pool._last_use[s.id] = 0.0            # idle since the epoch
@@ -366,7 +323,7 @@ class AnAgentOwedAWakeIsNotIdleTests(_WakeCase):
         # The run has finished and been reported; the turn that answers it has not
         # started. Releasing here is releasing the agent the wake is addressed to.
         s = self._session()
-        w = _Worker(s.id, busy=True)
+        w = WakeWorker(s.id, busy=True)
         pool = self._pool({s.id: w})
         pool.wakes.consume(self._complete(s.id))   # steered, still owed
         w._busy = False
@@ -375,7 +332,7 @@ class AnAgentOwedAWakeIsNotIdleTests(_WakeCase):
 
     def test_an_agent_whose_last_word_is_unread_is_not_released(self):
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         pool._last_use[s.id] = 0.0
         w.out_q.put(self._complete(s.id))     # the completion event, not yet drained
@@ -387,7 +344,7 @@ class AnAgentOwedAWakeIsNotIdleTests(_WakeCase):
     def test_an_agent_with_nothing_outstanding_still_gives_up_its_slot(self):
         # The clauses above must not add up to a pool that never releases anything.
         s = self._session()
-        pool = self._pool({s.id: _Worker(s.id)})
+        pool = self._pool({s.id: WakeWorker(s.id)})
         pool._last_use[s.id] = 0.0
         self.assertTrue(pool.releasable(s.id))
 
@@ -456,7 +413,7 @@ class AViewThatEndsReleasesWhatItHoldsTests(_WakeCase):
         # The view is gone, and the pool takes the wake in within the tick that
         # drained it — as it would have with the view there.
         s = self._session()
-        w = _Worker(s.id)
+        w = WakeWorker(s.id)
         pool = self._pool({s.id: w})
         sess = self._view(pool, w)
 

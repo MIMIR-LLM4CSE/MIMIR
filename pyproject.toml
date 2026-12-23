@@ -64,7 +64,7 @@ dev = [
 
 [project.urls]
 Homepage = "https://github.com/MIMIR-LLM4CSE/MIMIR"
-Documentation = "https://github.com/MIMIR-LLM4CSE/MIMIR/blob/master/README.md"
+Documentation = "https://github.com/MIMIR-LLM4CSE/MIMIR/blob/main/README.md"
 Source = "https://github.com/MIMIR-LLM4CSE/MIMIR"
 
 [project.scripts]

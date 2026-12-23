@@ -119,14 +119,11 @@ class WhatStaysSharedTests(unittest.TestCase):
                 self.assertNotEqual(session_state_dir(), state_dir())
 
     def test_the_memory_dir_is_not_per_session(self) -> None:
-        import importlib.util
         from mimir.servers.agent_state import server_memory
-        from mimir.tests.support.modules import spec_for
+        from mimir.tests.support.modules import load
         with tempfile.TemporaryDirectory() as d, \
                 patch.dict(os.environ, {"MIMIR_STATE_DIR": d, "MIMIR_SESSION_ID": "s1"}):
-            spec = spec_for(server_memory.__file__)
-            fresh = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(fresh)
+            fresh = load(server_memory.__file__)
             self.assertEqual(fresh.MEMORY_DIR, os.path.join(d, "memory"))
 
 

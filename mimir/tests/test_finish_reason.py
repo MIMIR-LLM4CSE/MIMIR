@@ -1,9 +1,9 @@
 """The stop signal is normalized once, and never travels back to the provider.
 
 Every provider spells it differently — OpenAI/vLLM ``finish_reason``, Ollama
-``done_reason``, Anthropic ``stop_reason`` — and all three used to drop it, which
-left a turn cut off at ``max_tokens`` indistinguishable from a model with nothing
-to say. Both surfaced as the same "empty turn" retry.
+``done_reason``, Anthropic ``stop_reason`` — and without it a
+turn cut off at ``max_tokens`` reads like a model with nothing to say: the same "empty
+turn" retry.
 """
 from __future__ import annotations
 

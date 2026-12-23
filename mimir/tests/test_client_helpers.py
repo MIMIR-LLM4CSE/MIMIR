@@ -52,6 +52,16 @@ client_module = types.SimpleNamespace(
 )
 
 
+class _NudgedAgent(FakeAgent):
+    """An agent of a large model, held to *enforcement*."""
+
+    def __init__(self, enforcement: str) -> None:
+        super().__init__()
+        self.turn = TurnState()
+        self.model = "big-model"
+        self.enforcement = enforcement
+
+
 class ClientHelperTests(unittest.TestCase):
     def test_client_config_default_model_matches_client_constructor_default(self) -> None:
         defaults = client_module.MimirAgent.__init__.__defaults__
@@ -1521,18 +1531,11 @@ class ClientHelperTests(unittest.TestCase):
         """Every injected nudge emits ``nudge_injected`` so the run stays readable."""
         import importlib
         nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-        class _FakeAgent(FakeAgent):
-            def __init__(self, enforcement: str) -> None:
-                super().__init__()
-                self.turn = TurnState()
-                self.model = "big-model"
-                self.enforcement = enforcement
-
         execution_context = build_execution_context(workflow_state="conclude", env_mutations=[{"installed": ["numpy"]}], nudge_counts={})
         events: list = []
         with event_sink_module.event_sink(events.append):
             fired = nudge_logic.maybe_append_nudge(
-                agent=_FakeAgent("strict"),
+                agent=_NudgedAgent("strict"),
                 query="q",
                 active_mode="agent",
                 execution_context=execution_context,
@@ -1621,20 +1624,11 @@ class ClientHelperTests(unittest.TestCase):
         nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
         execution_context = build_execution_context(workflow_state="discover", denied_tool_calls=[], dirty_written_files=set(), validated_files=set())
 
-        class _FakeAgent(FakeAgent):
-            def __init__(self, *args, **kwargs) -> None:
-                super().__init__(*args, **kwargs)
-                self.turn = TurnState()
-
-            model = "big-model"
-
         for level in ("light", "off"):
             execution_context.nudges.nudge_counts = {}
             messages: list = []
-            agent = _FakeAgent()
-            agent.enforcement = level
             fired = nudge_logic.maybe_append_nudge(
-                agent=agent,
+                agent=_NudgedAgent(level),
                 query="refactor the solver module in the repository",
                 active_mode="agent",
                 execution_context=execution_context,
@@ -1648,16 +1642,9 @@ class ClientHelperTests(unittest.TestCase):
         # and run whatever the model's strength — they are NOT gated by enforcement level.
         import importlib
         nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-        class _FakeAgent(FakeAgent):
-            def __init__(self, enforcement: str) -> None:
-                super().__init__()
-                self.turn = TurnState()
-                self.model = "big-model"
-                self.enforcement = enforcement
-
         execution_context = build_execution_context(workflow_state="validate", code_mutation_started=True, dirty_written_files={"solver.py"}, validated_files=set(), builtin_check_findings={"solver.py": "line 3: '{' is never closed"}, nudge_counts={})
         fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent("off"),
+            agent=_NudgedAgent("off"),
             query="q",
             active_mode="agent",
             execution_context=execution_context,
@@ -1670,19 +1657,12 @@ class ClientHelperTests(unittest.TestCase):
         # A guidance nudge (env_cleanup) fires at strict but is fully suppressed at off.
         import importlib
         nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-        class _FakeAgent(FakeAgent):
-            def __init__(self, enforcement: str) -> None:
-                super().__init__()
-                self.turn = TurnState()
-                self.model = "big-model"
-                self.enforcement = enforcement
-
         def _fresh_ctx():
             return build_execution_context(workflow_state="conclude", env_mutations=[{"installed": ["numpy"]}], nudge_counts={})
 
         ctx = _fresh_ctx()
         fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent("strict"), query="q", active_mode="agent",
+            agent=_NudgedAgent("strict"), query="q", active_mode="agent",
             execution_context=ctx, messages=[],
         )
         self.assertTrue(fired, "env_cleanup guidance should fire at enforcement=strict")
@@ -1691,7 +1671,7 @@ class ClientHelperTests(unittest.TestCase):
         ctx = _fresh_ctx()
         messages: list = []
         fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent("off"), query="q", active_mode="agent",
+            agent=_NudgedAgent("off"), query="q", active_mode="agent",
             execution_context=ctx, messages=messages,
         )
         self.assertFalse(fired, "guidance nudge must be suppressed at enforcement=off")
@@ -1701,23 +1681,16 @@ class ClientHelperTests(unittest.TestCase):
         # light (agent mode): env_resolution is dropped, env_cleanup survives.
         import importlib
         nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
-        class _FakeAgent(FakeAgent):
-            def __init__(self, enforcement: str) -> None:
-                super().__init__()
-                self.turn = TurnState()
-                self.model = "big-model"
-                self.enforcement = enforcement
-
         resolution_ctx = build_execution_context(workflow_state="edit", unresolved_modules={"numpy"}, nudge_counts={})
         fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent("light"), query="q", active_mode="agent",
+            agent=_NudgedAgent("light"), query="q", active_mode="agent",
             execution_context=resolution_ctx, messages=[],
         )
         self.assertFalse(fired, "env_resolution must NOT fire at light")
 
         cleanup_ctx = build_execution_context(workflow_state="conclude", env_mutations=[{"installed": ["numpy"]}], nudge_counts={})
         fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent("light"), query="q", active_mode="agent",
+            agent=_NudgedAgent("light"), query="q", active_mode="agent",
             execution_context=cleanup_ctx, messages=[],
         )
         self.assertTrue(fired, "env_cleanup must fire at light")
@@ -1747,19 +1720,11 @@ class ClientHelperTests(unittest.TestCase):
         import importlib
         nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
 
-        class _FakeAgent(FakeAgent):
-            def __init__(self, *args, **kwargs) -> None:
-                super().__init__(*args, **kwargs)
-                self.turn = TurnState()
-
-            model = "big-model"
-            enforcement = "off"
-
         # source validated (no pending validation) but its existing test was never run.
         ctx = build_execution_context(workflow_state="validate", dirty_written_files={"foo.py"}, validated_files={"foo.py"}, existing_paths={"tests/test_foo.py"}, tests_run=set(), denied_tool_calls=[], nudge_counts={})
         messages: list = []
         fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent(),
+            agent=_NudgedAgent("off"),
             query="fix the bug in foo",
             active_mode="agent",
             execution_context=ctx,
@@ -1773,18 +1738,10 @@ class ClientHelperTests(unittest.TestCase):
         import importlib
         nudge_logic = importlib.import_module("mimir.client.guardrails.nudges")
 
-        class _FakeAgent(FakeAgent):
-            def __init__(self, *args, **kwargs) -> None:
-                super().__init__(*args, **kwargs)
-                self.turn = TurnState()
-
-            model = "big-model"
-            enforcement = "off"
-
         ctx = build_execution_context(workflow_state="validate", dirty_written_files={"foo.py"}, validated_files={"foo.py"}, existing_paths={"tests/test_foo.py"}, tests_run={"tests/test_foo.py"}, denied_tool_calls=[], nudge_counts={})
         messages: list = []
         fired = nudge_logic.maybe_append_nudge(
-            agent=_FakeAgent(),
+            agent=_NudgedAgent("off"),
             query="fix the bug in foo",
             active_mode="agent",
             execution_context=ctx,

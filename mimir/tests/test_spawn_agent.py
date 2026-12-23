@@ -14,7 +14,6 @@ from mimir.servers.agent_state.subagent.watcher import ChildWatcher
 import asyncio
 import contextlib
 import tempfile
-import importlib.util
 import json
 import os
 import shutil
@@ -28,21 +27,14 @@ from unittest import mock
 from pathlib import Path
 from mimir.client.core.turn_state import TurnState
 from mimir.client.context.carry import CarryContext
-from mimir.tests.support.modules import spec_for
+from mimir.tests.support.modules import load
 from mimir.tests.support.agents import fake_agent, lent
 from mimir.tests.support.state import pin_state_dir
 
 SERVERS_DIR = Path(__file__).resolve().parents[1] / "servers"
 
 
-def _load(name: str, path: Path):
-    spec = spec_for(path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-spawn = _load("server_spawn_agent", SERVERS_DIR / "agent_state" / "server_spawn_agent.py")
+spawn = load(SERVERS_DIR / "agent_state" / "server_spawn_agent.py")
 
 
 # What each fake server advertises when the child connects it: the tools, and the one

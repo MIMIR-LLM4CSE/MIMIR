@@ -4,19 +4,15 @@
 only the workspace store would read and write the developer's ``~/.mimir/global/memory``.
 """
 
-import importlib.util
 from pathlib import Path
-from mimir.tests.support.modules import spec_for
+from mimir.tests.support.modules import load
 
 _ROOT = Path(__file__).resolve().parents[3]
 
 
 def load_memory_server():
     """Import server_memory as a standalone module, the way the server itself runs."""
-    spec = spec_for(_ROOT / "mimir" / "servers" / "agent_state" / "server_memory.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load(_ROOT / "mimir" / "servers" / "agent_state" / "server_memory.py")
 
 
 def point_stores(mem, root) -> tuple[Path, Path]:

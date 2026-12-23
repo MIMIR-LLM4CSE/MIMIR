@@ -34,6 +34,9 @@ reconnect and holds the others:
 | `notifications.ts` | native notifications while the chat is not in front of the user; `showToast`, which every MIMIR notification goes through, hides them after `mimir.notifications.duration` |
 | `editors.ts`, `patch.ts`, `planPreview.ts` | opening files, diffs and patches; the plan panel |
 | `endpoints.ts`, `endpointKeys.ts` | the endpoint remembered for unattended reconnects, and its API key |
+| `serverChannel.ts` | the window's one "MIMIR Server" output channel |
+| `webviewHtml.ts` | the chat webview's page, under a nonce-locked CSP |
+| `shared/` | what the host and the webview both read: the default addresses, the frame ceiling |
 
 After changing any file under `webview/src/` run:
 ```bash
@@ -252,9 +255,12 @@ webview/src/
     │                            conversation's title, detaching, disconnecting,
     │                            a new one
     ├── DetachButton.tsx       ← keeps the run alive without this window, and says it is so
+    ├── DisconnectPrompt.tsx  ← asked before disconnecting on work in flight
+    ├── disconnectUtils.ts    ← which conversations that would abandon (unit-tested)
     ├── Composer.tsx           ← one card: the attachments, the message box, and under it
     │                            the mode, the approvals, the context, the settings, send
     ├── ModelSwitcher.tsx      ← the model, a choice when the endpoint serves several
+    ├── modelName.ts          ← a model's name as shown: the last segment of its path
     ├── SettingsMenu.tsx       ← the composer's one settings button: a line per setting
     │                            with where it stands, each opening its view
     ├── ChatThread.tsx         ← the scrolling transcript
@@ -280,12 +286,16 @@ webview/src/
     ├── GlobalApprovalBar.tsx  ← approval banner (allow / always / deny), for sensitive
     │                            tools and out-of-workspace paths: one card per call,
     │                            listing every outside path it names
+    ├── approvalUtils.ts      ← which approval mode answers for a card (unit-tested)
+    ├── ForeignPromptStrip.tsx ← the cards other conversations wait on, above the chat
     ├── BatchReviewBar.tsx     ← the files changed and not yet kept, at the thread's end
+    ├── batchUtils.ts         ← what a diff does to that list (unit-tested)
     ├── ApprovalSwitcher.tsx   ← approval-mode picker (manual / auto / all), beside the
     │                            mode rather than in the settings menu, since an auto mode
     │                            answers cards for the user
     ├── ModeSwitcher.tsx       ← mode button and picker; the active mode colours the chat
     ├── UserQuestion.tsx       ← a structured question the agent asked (elicitation)
+    ├── questionUtils.ts      ← the question card as the panel holds it (unit-tested)
     ├── PlanBar.tsx            ← the plan in progress, one line above the composer
     ├── Drawer.tsx             ← the one drawer beside the chat: its tabs (History,
     │                            Sub-agents, Science), beside the chat or over it
@@ -324,6 +334,9 @@ webview/src/
     │                            a `/skill` it invokes, a purple chip of its own
     ├── DraftHighlight.tsx     ← the mention and skill tints drawn behind the input's text
     ├── DraftAttachments.tsx   ← what the draft will attach, as chips above the input
+    ├── historyUtils.ts       ← recalling sent messages with the arrows (unit-tested)
+    ├── caretLine.ts          ← whether the caret is on the first or last line shown
+    ├── icons.tsx             ← the line icons of the controls
     ├── SlashAutocomplete.tsx  / slashUtils.ts      ← the `/` command dropdown
     ├── subAgentUtils.ts       ← sub-agent row grouping
     ├── RunProgressDock.tsx    ← runs still going whose rows have scrolled away, as small

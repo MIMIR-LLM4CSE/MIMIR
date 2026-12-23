@@ -5,7 +5,6 @@ rebuilt only when the module tree changes, and searchable by name with no embedd
 from mimir.shared.cluster import commands as cluster_commands
 from mimir.servers.hpc import host_probe, module_catalogue, platform_parsers
 from mimir.tests.support.stubs import stub_attr
-import importlib.util
 import json
 import os
 import tempfile
@@ -24,14 +23,7 @@ from mimir.servers.hpc import node_records, slurm_nodes
 from mimir.servers.hpc import cluster_reads
 
 from mimir.tests.support.scheduler import local_slurm
-from mimir.tests.support.modules import spec_for
-
-
-def _load_server_platform():
-    spec = spec_for(_ROOT / "mimir" / "servers" / "hpc" / "server_platform.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+from mimir.tests.support.modules import load
 
 
 AVAIL_LMOD = """\
@@ -168,7 +160,7 @@ class CatalogueTestCase(unittest.TestCase):
         self.state = root / "state"
         self.state.mkdir()
 
-        self.mod = _load_server_platform()
+        self.mod = load(_ROOT / "mimir" / "servers" / "hpc" / "server_platform.py")
         stub_attr(self, module_catalogue, "MODULES_DIR", str(self.state))
         stub_attr(self, module_catalogue, "CATALOGUE_FILE", str(self.state / "catalogue-test.json"))
         stub_attr(self, module_catalogue, "EMBEDDINGS_FILE", str(self.state / "embeddings-test.json"))

@@ -7,8 +7,7 @@ only the calls they offer, and the frontend draws them.
 """
 from __future__ import annotations
 
-from mimir.tests.support.modules import spec_for
-import importlib.util
+from mimir.tests.support.modules import load
 import os
 import json
 import types
@@ -18,14 +17,6 @@ from mimir.tests.support.agents import fake_agent
 
 
 SERVERS_DIR = Path(__file__).resolve().parents[1] / "servers"
-
-
-def _load(name: str, path: Path):
-    """Load one server module by path, as its own subprocess would."""
-    spec = spec_for(path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _report(hpc, refresh: bool = False) -> dict:
@@ -54,7 +45,7 @@ def test_a_refresh_drops_the_digest_that_outlives_every_other_cache():
     that was unreachable at startup — or a partition added since — stays invisible
     until something drops it. That is what the reader's ⟳ is for.
     """
-    hpc = _load("server_hpc_refresh", SERVERS_DIR / "hpc" / "server_hpc.py")
+    hpc = load(SERVERS_DIR / "hpc" / "server_hpc.py")
     panel.forget()
     forgotten: list = []
 
@@ -75,7 +66,7 @@ def test_a_refresh_drops_the_digest_that_outlives_every_other_cache():
 
 def test_a_profile_landing_shows_without_a_refresh(tmp_path):
     """A node profiled during a turn reaches the timer's answer, not only ⟳'s."""
-    hpc = _load("server_hpc_profile_lands", SERVERS_DIR / "hpc" / "server_hpc.py")
+    hpc = load(SERVERS_DIR / "hpc" / "server_hpc.py")
     panel.forget()
     host_dir = tmp_path / "local"
     host_dir.mkdir()
@@ -92,7 +83,7 @@ def test_a_profile_landing_shows_without_a_refresh(tmp_path):
 
 
 def test_a_host_that_did_not_answer_is_asked_again_soon():
-    hpc = _load("server_hpc_retry", SERVERS_DIR / "hpc" / "server_hpc.py")
+    hpc = load(SERVERS_DIR / "hpc" / "server_hpc.py")
     panel.forget()
     with mock.patch.object(panel, "scheduler_hosts", return_value=[]), \
          mock.patch.object(panel, "_jobs", return_value=None):
@@ -201,7 +192,7 @@ def test_a_remote_cluster_offers_to_be_forgotten_and_the_local_one_does_not():
 
 
 def test_forgetting_a_cluster_drops_its_record_its_digest_and_its_profiles(tmp_path):
-    hpc = _load("server_hpc_forget", SERVERS_DIR / "hpc" / "server_hpc.py")
+    hpc = load(SERVERS_DIR / "hpc" / "server_hpc.py")
     host_dir = tmp_path / "hpc1"
     host_dir.mkdir()
     (host_dir / "n01.json").write_text("{}")
@@ -371,7 +362,7 @@ def test_a_host_without_a_scheduler_reports_no_cluster_at_all():
 
     The frontend draws no section for it, so a laptop does not grow an empty cluster panel.
     """
-    hpc = _load("server_hpc_panel", SERVERS_DIR / "hpc" / "server_hpc.py")
+    hpc = load(SERVERS_DIR / "hpc" / "server_hpc.py")
     panel.forget()
     # Both halves have to be silent for the section to be. The scheduler inventory is
     # its own question — a workspace can have registered a cluster over ssh while the
@@ -385,7 +376,7 @@ def test_a_host_without_a_scheduler_reports_no_cluster_at_all():
 
 
 def test_the_user_s_own_jobs_are_counted_by_state():
-    hpc = _load("server_hpc_panel2", SERVERS_DIR / "hpc" / "server_hpc.py")
+    hpc = load(SERVERS_DIR / "hpc" / "server_hpc.py")
     panel.forget()
 
     # Every read names the scheduler it went to, so the stub takes the host and one
