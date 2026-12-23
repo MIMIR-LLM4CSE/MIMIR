@@ -23,6 +23,8 @@ _BYTES_AT_MOST = 2 * 1024**3
 _SCRIPT_BYTES = 512 * 1024
 # What a build leaves for its next run and no program reads.
 _OF_THE_BUILD = (".o", ".obj", ".a", ".lo", ".la", ".d", ".mod", ".smod", ".gch", ".pch", ".gcno", ".gcda")
+# What marks an installed environment's directory.
+_ENVIRONMENT = ("pyvenv.cfg", "conda-meta")
 _PYTHON = re.compile(r"python[0-9.]*")
 _SYS_PATH = "import sys; print(*(p for p in sys.path if p), sep='\\n')"
 
@@ -115,7 +117,7 @@ class _Copy:
         return target if not os.path.isabs(target) else os.path.join(self.to, inside)
 
     def _directory(self, e: os.DirEntry, rel: str, dst: str) -> None:
-        environment = any(os.path.exists(os.path.join(e.path, mark)) for mark in ("pyvenv.cfg", "conda-meta"))
+        environment = any(os.path.exists(os.path.join(e.path, mark)) for mark in _ENVIRONMENT)
         # Its bytecode is a version's own: shared, each turn would compile it again.
         if environment or e.name in SKIPPED_DIRS - {"__pycache__"}:
             os.symlink(e.path, dst)
@@ -138,18 +140,74 @@ class _Copy:
             self.linked[rel] = [st.st_size, st.st_mtime_ns]
 
 
+# ── a copy to build again ────────────────────────────────────────────────────
+
+# The files a build reads its paths in.
+_BUILD_FILE = re.compile(r"(GNU)?[Mm]akefile.*|.*\.(mk|mak|cmake|ninja)|CMakeLists\.txt|config\.status|configure")
+
+
+def to_build(ws: Workspace, cfg: BenchConfig, files: dict, version: str, to: str) -> str:
+    """Lay at *to* the version whose runnable copy is at *version*, without what its build left, so
+    that building there compiles it again and writes nothing in the project: "" once done, else
+    why not."""
+    shutil.rmtree(to, ignore_errors=True)
+    try:
+        if cfg.build is None:
+            raise _Refused("nothing builds the code")
+        if os.path.isabs(cfg.build.cwd):
+            raise _Refused("build.cwd is an absolute path")
+        _lay_sources(version, to, version, to)
+        for rel in (r for r, sha in files.items() if sha):
+            os.utime(os.path.join(to, rel))
+        there = Workspace(to, ws.files)
+        argv = runner.render(cfg.build.cmd, runner.build_values(there))
+        for text in [*argv, *cfg.build.env.values(), *map(runner.read_text, scripts(ws, argv))]:
+            if named := _back(ws, to, text):
+                raise _Refused(f"its build names {named} by its absolute path")
+        for d, _dirs, names in os.walk(to):
+            for path in (os.path.join(d, n) for n in names if _BUILD_FILE.fullmatch(n)):
+                if named := _back(ws, to, runner.read_text(path)):
+                    raise _Refused(f"{os.path.relpath(path, to)} names {named} by its absolute path")
+    except (_Refused, BenchError, OSError) as exc:
+        shutil.rmtree(to, ignore_errors=True)
+        return str(exc)
+    return ""
+
+
+def _lay_sources(top: str, dst: str, version: str, to: str) -> None:
+    """Copy *top*, a directory of *version*, to *dst*, in *to*: no object file, no CMake build
+    tree, and an archive as a file of its own, which a build may write to."""
+    os.makedirs(dst)
+    with os.scandir(top) as entries:
+        for e in entries:
+            at = os.path.join(dst, e.name)
+            if e.is_dir(follow_symlinks=False):
+                if not os.path.isfile(os.path.join(e.path, "CMakeCache.txt")):
+                    _lay_sources(e.path, at, version, to)
+            elif not e.is_symlink() or e.name.endswith(".a"):
+                shutil.copy2(e.path, at)
+            elif not e.name.endswith(_OF_THE_BUILD):
+                led = os.readlink(e.path)
+                os.symlink(to + led[len(version):] if led.startswith(version + os.sep) else led, at)
+
+
 # ── what would lead back to the project ──────────────────────────────────────
 
 def _stays_in(ws: Workspace, cfg: BenchConfig, to: str, programs: list[str]) -> None:
     """Refuse the copy at *to* when its command, a script it starts, a program's libraries or its
-    Python's modules are the project's own by their absolute path."""
+    Python's modules are the project's own by their absolute path, or when a program it runs
+    is built outside the project, where every version is the last one built."""
     there = Workspace(to, ws.files)
     commands = [runner.render(cfg.run.cmd, runner.case_values(there, case, "")) for case in runner.cases_of(cfg)]
     for argv in commands:
         for arg in argv:
             if _back(ws, to, arg):
                 raise _Refused(f"run.cmd names {arg} by its absolute path: write {{workspace}}, or a path relative to it")
-    for path in _scripts(ws, [a for argv in commands for a in argv]):
+    words = [a for argv in commands for a in argv]
+    if shared := _built_elsewhere(ws, words):
+        raise _Refused(f"{shared} is built outside the project, where one version replaces the other: build it "
+                       "in the project")
+    for path in scripts(ws, words):
         if named := _back(ws, to, runner.read_text(path)):
             raise _Refused(f"{os.path.basename(path)} names {named} by its absolute path: the run starts at the "
                            "project's root, write paths relative to it")
@@ -168,7 +226,7 @@ def _back(ws: Workspace, to: str, text: str) -> str:
     return ""
 
 
-def _scripts(ws: Workspace, words: list[str]) -> list[str]:
+def scripts(ws: Workspace, words: list[str]) -> list[str]:
     """The scripts among *words*, and those they name in turn, in the workspace or the bench's files."""
     roots = tuple(os.path.realpath(r) + os.sep for r in (ws.root, ws.files) if r)
     seen: dict[str, bool] = {}
@@ -182,6 +240,26 @@ def _scripts(ws: Workspace, words: list[str]) -> list[str]:
             named = {w for w in re.findall(r"[\w./+-]+", runner.read_text(path)) if "/" in w or "." in w}
             todo += [os.path.join(at, w) for w in named for at in (ws.root, os.path.dirname(path))]
     return [path for path, is_script in seen.items() if is_script]
+
+
+# Where a program that is no build of the bench's is installed.
+_INSTALLED = ("/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/opt/")
+
+
+def _built_elsewhere(ws: Workspace, words: list[str]) -> str:
+    """The first program *words*, or a script they name, run by its path out of the project and
+    that this user can write, "" for none; an environment's own programs are not."""
+    texts = [runner.read_text(p) for p in scripts(ws, words)]
+    named = [w for w in words if "/" in w] + [w for text in texts for w in re.findall(r"/[\w./+-]+", text)]
+    for word in named:
+        path = os.path.realpath(os.path.join(ws.root, word.replace("{bench.dir}", ws.files)))
+        home = os.path.dirname(os.path.dirname(path))
+        if (os.path.isfile(path) and os.access(path, os.W_OK) and os.access(path, os.X_OK) and _is_program(path)
+                and not path.startswith((os.path.realpath(ws.root) + os.sep, *_INSTALLED))
+                and not _PYTHON.fullmatch(os.path.basename(path))
+                and not any(os.path.exists(os.path.join(home, mark)) for mark in _ENVIRONMENT)):
+            return path
+    return ""
 
 
 def _own_libraries(ws: Workspace, to: str, programs: list[str]) -> None:

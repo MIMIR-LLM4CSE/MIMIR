@@ -318,6 +318,33 @@ class ClusterCampaignTests(unittest.TestCase):
         submitted = campaign.try_trial(self.store, "kern", "faster still")
         self.assertIn("no copy of it was kept", str(submitted["warnings"]))
 
+    def test_the_last_checks_are_one_job_read_once_it_ends(self) -> None:
+        self.open_paired()
+        self.kernel("1.8")
+        self.assertEqual(self.settled_trial("10 % faster")["verdict"], "accept")
+        self.sched.env["NODE_SLOWNESS"] = "2"
+        ended = campaign.decide(self.store, "kern", "end")
+        self.assertEqual(ended["final"]["state"], "running", ended)
+        self.assertEqual(ended["background_job"]["status_op"]["args"]["what"], "final")
+        b = campaign.Bench.open(self.store, "kern")
+        self.assertEqual(b.active(), "")
+        read = campaign.status(self.store, "kern", "final")
+        rows = {r["check"]: r for r in read["checks"]}
+        self.assertEqual((read["state"], rows["gain"]["status"], read["gain_pct"]), ("done", "ok", 10.0), read)
+        self.assertEqual(rows["memory"]["status"], "not run")
+        self.assertFalse(os.path.isdir(os.path.join(b.trial_dir(1, b.last()), "version")))
+        self.assertEqual(campaign.status(self.store, "kern", "final"), read)
+
+    def test_the_last_checks_job_can_be_stopped(self) -> None:
+        self.open_paired()
+        self.kernel("1.8")
+        self.settled_trial("10 % faster")
+        campaign.decide(self.store, "kern", "end")
+        with mock.patch("mimir.shared.bench.cluster.cancel", return_value=[]) as cancelled:
+            stopped = campaign.decide(self.store, "kern", "stop")
+        self.assertEqual((stopped["stopped"], cancelled.call_count), ("final", 1))
+        self.assertEqual({r["status"] for r in campaign.status(self.store, "kern", "final")["checks"]}, {"not run"})
+
     def test_the_same_code_tried_again_is_never_kept_beside_the_best(self) -> None:
         self.open_paired()
         self.sched.env["NODE_SLOWNESS"] = "0.9"

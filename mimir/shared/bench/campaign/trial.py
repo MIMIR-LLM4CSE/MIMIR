@@ -17,13 +17,18 @@ DRAW_TIMEOUT_S = float(os.environ.get("MIMIR_BENCH_DRAW_TIMEOUT_S", "1800"))
 # What a trial's fields are held to when they are compared and no rule bounds a norm: as close
 # to the reference as the float type keeps, or as the baseline's own draws are to each other.
 DEFAULT_ACCURACY = {"l2_rel": {"lte": 1e-10, "of_baseline": 10.0, "precision_floor": True}}
+# And to a known answer, when none does: about as close as the start is.
+DEFAULT_KNOWN = {"known_l2_rel": {"lte": 1e-10, "of_baseline": 1.1, "precision_floor": True}}
 
 
-def _rules(cfg: BenchConfig, compared: bool) -> dict[str, dict]:
-    """check.metrics, with DEFAULT_ACCURACY when fields are *compared* and no rule bounds a norm."""
+def _rules(cfg: BenchConfig, got: dict) -> dict[str, dict]:
+    """check.metrics, with DEFAULT_ACCURACY when *got* holds norms and no rule bounds one, and
+    DEFAULT_KNOWN likewise for those against a known answer."""
     rules = dict(cfg.check.metrics if cfg.check else {})
-    if compared and not any(n in rules for n in runner.NORMS):
-        rules.update(DEFAULT_ACCURACY)
+    for prefix, default in (("", DEFAULT_ACCURACY), (runner.KNOWN, DEFAULT_KNOWN)):
+        norms = [prefix + n for n in runner.NORMS]
+        if any(n in got for n in norms) and not any(n in rules for n in norms):
+            rules.update(default)
     return rules
 
 
@@ -62,8 +67,9 @@ def held_to(b: Bench, rec: dict) -> dict:
     start = rec.get("baseline") or {}
     if not rec.get("base"):
         return start
-    values = (read_json(os.path.join(b.trial_dir(rec["base"]), "trial.json"), {}) or {}).get("values") or {}
-    return {**values, **{n: start[n] for n in runner.NORMS if n in start}}
+    values = (read_json(os.path.join(b.trial_dir(rec["base"], rec.get("id", "")), "trial.json"), {}) or {}).get("values") or {}
+    spread = [*runner.NORMS, *(runner.KNOWN + n for n in runner.NORMS)]
+    return {**values, **{n: start[n] for n in spread if n in start}}
 
 
 def run_trial(b: Bench, number: int) -> dict:
@@ -137,14 +143,13 @@ class _FirstDraw:
         checked, failed = _checked_answer(self.b, self.dir, case, self.reference, 0, self.dir, None)
         self.checks.append(checked)
         got = checked["metrics"]
-        rules = _rules(self.b.cfg, any(n in got for n in runner.NORMS))
+        rules = _rules(self.b.cfg, got)
         # Over the cases a metric is its worst, the largest: only an upper bound is settled.
         upper = [r for r in _bounds(rules, self.held, runner.field_precision(self.reference, self.raw))
                  if r["operator"] in ("lt", "lte") and r["metric"] in got and r["metric"] != "finite"]
         self.bounds = evaluate_requirements(got, upper)["results"]
         failed += _unmet(self.bounds)
         return "; ".join(failed) + ", at the first draw: the others were not run" if failed else ""
-
 
     def seen(self, values: dict) -> dict:
         """What a trial's record holds of the checks run so far, *values* with what they measured."""
@@ -163,21 +168,25 @@ def baseline_reference(b: Bench) -> str:
 
 
 def _checked_answer(b: Bench, trial_dir: str, case: Case, reference_dir: str, draw: int, at: str,
-                    ran: dict | None) -> tuple[dict, list[str]]:
+                    ran: dict | None, cid_reference: str = "") -> tuple[dict, list[str]]:
     """*case*'s answer at draw *draw*, its outputs under *at*: its check (*ran*, when its command
-    has run already) with its fields held to the reference's, and why it is wrong whatever the
-    bounds."""
+    has run already) with its fields held to the reference's and to the known answer's (the
+    open campaign's, or under *cid_reference*), and why it is wrong whatever the bounds."""
     raw = b.cfg.check.raw if b.cfg.check else {}
     checked = ran or runner.check_case(b.ws, b.cfg, case, trial_dir, reference_dir, DRAW_TIMEOUT_S, draw, at)
     compared = runner.compare_outputs(at, reference_dir, case.name, raw)
     missing = compared.pop("fields_missing", [])
-    checked = {**checked, "draw": draw, "metrics": {**checked["metrics"], **compared},
+    known = runner.compare_known(at, cid_reference or b.reference_dir(), case.name, raw)
+    unlike = known.pop("fields_missing", [])
+    checked = {**checked, "draw": draw, "metrics": {**checked["metrics"], **compared, **known},
                **({"fields_missing": missing} if missing else {})}
     failed = []
     if checked["status"] in ("failed", "timeout"):
         failed.append(f"the check failed on {case.name}")
     if missing:
         failed.append(f"{case.name} lacks the reference's {', '.join(missing[:5])}")
+    if unlike:
+        failed.append(f"{case.name} lacks the known answer's {', '.join(unlike[:5])}")
     if compared.get("finite") == 0:
         failed.append(f"{case.name}'s outputs hold NaN or Inf")
     return checked, failed
@@ -203,6 +212,19 @@ def _checked_case(b: Bench, record: dict, case: Case, reference_dir: str) -> tup
     return checks, failed
 
 
+def held_answer(b: Bench, cid: str, case: Case, at: str, reference_dir: str, ran: dict | None, held: dict,
+                printed: dict) -> tuple[dict, list[str]]:
+    """An answer outside the trials (campaign *cid*'s last checks), its outputs under *at*: the
+    norms and the metrics it gave, *printed* by its run included, and why it is wrong: against
+    *reference_dir*'s, or past a bound on a metric it has, ``of_baseline`` read on *held*."""
+    row = ran or runner.check_row(case.name, None, "")
+    checked, failed = _checked_answer(b, at, case, reference_dir, 0, at, row, b.reference_dir(cid))
+    got = {**printed, **checked["metrics"]}
+    raw = b.cfg.check.raw if b.cfg.check else {}
+    asked = [r for r in _bounds(_rules(b.cfg, got), held, runner.field_precision(reference_dir, raw)) if r["metric"] in got]
+    return got, failed + _unmet(evaluate_requirements(got, asked)["results"])
+
+
 def _with_checks(values: dict[str, float], checks: list[dict]) -> dict[str, float]:
     """*values* with what the *checks* measured, each metric at its worst over the cases."""
     out = dict(values)
@@ -224,7 +246,7 @@ def check_trial(b: Bench, record: dict, reference_dir: str, baseline: dict | Non
         checks += checked
         failed += wrong
     values = _with_checks(record["values"], checks)
-    rules = _rules(b.cfg, any(n in values for n in runner.NORMS))
+    rules = _rules(b.cfg, values)
     asked = _bounds(rules, values if baseline is None else baseline, runner.field_precision(reference_dir, b.cfg.check.raw if b.cfg.check else {}))
     bounds = evaluate_requirements(values, asked)
     out = {**record, "checks": checks, "values": values, "bounds": bounds["results"]}

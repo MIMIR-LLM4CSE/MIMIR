@@ -79,6 +79,12 @@ def doctor(store: BenchStore, ws: Workspace, cfg: BenchConfig) -> dict:
         add("store", True, {"dir": where, "free_bytes": shutil.disk_usage(where).free})
     except OSError as exc:
         add("store", False, f"{store.bench(cfg.name)} is not writable: {exc}")
+    if cfg.check is not None and cfg.check.references:
+        source = runner.references_dir(ws, cfg)
+        without = [c.name for c in runner.cases_of(cfg)
+                   if not runner.field_files(os.path.join(source, c.name), cfg.check.raw)]
+        add("references", not without, f"{source} holds no field file (.npy, .npz, or one check.raw types) under "
+            f"{', '.join(n + '/' for n in without)}" if without else source)
     if cfg.target.local:
         add("nodes", True, "local target: the store and the workspace are this machine's")
         on_login = execution_context().get("context") == "login"

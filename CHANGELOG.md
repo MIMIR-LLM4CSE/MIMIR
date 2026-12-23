@@ -27,6 +27,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   faster one as a gain. Off by default. Without it, a modest gain timed on another node says so.
 - **A bench's job can span nodes**: `[target] nodes` and `ntasks`. The facts of every node are read,
   a job of mixed kinds is not compared, and its node-hours count each node.
+- **The best is checked once more as its campaign ends**, on what no trial ran: the
+  `[[cases]]` marked `final = true` (another size, another input), two other thread counts for a
+  code with OpenMP, a build with memory checks (AddressSanitizer, Fortran bounds), and a gain under
+  25 % measured again against the start. Each check says `ok`, `failed` or `not run` and why; none
+  keeps the campaign open. On a scheduler they are one job, `bench_status(what='final')`.
+  `check=false` skips them.
+- **A known answer beside the starting code's**: `[check] references` names a directory of exact
+  or trusted fields. The start's distance to it shows at the setup, and no trial may go further.
 - `python -m mimir.evals.same_code <bench>` tries the best's own files again and counts how many
   such trials a bench keeps.
 
@@ -36,6 +44,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   longer given: it was the launcher's. A bench that judges on it is stopped by the doctor.
 
 ### Fixed
+- Ending a campaign says when the files on disk are not the best's.
 - **The gain of a metric to maximise has the right sign.** A bench whose goal is a throughput
   announced a doubled one as −100 %, and merged its forks smallest gain first. `gain_pct` is
   the share of the start's time saved, whichever way the goal points.

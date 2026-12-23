@@ -76,6 +76,6 @@ def put_away(workspace: str) -> None:
     or stay, with it."""
     for b in list(_benches(workspace)):
         with contextlib.suppress(BenchError):
-            campaign.decide(b.store, b.name, "end")
+            campaign.decide(b.store, b.name, "end", check=False)
         shutil.copytree(b.dir(), os.path.join(workspace, PUT_AWAY, b.name), dirs_exist_ok=True)
         b.store.remove(b.name)

@@ -65,6 +65,8 @@ class Run:
 class Case:
     name: str
     values: dict[str, str] = field(default_factory=dict)
+    # Run on the best and the start only when the campaign ends: another size, another input.
+    final: bool = False
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,8 @@ class Check:
     metrics: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Raw binary fields a run writes, by file name pattern, with their element type.
     raw: dict[str, str] = field(default_factory=dict)
+    # A directory of known answers, <case>/<field file>, held beside the starting code's.
+    references: str = ""
 
 
 @dataclass(frozen=True)
@@ -264,13 +268,13 @@ def _cases(r: _Reader, data: dict) -> tuple[Case, ...]:
             r.problem(f"{path}.name", "names the directory its outputs go to, under the trial's")
         values = {}
         for k, v in raw.items():
-            if k == "name":
+            if k == "name" or (k == "final" and isinstance(v, bool)):
                 continue
             if not isinstance(v, (str, int, float)) or isinstance(v, bool):
                 r.problem(f"{path}.{k}", "a case's values are strings or numbers, used as {case.<key>}")
             else:
                 values[k] = str(v)
-        out.append(Case(name, values))
+        out.append(Case(name, values, raw.get("final") is True))
     return tuple(out)
 
 
@@ -278,7 +282,7 @@ def _check(r: _Reader, data: dict) -> Check | None:
     raw = r.get(data, "", "check", dict)
     if raw is None:
         return None
-    r.table(raw, "check", ("cmd", "metrics", "raw"))
+    r.table(raw, "check", ("cmd", "metrics", "raw", "references"))
     metrics = r.get(raw, "check", "metrics", dict, {})
     bounds = set(VALID_OPT_OPERATORS) | {"of_baseline", "precision_floor"}
     for metric, rule in metrics.items():
@@ -297,7 +301,8 @@ def _check(r: _Reader, data: dict) -> Check | None:
     for pattern, dtype in fields.items():
         if not isinstance(dtype, str) or not _RAW_DTYPE_RE.fullmatch(dtype):
             r.problem(f"check.raw.{pattern}", "is an element type as NumPy spells it: \"<f8\", \"f4\", \"<c16\", \"i4\"")
-    return Check(cmd=r.get(raw, "check", "cmd", str, ""), metrics=dict(metrics), raw=dict(fields))
+    return Check(cmd=r.get(raw, "check", "cmd", str, ""), metrics=dict(metrics), raw=dict(fields),
+                 references=r.get(raw, "check", "references", str, ""))
 
 
 def _target(r: _Reader, data: dict) -> Target:

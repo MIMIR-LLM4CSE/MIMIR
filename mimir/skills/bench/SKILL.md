@@ -49,6 +49,12 @@ fields={
   a factor of the baseline's (`{"peak_mb": {"of_baseline": 1.1}}`). Every draw's
   answer is checked, so one wrong now and then (a race) is refused, its draw named. A
   wrong trial is refused, however fast. Never print the error metrics from the code.
+- **What the trials do not see** is checked as the campaign ends: give one or two
+  `[[cases]]` with `final = true`, a size or an input the edit was not tuned on
+  (`{"name": "large", "input": "data/large.in", "final": True}`), which cost no trial anything.
+  When an exact solution or a trusted result exists, `check.references` names its directory
+  (`<dir>/<case>/<field file>`): the setup then says how far the starting code itself is from it
+  (`known_l2_rel`), and no trial may go further.
 - **The time** is the run's `time.regex` when the code prints one, else the region the
   harness marks (on this machine), else the wall time. Print the solver's own timer when
   it has one: start-up and I/O are not the code. A harness marks its region with the
@@ -156,7 +162,12 @@ yourself: the `lab-merge` skill has the protocol.
 
 When ideas stop paying, summarise: the best against the baseline, what was tried and
 what each gave (`bench_status(what='trials')`). `bench_decide(action='end')` closes the
-campaign with the gain, leaves the best on the files and lifts the seal. The disk a bench
+campaign with the gain and lifts the seal; `revert` first when the last trial was not kept.
+It checks the best once more, on what no trial ran, and `final` holds each check: the cases
+marked `final`, other thread counts, memory faults, a gain under 25 % measured again against
+the start (give its `gain_pct`, not the first). Tell the user every check `failed`, and what was
+`not run` and why: a best wrong at another size is not an improvement. On a scheduler the
+checks are a job, read by `bench_status(what='final')`. The disk a bench
 takes is `bench_status(what='usage')`; it lives under MIMIR's state, never in the project.
 `action='clean'` drops its closed campaigns but the last; deleting a bench is the user's
 call (`/bench delete`).

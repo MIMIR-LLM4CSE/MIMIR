@@ -8,15 +8,16 @@ from datetime import datetime, timezone
 
 from ...atomic import write_json
 from ...cluster import cpu_facts
-from .. import build_trace, measure, replies, snapshots, uncompared
+from .. import build_trace, measure, replies, runner, snapshots, uncompared
 from ..errors import BenchError
 from ..ratchet import NOISE_CEILING
 from ..store import tree_bytes
-from .judging import keep_runnable, margins_of, prune
+from .judging import margins_of, prune
 from .launch import gpu_warning, machine_said, no_profile_running, pending_answer, start_trial
 from .outside import outside_left, outside_state
 from .records import Bench, close_campaign, ledger_row, now_utc, seal_program, unit_of, write_record
 from .trial import baseline_reference, check_trial
+from .turns import keep_copy
 
 # Above this the reference's outputs are worth a word: every trial reads as much again here.
 REFERENCE_WARN_BYTES = 2 * 1024**3
@@ -39,6 +40,7 @@ def measure_baseline(b: Bench, steps: list[dict]) -> dict:
     b.save_campaign({"id": cid, "status": "measuring", "started": now_utc(), "workspace": b.ws.root,
                      "outside": outside_state(b.ws, list(b.cfg.code_paths))})
     try:
+        _keep_known(b)
         record = start_trial(b, 0, b.trial_dir(0))
     except BenchError:
         close_campaign(b, cid, "failed")
@@ -47,6 +49,17 @@ def measure_baseline(b: Bench, steps: list[dict]) -> dict:
         write_record(b, 0, {**record, "steps": steps})
         return pending_answer(b, record, why="the baseline's job is submitted; its answer comes when it ends")
     return finish_baseline(b, record, steps)
+
+
+def _keep_known(b: Bench) -> None:
+    """Copy the known answers ([check] references) into the campaign's reference, where nothing
+    a trial edits reaches them."""
+    if b.cfg.check is None or not b.cfg.check.references:
+        return
+    source = runner.references_dir(b.ws, b.cfg)
+    for case in b.cfg.cases or runner.cases_of(b.cfg):
+        if os.path.isdir(held := os.path.join(source, case.name)):
+            shutil.copytree(held, runner.outputs_dir(runner.known_dir(b.reference_dir()), case.name))
 
 
 def finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
@@ -81,9 +94,12 @@ def finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
     if record["outcome"] != "measured":
         return stop("check", "The baseline fails its own check, its draws against its first: the code does "
                              "not give the same answer twice (bound the error with of_baseline, which reads "
-                             "that spread) or the check is wrong.",
+                             "that spread) or the check is wrong. A known_* bound unmet says the starting code "
+                             "is itself that far from the known answer.",
                     record["cause"], checks=record["checks"])
-    steps.append({"step": "check", "ok": True, "cases": len(record["checks"])})
+    known = {n: v for n, v in record["values"].items() if n.startswith(runner.KNOWN)}
+    steps.append({"step": "check", "ok": True, "cases": len(record["checks"]),
+                  **({"against_the_known_answer": known} if known else {})})
     ref = b.reference_dir()
     outputs = os.path.join(b.trial_dir(0), "outputs")
     if os.path.isdir(outputs):
@@ -127,7 +143,7 @@ def finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
                {"trial": 0, "values": record["values"], "draws": record["draws"]}, indent=2)
     b.write_ledger([ledger_row(record, "baseline", "baseline", None, "the baseline")])
     outside_left(b)
-    keep_runnable(b, record)
+    keep_copy(b, 0)
     prune(b)
     seal_program(b)
     steps.append({"step": "campaign", "ok": True, "campaign": cid})

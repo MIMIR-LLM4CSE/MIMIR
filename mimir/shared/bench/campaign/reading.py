@@ -10,13 +10,15 @@ from ...paths.work_root import PROXY_STORE_DIRNAME, workspace_root
 from .. import migrate, replies, snapshots
 from ..errors import BenchError
 from ..store import BenchStore, name_problem
+from . import final
 from .doctor import commands_missing, doctor
 from .gain import campaign_gain
+from .judging import drop_copies
 from .manual import MANUAL
 from .records import Bench, is_base
 from .tries import settle
 
-VIEWS = ("overview", "trial", "trials", "diff", "log", "metrics", "config", "usage", "doctor", "import", "help")
+VIEWS = ("overview", "trial", "final", "trials", "diff", "log", "metrics", "config", "usage", "doctor", "import", "help")
 
 
 def _summary(b: Bench) -> dict:
@@ -76,6 +78,17 @@ def _import_view(path: str) -> dict:
                                       "copies its sessions' records into lab/history and measures its baseline")
 
 
+def _final_view(b: Bench, cid: str) -> dict:
+    """The checks campaign *cid* ended on, judged here once their job ended."""
+    held = final.read_back(b, cid)
+    if not held:
+        raise BenchError(f"no last check in campaign {cid}" if cid else f"{b.name} has closed no campaign",
+                         hint="bench_decide(action='end') runs them as it closes a campaign.")
+    if held["state"] == "done":
+        drop_copies(b, cid)
+    return replies.success({"bench": b.name, "campaign": cid, **final.said(held)}, warnings=list(final.warnings(held)))
+
+
 def status(store: BenchStore, name: str = "", what: str = "overview", trial: int | None = None,
            path: str = "", campaign_id: str = "") -> dict:
     if what not in VIEWS:
@@ -113,6 +126,8 @@ def status(store: BenchStore, name: str = "", what: str = "overview", trial: int
         return replies.success(doctor(store, b.ws, b.cfg))
     if what == "trial":
         return settle(store, name, trial, campaign_id)
+    if what == "final":
+        return _final_view(b, campaign_id or b.last())
     if not b.active():
         raise BenchError(f"{name} has no campaign open, so no trial to read")
     if what == "trials":

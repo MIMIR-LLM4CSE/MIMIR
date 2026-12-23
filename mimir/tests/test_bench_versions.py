@@ -82,6 +82,16 @@ class CopyTests(_Tree):
             self.assertIn("PYTHONPATH", self.keep(f"{sys.executable} src/a.py"))
         self.assertEqual(self.keep(f"{sys.executable} src/a.py"), "")
 
+    def test_a_program_built_outside_the_project_is_refused(self) -> None:
+        self.write("src/a.c", "one")
+        outside = os.path.join(self.tmp, "build", "solver")
+        os.makedirs(os.path.dirname(outside))
+        shutil.copy(shutil.which("true") or "", outside)
+        self.assertIn("built outside", self.keep(f"{outside} --fast"))
+        self.write("run.sh", f"exec {outside}\n")
+        self.assertIn("built outside", self.keep("sh run.sh"))
+        self.assertEqual(self.keep("true"), "")
+
     @unittest.skipUnless(shutil.which("gcc") and shutil.which("readelf"), "needs gcc and readelf")
     def test_a_program_bound_to_the_project_s_library_is_refused(self) -> None:
         self.write("src/f.c", "int f(void){return 1;}\n")

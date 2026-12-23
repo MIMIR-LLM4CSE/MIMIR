@@ -64,7 +64,7 @@ CLUSTER_SUBMIT_TOOLS = {
 BACKGROUNDABLE_TOOLS = {
     "bash_run", "cluster_submit", "cluster_probe_node",
     # A bench trial on a scheduler: the trial's own watcher, settled by bench_status.
-    "bench_setup", "bench_try",
+    "bench_setup", "bench_try", "bench_decide",
     # A profile on a scheduler's nodes, read back by its own key.
     "lab_profile",
     # A sub-agent the caller detaches: same handle, same watcher, same resume.

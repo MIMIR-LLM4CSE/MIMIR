@@ -97,7 +97,7 @@ class BenchCommand(Command):
     help = (("list", "every bench of this workspace, its best against its baseline"),
             ("status <name>", "one bench: goal, target, campaign, best, last trial"),
             ("usage", "the disk the benches take, and where"),
-            ("end <name>", "close a bench's campaign, its best left on the files"),
+            ("end <name>", "check a bench's best once more and close its campaign"),
             ("clean <name>", "drop a bench's closed campaigns but the last, and the snapshots nothing names"),
             ("delete <name>", "remove a bench and all it kept, once no campaign is open; the files stay"),
             ("doctor <name>", "check a bench's paths, store, nodes, GPUs, budget and commands"),
@@ -159,7 +159,9 @@ class BenchCommand(Command):
             return CommandResult(f"Ended the campaign of bench '{args[1]}'",
                                  [Item("best", f"{_value(best.get('value'))} (trial {best.get('trial', '?')})"),
                                   Item("baseline", _value(payload.get("baseline"))),
-                                  Item("gain", f"{_value(payload.get('gain_pct'))} %")],
+                                  Item("gain", f"{_value(payload.get('gain_pct'))} %"),
+                                  *(Item(str(c.get("check", "?")), f"{c.get('status')}: {c.get('why')}")
+                                    for c in (payload.get("final") or {}).get("checks") or [])],
                                  tone="warn", label="/bench end")
         if sub == "doctor" and len(args) >= 2:
             payload = await host.call_tool("bench_status", {"name": args[1], "what": "doctor"})

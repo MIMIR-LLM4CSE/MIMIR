@@ -232,7 +232,7 @@ def record_verdict(b: Bench, rec: dict, record: dict, verdict: str, kind: str, i
         if config_settled(b, kept=verdict == "baseline"):
             why += "; bench.toml is as it was before the change"
     if verdict in ("accept", "baseline", "tradeoff") and not os.path.isdir(copy_of(b, record["trial"])):
-        keep_runnable(b, record)
+        keep_copy(b, record["trial"])
     prune(b)
     value, base = record.get("values", {}).get(primary), best.get("values", {}).get(primary)
     out = {"bench": b.name, "trial": record["trial"], "verdict": verdict, "kind": kind,
@@ -271,12 +271,10 @@ def _phases_of(b: Bench, trial: int | None) -> dict[str, float]:
     return measure.phases((held or {}).get("cases") or [])
 
 
-def keep_runnable(b: Bench, record: dict) -> None:
-    """Keep a runnable copy of *record*'s trial, which the project holds built, for the trials the
-    best will run by turns with; a bench that never does so needs none."""
-    enough = len((record.get("draws") or {}).get(b.cfg.goal.metric) or []) >= RANK_MIN_DRAWS
-    if enough if b.cfg.target.local else b.cfg.target.pair:
-        keep_copy(b, record["trial"])
+def drop_copies(b: Bench, cid: str) -> None:
+    """Remove the runnable copies of the closed campaign *cid*, which nothing runs any more."""
+    for row in b.ledger(cid):
+        shutil.rmtree(copy_of(b, row["trial"], cid), ignore_errors=True)
 
 
 def prune(b: Bench) -> None:

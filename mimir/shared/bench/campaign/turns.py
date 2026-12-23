@@ -12,9 +12,9 @@ from .records import Bench
 from .trial import DRAW_TIMEOUT_S
 
 
-def copy_of(b: Bench, trial: int) -> str:
+def copy_of(b: Bench, trial: int, cid: str = "") -> str:
     """Where trial *trial*'s runnable copy is, when one was kept."""
-    return os.path.join(b.trial_dir(trial), "version")
+    return os.path.join(b.trial_dir(trial, cid), "version")
 
 
 def keep_copy(b: Bench, trial: int) -> str:

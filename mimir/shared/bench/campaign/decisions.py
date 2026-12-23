@@ -5,12 +5,14 @@ from __future__ import annotations
 import os
 import shutil
 
+from ... import jobs
 from ...atomic import read_json, write_json
 from .. import cluster, replies, snapshots
 from ..errors import BenchError
 from ..store import BenchStore
+from . import final
 from .gain import campaign_gain
-from .judging import config_settled, record_verdict
+from .judging import config_settled, drop_copies, record_verdict
 from .records import Bench, close_campaign, is_base, now_utc, open_campaign, write_record
 
 DECISIONS = ("keep", "revert", "judge", "apply", "stop", "end", "clean", "delete")
@@ -60,11 +62,48 @@ def _delete(store: BenchStore, name: str) -> dict:
                          hint=f"bench_decide(name={name!r}, action='end') closes it first.")
     if not os.path.isdir(store.bench(name)):
         raise BenchError(f"no bench named {name!r}", hint="bench_status() lists them.")
+    if os.path.isfile(store.config_path(name)):
+        b = Bench.open(store, name)
+        final.cancel(b, b.last())
     return replies.success({"bench": name, "freed_bytes": store.remove(name)},
                            why="the bench and everything it kept are gone; the workspace's files are untouched")
 
 
-def decide(store: BenchStore, name: str, action: str, trial: int | None = None, reason: str = "") -> dict:
+def _last_checks(b: Bench, rec: dict, best: dict) -> dict:
+    """``final.begin``, whatever stops it told as a check that did not run."""
+    try:
+        return final.begin(b, rec, best, final.watcher(b, rec["id"]))
+    except Exception as exc:  # noqa: BLE001 - whatever breaks a check, the campaign closes
+        return {"state": "done", "rows": [{"check": "best", "status": "not run", "why": str(exc)}]}
+
+
+def _end(b: Bench, rec: dict, check: bool) -> dict:
+    """Close the campaign, its best checked once more (``final``) unless *check* is false; what
+    the checks say never keeps it open."""
+    if rec.get("pending") is not None:
+        _stop(b, rec["pending"])
+        config_settled(b, kept=False)
+    best, trials = b.best(), sum(1 for r in b.ledger() if not is_base(r))
+    gained = campaign_gain(b, rec, best)
+    held = _last_checks(b, rec, best) if check else {}
+    left = snapshots.differing(b.ws, b.files(best["trial"]))
+    close_campaign(b, rec["id"], "ended")
+    if held.get("state") != "running":
+        drop_copies(b, rec["id"])
+    return replies.success({"bench": b.name, "campaign": rec["id"], "trials": trials,
+                            "baseline": (rec.get("baseline") or {}).get(b.cfg.goal.metric), **gained,
+                            **({"final": final.said(held)} if held else {}),
+                            **({jobs.LAUNCHED: final.watcher(b, rec["id"])} if held.get("state") == "running" else {})},
+                           warnings=[*final.warnings(held),
+                                     *([f"{', '.join(left[:5])} on disk is not the best's (trial {best['trial']}): "
+                                        "bench_status(what='diff') shows that trial's edit"] if left else [])],
+                           why="the campaign is closed and the run command is free to run again"
+                               + ("; the best's last checks are a job: bench_status(what='final') reads them once it ends"
+                                  if held.get("state") == "running" else ""))
+
+
+def decide(store: BenchStore, name: str, action: str, trial: int | None = None, reason: str = "",
+           check: bool = True) -> dict:
     if action not in DECISIONS:
         raise BenchError(f"action is one of {', '.join(DECISIONS)}")
     if action == "delete":
@@ -78,6 +117,10 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
         close_campaign(b, rec["id"], "stopped")
         return replies.success({"bench": name, "stopped": 0, "jobs": stopped},
                                why="the baseline's jobs are cancelled and the campaign closed")
+    if action == "stop" and not b.active() and (cancelled := final.cancel(b, b.last())):
+        drop_copies(b, b.last())
+        return replies.success({"bench": name, "stopped": "final", "jobs": cancelled},
+                               why="the last checks of the closed campaign are cancelled")
     rec = open_campaign(b)
     if action == "stop":
         if rec.get("pending") is None:
@@ -95,14 +138,7 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
     rows = b.ledger()
     best = b.best()
     if action == "end":
-        if rec.get("pending") is not None:
-            _stop(b, rec["pending"])
-            config_settled(b, kept=False)
-        gained = campaign_gain(b, rec, best)
-        close_campaign(b, rec["id"], "ended")
-        return replies.success({"bench": name, "campaign": rec["id"], "trials": sum(1 for r in rows if not is_base(r)),
-                                "baseline": (rec.get("baseline") or {}).get(b.cfg.goal.metric), **gained},
-                               why="the campaign is closed and the run command is free to run again")
+        return _end(b, rec, check)
     if action == "revert":
         changed = restore_files(b, b.files(best["trial"]))
         return replies.success({"bench": name, "restored_to": best["trial"], "files": changed},

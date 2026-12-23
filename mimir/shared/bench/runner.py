@@ -140,7 +140,13 @@ def case_values(ws: Workspace, case: Case, trial_dir: str, reference_dir: str = 
 
 
 def cases_of(cfg: BenchConfig) -> tuple[Case, ...]:
-    return cfg.cases or (DEFAULT_CASE,)
+    """The cases every trial runs."""
+    return tuple(c for c in cfg.cases if not c.final) or (DEFAULT_CASE,)
+
+
+def final_cases(cfg: BenchConfig) -> tuple[Case, ...]:
+    """The cases kept for the campaign's end."""
+    return tuple(c for c in cfg.cases if c.final)
 
 
 def build(ws: Workspace, cfg: BenchConfig, trial_dir: str) -> dict:
@@ -298,6 +304,8 @@ def check_row(case: str, returncode: int | None, log: str) -> dict:
 
 
 NORMS = ("l2_abs", "l2_rel", "linf_abs", "linf_rel")
+# The same norms against a known answer.
+KNOWN = "known_"
 
 
 def field_files(root: str, raw: dict[str, str]) -> dict[str, str]:
@@ -332,6 +340,25 @@ def field_precision(reference_dir: str, raw: dict[str, str]) -> float:
 def _case_dirs(base: str) -> list[str]:
     root = os.path.join(base, "outputs")
     return [os.path.join(root, d) for d in sorted(os.listdir(root))] if os.path.isdir(root) else []
+
+
+def references_dir(ws: Workspace, cfg: BenchConfig) -> str:
+    """Where [check] references names the known answers, relative to the workspace."""
+    said = cfg.check.references.replace("{bench.dir}", ws.files) if cfg.check else ""
+    return os.path.join(ws.root, os.path.expanduser(said))
+
+
+def known_dir(reference_dir: str) -> str:
+    """Where a campaign's reference keeps the known answers, laid out as a trial's outputs."""
+    return os.path.join(reference_dir, "known")
+
+
+def compare_known(run_dir: str, reference_dir: str, case: str, raw: dict[str, str]) -> dict:
+    """``compare_outputs`` with the known answer of *case*, its norms named ``known_*``; {} when
+    the bench has none for it."""
+    got = compare_outputs(run_dir, known_dir(reference_dir), case, raw)
+    return {**{KNOWN + n: got[n] for n in NORMS if n in got},
+            **({"fields_missing": got["fields_missing"]} if "fields_missing" in got else {})}
 
 
 def compare_outputs(run_dir: str, reference_dir: str, case: str, raw: dict[str, str]) -> dict:

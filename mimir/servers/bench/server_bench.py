@@ -110,20 +110,23 @@ async def bench_try(
     return await _answer(campaign.try_trial, _store(), name, note, rebaseline)
 
 
-@mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="bench", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, non_batch=True,
-                      label="Bench decide: {action}"))
+@mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE, non_batch=True,
+                      label="Bench decide: {action}", timeout_secs=_TRIAL_TIMEOUT_S))
 @state.announces(mcp, STATE)
 async def bench_decide(
     name: Name,
     action: Annotated[str, Field(description=f"One of {', '.join(campaign.DECISIONS)}.")],
     trial: Annotated[int | None, Field(description="The trial keep, judge or apply names.")] = None,
     reason: Annotated[str, Field(description="Why, for keep and judge: the ledger keeps it.")] = "",
+    check: Annotated[bool, Field(description="end: check the best once more first (the final cases, other thread "
+                                             "counts, memory, a modest gain measured again).")] = True,
 ) -> dict:
     """revert puts code.paths back to the best; keep makes a trial the best (a tradeoff
     judged worth it); judge drops an accepted trial; apply merges a trial's edit onto the
-    files; end closes the campaign; clean drops the
+    files; end checks the best once more on what no trial ran and closes the campaign,
+    whatever the checks say; stop cancels what runs on a scheduler; clean drops the
     closed campaigns but the last; delete removes the bench, its records and its blobs."""
-    return await _answer(campaign.decide, _store(), name, action, trial, reason)
+    return await _answer(campaign.decide, _store(), name, action, trial, reason, check)
 
 
 @mcp.tool(**tool_caps(skill="bench", kind="bench", label="Bench status: {what}", run_outcome=_RUN_OUTCOME))
@@ -134,11 +137,11 @@ async def bench_status(
                                                    "running (trial), else the best.")] = None,
     path: Annotated[str, Field(description="import: a proxy store (proxy_bench/, or its tree); empty: this "
                                            "workspace's.")] = "",
-    campaign: Annotated[str, Field(description="trial: the campaign the trial belongs to; empty: the one "
+    campaign: Annotated[str, Field(description="trial, final: the campaign it belongs to; empty: the one "
                                                "open, else the last.")] = "",
 ) -> dict:
     """Read a bench back: its overview, the trial running (settled once its job ends), the
-    trials, a trial's diff, logs or metrics, its configuration, the disk it takes, the
+    last checks of a closed campaign (final), the trials, a trial's diff, logs or metrics, its configuration, the disk it takes, the
     doctor, what a proxy store becomes as benches (what='import'), or the manual."""
     return await _answer(_campaign.status, _store(), name, what, trial, path, campaign)
 

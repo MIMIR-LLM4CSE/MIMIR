@@ -50,7 +50,7 @@ def host_of(cfg: BenchConfig) -> str:
     return wanted
 
 
-def _line(*fields: object) -> str:
+def line(*fields: object) -> str:
     return "\t".join(str(f) for f in fields)
 
 
@@ -61,8 +61,8 @@ def plan(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, dr
     *beside*, the best's copy, a run of it for each draw, first at every other one."""
     lines: list[str] = []
     if build and cfg.build is not None:
-        lines += [_line("env", k, shlex.quote(v)) for k, v in cfg.build.env.items()]
-        lines.append(_line("build", "-", 0, ws.path(cfg.build.cwd), int(cfg.build.timeout_s),
+        lines += [line("env", k, shlex.quote(v)) for k, v in cfg.build.env.items()]
+        lines.append(line("build", "-", 0, ws.path(cfg.build.cwd), int(cfg.build.timeout_s),
                            shlex.join(render(cfg.build.cmd, build_values(ws)))))
     if not run:
         return lines
@@ -72,11 +72,11 @@ def plan(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, dr
         argv = shlex.join(render(cfg.run.cmd, values))
         for k in range(max(1, draws)):
             if k:
-                lines.append(_line("aside", case.name, k - 1, ws.root, 0, ""))
-            turn = [_line("run", case.name, k, ws.root, int(timeout), argv)]
+                lines.append(line("aside", case.name, k - 1, ws.root, 0, ""))
+            turn = [line("run", case.name, k, ws.root, int(timeout), argv)]
             if beside is not None:
                 best = render(cfg.run.cmd, case_values(beside, case, os.path.join(trial_dir, "beside")))
-                turn.insert(0 if k % 2 else 1, _line("beside", case.name, k, beside.root, int(timeout), shlex.join(best)))
+                turn.insert(0 if k % 2 else 1, line("beside", case.name, k, beside.root, int(timeout), shlex.join(best)))
             lines += turn
     if cfg.check is not None and cfg.check.cmd:
         last = max(1, draws) - 1
@@ -85,7 +85,7 @@ def plan(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, dr
             for k in range(last + 1) if "{trial.outputs}" in cfg.check.cmd else (last,):
                 at = trial_dir if k == last else draw_dir(trial_dir, k)
                 argv = shlex.join(check_argv(ws, cfg, case, trial_dir, reference_dir, at))
-                lines.append(_line("check", case.name, k, ws.root, int(timeout), argv))
+                lines.append(line("check", case.name, k, ws.root, int(timeout), argv))
     return lines
 
 
@@ -127,7 +127,7 @@ def start(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, d
           watcher: dict, beside: Workspace | None = None) -> list[dict]:
     """Submit trial *trial_dir*'s jobs: one, or a build on its partition and the run after
     it (*beside* as for ``plan``). A build on the login node is the caller's, before this."""
-    return _send_all(cfg, ws, trial_dir,
+    return send(cfg, ws, trial_dir,
                      plan(ws, cfg, trial_dir, reference_dir, draws, timeout, build=True, run=False),
                      plan(ws, cfg, trial_dir, reference_dir, draws, timeout, build=False, run=True,
                           beside=beside), watcher)
@@ -139,11 +139,11 @@ def start_profile(ws: Workspace, cfg: BenchConfig, run_dir: str, argv: list[str]
     the node's own), then *argv* (``profiling.on_node``), asked the trials' GPUs."""
     built = plan(ws, cfg, run_dir, "", 1, 0, build=True, run=False)
     if built:
-        built[-1:-1] = [_line("env", k, v) for k, v in env.items()]
-    return _send_all(cfg, ws, run_dir, built, [_line("run", "profile", 0, ws.root, 0, shlex.join(argv))], watcher)
+        built[-1:-1] = [line("env", k, v) for k, v in env.items()]
+    return send(cfg, ws, run_dir, built, [line("run", "profile", 0, ws.root, 0, shlex.join(argv))], watcher)
 
 
-def _send_all(cfg: BenchConfig, ws: Workspace, work_dir: str, built: list[str], ran: list[str],
+def send(cfg: BenchConfig, ws: Workspace, work_dir: str, built: list[str], ran: list[str],
               watcher: dict) -> list[dict]:
     """Submit the lines of a build and of what runs after it where [target] builds."""
     os.makedirs(work_dir, exist_ok=True)
@@ -192,7 +192,7 @@ def cancel(jobs: list[dict]) -> list[str]:
     return errors
 
 
-def _fields(path: str) -> dict[str, str]:
+def result(path: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for line in read_text(path).splitlines():
         key, sep, value = line.partition("=")
@@ -240,7 +240,7 @@ def ended(cfg: BenchConfig, trial_dir: str, jobs: list[dict], bench_dir: str = "
     results = os.path.join(trial_dir, "results")
     hours = 0.0
     for job in jobs:
-        timing = _fields(os.path.join(results, f"job.{job['plan']}"))
+        timing = result(os.path.join(results, f"job.{job['plan']}"))
         start_s, end_s = _number(timing.get("started")), _number(timing.get("ended"))
         if start_s is not None and end_s is not None:
             hours += max(0.0, end_s - start_s) / 3600 * (max(1, cfg.target.nodes) if job["plan"] == "run" else 1)
@@ -270,7 +270,7 @@ def ended(cfg: BenchConfig, trial_dir: str, jobs: list[dict], bench_dir: str = "
         return {**record, "outcome": "lost", "cause": "the job ended before trial.sh wrote its results",
                 "stderr_tail": logs[-2000:]}
     record["machine"] = machine(trial_dir)
-    built = _fields(os.path.join(results, "build.-.0"))
+    built = result(os.path.join(results, "build.-.0"))
     if built:
         rc = int(built.get("rc", "1"))
         spent = (_number(built.get("ended")) or 0.0) - (_number(built.get("started")) or 0.0)
@@ -298,13 +298,13 @@ def launches_elsewhere(ws: Workspace, cfg: BenchConfig) -> bool:
     return any(_LAUNCHERS.search(text) for text in (cfg.run.cmd, *map(read_text, scripts)))
 
 
-def _drawn(cfg: BenchConfig, trial_dir: str, phase: str, case: str, draws: int, memory: bool) -> dict:
+def drawn(cfg: BenchConfig, trial_dir: str, phase: str, case: str, draws: int, memory: bool) -> dict:
     """What the *phase* (run, beside) of *case* left on the node, shaped as ``runner.run_case``
     shapes it; its peak memory only when *memory* is the program's."""
     rows: list[dict] = []
     ran: dict = {"case": case, "draws": rows, "status": "ok"}
     for k in range(max(1, draws)):
-        res = _fields(os.path.join(trial_dir, "results", f"{phase}.{case}.{k}"))
+        res = result(os.path.join(trial_dir, "results", f"{phase}.{case}.{k}"))
         log = os.path.join(trial_dir, "logs", f"{case}.{k}.beside.log" if phase == "beside" else f"{case}.{k}.log")
         text = read_text(log)
         if not res:
@@ -333,12 +333,12 @@ def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], d
         return record
     results = os.path.join(trial_dir, "results")
     memory = not launches_elsewhere(ws, cfg)
-    cases = [_drawn(cfg, trial_dir, "run", case.name, draws, memory) for case in cases_of(cfg)]
+    cases = [drawn(cfg, trial_dir, "run", case.name, draws, memory) for case in cases_of(cfg)]
     if failed := next((ran for ran in cases if ran["status"] != "ok"), None):
         return {**record, "cases": cases[:cases.index(failed) + 1], "outcome": failed["status"],
                 "cause": f"{failed['case']}: {failed['cause']}", "stderr_tail": failed.get("stderr_tail", "")}
     if paired:
-        best = [_drawn(cfg, trial_dir, "beside", case.name, draws, memory) for case in cases_of(cfg)]
+        best = [drawn(cfg, trial_dir, "beside", case.name, draws, memory) for case in cases_of(cfg)]
         failed = next((ran for ran in best if ran["status"] != "ok"), None)
         if failed:
             record["unpaired"] = f"the best did not run beside it ({failed['case']}: {failed['cause']})"
@@ -350,7 +350,7 @@ def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], d
         for case in cases_of(cfg):
             for k in range(max(1, draws)):
                 # The node skips the check of a draw that wrote what the one before did.
-                if (res := _fields(os.path.join(results, f"check.{case.name}.{k}"))) or k == max(1, draws) - 1:
+                if (res := result(os.path.join(results, f"check.{case.name}.{k}"))) or k == max(1, draws) - 1:
                     log = os.path.join(trial_dir, "logs", f"{case.name}.{k}.check.log")
                     checks.append({**check_row(case.name, int(res.get("rc", "1")) if res else 1, log), "draw": k})
     return {**record, "cases": cases, "checks": checks, "outcome": "ran"}

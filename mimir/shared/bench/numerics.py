@@ -17,6 +17,9 @@ NUMERICAL_INVARIANT_METRICS = frozenset({
     "finite",
     "l2_abs", "l2_rel",
     "linf_abs", "linf_rel",
+    # The same against a known answer ([check] references).
+    "known_l2_abs", "known_l2_rel",
+    "known_linf_abs", "known_linf_rel",
 })
 
 # ``wall_s`` is the server's own wall-clock measurement — the tamper-proof twin of the

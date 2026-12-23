@@ -18,7 +18,8 @@ class Metric:
     goal: str            # "min" or "max"
     source: str          # "server", "numerics", "program"
     noisy: bool          # two runs of the same code differ: compared beyond a margin
-    needs: str = ""      # what it takes to exist: "reference", fields to compare with the reference's
+    needs: str = ""      # what it takes to exist: "reference", fields to compare with the reference's;
+                         # "known", [check] references
 
 
 _SERVER = (
@@ -35,6 +36,10 @@ _NUMERICS = (
     Metric("linf_rel", "Relative max error to the sealed reference", "", "min", "numerics", False, "reference"),
     Metric("l2_abs", "L2 error to the sealed reference", "", "min", "numerics", False, "reference"),
     Metric("linf_abs", "Max error to the sealed reference", "", "min", "numerics", False, "reference"),
+    Metric("known_l2_rel", "Relative L2 error to the known answer", "", "min", "numerics", False, "known"),
+    Metric("known_linf_rel", "Relative max error to the known answer", "", "min", "numerics", False, "known"),
+    Metric("known_l2_abs", "L2 error to the known answer", "", "min", "numerics", False, "known"),
+    Metric("known_linf_abs", "Max error to the known answer", "", "min", "numerics", False, "known"),
     Metric("finite", "No NaN or Inf in the output", "", "max", "numerics", False, "reference"),
 )
 # Reported by the program under these usual names: timings and throughputs move between runs.
