@@ -12,7 +12,7 @@ from .. import build_trace, measure, replies, snapshots, uncompared
 from ..errors import BenchError
 from ..ratchet import NOISE_CEILING
 from ..store import tree_bytes
-from .judging import margins_of
+from .judging import keep_best, margins_of, prune
 from .launch import gpu_warning, machine_said, no_profile_running, pending_answer, start_trial
 from .outside import outside_left, outside_state
 from .records import Bench, close_campaign, ledger_row, now_utc, seal_program, unit_of, write_record
@@ -127,6 +127,8 @@ def finish_baseline(b: Bench, record: dict, steps: list[dict]) -> dict:
                {"trial": 0, "values": record["values"], "draws": record["draws"]}, indent=2)
     b.write_ledger([ledger_row(record, "baseline", "baseline", None, "the baseline")])
     outside_left(b)
+    keep_best(b)
+    prune(b)
     seal_program(b)
     steps.append({"step": "campaign", "ok": True, "campaign": cid})
     return replies.success({"bench": b.name, "campaign": cid, "trial": 0, "steps": steps,

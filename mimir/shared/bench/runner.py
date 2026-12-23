@@ -6,6 +6,7 @@ what it measured comes back as data. A command that cannot start raises ``BenchE
 
 from __future__ import annotations
 
+import filecmp
 import fnmatch
 import os
 import re
@@ -74,10 +75,54 @@ def outputs_dir(base: str, case: str) -> str:
     return os.path.join(base, "outputs", case)
 
 
-def first_draw_dir(trial_dir: str) -> str:
-    """Where a trial keeps its first draw's outputs (laid out as its own, ``outputs/<case>``):
-    the baseline's last draw compared with them gives its run-to-run spread."""
-    return os.path.join(trial_dir, "first")
+def draw_dir(trial_dir: str, draw: int) -> str:
+    """Where a trial sets its draw *draw*'s outputs aside, laid out as its own
+    (``outputs/<case>``), until its answer is checked; its last draw's stay its own."""
+    return os.path.join(trial_dir, "draws", str(draw))
+
+
+def _same_files(one: str, other: str) -> bool:
+    """Whether two directories hold the same files, byte for byte."""
+    def listed(top: str) -> list[str]:
+        return sorted(os.path.relpath(os.path.join(d, n), top) for d, _dirs, names in os.walk(top) for n in names)
+    names = listed(one)
+    if names != listed(other):
+        return False
+    _same, different, unreadable = filecmp.cmpfiles(one, other, names, shallow=False)
+    return not different and not unreadable
+
+
+def _set_aside(trial_dir: str, case: str, draw: int) -> None:
+    """Draw *draw*'s outputs moved out of the next one's way, dropped when the draw set aside
+    before it wrote the same: the next starts, as the first did, on an empty directory."""
+    out, before = outputs_dir(trial_dir, case), _drawn(trial_dir, case)
+    if not os.path.isdir(out):
+        os.makedirs(out)
+        return
+    if before and _same_files(outputs_dir(draw_dir(trial_dir, before[-1]), case), out):
+        shutil.rmtree(out)
+    else:
+        kept = outputs_dir(draw_dir(trial_dir, draw), case)
+        shutil.rmtree(kept, ignore_errors=True)
+        os.makedirs(os.path.dirname(kept), exist_ok=True)
+        os.replace(out, kept)
+    os.makedirs(out)
+
+
+def _drawn(trial_dir: str, case: str) -> list[int]:
+    """The draws of *case* set aside, in order."""
+    root = os.path.join(trial_dir, "draws")
+    return sorted(int(k) for k in (os.listdir(root) if os.path.isdir(root) else [])
+                  if k.isdigit() and os.path.isdir(outputs_dir(draw_dir(trial_dir, int(k)), case)))
+
+
+def answers(trial_dir: str, case: str, draws: int) -> list[tuple[int, str]]:
+    """Each different answer *case* gave over its *draws* runs: the draw and the directory its
+    ``outputs/<case>`` is under. One draw's when all wrote the same."""
+    aside = [(k, draw_dir(trial_dir, k)) for k in _drawn(trial_dir, case)]
+    if aside and _same_files(outputs_dir(aside[-1][1], case), outputs_dir(trial_dir, case)):
+        return aside
+    return [*aside, (max(0, draws - 1), trial_dir)]
 
 
 def build_values(ws: Workspace) -> dict[str, str]:
@@ -128,12 +173,12 @@ def read_text(path: str) -> str:
 
 
 def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws: int, timeout: float,
-             keep_first: bool = False, wrong: Callable[[], str] | None = None) -> dict:
+             since: int = 0, wrong: Callable[[], str] | None = None) -> dict:
     """*draws* runs of *case*: ``status`` ok, crashed, timeout, no_time, or check_failed when
     *wrong*, asked once the first draw is in, gives a cause; a row per draw (``draw_row``),
     the clock each ran at (``clocks_khz``), the cores it and the rest of the machine kept busy
-    (``cores``) where the system says, and what ran (``fingerprint``). *keep_first* copies the
-    first of several draws' outputs under ``first_draw_dir``."""
+    (``cores``) where the system says, and what ran (``fingerprint``). The draws are numbered
+    from *since*; each one's outputs are set aside as the next starts (``answers``)."""
     values = case_values(ws, case, trial_dir)
     argv = render(cfg.run.cmd, values)
     os.makedirs(values["trial.outputs"], exist_ok=True)
@@ -141,7 +186,9 @@ def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws:
     clocks: list[float] = []
     load: dict = {"run": [], "others": [], "allowed": 0}
     out = {"case": case.name, "cmd": shlex.join(argv), "draws": rows, "clocks_khz": clocks, "cores": load}
-    for k in range(max(1, draws)):
+    for k in range(since, since + max(1, draws)):
+        if k:
+            _set_aside(trial_dir, case.name, k - 1)
         log = os.path.join(trial_dir, "logs", f"{case.name}.{k}.log")
         started, busy_before = time.monotonic(), busy_seconds()
         clock = _Clock()
@@ -166,10 +213,6 @@ def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws:
         out.setdefault("fingerprint", getattr(proc, "fingerprint", None))
         _note_cores(load, busy_before, busy_seconds(), getattr(proc, "cpu_s", None), wall)
         rows.append(row)
-        if keep_first and k == 0 and draws > 1:
-            kept = outputs_dir(first_draw_dir(trial_dir), case.name)
-            shutil.rmtree(kept, ignore_errors=True)
-            shutil.copytree(values["trial.outputs"], kept)
         if k == 0 and wrong is not None and (cause := wrong()):
             return {**out, "status": "check_failed", "cause": cause, "log": log}
     return {**out, "status": "ok", "log": log}
@@ -221,13 +264,22 @@ def _region_metrics(region: dict | None) -> dict:
     return out
 
 
+def check_argv(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, reference_dir: str,
+               at: str = "") -> list[str]:
+    """The check command of *case*, on the outputs under *at* (a draw set aside; the trial's own
+    by default)."""
+    values = case_values(ws, case, trial_dir, reference_dir)
+    return render(cfg.check.cmd if cfg.check else "", {**values, "trial.outputs": outputs_dir(at or trial_dir, case.name)})
+
+
 def check_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, reference_dir: str,
-               timeout: float) -> dict:
-    """*case*'s check: ``status`` passed, failed, timeout or skipped, and the metrics it printed."""
+               timeout: float, draw: int = 0, at: str = "") -> dict:
+    """*case*'s check on draw *draw*, its outputs under *at*: ``status`` passed, failed, timeout or
+    skipped, and the metrics it printed."""
     if cfg.check is None or not cfg.check.cmd:
-        return {"case": case.name, "status": "skipped", "metrics": {}}
-    argv = render(cfg.check.cmd, case_values(ws, case, trial_dir, reference_dir))
-    log = os.path.join(trial_dir, "logs", f"{case.name}.check.log")
+        return check_row(case.name, None, "")
+    argv = check_argv(ws, cfg, case, trial_dir, reference_dir, at)
+    log = os.path.join(trial_dir, "logs", f"{case.name}.{draw}.check.log")
     try:
         proc = _execute(argv, ws, log, timeout, measured=False)
     except subprocess.TimeoutExpired:
@@ -235,8 +287,10 @@ def check_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, refe
     return check_row(case.name, proc.returncode, log)
 
 
-def check_row(case: str, returncode: int, log: str) -> dict:
-    """A check's record from its exit code and its log."""
+def check_row(case: str, returncode: int | None, log: str) -> dict:
+    """A check's record from its exit code (None: no command to run) and its log."""
+    if returncode is None:
+        return {"case": case, "status": "skipped", "metrics": {}}
     text = read_text(log)
     return {"case": case, "status": "passed" if returncode == 0 else "failed",
             "returncode": returncode, "log": log, "metrics": printed_metrics(text),
@@ -280,11 +334,12 @@ def _case_dirs(base: str) -> list[str]:
     return [os.path.join(root, d) for d in sorted(os.listdir(root))] if os.path.isdir(root) else []
 
 
-def compare_outputs(trial_dir: str, reference_dir: str, case: str, raw: dict[str, str]) -> dict:
-    """The server's own comparison of *case*'s fields (``.npz``, ``.npy`` and the raw files
-    *raw* types) with the reference's: each norm's worst over the files, ``finite``, and the
-    files missing or unreadable. {} when the reference holds no field."""
-    ref_root, run_root = outputs_dir(reference_dir, case), outputs_dir(trial_dir, case)
+def compare_outputs(run_dir: str, reference_dir: str, case: str, raw: dict[str, str]) -> dict:
+    """The server's own comparison of *case*'s fields under *run_dir*, a trial's or a
+    draw's (``.npz``, ``.npy`` and the raw files *raw* types), with the reference's: each norm's
+    worst over the files, ``finite``, and the files missing or unreadable. {} when the
+    reference holds no field."""
+    ref_root, run_root = outputs_dir(reference_dir, case), outputs_dir(run_dir, case)
     names = field_files(ref_root, raw)
     if not names:
         return {}

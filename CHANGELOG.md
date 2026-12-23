@@ -15,6 +15,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **A modest gain is measured twice.** On this machine, a gain under 25 % that its draws leave
+  in doubt is drawn again beside the best, by turns, from a copy of each version; one that does
+  not hold is a reject, `not_confirmed`. The project's files are not touched meanwhile.
+- **Every draw's answer is checked**, not the first and the last alone (the last alone on a
+  scheduler's nodes): a code that is wrong now and then is refused, the draw named.
+- **A short run whose draws disagree is drawn more**, up to 11 times.
+
+### Changed
+- Each draw starts on an empty `{trial.outputs}`, as the first always did.
+
 ### Fixed
 - **The gain of a metric to maximise has the right sign.** A bench whose goal is a throughput
   announced a doubled one as −100 %, and merged its forks smallest gain first. `gain_pct` is

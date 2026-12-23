@@ -15,7 +15,7 @@ from ..cluster.cpu_facts import gpus_allocated, machine_signature
 from ..jobs import TERMINAL, record_terminal_state
 from .config import BenchConfig
 from .errors import BenchError
-from .runner import build_values, case_values, cases_of, check_row, draw_row, first_draw_dir, outputs_dir, read_text, render
+from .runner import build_values, case_values, cases_of, check_argv, check_row, draw_dir, draw_row, read_text, render
 from .workspace import Workspace
 
 NODE_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "node", "trial.sh")
@@ -53,9 +53,9 @@ def _line(*fields: object) -> str:
 
 
 def plan(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, draws: int, timeout: float,
-         *, build: bool, run: bool, keep_first: bool = False) -> list[str]:
-    """The lines of a plan: the build's environment and command when *build*, every case's
-    draws and checks when *run*; with *keep_first*, a copy of the first draw's outputs."""
+         *, build: bool, run: bool) -> list[str]:
+    """The lines of a plan: the build's environment and command when *build*; when *run*, every
+    case's draws, each one's outputs set aside before the next, then a check on each."""
     lines: list[str] = []
     if build and cfg.build is not None:
         lines += [_line("env", k, shlex.quote(v)) for k, v in cfg.build.env.items()]
@@ -68,15 +68,17 @@ def plan(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, dr
         os.makedirs(values["trial.outputs"], exist_ok=True)
         argv = shlex.join(render(cfg.run.cmd, values))
         for k in range(max(1, draws)):
+            if k:
+                lines.append(_line("aside", case.name, k - 1, ws.root, 0, ""))
             lines.append(_line("run", case.name, k, ws.root, int(timeout), argv))
-            if keep_first and k == 0 and draws > 1:
-                kept = outputs_dir(first_draw_dir(trial_dir), case.name)
-                os.makedirs(os.path.dirname(kept), exist_ok=True)
-                lines.append(_line("keep", case.name, 0, ws.root, 0, shlex.join(["cp", "-R", values["trial.outputs"], kept])))
     if cfg.check is not None and cfg.check.cmd:
+        last = max(1, draws) - 1
         for case in cases_of(cfg):
-            argv = shlex.join(render(cfg.check.cmd, case_values(ws, case, trial_dir, reference_dir)))
-            lines.append(_line("check", case.name, 0, ws.root, int(timeout), argv))
+            # A command that reads no draw's outputs in particular runs once.
+            for k in range(last + 1) if "{trial.outputs}" in cfg.check.cmd else (last,):
+                at = trial_dir if k == last else draw_dir(trial_dir, k)
+                argv = shlex.join(check_argv(ws, cfg, case, trial_dir, reference_dir, at))
+                lines.append(_line("check", case.name, k, ws.root, int(timeout), argv))
     return lines
 
 
@@ -113,13 +115,13 @@ def _send(cfg: BenchConfig, ws: Workspace, trial_dir: str, name: str, lines: lis
 
 
 def start(ws: Workspace, cfg: BenchConfig, trial_dir: str, reference_dir: str, draws: int, timeout: float,
-          watcher: dict, keep_first: bool = False) -> list[dict]:
+          watcher: dict) -> list[dict]:
     """Submit trial *trial_dir*'s jobs: one, or a build on its partition and the run after
-    it (*keep_first* as for ``plan``). A build on the login node is the caller's, before this."""
+    it. A build on the login node is the caller's, before this."""
     return _send_all(cfg, ws, trial_dir,
                      plan(ws, cfg, trial_dir, reference_dir, draws, timeout, build=True, run=False),
-                     plan(ws, cfg, trial_dir, reference_dir, draws, timeout, build=False, run=True,
-                          keep_first=keep_first), watcher)
+                     plan(ws, cfg, trial_dir, reference_dir, draws, timeout, build=False, run=True),
+                     watcher)
 
 
 def start_profile(ws: Workspace, cfg: BenchConfig, run_dir: str, argv: list[str], env: dict[str, str],
@@ -303,7 +305,9 @@ def collect(ws: Workspace, cfg: BenchConfig, trial_dir: str, jobs: list[dict], d
     checks = []
     if cfg.check is not None and cfg.check.cmd:
         for case in cases_of(cfg):
-            res = _fields(os.path.join(results, f"check.{case.name}.0"))
-            checks.append(check_row(case.name, int(res.get("rc", "1")) if res else 1,
-                                    os.path.join(trial_dir, "logs", f"{case.name}.check.log")))
+            for k in range(max(1, draws)):
+                # The node skips the check of a draw that wrote what the one before did.
+                if (res := _fields(os.path.join(results, f"check.{case.name}.{k}"))) or k == max(1, draws) - 1:
+                    log = os.path.join(trial_dir, "logs", f"{case.name}.{k}.check.log")
+                    checks.append({**check_row(case.name, int(res.get("rc", "1")) if res else 1, log), "draw": k})
     return {**record, "cases": cases, "checks": checks, "outcome": "ran"}

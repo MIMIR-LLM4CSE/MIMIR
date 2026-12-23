@@ -5,10 +5,14 @@ may have). Pure: the bench's campaign keeps the records.
 
 from __future__ import annotations
 
-import itertools
 import math
+from collections import Counter
 
 from . import metric_catalog
+
+
+# The least a trial must gain to be kept, unless the best's own draws move more.
+MIN_IMPROVEMENT = 0.02
 
 
 # ── verdict logic ─────────────────────────────────────────────────────────────
@@ -97,8 +101,12 @@ def objectives_verdict(feasible: bool, values: dict, best_values: dict | None,
 RANK_ALPHA = 0.05
 # Fewer draws than this a side, and the median alone decides, as before.
 RANK_MIN_DRAWS = 3
-# Past this many orderings the exact count gives way to the normal approximation.
-_EXACT_ORDERINGS = 200_000
+# Past this many pairs of draws the exact count gives way to the normal approximation.
+_EXACT_PAIRS = 400
+
+
+def _numbers(draws: list) -> list[float]:
+    return [float(x) for x in draws if isinstance(x, (int, float))]
 
 
 def _u_statistic(a: list[float], b: list[float]) -> float:
@@ -110,56 +118,70 @@ def rank_test(a: list[float], b: list[float]) -> float | None:
     """One-sided Mann–Whitney: the chance that draws of one code rank *a* this far below *b*.
 
     A small value says *a* is lower (faster, for a time) than *b* beyond what their noise
-    gives. Exact over every ordering of the pooled draws while they are few, normal past
-    that. None with fewer than ``RANK_MIN_DRAWS`` a side.
+    gives. None with fewer than ``RANK_MIN_DRAWS`` a side.
     """
-    a = [float(x) for x in a if isinstance(x, (int, float))]
-    b = [float(x) for x in b if isinstance(x, (int, float))]
-    n, m = len(a), len(b)
-    if n < RANK_MIN_DRAWS or m < RANK_MIN_DRAWS:
+    return _rank_test_over([(a, b)])
+
+
+def _rank_test_over(measures: list[tuple[list[float], list[float]]]) -> float | None:
+    """``rank_test`` over several measures of the same two codes, each ranked within itself, so
+    that a machine which moved between two of them favours neither side.
+
+    Exact over every ordering of the pooled draws while they are few, normal past that.
+    """
+    numbers = [(_numbers(a), _numbers(b)) for a, b in measures]
+    if not numbers or any(min(len(a), len(b)) < RANK_MIN_DRAWS for a, b in numbers):
         return None
-    observed = _u_statistic(a, b)
-    pooled = a + b
-    if math.comb(n + m, n) <= _EXACT_ORDERINGS:
-        total = hits = 0
-        for chosen in itertools.combinations(range(n + m), n):
-            picked = set(chosen)
-            u = _u_statistic([pooled[i] for i in chosen],
-                             [pooled[i] for i in range(n + m) if i not in picked])
-            total += 1
-            hits += u >= observed - 1e-9
-        return hits / total
-    ranks = _ranks(pooled)
-    ties: dict[float, int] = {}
-    for x in pooled:
-        ties[x] = ties.get(x, 0) + 1
-    correction = sum(t ** 3 - t for t in ties.values()) / ((n + m) * (n + m - 1))
-    sigma = math.sqrt(n * m / 12 * ((n + m + 1) - correction))
-    if not sigma:
+    observed = sum(_u_statistic(a, b) for a, b in numbers)
+    if all(len(a) * len(b) <= _EXACT_PAIRS for a, b in numbers):
+        counts = {0.0: 1}
+        for a, b in numbers:
+            one = _u_counts(a, b)
+            added: dict[float, int] = {}
+            for u, n in counts.items():
+                for v, m in one.items():
+                    added[u + v] = added.get(u + v, 0) + n * m
+            counts = added
+        return sum(n for u, n in counts.items() if u >= observed - 1e-9) / sum(counts.values())
+    variance = sum(_u_variance(a, b) for a, b in numbers)
+    if not variance:
         return 1.0
-    u = n * m - (sum(ranks[:n]) - n * (n + 1) / 2)  # pairs with a below b
-    z = (u - n * m / 2 - 0.5) / sigma
+    z = (observed - sum(len(a) * len(b) for a, b in numbers) / 2 - 0.5) / math.sqrt(variance)
     return 0.5 * math.erfc(z / math.sqrt(2))
 
 
-def _ranks(values: list[float]) -> list[float]:
-    order = sorted(range(len(values)), key=lambda i: values[i])
-    ranks = [0.0] * len(values)
-    i = 0
-    while i < len(order):
-        j = i
-        while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
-            j += 1
-        for k in range(i, j + 1):
-            ranks[order[k]] = (i + j) / 2 + 1
-        i = j + 1
-    return ranks
+def _u_counts(a: list[float], b: list[float]) -> dict[float, int]:
+    """How many orderings of the pooled draws give each value of ``_u_statistic``: the values
+    are dealt to the two sides from the lowest up, those tied together."""
+    dealt = {(0, 0.0): 1}      # (how many went to a's side, the pairs won so far): orderings
+    for _value, tied in sorted(Counter(a + b).items()):
+        after: dict[tuple[int, float], int] = {}
+        for (below, u), ways in dealt.items():
+            for mine in range(min(tied, len(a) - below) + 1):
+                theirs = tied - mine
+                key = (below + mine, u + (below + mine / 2) * theirs)
+                after[key] = after.get(key, 0) + ways * math.comb(tied, mine)
+        dealt = after
+    return {u: ways for (mine, u), ways in dealt.items() if mine == len(a)}
+
+
+def _u_variance(a: list[float], b: list[float]) -> float:
+    """The variance of ``_u_statistic`` over those orderings, its ties counted."""
+    n, m = len(a), len(b)
+    ties = Counter(a + b)
+    correction = sum(t ** 3 - t for t in ties.values()) / ((n + m) * (n + m - 1))
+    return n * m / 12 * ((n + m + 1) - correction)
 
 
 def better_by_rank(new: list[float], old: list[float], goal: str) -> float | None:
     """The rank test's chance that *new* beats *old* as noise would, for *goal*."""
-    return rank_test(new, old) if goal != "max" else rank_test(
-        [-x for x in new], [-x for x in old])
+    return better_over([(new, old)], goal)
+
+
+def better_over(measures: list[tuple[list[float], list[float]]], goal: str) -> float | None:
+    """``better_by_rank`` over several measures, each ``(new, old)``, judged together."""
+    sign = -1.0 if goal == "max" else 1.0
+    return _rank_test_over([([sign * x for x in new], [sign * x for x in old]) for new, old in measures])
 
 
 # ── measurement policy ────────────────────────────────────────────────────────

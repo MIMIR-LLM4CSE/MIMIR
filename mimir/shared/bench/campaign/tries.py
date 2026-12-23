@@ -62,8 +62,8 @@ def try_trial(store: BenchStore, name: str, note: str, rebaseline: bool = False)
             return record_verdict(b, rec, not_run, "incomparable", "machine", incumbent, note, warnings, why)
     if not rebaseline and (moved := outside_moved(rec.get("outside"), outside_state(b.ws, list(b.cfg.code_paths)))):
         return record_verdict(b, rec, not_run, "incomparable", "outside", incumbent, note, warnings,
-                       f"files outside code.paths changed since the last run ({', '.join(moved[:10])}): "
-                       "put them back, or rebaseline to measure against them")
+                              f"files outside code.paths changed since the last run ({', '.join(moved[:10])}): "
+                              "put them back, or rebaseline to measure against them")
     record = start_trial(b, number, b.reference_dir())
     if record["outcome"] == "pending":
         b.save_campaign({**b.campaign(), "pending": number})

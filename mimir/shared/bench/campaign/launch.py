@@ -41,9 +41,8 @@ def start_trial(b: Bench, number: int, reference_dir: str) -> dict:
             return {**record, "outcome": "build_failed", "cause": built.get("error") or built["status"]}
     draws = effective_repeat(b.cfg.run.repeat, b.cfg.goal.metric)
     if number == 0 and draws > 1:
-        reference_dir = runner.first_draw_dir(tdir)
-    submitted = cluster.start(b.ws, b.cfg, tdir, reference_dir, draws, DRAW_TIMEOUT_S, _watcher(b, number),
-                              keep_first=number == 0)
+        reference_dir = runner.draw_dir(tdir, 0)
+    submitted = cluster.start(b.ws, b.cfg, tdir, reference_dir, draws, DRAW_TIMEOUT_S, _watcher(b, number))
     return {**record, "outcome": "pending", "jobs": submitted, "draws_asked": draws}
 
 

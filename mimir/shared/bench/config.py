@@ -5,6 +5,7 @@ problem at once, each with its line. ``dumps`` writes one back."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -254,6 +255,8 @@ def _cases(r: _Reader, data: dict) -> tuple[Case, ...]:
         if name in seen:
             r.problem(f"{path}.name", f"{name!r} names another case too")
         seen.add(name)
+        if os.path.isabs(name) or ".." in name.split("/"):
+            r.problem(f"{path}.name", "names the directory its outputs go to, under the trial's")
         values = {}
         for k, v in raw.items():
             if k == "name":

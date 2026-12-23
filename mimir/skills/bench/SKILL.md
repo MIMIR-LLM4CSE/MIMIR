@@ -42,12 +42,13 @@ fields={
   compared with the reference's (`l2_abs`, `l2_rel`, `linf_abs`, `linf_rel`, `finite`).
   With no rule on a norm, `l2_rel` is held to 1e-10, loosened to what the reference's
   float type keeps (1e-5 for float32) and to ten times the baseline's own run-to-run
-  spread (its last draw against its first), so a code with atomics or a parallel
+  spread (its draws against the first), so a code with atomics or a parallel
   reduction is held to itself. Bound the errors yourself in `check.metrics`
   (`{"l2_rel": {"lte": 1e-6}}`): `of_baseline` and `precision_floor = true` loosen an
   `lte` to the looser of them, and `of_baseline` alone bounds a metric the code prints by
-  a factor of the baseline's (`{"peak_mb": {"of_baseline": 1.1}}`). A wrong trial is
-  refused, however fast. Never print the error metrics from the code.
+  a factor of the baseline's (`{"peak_mb": {"of_baseline": 1.1}}`). Every draw's
+  answer is checked, so one wrong now and then (a race) is refused, its draw named. A
+  wrong trial is refused, however fast. Never print the error metrics from the code.
 - **The time** is the run's `time.regex` when the code prints one, else the region the
   harness marks (on this machine), else the wall time. Print the solver's own timer when
   it has one: start-up and I/O are not the code. A harness marks its region with the
@@ -66,7 +67,8 @@ fields={
 Read the baseline before any edit: its value, its noise, the margin a trial must clear
 (`max(2 %, noise)`, the noise being how much the middle half of the best's draws spreads,
 per objective; it follows the best). A noisy baseline, or other processes taking cores
-under the draws, is said in `warnings`: quiet the machine first. So are the files the run
+under the draws, is said in `warnings`: quiet the machine first. A short run whose draws
+disagree is drawn up to 11 times on its own. So are the files the run
 writes and nothing compares: bring into the check those that are part of the answer.
 
 ## The loop
@@ -85,13 +87,18 @@ writes and nothing compares: bring into the check those that are part of the ans
 2. Edit the files in `code.paths`: one idea per trial, as many files as it needs.
 3. `bench_try(name, note='<what it tries>')` builds, runs every case, checks and judges.
 4. Read the answer and follow `next`:
-   - **accept** (`improved`): the new best. Try a further idea.
+   - **accept** (`improved`): the new best. Try a further idea. Here, a gain under 25 %
+     that its draws leave in doubt was measured again, the best and the trial by turns from
+     copies: `again` holds both medians. A warning that it was measured once says why it
+     could not be: say so with the gain.
    - **reject**: read `kind`. `regressed` or `within_margin`: profile before reverting,
      the idea may be right and the version wrong; then `bench_decide(action='revert')`.
-     `overlapping`: the median moved but the draws do not bear it out; raise `run.repeat`
+     `not_confirmed`: a gain at first, gone once both were drawn by turns: the machine
+     moved, not the code. `overlapping`: the median moved but the draws do not bear it out; raise `run.repeat`
      through `bench_setup` and try the same files again when the gain is worth it.
      `check_failed`: the answer changed beyond its bound (seen at the first draw, the
-     others are not run, and its time is that draw's alone). `build_failed`, `crashed`,
+     others are not run, and its time is that draw's alone; `draw 2 of 5` alone is a code
+     that does not always give the same answer). `build_failed`, `crashed`,
      `timeout`, `no_time`: `stderr_tail` and `bench_status(what='log')` say why.
    - **tradeoff**: better on one objective, worse on another. Keep it only with a reason,
      `bench_decide(action='keep', trial=n, reason=...)`; ask the user when it is close.

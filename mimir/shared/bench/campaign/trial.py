@@ -87,22 +87,43 @@ def run_trial(b: Bench, number: int) -> dict:
         for case in asked:
             # With nothing left to run after it, the check at the end sees the same draw.
             wrong = partial(first.wrong, case) if first and (draws > 1 or case is not asked[-1]) else None
-            ran = runner.run_case(b.ws, b.cfg, case, tdir, draws, DRAW_TIMEOUT_S, keep_first=number == 0, wrong=wrong)
+            ran = runner.run_case(b.ws, b.cfg, case, tdir, draws, DRAW_TIMEOUT_S, wrong=wrong)
             cases.append(ran)
             if ran["status"] != "ok":
                 # A wrong answer's time is still worth reading, once every case gave one.
                 timed = measure.reduce(cases)[0] if ran["status"] == "check_failed" and case is asked[-1] else {}
                 return {**record, "cases": cases, "outcome": ran["status"], **(first.seen(timed) if first else {}),
                         "cause": f"{case.name}: {ran.get('cause')}", "stderr_tail": ran.get("stderr_tail", "")}
+        failed = _drawn_more(b, tdir, cases)
+    if failed:
+        return {**record, "cases": cases, "outcome": failed["status"], **(first.seen({}) if first else {}),
+                "cause": f"{failed['case']}: {failed.get('cause')}", "stderr_tail": failed.get("stderr_tail", "")}
     values, series = measure.reduce(cases)
     return {**record, "cases": cases, "values": values, "draws": series, "outcome": "measured",
             **(first.seen(values) if first else {})}
 
 
+def _drawn_more(b: Bench, trial_dir: str, cases: list[dict]) -> dict | None:
+    """More draws of a short run whose first ones disagree (``measure.more_draws``), added to
+    *cases*; the run that failed among them, None when none did."""
+    series = measure.reduce(cases)[1]
+    each_s = sum(row["wall_s"] for ran in cases for row in ran["draws"]) / max(1, len(cases[0]["draws"]))
+    more = measure.more_draws(series.get(b.cfg.goal.metric) or [], each_s)
+    for case, held in zip(runner.cases_of(b.cfg), cases) if more else ():
+        ran = runner.run_case(b.ws, b.cfg, case, trial_dir, more, DRAW_TIMEOUT_S, since=len(held["draws"]))
+        if ran["status"] != "ok":
+            return ran
+        held["draws"] += ran["draws"]
+        held["clocks_khz"] += ran["clocks_khz"]
+        for busy in ("run", "others"):
+            held["cores"][busy] += ran["cores"][busy]
+    return None
+
+
 class _FirstDraw:
     """A trial's answer looked at once its first draw is in, so that a wrong one does not pay
     for the others: what no later draw nor case can mend. Its check commands are not run
-    again at the end (``checks``); the fields, compared here, are, on the last draw."""
+    again at the end (``checks``), where every other answer is checked."""
 
     def __init__(self, b: Bench, trial_dir: str) -> None:
         self.b, self.dir, self.reference = b, trial_dir, b.reference_dir()
@@ -113,7 +134,7 @@ class _FirstDraw:
 
     def wrong(self, case: Case) -> str:
         """Why *case*'s answer is wrong already, "" when nothing says it is."""
-        checked, failed = _checked_case(self.b, self.dir, case, self.reference, None)
+        checked, failed = _checked_answer(self.b, self.dir, case, self.reference, 0, self.dir, None)
         self.checks.append(checked)
         got = checked["metrics"]
         rules = _rules(self.b.cfg, any(n in got for n in runner.NORMS))
@@ -135,20 +156,23 @@ def _unmet(results: list[dict]) -> list[str]:
 
 
 def baseline_reference(b: Bench) -> str:
-    """What the baseline is checked against: its first draw's outputs when it kept them, so
-    that its norms are its run-to-run spread; else its own, against which they are 0."""
-    first = runner.first_draw_dir(b.trial_dir(0))
+    """What the baseline is checked against: its first draw's outputs when they were set aside,
+    so that its norms are its run-to-run spread; else its own, against which they are 0."""
+    first = runner.draw_dir(b.trial_dir(0), 0)
     return first if os.path.isdir(first) else b.trial_dir(0)
 
 
-def _checked_case(b: Bench, trial_dir: str, case: Case, reference_dir: str, ran: dict | None) -> tuple[dict, list[str]]:
-    """*case*'s check (*ran*, when its command has run already) with its fields held to the
-    reference's, and why its answer is wrong whatever the bounds."""
+def _checked_answer(b: Bench, trial_dir: str, case: Case, reference_dir: str, draw: int, at: str,
+                    ran: dict | None) -> tuple[dict, list[str]]:
+    """*case*'s answer at draw *draw*, its outputs under *at*: its check (*ran*, when its command
+    has run already) with its fields held to the reference's, and why it is wrong whatever the
+    bounds."""
     raw = b.cfg.check.raw if b.cfg.check else {}
-    checked = ran or runner.check_case(b.ws, b.cfg, case, trial_dir, reference_dir, DRAW_TIMEOUT_S)
-    compared = runner.compare_outputs(trial_dir, reference_dir, case.name, raw)
+    checked = ran or runner.check_case(b.ws, b.cfg, case, trial_dir, reference_dir, DRAW_TIMEOUT_S, draw, at)
+    compared = runner.compare_outputs(at, reference_dir, case.name, raw)
     missing = compared.pop("fields_missing", [])
-    checked = {**checked, "metrics": {**checked["metrics"], **compared}, **({"fields_missing": missing} if missing else {})}
+    checked = {**checked, "draw": draw, "metrics": {**checked["metrics"], **compared},
+               **({"fields_missing": missing} if missing else {})}
     failed = []
     if checked["status"] in ("failed", "timeout"):
         failed.append(f"the check failed on {case.name}")
@@ -157,6 +181,26 @@ def _checked_case(b: Bench, trial_dir: str, case: Case, reference_dir: str, ran:
     if compared.get("finite") == 0:
         failed.append(f"{case.name}'s outputs hold NaN or Inf")
     return checked, failed
+
+
+def _checked_case(b: Bench, record: dict, case: Case, reference_dir: str) -> tuple[list[dict], list[str]]:
+    """Every different answer *case* gave over its draws, checked, and why any is wrong, naming
+    the draw when they differ. A check command that reads no ``{trial.outputs}`` sees no
+    draw's in particular: it runs once."""
+    tdir = b.trial_dir(record["trial"])
+    ran = {c.get("draw"): c for c in record.get("checks") or [] if c["case"] == case.name}
+    count = max((len(c["draws"]) for c in record.get("cases") or [] if c["case"] == case.name), default=1)
+    given = runner.answers(tdir, case.name, count)
+    by_draw = bool(b.cfg.check and "{trial.outputs}" in b.cfg.check.cmd)
+    checks, failed = [], []
+    for draw, at in given:
+        held = ran.get(draw) if by_draw else next(iter(ran.values()), None)
+        checked, wrong = _checked_answer(b, tdir, case, reference_dir, draw, at, held)
+        if not by_draw:
+            ran = {draw: checked}
+        checks.append(checked)
+        failed += [f"{said}, at draw {draw + 1} of {count}" if len(given) > 1 else said for said in wrong]
+    return checks, failed
 
 
 def _with_checks(values: dict[str, float], checks: list[dict]) -> dict[str, float]:
@@ -169,22 +213,31 @@ def _with_checks(values: dict[str, float], checks: list[dict]) -> dict[str, floa
 
 
 def check_trial(b: Bench, record: dict, reference_dir: str, baseline: dict | None) -> dict:
-    """*record* checked: every case's check command (run here, or already: ``checks``), its
-    fields against the reference's, and the bounds (``_rules``), ``of_baseline`` read on
+    """*record* checked: every case's check command (run here, or already: ``checks``) on each
+    different answer its draws gave, their fields against the reference's, and the bounds (``_rules``), ``of_baseline`` read on
     *baseline*'s values, or on the record's own when it is the baseline (None); ``outcome``
     check_failed when one fails."""
-    tdir = b.trial_dir(record["trial"])
-    checks, failed = [], []
-    ran = {c["case"]: c for c in record.get("checks") or []}
+    checks: list[dict] = []
+    failed: list[str] = []
     for case in runner.cases_of(b.cfg):
-        checked, wrong = _checked_case(b, tdir, case, reference_dir, ran.get(case.name))
-        checks.append(checked)
+        checked, wrong = _checked_case(b, record, case, reference_dir)
+        checks += checked
         failed += wrong
     values = _with_checks(record["values"], checks)
     rules = _rules(b.cfg, any(n in values for n in runner.NORMS))
     asked = _bounds(rules, values if baseline is None else baseline, runner.field_precision(reference_dir, b.cfg.check.raw if b.cfg.check else {}))
     bounds = evaluate_requirements(values, asked)
     out = {**record, "checks": checks, "values": values, "bounds": bounds["results"]}
-    if failed := [*failed, *_unmet(bounds["results"])]:
+    unmet = [said + _where(checks, r) for r in bounds["results"] if not r["met"] for said in _unmet([r])]
+    if failed := [*failed, *unmet]:
         return {**out, "outcome": "check_failed", "cause": "; ".join(failed)}
     return out
+
+
+def _where(checks: list[dict], result: dict) -> str:
+    """The answer that gave an unmet bound its value, "" when they all did or none is known."""
+    given = [c for c in checks if result["metric"] in c["metrics"]]
+    wrong = [c for c in given if c["metrics"][result["metric"]] == result["actual"]]
+    if not wrong or len(wrong) == len(given):
+        return ""
+    return f" on {wrong[0]['case']}, draw {wrong[0]['draw'] + 1}"

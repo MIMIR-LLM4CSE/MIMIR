@@ -9,6 +9,7 @@ import re
 import statistics
 
 from .config import TIME_UNITS, TimeSource
+from .ratchet import MIN_IMPROVEMENT
 
 # Metrics a trial adds over its cases (a time is the cases' sum); any other is their mean.
 ADDITIVE = frozenset({"time_s", "wall_s"})
@@ -115,10 +116,23 @@ def noise(draws: list[float]) -> float:
     return spread(ordered[cut:len(ordered) - cut])
 
 
-def margins(draws: dict[str, list[float]], metrics: list[str], floor: float) -> dict[str, float]:
+# Draws added to ones that disagree: up to this many in all, for this much more time.
+_DRAWS_AT_MOST = 11
+_MORE_DRAWS_S = 10.0
+
+
+def more_draws(draws: list[float], each_s: float) -> int:
+    """How many draws, of *each_s* seconds, to add to *draws*: none when they agree, when they
+    are one, else what a short run leaves time for."""
+    if len(draws) < 2 or each_s <= 0 or noise(draws) <= MIN_IMPROVEMENT:
+        return 0
+    return max(0, min(_DRAWS_AT_MOST - len(draws), int(_MORE_DRAWS_S / each_s)))
+
+
+def margins(draws: dict[str, list[float]], metrics: list[str]) -> dict[str, float]:
     """The least gain each of *metrics* must show to be told from the noise of its own *draws*,
-    never below *floor*."""
-    return {m: max(floor, noise(draws.get(m) or [])) for m in metrics}
+    never below ``MIN_IMPROVEMENT``."""
+    return {m: max(MIN_IMPROVEMENT, noise(draws.get(m) or [])) for m in metrics}
 
 
 def clock_warning(cases: list[dict], metric: str) -> str | None:

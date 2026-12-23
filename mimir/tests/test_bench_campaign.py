@@ -18,9 +18,10 @@ from mimir.shared import exec_seals
 from mimir.shared.bench import campaign, config as config_mod
 from mimir.shared.bench.campaign import baseline, doctor
 from mimir.shared.bench.campaign.doctor import commands_missing
-from mimir.shared.bench.campaign.judging import MIN_IMPROVEMENT, margins_of
+from mimir.shared.bench.campaign.judging import margins_of
 from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.profiling import PROFILE_FILE
+from mimir.shared.bench.ratchet import MIN_IMPROVEMENT
 from mimir.shared.bench.store import BenchStore
 from mimir.shared.bench.workspace import Workspace
 from mimir.shared.cluster import cpu_facts
@@ -326,7 +327,7 @@ class NoiseTests(_Bench):
         from mimir.shared.bench import measure
         self.assertAlmostEqual(measure.noise([46.0, 46.0, 49.0, 54.0, 118.0]), 8 / 49)
         self.assertAlmostEqual(measure.noise([1.0, 1.2]), 0.2 / 1.1)
-        self.assertEqual(measure.margins({"time_s": [1.0] * 5}, ["time_s", "peak_rss_mb"], 0.02),
+        self.assertEqual(measure.margins({"time_s": [1.0] * 5}, ["time_s", "peak_rss_mb"]),
                          {"time_s": 0.02, "peak_rss_mb": 0.02})
 
     def test_the_margin_follows_the_best_and_each_objective_its_own_draws(self) -> None:
@@ -386,6 +387,33 @@ class FirstDrawTests(_Bench):
         self.kernel(cost="1.0")
         self.assertEqual(campaign.try_trial(self.store, "kern", "fast")["verdict"], "accept")
         self.assertEqual(len(self.draws(2)), 3)
+
+    def test_a_wrong_draw_among_right_ones_is_named(self) -> None:
+        _write(os.path.join(self.real, "solve.py"), SOLVER + (
+            "n = int(open('n').read())\nopen('n', 'w').write(str((n + 1) % 3))\n"
+            "if n == 1 and float(cfg['cost']) < 2:\n"
+            "    np.save(os.path.join(sys.argv[1], 'field.npy'), np.arange(8.0) * 1.5)\n"))
+        _write(os.path.join(self.real, "n"), "0")
+        self.assertEqual(self.setup_bench()["status"], "ok")
+        self.kernel(cost="1.0")
+        res = campaign.try_trial(self.store, "kern", "a race, once in three")
+        self.assertEqual((res["verdict"], res["kind"]), ("reject", "check_failed"), res)
+        self.assertIn("draw 2", res["why"])
+        self.assertEqual(len(self.draws(1)), 3)
+        held = campaign.Bench.open(self.store, "kern").trial_dir(1)
+        self.assertFalse(os.path.exists(os.path.join(held, "draws")))
+
+    def test_a_check_command_sees_each_different_answer(self) -> None:
+        _write(os.path.join(self.real, "solve.py"), SOLVER + (
+            "n = int(open('n').read())\nopen('n', 'w').write(str((n + 1) % 3))\n"
+            "open(os.path.join(sys.argv[1], 'note.txt'), 'w').write('bad' if n == 1 and float(cfg['cost']) < 2 else 'good')\n"))
+        _write(os.path.join(self.real, "n"), "0")
+        fields = {**_fields(), "check": {"cmd": "grep -q good {trial.outputs}/note.txt"}}
+        self.assertEqual(campaign.setup(self.store, self.link, "kern", fields=fields)["status"], "ok")
+        self.kernel(cost="1.0")
+        res = campaign.try_trial(self.store, "kern", "a race, once in three")
+        self.assertEqual(res["kind"], "check_failed", res)
+        self.assertIn("the check failed on default, at draw 2 of 3", res["why"])
 
     def test_a_check_command_runs_once_a_trial_and_a_wrong_case_stops_the_next(self) -> None:
         _write(os.path.join(self.real, "check.py"),
@@ -448,7 +476,7 @@ import os, sys
 import numpy as np
 cfg = dict(line.split("=") for line in open("src/kernel.txt").read().split())
 os.makedirs(sys.argv[1], exist_ok=True)
-later = 1 if os.listdir(sys.argv[1]) else -1
+later = 1 if os.path.isdir(os.path.join(sys.argv[1], "..", "..", "draws")) else -1
 field = np.arange(1.0, 9.0) * float(cfg["scale"]) * (1 + float(cfg["noise"]) * later)
 field = field.astype(cfg["dtype"])
 if cfg["fmt"] == "bin":
@@ -654,6 +682,26 @@ class UncomparedOutputTests(_Bench):
 
     def test_a_run_that_writes_its_fields_only_says_nothing(self) -> None:
         self.assertEqual(self.uncompared(""), [])
+
+
+class MoreDrawsTests(_Bench):
+    """A short run whose draws disagree is drawn more, a steady or a long one is not."""
+
+    def test_only_a_short_noisy_run_is_drawn_more(self) -> None:
+        from mimir.shared.bench import measure
+        self.assertEqual(measure.more_draws([1.0, 1.1, 1.2], 0.1), 8)
+        self.assertEqual(measure.more_draws([1.0, 1.1, 1.2], 4.0), 2)
+        self.assertEqual(measure.more_draws([1.0, 1.1, 1.2], 60.0), 0)
+        self.assertEqual(measure.more_draws([1.0, 1.001, 1.0], 0.1), 0)
+
+    def test_the_draws_added_count_as_the_others(self) -> None:
+        _write(os.path.join(self.real, "solve.py"), SOLVER.replace(
+            'cfg["cost"], "s")', 'float(cfg["cost"]) + (n := int(open("n").read())) % 3 / 10, "s")\n'
+            'open("n", "w").write(str(n + 1))'))
+        _write(os.path.join(self.real, "n"), "0")
+        with mock.patch("mimir.shared.bench.measure._MORE_DRAWS_S", 1000.0):
+            self.assertEqual(self.setup_bench()["status"], "ok")
+        self.assertEqual(len(campaign.Bench.open(self.store, "kern").best()["draws"]["time_s"]), 11)
 
 
 class OverlappingDrawsTests(_Bench):

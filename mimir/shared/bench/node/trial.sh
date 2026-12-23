@@ -5,8 +5,9 @@
 #
 # Usage: trial.sh <trial dir> <plan>
 # A plan line is tab-separated: "env NAME VALUE" (VALUE shell-quoted), or
-# "<build|run|keep|check> <case> <draw> <cwd> <timeout s> <argv, shell-quoted>", keep copying
-# a draw's outputs. A failed build or run ends the trial; a failed keep or check does not.
+# "<build|run|aside|check> <case> <draw> <cwd> <timeout s> <argv, shell-quoted>", aside (no
+# argv) moving a draw's outputs to draws/<draw>/ unless the draw before wrote the same, whose
+# check is then skipped. A failed build or run ends the trial; a failed aside or check does not.
 set -u
 dir=$1
 plan=$2
@@ -46,8 +47,7 @@ step() {
     local phase=$1 label=$2 draw=$3 cwd=$4 limit=$5 argv=$6 log res t0 t1 rc
     case $phase in
         build) log="$dir/logs/build.log" ;;
-        check) log="$dir/logs/$label.check.log" ;;
-        keep) log="$dir/logs/$label.keep.log" ;;
+        check) log="$dir/logs/$label.$draw.check.log" ;;
         *) log="$dir/logs/$label.$draw.log" ;;
     esac
     res="$dir/results/$phase.$label.$draw"
@@ -73,6 +73,23 @@ step() {
     return $rc
 }
 
+# Whether the case's outputs are those of its draw set aside last; no when nothing can tell.
+same() {
+    local before
+    before=$(cat "$dir/draws/last.${1//\//_}" 2>/dev/null) || return 1
+    diff -r "$dir/draws/$before/outputs/$1" "$dir/outputs/$1" >/dev/null 2>&1
+}
+
+aside() {
+    local label=$1 draw=$2 out="$dir/outputs/$1" to="$dir/draws/$2/outputs/$1"
+    if same "$label"; then
+        rm -rf "$out"
+    else
+        mkdir -p "$(dirname "$to")" && rm -rf "$to" && mv "$out" "$to" && echo "$draw" > "$dir/draws/last.${label//\//_}"
+    fi
+    mkdir -p "$out"
+}
+
 stopped=""
 while IFS=$'\t' read -r phase label draw cwd limit argv; do
     [ -z "$phase" ] && continue
@@ -81,8 +98,16 @@ while IFS=$'\t' read -r phase label draw cwd limit argv; do
         continue
     fi
     [ -n "$stopped" ] && continue
+    if [ "$phase" = aside ]; then
+        aside "$label" "$draw"
+        continue
+    fi
+    # A draw that wrote what the one before did was not set aside: nothing is left to check.
+    if [ "$phase" = check ]; then
+        case $argv in *"$dir/draws/$draw/"*) [ -d "$dir/draws/$draw/outputs/$label" ] || continue ;; esac
+    fi
     if ! step "$phase" "$label" "$draw" "$cwd" "$limit" "$argv"; then
-        case $phase in check|keep) ;; *) stopped="$phase.$label.$draw" ;; esac
+        case $phase in check) ;; *) stopped="$phase.$label.$draw" ;; esac
     fi
 done < "$plan"
 

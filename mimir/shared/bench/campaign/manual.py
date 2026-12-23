@@ -53,12 +53,17 @@ lab_profile is a job there too, read by the call its answer names; no trial runs
 {bench.dir} is the bench's own folder in the store, for a wrapper or a conversion it runs:
 write there (no approval asked), never in the project.
 Here the check runs once a case's first draw is in: a wrong answer stops the trial there.
+Every draw starts on an empty {trial.outputs}, and each different answer is checked.
+Here a short run whose draws disagree is drawn more (up to 11), and a gain under 25 % its
+draws leave in doubt is measured again, the best and the trial by turns from copies of
+both: kind not_confirmed when it does not hold. A code whose command, scripts, rpath or
+Python name the project by its absolute path cannot be copied: the answer says so.
 The time is the regex's, else the region the harness marks (here only), else the wall time.
 A harness marks its region with the helpers in {harness.dir}: mimir_region.py (on sys.path),
 mimir_region.h (C, C++: -I {harness.dir}), mimir_region.f90 (Fortran). Fields
 (.npz, .npy, and the raw files check.raw types) under {trial.outputs} are compared with the
 reference's by the server itself: l2_abs, l2_rel, linf_abs, linf_rel, finite. The baseline
-is checked with its last draw against its first, so its norms are its run-to-run spread.
+is checked with its draws against its first, so its norms are its run-to-run spread.
 An lte gives way to the looser of of_baseline times the baseline's value (that spread for a
 norm) and, with precision_floor = true, what the reference's float type keeps (float64 1e-10,
 float32 1e-5, float16 1e-2). With fields compared and no rule on a norm,

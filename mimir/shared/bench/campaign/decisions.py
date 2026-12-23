@@ -87,8 +87,8 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
         stopped = _stop(b, number)
         b.save_campaign({k: v for k, v in rec.items() if k != "pending"})
         return record_verdict(b, rec, {"trial": number, "outcome": "stopped", "values": {}}, "reject", "stopped",
-                       held.get("incumbent", 0), held.get("note", ""), [f"cancelled: {', '.join(stopped) or 'nothing'}"],
-                       "the trial was stopped before it ended", rebaseline=bool(held.get("rebaseline")))
+                              held.get("incumbent", 0), held.get("note", ""), [f"cancelled: {', '.join(stopped) or 'nothing'}"],
+                              "the trial was stopped before it ended", rebaseline=bool(held.get("rebaseline")))
     if rec.get("pending") is not None and action != "end":
         raise BenchError(f"trial {rec['pending']} is still running",
                          hint="bench_status(what='trial') settles it once its job ends; action='stop' cancels it.")
