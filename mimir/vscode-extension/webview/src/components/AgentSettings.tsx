@@ -23,7 +23,7 @@ interface Props {
   onEnforcementChange: (val: "strict" | "light" | "off") => void;
 }
 
-// Mirrors THINKING_DEPTH_LABELS / THINKING_DEPTH_BUDGETS in client/config/constants.py.
+// Mirrors THINKING_DEPTH_LABELS / THINKING_DEPTH_BUDGETS in client/config/settings.py.
 const DEPTH_LABELS = ["off", "auto", "quick", "medium", "deep", "max"] as const;
 const DEPTH_BUDGETS = ["disabled", "model-chosen", "~500 tok", "~4K tok", "~16K tok", "unlimited"] as const;
 const DEPTH_HINTS = [
@@ -115,7 +115,7 @@ const ENFORCEMENT_HINTS: Record<"strict" | "light" | "off", string> = {
 };
 
 /* ── Temperature ─────────────────────────────────────────────────────────────
- * Mirrors TEMPERATURE_MIN / TEMPERATURE_MAX in client/config/constants.py. The
+ * Mirrors TEMPERATURE_MIN / TEMPERATURE_MAX in client/config/settings.py. The
  * hints are tendencies, not thresholds: the right value differs per model, which is
  * why "Model default" (nothing sent) is the starting state.                      */
 const TEMP_MIN = 0;

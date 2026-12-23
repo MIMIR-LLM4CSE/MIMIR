@@ -146,7 +146,6 @@ class SlurmJobStatusToolTests(unittest.TestCase):
     def setUp(self) -> None:
         local_slurm(self)
 
-
     def test_returns_normalized_state(self) -> None:
         stub_attr(self, cluster_commands, "run_bash", _canned({"squeue": ("ok", "RUNNING")}))
         res = server_hpc.cluster_job_status(job_id="7")
@@ -203,7 +202,6 @@ class SbatchSubmitTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop("MIMIR_SESSION_ID", None)
-
 
     def _submit(self, **kwargs) -> dict:
         return server_hpc.cluster_submit(
@@ -425,7 +423,6 @@ class ClusterAllocateTests(unittest.TestCase):
             "status": "ok", "stdout": "salloc: Granted job allocation 77",
             "stderr": "", "returncode": 0})
 
-
     def test_unconfirmed_returns_the_exact_command_as_preview(self) -> None:
         res = server_hpc.cluster_allocate(partition="cpu", nodes=2, mem="8G")
         self.assertEqual(res.get("status"), "error")
@@ -524,7 +521,6 @@ class ClusterNodesTests(unittest.TestCase):
         self.assertEqual(res["left_out"]["out_of_service"], 1)
         # Asked for by state, it is there.
         self.assertEqual(server_hpc.cluster_nodes(states="drain")["nodes_total"], 1)
-
 
     def test_aggregates_nodes_onto_hardware_types(self) -> None:
         res = server_hpc.cluster_nodes()
@@ -653,7 +649,7 @@ class SbatchTargetingTests(unittest.TestCase):
 
 
 def _fake_scontrol(stdout: str):
-    """Stands in for ``_run_argv``, recording which scheduler each call went to.
+    """Stands in for ``run_argv``, recording which scheduler each call went to.
 
     The host is a keyword on the real one and the calls that matter here pass it, so a
     fake that dropped it would let a tool asking the wrong cluster pass. Readable
@@ -1186,7 +1182,6 @@ class WhereAJobsOutputGoesTests(unittest.TestCase):
             return {"status": "ok", "stdout": "", "stderr": "", "returncode": 0}
 
         stub_attr(self, cluster_commands, "run_bash", _fake_bash)
-
 
     def _submit(self, **kwargs) -> dict:
         return server_hpc.cluster_submit(command="echo hi", partition="cpu",
@@ -1742,7 +1737,6 @@ class TheQueueSaysWhatIsWatchedTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-
     def _recorded(self, job_id: str, host: str | None = "") -> None:
         """A descriptor as a submission or an adoption leaves it.
 
@@ -1855,7 +1849,6 @@ class SlurmWatchTests(unittest.TestCase):
         env = patch.dict(os.environ, {"MIMIR_STATE_DIR": self._tmp.name}, clear=False)
         env.start()
         self.addCleanup(env.stop)
-
 
     def _watch(self, mapping: dict, job_id: str = "4100", **kwargs) -> dict:
         stub_attr(self, cluster_commands, "run_bash", _canned(mapping))

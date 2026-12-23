@@ -118,8 +118,6 @@ class ToolCaps:
         return cap in self.capabilities
 
 
-
-
 # ===========================================================================
 # Inference — resolve a live MCP Tool to a ToolCaps with 3-layer precedence
 # ===========================================================================

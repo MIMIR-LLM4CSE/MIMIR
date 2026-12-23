@@ -6,7 +6,7 @@ import type { PanelGroup, PanelSection, WatchedRun } from "../types";
 
 /** The nodes a run says it is on: `node` as well as `nodes`, a status op reporting one
  *  machine being as entitled to its own spelling as one reporting a list. */
-export function runNodes(run: WatchedRun): string[] {
+function runNodes(run: WatchedRun): string[] {
   const raw = run as unknown as Record<string, unknown>;
   const out = new Set<string>();
   for (const key of ["nodes", "node"]) {

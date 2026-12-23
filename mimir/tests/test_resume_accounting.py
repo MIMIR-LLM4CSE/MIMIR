@@ -86,7 +86,6 @@ class BudgetOrderTests(unittest.IsolatedAsyncioTestCase):
 
         async def _ensure_worker():
             order.append("agent")
-            return None  # pool full: the turn is queued, which is not what this asks
 
         async def _fit():
             order.append("budget")

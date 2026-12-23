@@ -202,7 +202,6 @@ class CapAndQueueTests(_PoolCase):
         self.assertEqual(await pool.pump(), [])
         self.assertEqual(ran, [])
 
-
     def _slow_builds(self, pool) -> None:
         async def _build(session_id):
             await asyncio.sleep(0.01)
@@ -425,7 +424,7 @@ if __name__ == "__main__":
 class AdmissionLatencyTests(_PoolCase):
     """A freed slot admits the waiting conversation at once, not on the next sweep.
 
-    The idle sweep runs every ``_REAP_INTERVAL`` seconds, so leaving admission to it makes
+    The idle sweep runs every ``REAP_INTERVAL`` seconds, so leaving admission to it makes
     a queued conversation sit through the rest of that interval after the slot it needs
     has already freed — having just been told it is next in line.
     """
@@ -476,7 +475,7 @@ class AdmissionLatencyTests(_PoolCase):
 
 
 class AnEventWakesThePumpTests(_PoolCase):
-    """The pump used to look every 50 ms whether anything was there or not."""
+    """The pump sleeps until an event comes: it does not poll."""
 
     async def test_an_event_from_the_worker_thread_wakes_the_pump(self) -> None:
         import threading

@@ -225,12 +225,6 @@ export interface RewoundMessage {
   text: string;
   display_messages: ChatMessage[];
   todos?: TodoItem[];
-  restored: string[];
-  failed: string[];
-  conflicts: string[];
-  unrestorable: string[];
-  unstopped: string[];
-  stopping: string[];
 }
 
 /** A message typed while the agent is busy — injected into the running turn. */

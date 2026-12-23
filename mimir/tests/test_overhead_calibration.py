@@ -53,6 +53,7 @@ class _Backend(LLMBackend):
     def context_window(self, model):
         return 1000
 
+
 _HISTORY = [
     {"role": "system", "content": "doctrine"},
     {"role": "user", "content": "hi"},

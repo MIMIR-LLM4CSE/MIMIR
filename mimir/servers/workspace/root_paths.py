@@ -2,6 +2,12 @@ import os
 
 from ...shared.responses import err
 
+# The tree the search and code-navigation tools stay inside.
+SEARCH_ROOT = os.environ.get(
+    "SEARCH_ROOT",
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")),
+)
+
 
 def require_absolute(path: str, root_abs: str, arg: str = "path") -> "dict | None":
     """None for an absolute *path*; else an error payload naming the absolute path it likely meant.

@@ -111,7 +111,6 @@ class RunTests(unittest.TestCase):
         self.assertIn("**terse** against **code**: +0 points", table)
         self.assertIn("no measurable difference", table)
 
-
     def test_a_task_s_level_reaches_its_runs_and_the_cost_is_tabled_per_level(self) -> None:
         out = os.path.join(self.dir, "report.json")
         asyncio.run(_run(_args(out, adapter="mimir.tests.test_evals:Leveled"),

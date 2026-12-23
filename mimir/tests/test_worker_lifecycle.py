@@ -142,9 +142,8 @@ class ACloseTests(unittest.TestCase):
         self.assertTrue(w._query_q.empty(), "the sentinel was queued but not consumed")
 
 
-
 class TheQueryLoopWaitsTests(unittest.TestCase):
-    """It used to wake every 20 ms, through a thread of the executor, to look."""
+    """The loop sleeps until something is queued: it does not poll."""
 
     def test_a_turn_queued_from_another_thread_starts_at_once(self) -> None:
         w = AgentWorker("test-model", start=False)
@@ -176,6 +175,7 @@ class TheQueryLoopWaitsTests(unittest.TestCase):
         thread.join(2)
         self.assertFalse(thread.is_alive(), "the loop never woke for its sentinel")
         self.assertEqual(ran, ["go"])
+
 
 if __name__ == "__main__":
     unittest.main()

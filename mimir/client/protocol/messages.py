@@ -41,6 +41,7 @@ def tools_wire_form(tools: list[dict] | None) -> str:
     _last_tools = (tools, text)
     return text
 
+
 _WIRE_KEYS = ("role", "content", "name", "tool_call_id", "tool_calls", "thinking",
               "reasoning")
 

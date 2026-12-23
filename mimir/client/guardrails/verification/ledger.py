@@ -63,7 +63,6 @@ _COMMAND_WIDTH = 110
 _MAX_RUN_ROWS = 6
 
 
-
 def _short_command(command: str) -> str:
     """*command* on one line, cut to :data:`_COMMAND_WIDTH`."""
     flat = " ".join(str(command).split())

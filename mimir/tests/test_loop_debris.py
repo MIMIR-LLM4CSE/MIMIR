@@ -68,11 +68,10 @@ class EmptyTurnDebrisTests(_LoopRunner):
         )
 
     def test_the_model_is_not_asked_again_past_the_budget(self) -> None:
-        """Exhaustion used to fall through into the nudge and handback paths.
+        """Exhaustion does not fall through into the nudge and handback paths.
 
-        Each of those injects and `continue`s, so a model that had stopped producing
-        anything was run several more times, leaving one more empty turn behind each
-        time — the 252/254/256 cluster in the session that prompted this.
+        Each of those injects and `continue`s: a model that has stopped producing
+        anything would be run again, leaving one more empty turn behind each time.
         """
         _, backend, _, _ = self._run([{"content": ""}] * 10)
         self.assertEqual(len(backend.calls), AGENT_EMPTY_TURN_RETRIES + 1)

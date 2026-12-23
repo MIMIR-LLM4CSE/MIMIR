@@ -13,18 +13,11 @@ from mcp.server.fastmcp import FastMCP
 from ...shared.capabilities import tool_caps, CACHEABLE, INSPECT_DIR, READ, SEARCH, SEARCH_WITH_PATH
 from ...shared.clock import utc_stamp
 from ...shared.responses import err, ok
-from .root_paths import require_absolute, resolve_path_in_root
+from .root_paths import SEARCH_ROOT, require_absolute, resolve_path_in_root
 from ...shared.paths.approved_roots import approved_roots
+from ...shared.paths.noise import NOISE_DIRS
 from ...shared.paths.trusted_read_roots import trusted_read_roots
 from ...shared.paths.state import standing_roots
-
-# Sandbox root — restrict all operations to this tree
-SEARCH_ROOT = os.environ.get(
-    "SEARCH_ROOT",
-    os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "..", "..", "..")  # codes/
-    ),
-)
 
 
 def _extra_read_roots() -> list[str]:
@@ -39,6 +32,7 @@ def _extra_read_roots() -> list[str]:
     roots.extend(standing_roots())
     return roots
 
+
 mcp = FastMCP(
     "SearchServer",
     debug=False,
@@ -51,14 +45,6 @@ _MAX_FILE_SIZE = 2 * 1024 * 1024   # 2 MB — larger files are skipped
 _MAX_READ_LINES = 400
 _TREE_CACHE: dict[str, dict] = {}
 _TREE_CACHE_TTL = 60  # seconds
-# What a tree, and a walk without ripgrep or git, skip: build trees, environments, caches.
-_SKIP_DIRS = frozenset({
-    ".git", ".hg", ".svn", "__pycache__", ".pytest_cache", ".mypy_cache",
-    ".ruff_cache", ".cache", ".tox", ".eggs", "node_modules",
-    ".venv", "venv", "env", ".env",
-    "dist", "build", "site-packages",
-    ".mcp_backups", ".continue",
-})
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -103,7 +89,7 @@ def _compute_tree_summary(root: str, max_depth: int, max_entries: int) -> tuple[
             dirnames[:] = []
             continue
 
-        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)
+        dirnames[:] = sorted(d for d in dirnames if d not in NOISE_DIRS)
         indent = "  " * depth
         label = root_name if rel_to_root == "." else os.path.basename(dirpath)
         lines.append(f"{indent}{label}/ ({len(dirnames)} dirs, {len(filenames)} files)")
@@ -377,7 +363,7 @@ def _walk_search(regex: re.Pattern, root: str, glob: str) -> tuple[list[str], bo
     deadline = time.monotonic() + SEARCH_TIME_BUDGET_S
     out: list[str] = []
     for d, dirs, files in os.walk(root):
-        dirs[:] = sorted(x for x in dirs if x not in _SKIP_DIRS and not x.startswith("."))
+        dirs[:] = sorted(x for x in dirs if x not in NOISE_DIRS and not x.startswith("."))
         for name in sorted(files):
             if time.monotonic() > deadline:
                 return out, True

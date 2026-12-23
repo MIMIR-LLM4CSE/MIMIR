@@ -304,9 +304,8 @@ class ChildVisibilityTests(unittest.TestCase):
     def test_the_stream_itself_does_not_travel(self):
         """Tokens and diffs would cost far more than they show on a delegated run.
 
-        Status used to be dropped with them, on the same reasoning. It does not belong
-        with them: it is one line per step boundary, not one per token, and it is the
-        only account of the model calls a step makes without calling a tool — see
+        Status is not dropped with them: it is one line per step boundary, not one per
+        token, and it is the only account of the model calls a step makes without calling a tool — see
         StatusForwardingTests."""
         self.assertIsNone(output.compact_event({"type": "token", "text": "hello"}))
         self.assertIsNone(output.compact_event({"type": "diff", "file": "a.py"}))
@@ -420,7 +419,6 @@ class ProgressForwardingTests(unittest.TestCase):
         out = run_tool(_EmittingAgent("X is in a.py:12."), _RecordingCtx(fail=True))
         self.assertEqual(out["status"], "ok")
         self.assertEqual(out["answer"], "X is in a.py:12.")
-
 
 
 class _MetaCtx(_RecordingCtx):
@@ -1139,10 +1137,10 @@ class AChildWatchesItsOwnRunsTests(unittest.TestCase):
         self._run(body)
 
     def test_a_watched_run_is_what_the_dispatch_guards_consult(self) -> None:
-        """They used to abstain inside a child for want of anything to ask.
+        """Inside a child too, the guards have the watched run to ask about.
 
-        So a child could be told to end its turn and then poll the run anyway, which is
-        the one thing the note it is given says not to do.
+        Without it a child told to end its turn could poll the run anyway, which is the
+        one thing the note it is given says not to do.
         """
         agent = _PollingAgent(["running"] * 10)
         watcher = self._watcher(agent)
@@ -2170,10 +2168,9 @@ class WorktreeTests(unittest.TestCase):
         self.assertEqual(report["branch"], "mimir/sub-stuck")
         self.assertIn("still where it was cut from", report["note"])
 
-
     def test_a_copy_whose_session_was_deleted_is_swept(self):
         # The cards are stored with the session: deleting the conversation takes the
-        # registry and used to leave the copy on disk with nothing able to reach it.
+        # registry, so nothing else can reach the copy left on disk.
         dead = subprocess.Popen([sys.executable, "-c", ""])
         dead.wait()
         state = tempfile.mkdtemp(prefix="mimir-state-")
@@ -2424,8 +2421,6 @@ class DeclaredBudgetTests(unittest.TestCase):
         from mimir.client.tool_execution.executor import _safe_to_resend
         registry = {"spawn_agent": self._descriptor()}
         self.assertFalse(_safe_to_resend("spawn_agent", {"task": "t"}, registry))
-
-
 
 
 def _drain_child_threads(timeout: float = 10.0) -> None:

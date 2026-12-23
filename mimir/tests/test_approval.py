@@ -164,10 +164,7 @@ class SensitivityGateTests(unittest.TestCase):
 
 
 class ScopeNarrowingTests(unittest.TestCase):
-    """_approval_scope / _approval_scope_label resolve via the declared scope spec.
-
-    These pin behavior equivalence to the pre-refactor per-tool branches.
-    """
+    """_approval_scope / _approval_scope_label resolve via the declared scope spec."""
 
     def setUp(self) -> None:
         self.m = _manager()

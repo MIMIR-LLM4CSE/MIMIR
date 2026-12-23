@@ -199,7 +199,7 @@ class RunChannelIsolationTests(_StateDirCase):
 
 
 class AgentCarriesItsSessionTests(_StateDirCase):
-    """The id reaches the places that used to read the pointer."""
+    """The id reaches every place that names a session file, not the pointer."""
 
     def test_the_todo_file_named_in_the_system_prompt_is_the_agents_own(self):
         """It goes into the prompt, so the pointer would aim every agent at one list."""

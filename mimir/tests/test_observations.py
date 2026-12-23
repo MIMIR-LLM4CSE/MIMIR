@@ -718,8 +718,8 @@ class VerdictGrammarTests(unittest.TestCase):
         self.assertEqual(judge_run(exit_ok=False, output="6 passed in 1s"), (False, ""))
 
     def test_a_colon_separated_runner_row_is_read(self):
-        # `FAILED: convergence_order` says exactly what `FAILED tests/x::y` says; the
-        # anchor used to require whitespace or `(` and read the colon form as silent.
+        # `FAILED: convergence_order` says exactly what `FAILED tests/x::y` says: the
+        # anchor takes a colon as well as whitespace or `(`.
         completed, reason = judge_run(exit_ok=True, output="FAILED: convergence_order")
         self.assertFalse(completed)
         self.assertEqual(reason, TEST_RUNNER_FAILURE)

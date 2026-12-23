@@ -264,7 +264,7 @@ def _batch_hpc_root(session_id: str) -> str:
 def _batch_job_dir(session_id: str, job_id: str, *, invent: bool = True) -> str:
     """Where this session recorded *job_id*, else ``hpc_jobs/<job id>`` (when *invent*).
 
-    The twin of ``server_hpc._find_job_dir``, narrowed to one session.
+    The twin of ``servers/hpc/jobs.find_job_dir``, narrowed to one session.
     """
     root = _batch_hpc_root(session_id)
     try:

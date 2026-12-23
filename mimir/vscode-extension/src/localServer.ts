@@ -41,7 +41,7 @@ export type SpawnOutcome =
  * Spawned without a shell: the model name comes from the endpoint's own answer, which
  * whoever listens on its port writes, and an argv element is never read as a command.
  */
-export const serverArgs = (workspace: string, args: string[]): string[] =>
+const serverArgs = (workspace: string, args: string[]): string[] =>
   ["-m", "mimir.client.ui.ws.server.main", "--cwd", workspace, ...args];
 
 /** The flags naming the backend a connect asked for, and its endpoint. */

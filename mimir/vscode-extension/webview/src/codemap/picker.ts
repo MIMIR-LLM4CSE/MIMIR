@@ -22,7 +22,7 @@ export interface Tree { root: string; here: boolean; benches: string[] }
 
 /** Whose steps the map shows: "" the latest bench's, a bench's name, ALL for every
  *  bench, or the ticked ones joined by commas. */
-export const ALL = "*";
+const ALL = "*";
 
 /** A tree as the picker names it: its directory's name. */
 export function treeName(root: string): string {
@@ -35,7 +35,7 @@ export function ticked(pick: string): string[] {
 }
 
 /** What a merge bench merges: "pa + pb". */
-export function mergeOf(m: BenchMeta | undefined): string {
+function mergeOf(m: BenchMeta | undefined): string {
   return m?.merge && m.sources.length ? m.sources.join(" + ") : "";
 }
 
@@ -50,7 +50,7 @@ export function pickLabel(pick: string, latest: string, meta: BenchMeta[] = []):
 }
 
 /** A gain as the picker shows it: "20% better", "3% worse". */
-export function gainText(g: number | null): string {
+function gainText(g: number | null): string {
   if (g === null || !isFinite(g)) return "";
   return g > 0 ? pct(g) + " better" : g < 0 ? pct(g) + " worse" : "even";
 }

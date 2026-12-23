@@ -2,7 +2,7 @@ import type { SubAgentLevel } from "../types";
 
 /**
  * How far a sub-agent of this session may go: an agent setting, shown in the settings
- * popover. Mirrors the ladder in client/config/constants.py, weakest first; the server
+ * popover. Mirrors the ladder in client/config/settings.py, weakest first; the server
  * also accepts the rung's former name, "parallel".
  */
 export const SUBAGENT_LEVEL_OPTIONS: {

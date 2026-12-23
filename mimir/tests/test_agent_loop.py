@@ -497,7 +497,7 @@ class RunPlanModeTests(unittest.TestCase):
         self.assertEqual(len(backend.calls), 2)
 
     def test_plan_mode_delivers_the_repeated_call_corrective(self) -> None:
-        """Plan mode turns a staged ``_repeat_alert`` into a reminder, as the agent loop does."""
+        """Plan mode turns a staged repeat alert into a reminder, as the agent loop does."""
         backend = ScriptedBackend([
             {"content": "planning", "tool_calls": [_tool_call("todo_set_plan")]},
             {"content": "Here is the plan."},
@@ -697,9 +697,8 @@ class RunPlanModeTests(unittest.TestCase):
         ))
 
     def test_stalled_calls_are_dropped_even_with_no_prose(self) -> None:
-        # The anti-parroting escape hatch used to require a non-empty answer, so a
-        # model emitting tool calls and nothing else — the shape this guard exists
-        # for — sailed past it and ran to max_steps.
+        # A model emitting tool calls and nothing else is the shape the anti-parroting
+        # guard exists for: an empty answer must not let it run to max_steps.
         parrot = {"content": "", "tool_calls": [_tool_call("todo_read_plan")]}
         backend = ScriptedBackend([
             {"content": "", "tool_calls": [_tool_call("todo_set_plan")]},
@@ -1107,9 +1106,9 @@ class RunPlanModeTests(unittest.TestCase):
         self.assertEqual(result, "Here is the plan.")
         # The list is built once for the turn, whatever the phase: no cache break.
         self.assertEqual(builds, 1)
-        # Once per throttle window, not once per turn: every acting turn used to carry
-        # the same text back, and a user turn between every tool result is itself what
-        # teaches one-call-per-turn — including ignoring the fan-out this text asks for.
+        # Once per throttle window, not once per turn: a user turn between every tool
+        # result is itself what teaches one-call-per-turn, against the fan-out this
+        # text asks for.
         every = plan_loop_module._PLAN_NUDGE_EVERY
         self.assertEqual(
             len(_reminder_calls(backend, nudge_messages.PLAN_EXPLORE_FIRST)),
@@ -1487,7 +1486,7 @@ class SteerInjectionInLoopTests(unittest.TestCase):
         import tempfile
         agent = query_agent()
 
-        # A live checklist, so this test exercises the shape that used to bury steers.
+        # A live checklist, so this test exercises the shape that can bury a steer.
         d = tempfile.mkdtemp()
         todo_fp = os.path.join(d, "todo_list.md")
         with open(todo_fp, "w", encoding="utf-8") as fh:
@@ -2592,6 +2591,7 @@ class StreamRetryTests(unittest.TestCase):
                 on_retry=hold.discard)
         hold.flush()
         self.assertEqual(shown, ["partial whole answer"])
+
 
 if __name__ == "__main__":
     unittest.main()

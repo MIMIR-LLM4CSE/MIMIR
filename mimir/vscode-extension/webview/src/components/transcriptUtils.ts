@@ -175,7 +175,7 @@ export function planTranscript(
 /**
  * Plain-text bubbles in *messages* — the part of a transcript both sides share.
  *
- * Mirrors ``_Session._text_count`` on the server: the server assembles nothing but
+ * Mirrors ``Screen.text_count`` on the server: the server assembles nothing but
  * text bubbles, so this is the one measure on which the two copies are comparable,
  * and the only honest way to ask which of them holds more of the conversation.
  */

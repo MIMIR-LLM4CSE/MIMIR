@@ -4,7 +4,7 @@ from __future__ import annotations
 import ast
 import re
 
-from .facts import (CIMPORT, EXTERN_HEADER, IMPORT, LIBRARY, LIBRARY_CALL, Facts, Ref)
+from .facts import (CIMPORT, EXTERN_HEADER, IMPORT, LIBRARY, LIBRARY_CALL, Facts, Ref, line_at)
 
 # Calls that load a shared library and return a handle to call into.
 _LOADERS = {"CDLL", "PyDLL", "WinDLL", "LoadLibrary", "load_library", "dlopen"}
@@ -95,16 +95,12 @@ _CIMPORT_RE = re.compile(r"^[ \t]*cimport[ \t]+([\w.]+)", re.M)
 _EXTERN_RE = re.compile(r"^[ \t]*cdef[ \t]+extern[ \t]+from[ \t]+[\"<]([^\">]+)[\">]", re.M)
 
 
-def _line(text: str, pos: int) -> int:
-    return text.count("\n", 0, pos) + 1
-
-
 def _regex_imports(text: str) -> list[Ref]:
-    refs = [Ref(IMPORT, m.group(1), _line(text, m.start())) for m in _IMPORT_RE.finditer(text)]
+    refs = [Ref(IMPORT, m.group(1), line_at(text, m.start())) for m in _IMPORT_RE.finditer(text)]
     for m in _FROM_RE.finditer(text):
         names = tuple(n.strip() for n in m.group(4).split(",") if n.strip() and n.strip() != "*")
         kind = CIMPORT if m.group(3) == "cimport" else IMPORT
-        refs.append(Ref(kind, m.group(2), _line(text, m.start()), level=len(m.group(1)), names=names))
+        refs.append(Ref(kind, m.group(2), line_at(text, m.start()), level=len(m.group(1)), names=names))
     return refs
 
 
@@ -112,8 +108,8 @@ def read_cython(text: str) -> Facts:
     """The imports, cimports and ``cdef extern`` headers of a ``.pyx``/``.pxd``/``.pxi`` file."""
     facts = Facts("cython", text.count("\n") + 1)
     facts.refs.extend(_regex_imports(text))
-    facts.refs.extend(Ref(CIMPORT, m.group(1), _line(text, m.start()))
+    facts.refs.extend(Ref(CIMPORT, m.group(1), line_at(text, m.start()))
                       for m in _CIMPORT_RE.finditer(text))
-    facts.refs.extend(Ref(EXTERN_HEADER, m.group(1), _line(text, m.start()))
+    facts.refs.extend(Ref(EXTERN_HEADER, m.group(1), line_at(text, m.start()))
                       for m in _EXTERN_RE.finditer(text))
     return facts

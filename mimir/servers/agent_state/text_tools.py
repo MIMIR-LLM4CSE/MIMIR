@@ -1,6 +1,7 @@
-"""YAML scalars as the agent-state servers write and read them in front matter."""
+"""Front matter and its YAML scalars, as the agent-state servers write and read them."""
+import re
 
-
+_FRONT_MATTER_RE = re.compile(r"^---\n(.*?)\n---\n?(.*)$", re.DOTALL)
 _YAML_RESERVED_WORDS = {
     "true", "false", "null", "yes", "no", "on", "off", "~",
 }
@@ -31,3 +32,8 @@ def yaml_unquote(value: str) -> str:
         return inner.replace("''", "'") if text[0] == "'" else inner
     return text
 
+
+def split_front_matter(content: str) -> tuple[list[str], str] | None:
+    """The front matter lines of *content* and the body below them, None when it has none."""
+    m = _FRONT_MATTER_RE.match(content)
+    return (m.group(1).splitlines(), m.group(2).strip()) if m else None

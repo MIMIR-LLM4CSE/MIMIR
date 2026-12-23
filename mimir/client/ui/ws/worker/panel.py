@@ -49,7 +49,6 @@ class Panel:
                 "uri": uri,
                 "name": info.get("name", uri),
                 "description": info.get("description", ""),
-                "mimeType": info.get("mimeType"),
             })
         return out
 

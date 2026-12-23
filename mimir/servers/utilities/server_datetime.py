@@ -8,7 +8,6 @@ except ImportError:
     from backports.zoneinfo import ZoneInfo, ZoneInfoNotFoundError  # type: ignore
 
 
-
 from mcp.server.fastmcp import FastMCP
 from ...shared.responses import err, ok
 from ...shared.capabilities import tool_caps

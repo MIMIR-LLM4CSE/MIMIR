@@ -48,7 +48,7 @@ def drop_transient_reminders(
 ) -> int:
     """Remove the reminders injected for the call just made, by identity; return how many.
 
-    Their categories stay in ``_last_call_reminders`` for the empty-turn diagnostic.
+    Their categories stay in ``last_call_reminders`` for the empty-turn diagnostic.
     """
     if execution_context is None:
         return 0

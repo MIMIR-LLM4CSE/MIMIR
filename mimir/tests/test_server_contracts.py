@@ -293,9 +293,8 @@ class RepresentativeServerContractTests(unittest.TestCase):
         self.assertLess(len(body), len(self._PAGE) // 2)
 
     def test_web_headings_survive_as_named_regions(self) -> None:
-        """h1..h6 used to sit in _BREAK and emit a bare newline, leaving a long
-        document as one wall of prose with nothing saying where the abstract ended.
-        Marked in Markdown, which a model reads without being told."""
+        """h1..h6 are marked in Markdown, which a model reads without being told: a bare
+        newline would leave a long document as one wall of prose."""
         page = ("<html><body><h1>Titre</h1><p>intro</p>"
                 "<h2>R\u00e9sum\u00e9</h2><p>corps</p>"
                 "<h3>Mots cl\u00e9s</h3><p>ondes</p></body></html>")
@@ -445,8 +444,8 @@ class RepresentativeServerContractTests(unittest.TestCase):
                 self.assertNotEqual(getattr(node.args[0], "value", None), "hint")
 
     def test_web_may_read_far_more_than_it_will_ever_hand_back(self) -> None:
-        """What makes a generous read affordable. The two are no longer the same
-        number: metadata lives in <head>, and a page can put 700 KB of CSS in front
+        """What makes a generous read affordable. The two are different
+        numbers: metadata lives in <head>, and a page can put 700 KB of CSS in front
         of it — but none of that reaches the model."""
         self.assertGreater(server_web._MAX_BYTES, server_web._MAX_TEXT_CHARS)
         self.assertGreater(server_web._MAX_BYTES, 1024 * 1024)
@@ -1500,7 +1499,7 @@ class BashServerTests(unittest.TestCase):
 
     def test_chmod_stays_confined(self) -> None:
         # chmod is a write like any other: its operand is confined to the workspace.
-        # '-R' is no longer refused — it re-modes a tree whose root is confined, and
+        # '-R' is allowed: it re-modes a tree whose root is confined, and
         # deletion, which is worse, runs under the prompt.
         cwd = bash_validation.WORKSPACE_ROOT
         self.assertEqual(
@@ -1510,9 +1509,9 @@ class BashServerTests(unittest.TestCase):
 
     def test_single_quoted_substitution_markers_are_literal(self) -> None:
         # Single quotes make these characters text, and a search pattern is where
-        # they legitimately appear. The check used to run on tokens *after* shlex had
-        # stripped the quotes, so a backtick bash treats as data was indistinguishable
-        # from one that executes, and extracting a fenced block was impossible.
+        # they legitimately appear. The check reads the command before shlex strips
+        # the quotes, which is what tells a backtick bash treats as data from one that
+        # executes.
         cwd = bash_validation.WORKSPACE_ROOT
         for cmd in ("sed -n '/```mermaid/,/```/p' docs/ARCHITECTURE.md",
                     "grep -n '```mermaid' docs/ARCHITECTURE.md",
@@ -2051,7 +2050,7 @@ class ToolSchemaContractTests(unittest.IsolatedAsyncioTestCase):
         """A schema advertising a value the body refuses is worse than no schema.
 
         Each of these tools dispatches on `op` against a module-level tuple and already
-        rejects anything outside it (`_unknown_op`). The tuple is the contract; the
+        rejects anything outside it. The tuple is the contract; the
         schema only declares it, so the two can never be allowed to drift.
         """
         import importlib
@@ -2074,8 +2073,8 @@ class ToolSchemaContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(checked, sum(len(m) for _, m in cases))
 
     async def test_the_examples_use_the_form_the_interface_accepts(self) -> None:
-        # The docstring used to show `report_verdict("pass", "...")`. A model emitting
-        # JSON arguments cannot use a positional form: it has to invent the key names.
+        # A model emitting JSON arguments cannot use a positional form,
+        # `report_verdict("pass", "...")`: it would have to invent the key names.
         doc = server_bash.report_verdict.__doc__ or ""
         self.assertNotIn('report_verdict("', doc)
         self.assertIn('verdict="pass"', doc)

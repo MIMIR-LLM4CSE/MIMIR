@@ -399,7 +399,7 @@ class DetachHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.sess = Connection(_WS(), FakePool(self.a, active="s1",
                                   workers={"s1": self.a, "s2": self.b}))
         self.sess.view.active_session_id = "s1"
-        # The subscription this view holds. ``_handle_detach`` passes it to
+        # The subscription this view holds. ``on_detach`` passes it to
         # ``idle_report`` so the asking window is not counted as the answer, and a
         # bare session has none until ``run()`` opens one.
         self.sess.view.sub = None
@@ -625,7 +625,6 @@ class DetachHandlerTests(unittest.IsolatedAsyncioTestCase):
         # workspace really is keeping the process alive, and telling this one that
         # nothing is watching would be the same mistake inverted.
         self.assertEqual(seen, [self.sess.view.sub])
-
 
 
 class ShutdownHandlerTests(unittest.IsolatedAsyncioTestCase):

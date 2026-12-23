@@ -873,8 +873,8 @@ class ExerciseRouteTests(unittest.TestCase):
             exercise.any_command_on_path = real
 
     def test_a_compiled_edit_with_a_configured_build_is_a_route(self):
-        # The branch a `.py`/`.sh` suffix test used to refuse by category, which left
-        # every compiled change with no recommendation at all.
+        # Judged on the build, not on a `.py`/`.sh` suffix, which would leave every
+        # compiled change with no recommendation at all.
         route, _ = self._route({"solver.c"}, seen={"Makefile"})
         self.assertIn("Makefile", route)
 
@@ -997,8 +997,7 @@ class TestRedRunRaisesResidualRisk(unittest.TestCase):
         self.assertIn("Residual risk: low.", out)
 
     def test_an_unjudged_run_is_named_once_in_the_ledger(self):
-        # The report used to list it too, in the same words, capped at five while the
-        # ledger listed every one. One fact, one place: the ledger, which is the record.
+        # One fact, one place: the ledger, which is the record, and not the report too.
         ec = self._clean_but_for_runs()
         record_run(ec, "python solver.py", completed=True)
         report = finalize_incomplete_answer("Done.", ec)
@@ -1021,7 +1020,7 @@ class CompletionBlockTests(_ChecklistFixture):
     def test_the_model_s_prose_is_the_body_and_comes_first(self):
         out, _ = self._report()
         self.assertTrue(out.startswith("Le build tourne toujours."))
-        # The label that used to demote it is gone; the panel says it instead.
+        # No label demotes it: the panel says what is only claimed.
         self.assertNotIn("What the model claims", out)
 
     def test_the_block_round_trips(self):

@@ -338,7 +338,6 @@ class ReversibilityDerivationTest(unittest.TestCase):
                 reversibility=caps.IRREVERSIBLE,
             )}
 
-
         for level in ("strict", "light", "off"):
             with self.subTest(enforcement=level):
                 agent = _Agent()

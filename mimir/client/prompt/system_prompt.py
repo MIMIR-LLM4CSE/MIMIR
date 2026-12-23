@@ -631,8 +631,6 @@ def build_tool_catalog_for_planning(
     return "\n".join(lines)
 
 
-
-
 def _workspace_root_for_prompt(workspace_root: str = "") -> str:
     """The agent's workspace root, absolute (a sub-agent's copy, for a sub-agent)."""
     return workspace_root or os.environ.get("SEARCH_ROOT") or os.getcwd()
@@ -800,7 +798,6 @@ def _workspace_section(workspace_root: str, session_id: str | None) -> str:
     )
 
 
-
 # A project's notes are read whole up to this; past it, the model reads the rest itself.
 _PROJECT_NOTES_CAP = 4000
 
@@ -856,7 +853,6 @@ def _memory_section(memory_context_file: str, global_memory_context_file: str,
         blocks = ["No memory stored yet. Memories are stored under: " + dirs]
     # Leading blank line, as for the other headed sections: _section only prepends one.
     return _section("\n" + _text("memory") + "\n\n" + "\n\n".join(blocks))
-
 
 
 # How the note that carries the checklist into the conversation starts: the turn reads
@@ -941,7 +937,6 @@ def _plan_mode_section(tool_owner: dict[str, str], sensitive_tools: set[str],
     )
 
 
-
 def _ask_mode_section(delegation_available: bool) -> str:
     return _section(
         "Current mode: ASK. This is a read-only question-answering turn. Write, execution, "
@@ -960,7 +955,6 @@ def _ask_mode_section(delegation_available: bool) -> str:
         "warrants a few paragraphs. Do not offer to make changes unless the user asked for them. "
         "If the question cannot be settled from the code, say what you found and what remains unknown."
     )
-
 
 
 def build_system_content(

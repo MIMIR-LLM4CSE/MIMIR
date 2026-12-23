@@ -184,7 +184,7 @@ def parse_spider_json(stdout: str) -> dict:
         return out
 
     if isinstance(data, dict):
-        for _name, by_path in data.items():
+        for by_path in data.values():
             if not isinstance(by_path, dict):
                 continue
             for path, record in by_path.items():

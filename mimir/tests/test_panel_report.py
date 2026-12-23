@@ -31,6 +31,7 @@ def _load(name: str, path: Path):
 def _report(hpc, refresh: bool = False) -> dict:
     return hpc.cluster_state({"refresh": "1"} if refresh else {})
 
+
 from mimir.shared.cluster import commands as cluster_commands
 from mimir.shared.cluster import site as cluster_site
 from mimir.servers.hpc import panel

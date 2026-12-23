@@ -117,7 +117,7 @@ export const PanelGroupList: React.FC<Props> = ({
 );
 
 /** A bar per part of a row: how full it is, and its figures beside the name. */
-export const PanelMeters: React.FC<{ meters: PanelMeter[] }> = ({ meters }) => (
+const PanelMeters: React.FC<{ meters: PanelMeter[] }> = ({ meters }) => (
   <div className="science-meters">
     {meters.map((m) => {
       const share = m.total > 0 ? Math.max(0, Math.min(1, m.used / m.total)) : 0;
@@ -144,7 +144,7 @@ export const PanelMeters: React.FC<{ meters: PanelMeter[] }> = ({ meters }) => (
 );
 
 /** A server's table: its header, then its rows; the first column names the row. */
-export const PanelTableView: React.FC<{ table: PanelTable }> = ({ table }) => (
+const PanelTableView: React.FC<{ table: PanelTable }> = ({ table }) => (
   <div className="science-table-wrap">
     <table className="science-table">
       <thead>

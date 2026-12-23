@@ -1,6 +1,6 @@
 """Hermetic tests for the one-sentence session descriptions.
 
-``session_summary`` builds a compact transcript, asks the backend for a single
+``client/session/summary.py`` builds a compact transcript, asks the backend for a single
 descriptive sentence, and falls back to the first user message whenever the
 model is unreachable or answers with nothing usable. No network here — the
 backend is stubbed.

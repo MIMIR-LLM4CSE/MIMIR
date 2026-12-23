@@ -83,7 +83,6 @@ class AgentPool:
         # Whether this process is still needed, and its stop.
         self.lifecycle = Lifecycle(self)
 
-
     # ── Looking up ────────────────────────────────────────────────────────────
 
     def get(self, session_id: str | None) -> AgentWorker | None:
@@ -265,7 +264,6 @@ class AgentPool:
             admitted.append(session_id)
         return admitted
 
-
     async def close(self, session_id: str) -> None:
         """Close one worker outright — its conversation is gone.
 
@@ -405,7 +403,6 @@ class AgentPool:
             except Exception:
                 logger.warning("pool: idle sweep failed", exc_info=True)
 
-
     def ensure_pump(self) -> None:
         """Start the event pump, if it is not already running.
 
@@ -417,7 +414,6 @@ class AgentPool:
             self.bus.start()
         except RuntimeError:
             pass   # no loop (tests driving the pool synchronously call pump_once)
-
 
     # ── Addressing a session rather than "the worker" ──────────────────────────
 

@@ -159,7 +159,7 @@ class ThePumpCommitsEveryAnswerTests(_CommitCase):
             ["done"])
 
     def test_it_commits_while_a_client_is_attached_too(self):
-        # The connected view no longer writes the turn: it renders what this wrote.
+        # The connected view does not write the turn: it renders what this wrote.
         s = self._session()
         pool, worker = self._pool_with_bus(s.id)
         sub = pool.bus.subscribe()

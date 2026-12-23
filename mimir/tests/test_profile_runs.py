@@ -223,7 +223,6 @@ class GpuRunTests(_Dir):
         self.write("bin/mpirun", "#!/bin/sh\nshift 2\nexec \"$@\"\n", 0o755)
         self.assertIn("rank 0 of the MPI run", self.profile("nvidia", ["mpirun", "-n", "2", "true"])["gpu"]["note"])
 
-
     def test_the_control_program_holds_a_profile_to_what_it_measures(self) -> None:
         """``evals/gpu_control``, its compiler and its GPU stood in for."""
         from mimir.evals import gpu_control

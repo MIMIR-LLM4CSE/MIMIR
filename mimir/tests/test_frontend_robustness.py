@@ -195,5 +195,6 @@ class CliTurnTests(unittest.TestCase):
         self.assertEqual([m["content"] for m in handed[1]],
                          ["first question", "answer to first question"])
 
+
 if __name__ == "__main__":
     unittest.main()

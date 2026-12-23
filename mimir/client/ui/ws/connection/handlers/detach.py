@@ -92,7 +92,6 @@ class DetachHandlers(Handlers):
             await self.out.send({
                 "type": "detached", "detached": False, "log": None,
                 "autonomy": level, "sessions": [], "pid": os.getpid(),
-                "setsid": False,
             })
             await self.out.send({"type": "approval_mode", "mode": level})
             # Rendered as a quiet, transient rule: where the user rejoined and under what. It opens
@@ -173,7 +172,6 @@ class DetachHandlers(Handlers):
             await self.out.send({
                 "type": "detached", "detached": True, "log": info.get("log"),
                 "autonomy": autonomy, "sessions": targeted, "pid": info.get("pid"),
-                "setsid": info.get("setsid"),
             })
             await self._say_what_keeps_it_going(autonomy)
         except Exception:
@@ -206,7 +204,6 @@ class DetachHandlers(Handlers):
             await self.out.send({
                 "type": "detached", "detached": bool(held), "log": None,
                 "autonomy": level, "sessions": sorted(held), "pid": os.getpid(),
-                "setsid": False,
             })
             # The switch's glyph looks the same both ways: the line says which way it went,
             # and the consequence.

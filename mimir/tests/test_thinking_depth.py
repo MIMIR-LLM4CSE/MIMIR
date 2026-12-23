@@ -186,7 +186,6 @@ class LiveRungChangeTests(unittest.TestCase):
 
         async def _flip(*a, **k):
             on_step()
-            return None
 
         async def _noop_async(*a, **k):
             return None

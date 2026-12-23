@@ -35,8 +35,7 @@ def _env_discovery_tool() -> str:
 class MissingModuleObserverTests(unittest.TestCase):
     def test_unresolved_import_text_flags_unresolved(self) -> None:
         # A failing check whose output names an unresolved import is flagged from the
-        # result text (the dedicated imports validator was removed; bash `python`/
-        # `pytest` failures carry the same ModuleNotFoundError / unresolved-import text).
+        # result text: a `python` or `pytest` failure in the shell carries it.
         ctx = build_execution_context()
         payload = {"stderr": "unresolved import: scipy"}
         runtime.env.missing_module(Call(
@@ -307,8 +306,8 @@ class ResolvedEnvironmentRearmsExerciseTests(unittest.TestCase):
     """A successful execution retracts the unresolved-module flag.
 
     The flag is read by the exercise-feasibility gate, so leaving it set after the
-    model found the right interpreter silenced the run/verdict advice for the rest of
-    the query — the one run proving the environment resolved was what used to bury it.
+    model found the right interpreter would silence the run/verdict advice for the rest
+    of the query.
     """
 
     def _exec_tool(self) -> str:

@@ -171,7 +171,7 @@ class ThinkingExtraBodyTest(unittest.TestCase):
         # GLM's template always emits its Reasoning Effort line; an "off" rung in the
         # panel would be a control that does nothing.
         self.assertFalse(models.thinking_can_disable("GLM-5.3-Flash"))
-        # Same for deepseek-v4 since its inert toggle was removed: the UI must not
+        # Same for deepseek-v4, whose template has no working toggle: the UI must not
         # offer an "off" rung that leaves the model reasoning at full default depth.
         self.assertFalse(models.thinking_can_disable("deepseek-v4"))
         self.assertTrue(models.thinking_can_disable("qwen3:30b"))

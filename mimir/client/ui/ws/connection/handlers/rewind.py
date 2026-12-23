@@ -129,12 +129,6 @@ class RewindHandlers(Handlers):
             "text": str(msg.get("text") or ""),
             "display_messages": conv.display,
             "todos": conv.record.todos,
-            "restored": [_rel(p) for p in restored],
-            "failed": [_rel(p) for p in failed],
-            "conflicts": [_rel(p) for p in plan.conflicts],
-            "unrestorable": [_rel(p) for p in plan.unrestorable],
-            "unstopped": unstopped,
-            "stopping": stopping,
         })
         if worker is not None:
             worker.review.push_batch_status()

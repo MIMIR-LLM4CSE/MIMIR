@@ -38,7 +38,6 @@ class _FakeAgent(FakeAgent):
         self.approvals = _fake_approvals(lambda tool, args: False)
         self.denied_calls: list[tuple[str, dict, dict | None]] = []
 
-
     @staticmethod
     def normalize_tool_arguments(tool_name: str, arguments: dict) -> dict:
         normalized = dict(arguments)
@@ -406,7 +405,7 @@ class PolicyManagerTests(unittest.TestCase):
 
     def test_a_violation_without_a_context_is_still_enriched(self) -> None:
         # Tools run outside a query (the CLI's direct calls) have no context: a
-        # violation there used to raise AttributeError instead of being reported.
+        # violation there is reported all the same.
         violation = json.dumps({"status": "error", "error": "nope"})
         enriched = json.loads(policy_manager_module.enrich_violation_payload(
             violation=violation, policy_stage="write_policy",

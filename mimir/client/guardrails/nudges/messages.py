@@ -421,6 +421,7 @@ def handback_corrective_message(refusals: list[dict]) -> str:
         "those first, then hand back."
     )
 
+
 # Every constant message by a stable id: what a prose variant (``config.prompt_variants``)
 # replaces. The messages built from arguments are not among them.
 MESSAGES: dict[str, str] = {

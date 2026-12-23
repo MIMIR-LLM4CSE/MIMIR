@@ -531,15 +531,11 @@ class ClientHelperTests(unittest.TestCase):
         self.assertEqual(len(execution_context.denials.denial_history), 2)
         self.assertEqual(denial_stage(execution_context, scope), "drop_or_stop")
 
-    # ── What the write path deliberately stopped blocking ─────────────────────
+    # ── What the write path deliberately lets through ─────────────────────────
     #
-    # Two hard guards were removed because they enforced a working *order* rather
-    # than guarding a loss: a pre-edit planning gate (no plan/todo recorded → first
-    # code edit refused) and the state guard's `validate` branch (edit to a file
-    # unrelated to the pending set → refused). Both blocked reversible work, and
-    # being hard guards they sat outside the `/enforcement` dial that exists to tune
-    # exactly that. Neither was covered by a test, so these pin the new behaviour —
-    # a silent reintroduction is the regression worth catching.
+    # A hard guard stands against a loss, never for a working *order*: an edit with no
+    # plan recorded, or to a file unrelated to the pending set, is reversible work, and
+    # a hard guard sits outside the `/enforcement` dial that tunes order.
 
     def test_write_policy_does_not_demand_a_plan_before_the_first_edit(self) -> None:
         agent = client_module.MimirAgent()
@@ -555,12 +551,8 @@ class ClientHelperTests(unittest.TestCase):
         self.assertIsNone(violation)
 
     def test_write_policy_still_refuses_overwriting_an_unread_existing_file(self) -> None:
-        """The protection that must survive the two removals above.
-
-        Read-before-overwrite guards an irreversible loss (content replaced by a
-        rewrite that never saw it), which is a different class from the working-order
-        rules that were dropped — so removing those must not have loosened this.
-        """
+        """Read-before-overwrite guards an irreversible loss: content replaced by a
+        rewrite that never saw it."""
         agent = client_module.MimirAgent()
         agent.tool_caps = build_declared_registry()
         execution_context = build_execution_context(searched=True, inspected_dirs={"src"}, checked_paths={"src/module.py"}, read_files=set(), existing_paths={"src/module.py"}, similar_candidates_by_dir={}, edit_failures={})
@@ -921,8 +913,8 @@ class ClientHelperTests(unittest.TestCase):
 
     def test_trim_history_does_not_falsely_invalidate_read_on_substring_match(self) -> None:
         # A search result that merely mentions a path must NOT invalidate that
-        # path's actual read when it is evicted. The legacy substring scan got
-        # this wrong; structural association (tool_msg_files) fixes it.
+        # path's actual read when it is evicted: the association is
+        # structural (tool_msg_files), not a substring match.
         big = "x" * 50_000
         messages = [
             {"role": "system", "content": "sys"},
@@ -962,8 +954,7 @@ class ClientHelperTests(unittest.TestCase):
 
     def test_trim_history_keeps_the_results_of_the_latest_tool_call_turn(self) -> None:
         # A sub-agent's whole answer comes back as the newest tool result. Evicting
-        # oldest-first used to reach it anyway once nothing older was left, replacing
-        # the turn's payload with a stub; it is exempt now, and only the force-fit
+        # oldest-first exempts it even when nothing older is left; only the force-fit
         # backstop may shrink it.
         messages = [
             {"role": "system", "content": "sys"},
@@ -1442,9 +1433,8 @@ class ClientHelperTests(unittest.TestCase):
         self.assertLess(results[0]["duration_ms"], 100)   # the 150ms wait was the user's
 
     def test_auto_validate_written_file_is_quiet_without_completeness_issue(self) -> None:
-        # The deterministic validator ladder was removed: with no pending replacement
-        # to check, the post-write hook stays silent (validation is now steered to the
-        # shell via the guidance nudge, not run automatically here).
+        # With no pending replacement to check, the post-write hook stays silent:
+        # validation is steered to the shell by the guidance nudge, not run here.
         result = asyncio.run(
             auto_validate_written_file(
                 path="src/module.py",
@@ -2039,8 +2029,7 @@ class ClientHelperTests(unittest.TestCase):
             sensitive_tools=set(),
         )
         self.assertIn("Current mode: PLAN", content)
-        # The mode used to say the injected repo/hardware blocks were "orientation
-        # only"; with no such block left, it states the same duty positively.
+        # No repo or hardware block is injected, and the mode says so as a duty.
         self.assertIn("Nothing in your context tells you what has to change", content)
         self.assertIn("exploration tools", content)
 

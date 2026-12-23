@@ -203,7 +203,6 @@ class FiringPathTests(unittest.TestCase):
                                       active_mode="agent", execution_context=ec))
 
 
-
 class TheStreakHoldsThroughAStatusLineTests(unittest.TestCase):
     """The ledger key holds a retried run together through a trailing ``echo "$?"``, so the
     failure counter adds up.

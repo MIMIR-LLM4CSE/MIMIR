@@ -29,7 +29,6 @@ def reads_through_stubs(case: unittest.TestCase) -> None:
     so a test's canned answers serve both, until *case* ends."""
     import shlex
 
-
     def capture(script: str, timeout: int, *, host: str = "") -> str | None:
         argv = shlex.split(script) if script.startswith("scontrol show node") else None
         res = cluster_commands.run_argv(argv, timeout, host=host) if argv else cluster_commands.run_bash(script, timeout, host=host)

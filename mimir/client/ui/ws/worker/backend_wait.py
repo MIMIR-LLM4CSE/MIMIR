@@ -27,7 +27,6 @@ async def wait_for_backend(out_q: Outbox) -> None:
     """
     import httpx
 
-
     # Which endpoint, and what to ask it, is the backend's to say: a hosted API has
     # nothing to wait on, a self-hosted server names what to poll.
     backend = os.environ.get("LLM_BACKEND", "vllm")

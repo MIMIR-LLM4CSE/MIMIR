@@ -574,7 +574,7 @@ class WatchJobTests(unittest.TestCase):
         self.assertEqual(worker.jobs.watches, {})
 
     def test_a_watch_that_raises_leaves_the_table_too(self) -> None:
-        """The one exit that used to leave an entry behind."""
+        """An exception the loop does not catch still clears the entry."""
         class _Exploding:
             async def run_tool(self, *a, **kw):
                 raise KeyboardInterrupt("not an Exception the loop catches")
@@ -790,7 +790,7 @@ class TheDispatchAdoptsHandedOverRunsTests(unittest.TestCase):
 
 
 class RegisterBgJobTests(unittest.TestCase):
-    """``_register_bg_job``'s refusals: each one must say so.
+    """``JobWatcher.register``'s refusals: each one must say so.
 
     Its return value is the whole contract — False means no watcher is holding the
     run, and the caller must await it in-turn instead. Refusing silently is what made
@@ -1183,9 +1183,8 @@ class WakeTextTests(unittest.TestCase):
         self.assertIn("exit_code", out)
 
     def test_the_record_reads_as_lines_not_as_one_json_string(self) -> None:
-        # What a reconnect used to show: the whole status payload dumped as JSON on one
-        # line, most of it a command built out of absolute paths, with the job key and
-        # the state said twice — once in the head line and again inside the braces.
+        # The status payload as JSON would be one line, most of it a command built out
+        # of absolute paths, saying the job key and the state a second time.
         out = self._wake({
             "job_key": "20261002T113840Z-1fd3", "kind": "shell-command", "state": "done",
             "summary": {"status": "ok", "job_key": "20261002T113840Z-1fd3",

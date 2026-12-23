@@ -396,8 +396,6 @@ def _images_message(images: list[dict]) -> dict:
           for i in images)]}
 
 
-
-
 # /tokenize statuses that mean "try again later", not "this endpoint has none".
 _TOKENIZE_RETRYABLE = frozenset({408, 425, 429, 502, 503, 504})
 

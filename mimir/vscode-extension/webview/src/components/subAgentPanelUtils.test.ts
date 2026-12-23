@@ -136,7 +136,7 @@ describe("anyRunning", () => {
 });
 
 describe("workspaceLine", () => {
-  it("says where the copy is, since keeping it is no longer the exception", () => {
+  it("says where the copy is when it was kept", () => {
     expect(workspaceLine(sub({
       workspace: { branch: "mimir/sub-ab12cd34", path: "/tmp/wt/sub-ab12cd34", kept: true },
     }))).toBe("branch mimir/sub-ab12cd34 · copy at /tmp/wt/sub-ab12cd34");

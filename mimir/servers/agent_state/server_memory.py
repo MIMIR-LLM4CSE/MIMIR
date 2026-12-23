@@ -19,7 +19,7 @@ from ...shared.responses import err, ok
 from ...shared.paths.work_root import workspace_root
 from ...shared.paths.state import global_state_dir, state_dir
 from ...shared import memory_refs
-from .text_tools import yaml_scalar, yaml_unquote
+from .text_tools import split_front_matter, yaml_scalar, yaml_unquote
 from ...shared import embed as _embed
 from ...shared.clock import utc_minute
 
@@ -113,10 +113,6 @@ def _bad_scope(scope: str, *, allow_all: bool = False, allow_any: bool = False) 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
-_FRONTMATTER_RE = re.compile(r'^---\n(.*?)\n---\n?(.*)$', re.DOTALL)
-
-
-
 
 def _slugify(text: str) -> str:
     """Kebab-case slug from free text, capped for filesystem friendliness."""
@@ -148,12 +144,12 @@ def _unique_slug(base: str, existing: set[str]) -> str:
 
 def _parse_frontmatter(content: str) -> dict:
     """Split a memory file into its frontmatter fields and body text."""
-    m = _FRONTMATTER_RE.match(content)
-    if not m:
+    split = split_front_matter(content)
+    if split is None:
         return {"text": content.strip(), "description": "", "tags": [], "date": ""}
-    head, body = m.group(1), m.group(2)
+    head, body = split
     fields: dict = {"tags": []}
-    for line in head.splitlines():
+    for line in head:
         if ":" not in line:
             continue
         key, _, val = line.partition(":")
@@ -165,7 +161,7 @@ def _parse_frontmatter(content: str) -> dict:
             fields["refs"] = memory_refs.parse_refs(val)
         else:
             fields[key] = yaml_unquote(val)
-    fields["text"] = body.strip()
+    fields["text"] = body
     return fields
 
 
@@ -220,7 +216,6 @@ def _load_scopes(scopes) -> list:
     for scope in scopes:
         entries.extend(_load(_store(scope)))
     return entries
-
 
 
 def _write_index(store: _Store) -> None:

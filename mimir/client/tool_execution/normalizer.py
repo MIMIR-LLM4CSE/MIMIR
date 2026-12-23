@@ -97,8 +97,8 @@ def rewrite_tool_for_context(
     if not path:
         return tool_name, arguments
 
-    # read_file is no longer a server-side tool — read_file_lines is the single
-    # read entrypoint. For code/targeted-text we cap to a cheap leading window;
+    # read_file_lines is the only read tool, whatever name the model gave. For
+    # code/targeted-text we cap to a cheap leading window;
     # for everything else we read the whole file (end_line=0 ⇒ EOF).
     ext = os.path.splitext(path)[1].lower()
     is_targeted_text = is_code_filepath(path) or ext in TARGETED_LINE_READ_EXTENSIONS

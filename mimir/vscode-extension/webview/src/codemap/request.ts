@@ -42,7 +42,7 @@ export interface Request {
 /** A request sent from this tab that the server has not answered yet. */
 export interface Sent { token: string; idea: string; mode: Mode; targets: Target[] }
 
-export function newToken(): string {
+function newToken(): string {
   return Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
 }
 
@@ -91,7 +91,7 @@ export function kindLabel(kind: string): string {
 }
 
 /** The variants written in the form, one per line. */
-export function variantsOf(d: Draft): string[] {
+function variantsOf(d: Draft): string[] {
   return d.variants.split("\n").map((v) => v.trim()).filter(Boolean);
 }
 

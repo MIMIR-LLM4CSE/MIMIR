@@ -1852,7 +1852,7 @@ must stay byte-identical to `state_paths.workspace_id` — disagree and each end
 different file while both conclude there is no server. `serverRegistry.test.ts` pins it
 against captured fixtures rather than recomputing the formula, which would pass even if both
 ends changed together in the same wrong way. With a live entry the extension takes the attach
-path `mimir.wsUrl` has always taken: nothing is started, `serverProcess` stays undefined, and
+path `mimir.wsUrl` has always taken: nothing is started, `LocalServer` holds no child process, and
 the server is never torn down — it is not this window's to kill, which is the right
 relationship with one that was deliberately left running.
 
@@ -2242,10 +2242,7 @@ Every message is one JSON object per send.
                                                    # available false with a reason: a
                                                    # rewind asked for was refused
     {"type": "rewound",        "session_id": "...", "message_id": "...", "text": "...",
-                               "display_messages": [...], "todos": [...],
-                               "restored": [...], "failed": [...], "conflicts": [...],
-                               "unrestorable": [...], "unstopped": [...],
-                               "stopping": [...]}
+                               "display_messages": [...], "todos": [...]}
                                                    # the conversation went back; the client
                                                    # sends "text" as a new query
     {"type": "shutting_down",  "forced": false, "reasons": [...]}
@@ -2256,7 +2253,7 @@ Every message is one JSON object per send.
     {"type": "transcript_resync", "session_id": "..."}  # send the transcript whole
     {"type": "detached",       "detached": true, "log": "...",
                                "autonomy": "manual|auto|auto_all",
-                               "sessions": [...], "pid": 0, "setsid": true}
+                               "sessions": [...], "pid": 0}
                                                        # the answer to ``detach``, and
                                                        # sent again on attach to a server
                                                        # already claimed: it has
@@ -2298,7 +2295,7 @@ Every message is one JSON object per send.
                                                              # used_tokens, so the figure
                                                              # is a floor, not a verdict
     {"type": "resources",      "resources": [{"uri": "...", "name": "...",
-                               "description": "...", "mimeType": "..."}]}  # attachable resources
+                               "description": "..."}]}  # attachable resources
 
   Client → Server
     {"type": "query",             "text": "...", "message_id": "..."}
@@ -2414,7 +2411,7 @@ installed.
 | `support/backend.py` | `ScriptedBackend`: a deterministic backend replaying canned responses, driving the streaming callbacks and recording per-call inputs. Shared by the loop and runner tests; dependency-light, so it runs on ARM and x86 |
 | `test_agent_loop.py` | the loop functions — intra-query compaction, `post_dispatch_inject`, `finalize_answer` (including the turn boundary surviving an in-turn rewrite, and matching on identity so two byte-identical job wakes are not confused), plan mode, and the non-interactive path. Plus the failing-call guard and the identical-success annotation |
 | `test_completion_honesty.py` | the end-of-run honesty surface: the ledger's rows and statuses, the marker contract, the tier-qualified completion sentence, `needs_incomplete_finalization`, the `unfinished_plan` nudge, and the checklist reader's fail-closed behaviour |
-| `test_observations.py` | the observer dispatch order, bash classification and credit, run-ledger keying, verdict grammar, exit attribution, `ValidationTierTests` (per-checker tiers, an execution earning none however green, a printed invariant earning nothing, monotonicity, retraction), and `DeclaredEditSetTests` (a revised checklist retracts what it dropped) |
+| `test_observations.py` | the observer dispatch order, bash classification and credit, run-ledger keying, verdict grammar, exit attribution, `ValidationTierTests` (per-checker tiers, an execution earning none however green, a printed invariant earning nothing, monotonicity, retraction) |
 | `test_event_chain.py` | coming back to a running turn — the conversation restored under the level it was left on, a rebuilt worker coming up on it too, an ordinary connect deciding nothing about it, a turn in flight reported as running and an idle one not, and what the turn produced while away coming back — that an absence keeps the prose: the record interleaving what was said with what was called, the aggregate not being sent to a client that already had the deltas, a reconnect replaying both, and a blank block not recorded — plus the whole chain with the real objects: handshake, query, and the turn's `notice` / `tool_call` / `tool_result` / `answer` arriving, nothing lost to the watermark, the journal holding the same turn the client saw, a second turn arriving, a brand-new conversation not silenced by an inherited watermark, the approval card reaching the client and its answer coming back — plus the ways a chat *can* go quiet, pinned so each is deliberate |
 | `test_event_bus.py` | the pump: that it drains and journals with nobody attached, that `seq` has one writer per session and no gaps, that the private answer keys reach the committer but neither the journal nor the wire, that an error writes nothing, that a streamed delta is delivered live and never recorded, that an overflowing subscriber is gapped rather than allowed to stall the pump, and what counts as a session having *concluded* |
 | `test_conversation.py` | one conversation, one copy: `commit_answer` (the full transcript or the answer alone, a deferral stored as the card to put back, an empty answer adding no bubble), `Conversations` handing every asker the same object and saving a new one only once it has something in it, the resume window, unread steering moved by identity — and the pump committing every answer, attached or not, a cancelled turn included, once — then the store's revision guard |

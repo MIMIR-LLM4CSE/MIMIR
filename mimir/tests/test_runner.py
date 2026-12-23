@@ -171,7 +171,6 @@ class SkipSupportTests(unittest.TestCase):
         self.assertTrue(summary["results"][0]["skipped"])
 
 
-
 class _ModuleAdapter:
     name = "test_module"
 
@@ -190,7 +189,6 @@ class MissingModuleTests(unittest.TestCase):
         result = summary["results"][0]
         self.assertTrue(result["skipped"])
         self.assertIn("no_such_module_mimir_test", result["detail"])
-
 
 
 class MeasuresTests(unittest.TestCase):

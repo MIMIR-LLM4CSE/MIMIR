@@ -27,6 +27,7 @@ def jobs_root() -> str:
     from ...shared.paths.state import session_state_dir
     return os.path.join(session_state_dir(), "jobs")
 
+
 # A job key is used as a directory name and echoed back by the client watcher, so it is
 # generated here rather than accepted from a caller, and validated on the way back in.
 _JOB_KEY_RE = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}$")

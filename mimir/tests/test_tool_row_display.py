@@ -60,8 +60,7 @@ class ErrorRowTests(unittest.TestCase):
 class SearchRowCountTests(unittest.TestCase):
     """A search row counts whatever list the tool reports its hits in.
 
-    The count used to read only "matches", which none of the tools carrying
-    SEARCH_WITH_PATH return — so every one of their rows was blank.
+    None of the tools carrying SEARCH_WITH_PATH calls that list "matches".
     """
 
     _CAPS = {"find_references": ToolCaps(name="find_references",
@@ -490,6 +489,7 @@ class RowPathsAreShortenedTests(unittest.TestCase):
             TerminalHuman().approve_paths(types.SimpleNamespace(tool_caps={}, workspace_root=""),
                                           ["/far/away/data.csv"], "t", {})
         self.assertIn("  /far/away/data.csv", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -140,7 +140,6 @@ class Connections(Protocol):
         ...
 
 
-
 # ── Per layer ─────────────────────────────────────────────────────────────────
 
 class NudgeAgent(ToolRegistry, AgentSettings, Protocol):

@@ -26,7 +26,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 </style>
 <rect class="bg" width="1155" height="1026"/>
 <text class="head" x="14" y="26">MIMIR dependency map</text>
-<text class="meta" x="14" y="44">66 units · 320 load-time edges · 9 deferred-only · 0 rule breaks · 0 cycles across units</text>
+<text class="meta" x="14" y="44">66 units · 321 load-time edges · 9 deferred-only · 0 rule breaks · 0 cycles across units</text>
 <rect class="band" x="8" y="60" width="966" height="48" rx="4"/>
 <text class="label" x="14" y="82">rank 11</text>
 <text class="label" x="14" y="96">front-ends</text>
@@ -212,6 +212,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M562,422 C562,588 180.5,588 180.5,754" stroke-width="2"><title>client.tool_execution → shared.atomic · 1 import(s)</title></path>
 <path class="edge" d="M562,422 C562,588 561,588 561,754" stroke-width="2"><title>client.tool_execution → shared.diff_text · 1 import(s)</title></path>
 <path class="edge" d="M562,422 C562,588 808,588 808,754" stroke-width="2"><title>client.tool_execution → shared.jobs · 1 import(s)</title></path>
+<path class="edge" d="M562,422 C562,676 432,676 432,930" stroke-width="2"><title>client.tool_execution → shared.paths · 1 import(s)</title></path>
 <path class="edge" d="M562,422 C562,608 285,608 285,794" stroke-width="2"><title>client.tool_execution → shared.responses · 1 import(s)</title></path>
 <path class="edge" d="M595,638 C595,652 518.5,652 518.5,666" stroke-width="2"><title>client.tools → client.config · 1 import(s)</title></path>
 <path class="edge" d="M595,638 C595,652 598.5,652 598.5,666" stroke-width="3"><title>client.tools → client.protocol · 3 import(s)</title></path>
@@ -359,7 +360,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,692 C1082.5,723 470.5,723 470.5,754" stroke-width="2.6"><title>servers.workspace → shared.code_map · 2 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,723 561,723 561,754" stroke-width="2"><title>servers.workspace → shared.diff_text · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,723 808,723 808,754" stroke-width="3.3"><title>servers.workspace → shared.jobs · 4 import(s)</title></path>
-<path class="edge" d="M1082.5,692 C1082.5,811 432,811 432,930" stroke-width="4.5"><title>servers.workspace → shared.paths · 13 import(s)</title></path>
+<path class="edge" d="M1082.5,692 C1082.5,811 432,811 432,930" stroke-width="4.5"><title>servers.workspace → shared.paths · 15 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,743 191,743 191,794" stroke-width="2.6"><title>servers.workspace → shared.processes · 2 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,743 285,743 285,794" stroke-width="4.2"><title>servers.workspace → shared.responses · 8 import(s)</title></path>
 <path class="edge" d="M1082.5,692 C1082.5,811 599,811 599,930" stroke-width="4.2"><title>servers.workspace → shared.shell · 8 import(s)</title></path>

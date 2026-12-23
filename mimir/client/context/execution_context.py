@@ -431,9 +431,7 @@ def was_checked_for(execution_context: ExecutionContext, path: str) -> bool:
 def known_existing_files(execution_context: ContextView) -> set[str]:
     """Every file path the model has encountered this session (proof they exist).
 
-    One implementation for a question that had two: the policy engine's path-clarification
-    lookup and the nudge engine's ``_known_existing_files`` walked the same four fields
-    with the same intent, in two modules, with nothing keeping them equal.
+    Read by the policy engine's path-clarification lookup and by the nudges.
     """
     known: set[str] = set()
     for name in fields_with(KNOWN_FILE):

@@ -49,6 +49,7 @@ def _write_record(session: str, record: dict) -> None:
     except Exception as exc:
         print(f"spawn_agent: could not record sub-session {session}: {exc}", file=sys.stderr)
 
+
 # How much of the previous child's handoff a continuing child is given in its brief:
 # the files hold the work, this is only its account of it.
 _CONTINUED_ANSWER_CHARS = 4000
@@ -315,7 +316,6 @@ async def drive_sub_agent(
     # approval/plan-block/caching correct and per-agent (the sub-agent connects
     # fewer servers than the parent, and keeps fewer tools still).
     agent.seed_classification_from_caps()
-
 
     # What the child was given decides how it runs. Nothing that writes or executes
     # among its tools means nothing to gate: it explores, in a read-only mode. One such

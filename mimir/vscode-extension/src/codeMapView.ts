@@ -133,7 +133,7 @@ export function codeMapStale(): void {
 /** What the bench and lab servers write in their store when a trial settles, a profile
  *  lands, a request is recorded or a merge moves, whichever session did it: a sub-agent's
  *  says nothing to this window, so the tab watches the files themselves. */
-export const STORE_FILES = "{*/campaigns/*/ledger.jsonl,*/lab/requests.json,*/lab/merge.json,*/lab/profiles/*/*/profile.json}";
+const STORE_FILES = "{*/campaigns/*/ledger.jsonl,*/lab/requests.json,*/lab/merge.json,*/lab/profiles/*/*/profile.json}";
 
 /** The store the tab draws (outside the workspace, under MIMIR's state), while it draws it. */
 let drawn: { store: string; watcher: vscode.Disposable } | undefined;

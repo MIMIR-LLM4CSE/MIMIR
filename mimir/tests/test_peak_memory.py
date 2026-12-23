@@ -9,8 +9,6 @@ import unittest
 from mimir.shared.bench import proc_run
 
 
-
-
 _RANK = "import time; b = bytearray(80 * 2**20); b[::4096] = b'x' * len(b[::4096]); time.sleep(0.5)"
 
 

@@ -111,7 +111,7 @@ export function refusedAccess(err: unknown): boolean {
 }
 
 /** An endpoint that answered with something that is not JSON, e.g. a sign-in page. */
-export class UnreadableError extends Error {
+class UnreadableError extends Error {
   constructor(url: string) {
     super(`unreadable response from ${url}`);
   }

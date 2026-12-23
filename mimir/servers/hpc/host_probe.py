@@ -224,8 +224,6 @@ def build_digest() -> dict:
     }
 
 
-
-
 def collect_conda_envs() -> dict:
     """Collect available Conda environments (read-only).
 

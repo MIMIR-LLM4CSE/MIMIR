@@ -24,25 +24,16 @@ from ...shared.capabilities import (
 )
 from ...shared import state
 from ...shared.responses import err, ok
-from .root_paths import require_absolute, resolve_path_in_root
+from .root_paths import SEARCH_ROOT, require_absolute, resolve_path_in_root
 from ...shared.paths.approved_roots import approved_roots
+from ...shared.paths.noise import NOISE_DIRS
 from ...shared.paths.state import standing_roots
 from .lsp_client import LSPPool, path_for
 from . import code_map_report
 from ...shared.code_map import FULL_ARGS, summary
 
-SEARCH_ROOT = os.environ.get(
-    "SEARCH_ROOT",
-    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")),
-)
-
 mcp = FastMCP("CodeIntelServer", debug=False, log_level="ERROR")
 
-_SKIP_DIRS = {
-    ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
-    ".tox", ".eggs", "node_modules", ".venv", "venv", "env", ".env",
-    "dist", "build", "site-packages", ".mcp_backups", ".continue",
-}
 _CODE_EXTS = (
     ".py", ".pyi", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh",
     ".cu", ".cuh", ".f", ".f90", ".f95", ".f03", ".f08", ".for", ".fpp",
@@ -81,7 +72,7 @@ def _have_ctags() -> bool:
     return which("ctags") is not None
 
 
-_CTAGS_EXCLUDES = [f"--exclude={d}" for d in _SKIP_DIRS]
+_CTAGS_EXCLUDES = [f"--exclude={d}" for d in sorted(NOISE_DIRS)]
 # Field keys that carry a scope (parent symbol), used to indent the file outline.
 _SCOPE_KEYS = frozenset({
     "class", "struct", "namespace", "union", "enum", "function", "module",
@@ -208,7 +199,7 @@ def _ctags_index(force: bool = False) -> dict | None:
 
 def _iter_code_files():
     for dirpath, dirnames, filenames in os.walk(SEARCH_ROOT):
-        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        dirnames[:] = [d for d in dirnames if d not in NOISE_DIRS]
         for fn in filenames:
             if fn.lower().endswith(_CODE_EXTS):
                 yield os.path.join(dirpath, fn)

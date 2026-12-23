@@ -107,7 +107,7 @@ class Connection:
                 return
 
             # ── Session initialisation ────────────────────────────────────────────
-            # Purge any empty sessions left over from previous (pre-fix) reconnects.
+            # Purge the sessions nothing was ever said in.
             self.conversations.purge_empty_sessions()
             await self.screen.send_sessions_list()
             await self.panel.send_toggles()

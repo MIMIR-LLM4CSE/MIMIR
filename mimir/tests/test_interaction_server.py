@@ -212,7 +212,7 @@ class ElicitationTransportTests(unittest.TestCase):
             }
         )
 
-        # Constructing the ElicitResult is what used to raise ValidationError.
+        # Constructing the ElicitResult validates it: a wrong shape raises here.
         result = asyncio.run(_make_elicitation_callback(agent)(None, params))
 
         self.assertIsInstance(result, mcp_types.ElicitResult)

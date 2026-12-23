@@ -13,7 +13,7 @@ from ...shared.capabilities import CHECKLIST_STATE, MAIN_ONLY, TASK_PLANNING, to
 from ...shared.checklist import read_checklist, read_deps, render_checklist, write_checklist, write_deps
 from ...shared.responses import err, ok
 from ...shared.paths.state import TODO_FILENAME, session_state_dir, state_dir
-from .text_tools import yaml_scalar, yaml_unquote
+from .text_tools import split_front_matter, yaml_scalar, yaml_unquote
 from ...shared.clock import utc_date, utc_minute
 
 # Central per-workspace state dir (MIMIR_STATE_DIR, set by server_manager;
@@ -42,8 +42,6 @@ def _get_todo_file() -> str:
 # the current one. This keeps a readable history instead of overwriting a single
 # plan.md — the same model as the agent's memory.
 
-_PLAN_FM_RE = re.compile(r'^---\n(.*?)\n---\n?(.*)$', re.DOTALL)
-
 
 def _plans_dir() -> str:
     return os.path.join(os.path.dirname(_get_todo_file()), "plans")
@@ -63,21 +61,19 @@ def _slugify(text: str) -> str:
     return '-'.join(w for w in slug.split('-') if w)[:60].strip('-') or "plan"
 
 
-
-
 def _parse_plan(content: str) -> dict:
     """Split a plan file into frontmatter (title/date) and body."""
-    m = _PLAN_FM_RE.match(content)
-    if not m:
+    split = split_front_matter(content)
+    if split is None:
         return {"title": "", "date": "", "text": content.strip()}
-    head, body = m.group(1), m.group(2)
+    head, body = split
     fields = {"title": "", "date": ""}
-    for line in head.splitlines():
+    for line in head:
         key, _, val = line.partition(":")
         key = key.strip()
         if key in ("title", "date"):
             fields[key] = yaml_unquote(val)
-    fields["text"] = body.strip()
+    fields["text"] = body
     return fields
 
 
@@ -126,6 +122,7 @@ def _write_plan_index() -> None:
     os.makedirs(_plans_dir(), exist_ok=True)
     with open(_plan_index_file(), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
+
 
 mcp = FastMCP(
     "TodoServer",

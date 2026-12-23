@@ -6,7 +6,6 @@ export interface ResourceItem {
   uri: string;
   name: string;
   description: string;
-  mimeType?: string | null;
 }
 
 export interface ResourcesMessage {

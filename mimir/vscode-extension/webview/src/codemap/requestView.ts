@@ -20,7 +20,7 @@ const PLACEHOLDER: Record<string, string> = {
   other: "what to study or try",
 };
 
-export function statusPill(status: string): string {
+function statusPill(status: string): string {
   return '<span class="st st-' + esc(status) + '">' + esc(STATUS_LABEL[status] ?? status) + "</span>";
 }
 

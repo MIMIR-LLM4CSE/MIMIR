@@ -1,9 +1,9 @@
 """The "Listening on" line must name an address that answers, and the probe an answer.
 
 With ``--port 0`` on ``localhost`` the server binds 127.0.0.1 and ::1 on two
-different ports, in an order that changes between launches. The line used to say
-``localhost`` with the first socket's port; when that socket was the IPv6 one, the
-extension dialled 127.0.0.1 on the IPv6 port and was refused on every retry.
+different ports, in an order that changes between launches. A line that
+said ``localhost`` with the first socket's port could send the extension to 127.0.0.1
+on the IPv6 port, refused on every retry.
 """
 import asyncio
 import os
@@ -120,7 +120,6 @@ class LivenessProbeTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(answered)
 
 
-
 class TokenGateTests(unittest.IsolatedAsyncioTestCase):
     """A handshake is taken on the server's token, and on nothing else."""
 
@@ -229,6 +228,7 @@ class EntryPointTests(unittest.TestCase):
         out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True,
                              text=True, check=True).stdout.strip()
         self.assertEqual(out, "False")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -276,13 +276,13 @@ def unquoted_pipe_offsets(command: str) -> list[int]:
     return offsets
 
 
-
 # Wrappers that request cluster resources of their own when nothing already holds an
 # allocation: outside one, ``srun`` is a submission — it queues, then spends node hours —
 # and must be treated like the typed submitters. Inside one (``SLURM_JOB_ID`` set, as
 # under salloc or in a batch job) it launches a step on resources already granted.
 ALLOCATING_WRAPPERS = frozenset({"srun"})
-_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_]\w*=")
+# A shell ``VAR=value`` assignment word.
+ASSIGNMENT_RE = re.compile(r"^[A-Za-z_]\w*=")
 _ALLOCATING_TEXT_RE = re.compile(r"(?:^|[\s;&|(])(?:\S*/)?srun(?:\s|$)")
 
 
@@ -301,7 +301,7 @@ def allocates_cluster(command: str, env: Mapping[str, str] | None = None) -> boo
         return bool(_ALLOCATING_TEXT_RE.search(command))
     for seg in segments:
         argv = list(seg.argv)
-        while argv and _ASSIGNMENT_RE.match(argv[0]):
+        while argv and ASSIGNMENT_RE.match(argv[0]):
             argv = argv[1:]
         if not argv:
             continue

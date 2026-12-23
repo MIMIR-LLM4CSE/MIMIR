@@ -18,6 +18,7 @@ from ...shared.shell.operands import path_operand_tokens, write_value_operands
 from .capabilities import ToolCaps, is_write, shell_command_of
 from ...shared.shell.quoting import unquoted_shell_char
 from ...shared.shell.syntax import (
+    ASSIGNMENT_RE,
     allocates_cluster,
     ParsedSegment,
     ShellParseError,
@@ -383,7 +384,7 @@ def _wrappers_keep_readonly(argv: list[str], inner: list[str], wrappers: list[st
     for tok in prefix:
         if tok in ("-S", "--split-string") or tok.startswith(("-S", "--split-string=")):
             return False
-        if ENV_ASSIGN_RE.match(tok) and not _ENV_SAFE_NAMES.match(tok.split("=", 1)[0]):
+        if ASSIGNMENT_RE.match(tok) and not _ENV_SAFE_NAMES.match(tok.split("=", 1)[0]):
             return False
     return True
 
@@ -485,11 +486,6 @@ def _inspect_operands(argv: list[str]) -> list[str]:
     return operands[:1] if operands else ["."]
 
 
-# A positional that unambiguously names a file: path separator or dotted extension.
-# Stricter than :func:`_looks_like_path`, so a module name (`python -m py_compile`),
-# sub-command (`ruff check`) or bare flag value is never mistaken for the target file.
-# A shell ``VAR=value`` assignment word.
-ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_]\w*=")
 # A token that names a file by its extension.
 FILE_LIKE_RE = re.compile(r"\.[A-Za-z0-9]+$")
 
@@ -688,7 +684,7 @@ def opaque_command_executes(command: str) -> bool:
     """
     for piece in _OPAQUE_SEGMENT_SPLIT_RE.split(command):
         for tok in piece.split():
-            if ENV_ASSIGN_RE.match(tok):
+            if ASSIGNMENT_RE.match(tok):
                 continue
             name = os.path.basename(tok)
             if name in EXEC_COMMANDS or (name and is_path_like_command(tok)):
@@ -843,7 +839,7 @@ def segment_program(argv: list[str]) -> str | None:
     """
     current = list(argv)
     for _ in range(_MAX_PEEL):
-        while current and ENV_ASSIGN_RE.match(current[0]) and not current[0].startswith("/"):
+        while current and ASSIGNMENT_RE.match(current[0]) and not current[0].startswith("/"):
             current = current[1:]
         if not current:
             return None

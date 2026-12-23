@@ -209,8 +209,7 @@ describe("chatReducer", () => {
     ]);
 
     // The bubble arrived after the prose and after the tool row, and stays under
-    // both — including once the step is frozen, which is what used to lift the
-    // prose back above it. The error ends that step and nothing read the message,
+    // both, including once the step is frozen. The error ends that step and nothing read the message,
     // so it closes above it too, and the bubble is left waiting at the end.
     expect(state.messages.map((m) => [m.role, m.kind])).toEqual([
       ["user", "text"],    // the query
@@ -250,7 +249,7 @@ describe("chatReducer", () => {
   it("leaves a steer the run never read below the answer that run ended on", () => {
     // Typed while the final answer was streaming. The bubble is stamped under the
     // cards already on screen, and the answer that supersedes that prose has to come
-    // back above it: appended last, as it used to be, the reply to "go" sat under a
+    // back above it: appended last, the reply to "go" would sit under a
     // message the user had not sent when it was written.
     const state = run([
       { type: "submit_query", text: "go" },

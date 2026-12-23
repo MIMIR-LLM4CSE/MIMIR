@@ -139,104 +139,12 @@ class DefaultBaseShapeTests(unittest.TestCase):
         self.assertGreaterEqual(base.count("\n"), 40, "instructions must be one per line, not one paragraph")
 
     def test_default_base_stays_within_budget(self) -> None:
-        # ~1.7k tokens. The pre-refactor prompt was 11566 chars; this ceiling leaves
-        # room to edit without leaving room to drift back to a wall of text.
-        # Raised 9000 → 9200 for the math-delimiter line in ## Style: the prompt sat
-        # at 8984, i.e. 16 chars of headroom, so the old ceiling admitted no new
-        # guidance at all.
-        # Raised 9200 → 10500 for TIER 1b (correctness vs executability) in
-        # ## Validation. Same story: the prompt sat at 9160, 40 chars of headroom.
-        # This one is worth the tokens — Tier 1a's four rungs were labelled
-        # "CORRECTNESS" while testing only that code runs, and nothing anywhere told
-        # the model the difference. The depth (per-domain technique) lives in the
-        # write-tests skill, loaded on demand; only the principle and the
-        # no-oracle-say-so escape hatch are permanent. Still under the 11566-char
-        # wall-of-text prompt this replaced, and the structural guarantees below
-        # (real headings, one instruction per line) are the actual protection
-        # against regressing to prose — length alone never was.
-        # Raised 10500 → 11000 for the denial-triage line in ## Non-negotiables: the
-        # prompt sat at 10430. A refused approval carries one of three meanings (wrong
-        # means / unnecessary step / stop), and reading it as "an error to retry" is
-        # exactly the non-self-correcting failure this section exists for. The nudge
-        # and tool-result copy say the same thing situationally, but both are
-        # enforcement-gated or arrive only after the fact; this line is the carrier
-        # that survives every level.
-        # Raised 11000 → 12100 for the verdict rule in ## Validation: the prompt sat at
-        # 10974. Exit 0 only says the program ran to the end, and nothing downstream can
-        # read the output it produced — no parser generalises across plots, tables, logs
-        # and physical units. So an executed check no longer validates a file on its own,
-        # and the obligation to judge its output is stated here, where it reaches every
-        # run. The three outcomes and what `unknown` obliges are load-bearing: without
-        # them a model picks `pass` to close the loop, which is the failure this exists
-        # to stop.
-        # Raised 12100 → 12250 for the verdict-scope line in ## Validation: the prompt
-        # sat at 11974. One unqualified `pass` used to settle every open run at once,
-        # so a run the model had not read was credited by a statement about another —
-        # the same over-crediting the verdict rule above exists to stop, one level up.
-        # The rule only works if the model knows the bracketed form, and it is asked
-        # for at the moment it would otherwise write the broad `pass`.
-        # Raised 12250 → 12900 for two rules in ## Validation / ## Running code: the
-        # prompt sat at 12780. The verdict rule above says what to do with a run's
-        # output but never that one must exist, and nothing else in the loop asked for
-        # an execution — a model could write, lint, and stop, with the whole judging
-        # machinery unreachable because it is only ever entered by running something.
-        # "Judging presupposes running" is the half that was missing, and it reaches
-        # every run. The second line names the test directory as the place a keepable
-        # test goes: the execution rule offers that route, and without it the
-        # scratchpad rule sends the test to the wrong tree. The acquisition list for an
-        # `unknown` is deliberately NOT here — it is situational, and the nudge that
-        # fires on a standing `unknown` carries it in full.
-        # Went the other way once: -567 chars by moving call mechanics (verdict
-        # outcomes, new_text rules, sub-agent signature, todo call order, shell
-        # gating) to the tool descriptions that receive those calls. The dividing
-        # line is reach, not repetition — a tool description is only in context when
-        # its tool is advertised, so the
-        # prompt keeps every *when/whether* rule and the tools keep the *how*.
-        # Raised 12900 → 13000 for the latitude rebalance: the prompt sat at 12780.
-        # Net cost is 53 chars, because the additions — the workflow modes being
-        # re-entrant, a checklist tracking progress rather than scripting it, and
-        # declaring a real step dependency instead of implying a total order — were
-        # paid for by deleting a sentence that restated the "NEVER fake validation"
-        # non-negotiable almost word for word. What they buy is the three readings
-        # this loop kept producing: that the phases run once in order, that every
-        # checklist step is owed, and that build/run are owed wherever possible.
-        # Raised 13000 → 13500: the two foundational context blocks (repo structure,
-        # target platform) were removed, and with them the two prompt lines that
-        # referred to them; what came back in their place is the pair of
-        # non-negotiables naming the allocation and optimization-session gates, whose
-        # rules otherwise reach the model only in a violation payload, after it is
-        # blocked. Base sat at 13004 against the old ceiling.
-        # Raised 13500 -> 14500 for four rules that survived the pin's removal. The
-        # discovery pin used to restate the session's paths at every step; deleting it
-        # moved the burden onto the prompt, which now has to say once what the pin was
-        # repeating badly: calibrate effort to the task (discovery ends when the files
-        # are named), issue independent calls in one response, never assume domain
-        # semantics -- units, sign and time conventions, indexing -- and stop
-        # deliberating when the next action is already settled. The domain-semantics
-        # line is the one worth the tokens on its own: an assumed convention runs,
-        # passes every check in ## Validation, and is still wrong. Base sat at 14052.
-        # Raised 14500 -> 15000 for two rules with no other carrier: that the agent
-        # never goes looking through its own source, and that a build it drives should
-        # be parallel to the machine it runs on. The first is a boundary nothing else
-        # states; the second is worth its 85 chars on any real project, where a serial
-        # build is the single longest thing a run waits for. Base sat at 14614.
-        # Raised 15000 -> 16000 for the build rules: a build goes through the tool that
-        # owns it, covers only what the change and the task need, and states its
-        # progress rule where the model picks the command. Base sat at 15451.
-        # Raised 16000 -> 16200 for one rule, at 203 chars: long work started outside a
-        # tool call is watched by nothing and has to be handed over before concluding.
-        # It is the only carrier at light/off of a failure that costs a night and is
-        # invisible from both ends — the job runs, the chat looks finished, and the
-        # server stops on its idle timer because nothing on disk says the work exists.
-        # Base sat at 15924.
-        # Raised 16200 -> 16800 where the two lines of work met: the sub-agent and
-        # science-panel rules and the cluster/scheduler rules were written against the
-        # same prompt from either side, and both sets are carriers of their own — how
-        # far a delegated run may go, and which scheduler a submission names. Base sat
-        # at 16488.
-        # Raised 16800 -> 17100 for three rules no tool or nudge carries: the user's
-        # language, a message typed mid-turn answered before the next call, and a
-        # departure from an approved plan said before it is made. Base sat at 16596.
+        # The ceiling leaves room to edit without room to drift into a wall of text. It
+        # rises only for a rule nothing else carries: a tool description is in context
+        # only when its tool is advertised, a nudge only past some enforcement level or
+        # after the fact. So the prompt keeps every *when/whether* rule, the tools keep
+        # the *how*, and a skill loaded on demand keeps the depth. The structural
+        # guarantees above are the protection against regressing to prose.
         self.assertLess(len(_built_in()), 17100)
 
     def test_env_resolution_cascade_lives_in_the_nudges_not_the_prompt(self) -> None:
@@ -469,12 +377,9 @@ class ClarifySectionGateTests(unittest.TestCase):
     def test_section_is_not_baked_into_the_default_base(self) -> None:
         self.assertNotIn(self._HEADING, _built_in())
 
-    def test_workflow_no_longer_calls_every_ambiguity_a_blocker(self) -> None:
-        """The Workflow line used to prescribe stopping on any ambiguity.
-
-        Left as it was, it contradicted this section inside the same prompt: the model
-        was told to stop on exactly the case the channel exists to carry.
-        """
+    def test_workflow_does_not_call_every_ambiguity_a_blocker(self) -> None:
+        """A Workflow line that prescribed stopping on any ambiguity would contradict
+        this section: that is exactly the case the channel exists to carry."""
         base = _built_in()
         self.assertNotIn("If a task is ambiguous, unsafe, impossible, or out of scope", base)
         self.assertIn("is not a blocker: put it to the user", base)

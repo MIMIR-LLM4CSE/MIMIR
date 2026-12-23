@@ -31,6 +31,11 @@ class Facts:
     refs: list[Ref] = field(default_factory=list)
 
 
+def line_at(text: str, pos: int) -> int:
+    """The line of *text* that position *pos* falls on."""
+    return text.count("\n", 0, pos) + 1
+
+
 # Reference kinds, read by the resolvers.
 INCLUDE = "include"            # C/C++/Fortran: a header or an included file, by path
 IMPORT = "import"              # Python (and Cython): a module, absolute or relative

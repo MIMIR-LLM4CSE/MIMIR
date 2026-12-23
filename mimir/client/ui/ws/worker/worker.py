@@ -50,7 +50,6 @@ logger = logging.getLogger(__name__)
 _backend_seen_up = False
 
 
-
 # The run channel of the blocking shell tool (its name, as for every channel).
 _SHELL_CHANNEL = "bash_run"
 
@@ -190,7 +189,6 @@ class AgentWorker:
         finally:
             self._closed.set()
 
-
     async def _setup(self) -> None:
         # Holds the agent for as long as it is half-built, so a failure partway through
         # the ~19 connects still has something to close. ``self._agent`` cannot serve
@@ -232,7 +230,6 @@ class AgentWorker:
             # real query.  Runs after _ready so it never blocks the WS handshake.
             if self._agent is not None:
                 asyncio.get_event_loop().create_task(prewarm_model(self.model))
-
 
     def _server_left_out(self, name: str, exc: BaseException) -> None:
         """A server that did not start: the agent starts without its tools, and says so."""
@@ -416,7 +413,6 @@ class AgentWorker:
         self.review.push_todos()
         self.out_q.put(answer_ev)
 
-
     def emit_assistant_text(self, text: str) -> bool:
         """Record one streamed prose block, unless it is only whitespace; True when recorded."""
         if not text or not text.strip():
@@ -511,7 +507,6 @@ class AgentWorker:
         """True while a turn runs here or is queued to run: what eviction reads."""
         return self._current_task is not None or not self._query_q.empty()
 
-
     def _drain_steer_q(self) -> list[str]:
         """Pop and return all queued steer messages (the host's ``steer``)."""
         out: list[str] = []
@@ -601,7 +596,6 @@ class AgentWorker:
         if self._agent is not None:
             self._agent.set_enabled(kind, name, enabled)
 
-
     def call_session_tool(self, tool: str, args: dict) -> Any:
         """Call *tool* directly (``call_tool_directly``) on the worker's loop; a future of the payload."""
         if self._agent is None or self._loop is None:
@@ -610,7 +604,6 @@ class AgentWorker:
             return fut
         return asyncio.run_coroutine_threadsafe(
             call_tool_directly(self._agent, tool, args), self._loop)
-
 
     def cancel_run(self, job_key: str) -> Any:
         """Stop one of this conversation's runs (``JobWatcher.cancel``) on the worker's loop; a future of the payload."""
@@ -643,7 +636,6 @@ class AgentWorker:
     def rearm_detached_jobs(self) -> dict:
         """Put watchers back on this session's runs found on disk (``JobWatcher``)."""
         return self.jobs.rearm_detached_jobs()
-
 
     def cancel(self) -> bool:
         """Cancel the currently running query task. Returns True if a task was cancelled."""

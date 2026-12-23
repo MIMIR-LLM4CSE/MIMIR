@@ -9,6 +9,7 @@ from typing import Any, Awaitable, Callable
 
 from ..context.execution_context import ExecutionContext
 from ...shared.atomic import read_text
+from ...shared.paths.noise import NOISE_DIRS
 
 logger = logging.getLogger(__name__)
 
@@ -105,12 +106,6 @@ def _check_replacement_completeness(
     )
 
 
-# Directories excluded from the cross-file completeness grep — mirror of the
-# search server's _SKIP_DIRS, so the bash grep does not scan .git/venv/build noise.
-_CROSS_FILE_GREP_EXCLUDES = (
-    ".git", "__pycache__", "node_modules", ".venv", "venv",
-    "dist", "build", ".mypy_cache", ".pytest_cache",
-)
 # ``old_text`` that is safe to hand to a read-only bash grep: identifier-ish text
 # only. Anything with shell/regex-hostile characters is skipped — a non-read-only
 # command would forfeit the approval exemption and prompt mid-validation, and the
@@ -140,7 +135,7 @@ async def _check_cross_file_references(
     if "\n" in old_text or not _CROSS_FILE_SAFE_RE.fullmatch(old_text):
         return ""
 
-    excludes = " ".join(f"--exclude-dir={d}" for d in _CROSS_FILE_GREP_EXCLUDES)
+    excludes = " ".join(f"--exclude-dir={d}" for d in sorted(NOISE_DIRS))
     command = f"grep -rnI -F {excludes} -- {shlex.quote(old_text)} ."
     try:
         grep_result_str = await run_tool(tool, {argument: command}, None)

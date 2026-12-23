@@ -341,7 +341,6 @@ class _FakeAgent:
         }
 
 
-
 def _call(name, args=None):
     return {"id": "1", "function": {"name": name, "arguments": args or {}}}
 

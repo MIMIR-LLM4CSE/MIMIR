@@ -160,7 +160,7 @@ type Judged = Pick<Step, "verdict" | "near_miss" | "regressed" | "retired" | "co
  *  itself measured again (`baseline`). */
 export const kept = (s: Judged) => (s.verdict === "accept" || s.verdict === "baseline") && s.retired === undefined;
 /** How a kept run is said. */
-export const keptAs = (s: Judged) =>
+const keptAs = (s: Judged) =>
   s.verdict !== "baseline" ? "kept" : s.configured?.length ? "new configuration" : "measured again";
 /** How a run that is not kept went: a rejection rules out a version, not an idea. */
 const pct = (x: number) => (x > 0 ? "+" : "") + Math.round(x * 1000) / 10 + " %";

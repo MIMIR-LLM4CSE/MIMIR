@@ -118,7 +118,6 @@ def writers(ctx: Context | None) -> set[str]:
     return {str(x) for x in raw} if isinstance(raw, list) else set()
 
 
-
 def subagent_level(ctx: Context | None) -> str:
     """How far the user lets this child go; the weakest rung when unsaid or unknown.
 

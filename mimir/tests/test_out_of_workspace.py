@@ -306,7 +306,7 @@ class ShellPathApprovalTests(_TmpStateDir):
         self.assertEqual(agent.prompts, [os.path.realpath("/etc/passwd")])
 
     def test_exec_operand_outside_workspace_prompts(self) -> None:
-        # The half that used to slip through entirely: an interpreter's file operand.
+        # An interpreter's file operand counts as much as a path the command writes.
         for cmd, target in (("python /tmp/evil.py", "/tmp/evil.py"),
                             ("gcc /tmp/x.c -o out.o", "/tmp/x.c"),
                             ("cp /etc/hosts here.txt", "/etc/hosts")):

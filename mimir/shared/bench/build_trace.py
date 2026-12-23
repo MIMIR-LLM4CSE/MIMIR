@@ -12,11 +12,12 @@ import shutil
 import subprocess
 
 from ..paths.work_root import PROXY_STORE_DIRNAME
+from .workspace import SKIPPED_DIRS
 
 _MAKE_DEPS = (".d", ".Po")
 _MAKE_DEP_FILES = ("depend.make", "compiler_depend.make")
 _MAX_FILES = 20_000
-_SKIP_DIRS = {".git", "node_modules", "__pycache__", PROXY_STORE_DIRNAME, ".mimir"}
+_SKIP_DIRS = SKIPPED_DIRS | {PROXY_STORE_DIRNAME}
 
 
 def _make_rules(text: str) -> dict[str, set[str]]:

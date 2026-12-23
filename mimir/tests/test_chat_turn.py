@@ -36,7 +36,7 @@ class ChatTurnTests(unittest.TestCase):
 
     def test_without_streaming_reasoning_never_reaches_the_callbacks(self) -> None:
         # process_response emits the whole block in that mode; a tag-based model's
-        # thinking used to go out through the callbacks as well, and showed twice.
+        # thinking sent through the callbacks as well would show twice.
         ev = _Events()
         turn = ChatTurn(streaming=False, **ev.callbacks())
         turn.content("<think>why</think>answer")

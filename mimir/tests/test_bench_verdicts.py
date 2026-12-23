@@ -133,7 +133,6 @@ class FieldNormsTests(unittest.TestCase):
         self.assertIsNone(r["l2_rel"])
         self.assertIsNone(r["linf_rel"])
 
-
     def test_a_field_is_read_a_block_at_a_time_to_the_same_norms(self) -> None:
         from unittest import mock
         a = _np.arange(10.0)

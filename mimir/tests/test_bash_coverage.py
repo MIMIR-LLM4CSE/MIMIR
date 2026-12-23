@@ -25,7 +25,7 @@ def _stub_agent():
     """An agent stub carrying only what the observation layer reads.
 
     ``tool_caps`` must declare the ``command_prefix`` scope kind: that declaration is
-    how ``_carries_shell_command`` recognises a shell tool without naming it, so a stub
+    how ``shell_command_of`` recognises a shell tool without naming it, so a stub
     without it silently observes nothing and every assertion here would pass vacuously.
     """
     caps = {

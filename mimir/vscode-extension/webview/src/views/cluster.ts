@@ -14,7 +14,7 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const freeCount = (n: number | null, word: string) => (n === null ? `? ${word}s` : count(n, word));
 
 /** The kind's GPUs as a label (`4× a100`, `4× a100 + 2× v100`); empty when it has none. */
-export function gpuLabel(kind: Data): string {
+function gpuLabel(kind: Data): string {
   return arr(kind.gpus).map(obj)
     .map((g) => `${num(g.count) ?? 1}× ${str(g.model)}`.trim())
     .join(" + ");
@@ -47,7 +47,7 @@ function nodeNamesLabel(kind: Data): string {
 }
 
 /** What *room* could give a job now: `160 CPUs · 10 GPUs free`, `full`, `out of service`. */
-export function freeLabel(room: Data): string {
+function freeLabel(room: Data): string {
   if (!num(room.nodes)) return "out of service";
   const cpus = num(room.cpus_free);
   const gpus = num(room.gpus_free);
@@ -58,7 +58,7 @@ export function freeLabel(room: Data): string {
 }
 
 /** nvidia-smi's `81920 MiB` as `80 GB per GPU`; anything else as it came. */
-export function gpuMemLabel(raw: string): string {
+function gpuMemLabel(raw: string): string {
   const m = /^\s*(\d+)\s*MiB\s*$/.exec(raw);
   return m ? `${Math.round(Number(m[1]) / 1024)} GB per GPU` : raw;
 }

@@ -54,7 +54,6 @@ _DEFAULT_TIMEOUT = 60
 _MAX_TIMEOUT = 120
 
 
-
 @mcp.tool(**tool_caps(kind="bash",
     caps=[PLAN_READONLY, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE],
     reversibility=RECOVERABLE,

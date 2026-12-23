@@ -16,10 +16,10 @@ from unittest import mock
 
 SERVERS_DIR = pathlib.Path(__file__).resolve().parents[1] / "servers"
 
-from mimir.client.config import paths as k                        
-from mimir.client.config.servers import SERVERS                   
-from mimir.client.tools import capabilities as caps             
-from mimir.client.extensions import resolve_skills_dir            
+from mimir.client.config import paths as k
+from mimir.client.config.servers import SERVERS
+from mimir.client.tools import capabilities as caps
+from mimir.client.extensions import resolve_skills_dir
 from mimir.shared.paths import extensions as extension_paths
 from mimir.tests.support.modules import spec_for
 

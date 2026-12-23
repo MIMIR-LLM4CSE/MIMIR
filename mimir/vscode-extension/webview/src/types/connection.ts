@@ -110,7 +110,6 @@ export interface DetachedMessage {
   autonomy: "manual" | "auto" | "auto_all";
   sessions: string[];
   pid: number;
-  setsid: boolean;
 }
 
 /** "Continue without me": make the server survive this window closing.

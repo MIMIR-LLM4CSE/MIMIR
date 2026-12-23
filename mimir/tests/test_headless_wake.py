@@ -304,8 +304,7 @@ class TheNightThatWasLostTests(_HeadlessCase):
 
     def test_the_whole_turn_happens_with_nothing_attached(self):
         # Asked, answered and written down, with no socket in the path at any point:
-        # `consume_durable_event` submits it and `_commit_turn` — the committer that
-        # already existed for this case — writes the answer back.
+        # `WakeRouter.consume` submits it and `Writer.commit_turn` writes the answer back.
         s = self._session("watch for the first cost, then validate J0")
         w = _Worker(s.id)
         pool = self._pool({s.id: w})

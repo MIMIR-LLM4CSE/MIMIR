@@ -63,7 +63,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   even when one has the edited file's name.
 - Each task of an eval has a scratchpad of its own, gone once it is graded: every task of a run
   shared the first one's, notes and scripts included.
-- `tree_summary` leaves out `site-packages`, `env`, `.ruff_cache` and `.eggs` again.
+- `tree_summary` leaves out `site-packages`, `env`, `.ruff_cache` and `.eggs` again. The code
+  navigation and the check after a replacement skip the same directories as the search.
 - **The gain of a metric to maximise has the right sign.** A bench whose goal is a throughput
   announced a doubled one as −100 %, and merged its forks smallest gain first. `gain_pct` is
   the share of the start's time saved, whichever way the goal points.

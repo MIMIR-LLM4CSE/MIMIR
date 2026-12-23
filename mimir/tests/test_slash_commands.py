@@ -220,6 +220,7 @@ def _run_patched(text: str, payload: dict) -> CommandResult:
     with mock.patch.object(settings, "switch_backend"):
         return _run(text, _Host(payload))
 
+
 if __name__ == "__main__":
     unittest.main()
 
