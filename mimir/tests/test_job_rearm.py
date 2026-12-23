@@ -20,6 +20,7 @@ from mimir.client.session.jobs_on_disk import DetachedJob, scan_all_sessions, sc
 from mimir.client.ui.ws.worker.jobs import JobWatcher
 from mimir.client.ui.ws.worker.worker import AgentWorker
 from mimir.tests.support.state import pin_state_dir
+from mimir.tests.support.jobs import already_scanned, dead_pid
 
 
 def _hpc_tool_names() -> set[str]:
@@ -56,20 +57,6 @@ class _ScanCase(unittest.TestCase):
             out.append(worker.out_q.get_nowait())
         return out
 
-    def _baseline(self, session_id: str) -> None:
-        """Say this session has been scanned before — the ordinary state.
-
-        Only the very first scan of a session establishes a baseline instead of
-        reporting; every test about *reporting* therefore has to be past that point,
-        and the first-scan behaviour has its own tests in BaselineTests.
-        """
-        # Beside the session's other sidecars, not inside ``jobs/``: that directory is
-        # read as a list of job handles, and a stray file there reads as a live run.
-        path = os.path.join(self._tmp.name, "sessions", session_id)
-        os.makedirs(path, exist_ok=True)
-        with open(os.path.join(path, ".wake_baseline"), "w") as fh:
-            fh.write("0")
-
     def _job(self, session_id: str, job_key: str, *, pid: int | None = None,
              starttime: int | None = None, exit_code: int | None = None,
              ephemeral: bool = False, command: str = "make -j8",
@@ -86,7 +73,7 @@ class _ScanCase(unittest.TestCase):
         if exit_code is not None:
             with open(os.path.join(job_dir, "exit_code"), "w") as fh:
                 fh.write(str(exit_code))
-        self._baseline(session_id)
+        already_scanned(self._tmp.name, session_id)
         return job_dir
 
     def _slurm_job(self, session_id: str, dir_name: str, job_id: str,
@@ -102,7 +89,7 @@ class _ScanCase(unittest.TestCase):
         if watcher is not None:
             with open(os.path.join(job_dir, "watcher.json"), "w") as fh:
                 json.dump(watcher, fh)
-        self._baseline(session_id)
+        already_scanned(self._tmp.name, session_id)
         return job_dir
 
     @staticmethod
@@ -112,18 +99,6 @@ class _ScanCase(unittest.TestCase):
                 "job_key": run_name, "kind": "bench-trial",
                 "status_op": {"tool": "bench_status",
                               "args": {"name": "kern", "what": "trial"}}}
-
-    @staticmethod
-    def _dead_pid() -> int:
-        """A pid that is certainly not running."""
-        # Walk up from an unlikely number until one is free; 0 and negatives are
-        # rejected by the liveness check itself and would not exercise it.
-        for pid in range(4194300, 4194200, -1):
-            try:
-                os.kill(pid, 0)
-            except OSError:
-                return pid
-        raise unittest.SkipTest("no free pid to use as a dead one")
 
 
 class ScanTests(_ScanCase):
@@ -153,7 +128,7 @@ class ScanTests(_ScanCase):
 
     def test_a_dead_pid_with_no_exit_code_is_unknown_not_done(self):
         # Claiming an outcome nobody observed is worse than saying it is not knowable.
-        self._job("s1", "j1", pid=self._dead_pid())
+        self._job("s1", "j1", pid=dead_pid())
         job = scan_session("s1")[0]
         self.assertFalse(job.live)
         self.assertEqual(job.state, "unknown")
@@ -449,7 +424,7 @@ class RearmTests(_ScanCase):
         self.assertEqual(self._events(w)[0]["state"], "crashed")
 
     def test_a_run_that_stopped_being_trackable_says_so(self):
-        self._job("s1", "j1", pid=self._dead_pid())
+        self._job("s1", "j1", pid=dead_pid())
         w = self._worker()
         w.rearm_detached_jobs()
         self.assertEqual(self._events(w)[0]["state"], "unknown")
@@ -614,7 +589,7 @@ class BaselineTests(_ScanCase):
     def test_a_watcher_reporting_a_run_marks_it_so_a_restart_does_not_repeat_it(self):
         # The common case and the worse one: a job whose own watcher reported it
         # normally must not be woken again on the next attach.
-        self._baseline("s1")
+        already_scanned(self._tmp.name, "s1")
         self._unbaselined_job("s1", "j1", 0)
         jobs_on_disk.mark_job_reported("s1", "j1")
         self.assertEqual(_RearmWorker("s1").rearm_detached_jobs()["reported"], [])

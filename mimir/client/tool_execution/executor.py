@@ -65,7 +65,7 @@ _OUTLINE_STRUCTURAL_KINDS = frozenset({
 })
 
 
-def _build_continuation_hint(agent: ExecutorAgent, tool_name: str, payload: dict) -> str:
+def _build_continuation_hint(payload: dict) -> str:
     """A MORE_CONTENT hint when the window the server returned stops short of the file's end."""
     if not payload.get("truncated"):
         return ""
@@ -88,7 +88,7 @@ def _build_continuation_hint(agent: ExecutorAgent, tool_name: str, payload: dict
 
 
 async def _build_outline_hint(
-    agent: ExecutorAgent, tool_name: str, payload: dict, execution_context: ExecutionContext | None,
+    agent: ExecutorAgent, payload: dict, execution_context: ExecutionContext | None,
 ) -> str:
     """A symbol map of the file a truncated read showed a slice of (once per file per query)."""
     if execution_context is None or not payload.get("truncated"):
@@ -454,8 +454,8 @@ async def execute_tool_call(
     payload_text = normalized
 
     payload_dict = parse_tool_payload(payload_text) or {}
-    normalized += _build_continuation_hint(agent, tool_name, payload_dict)
-    normalized += await _build_outline_hint(agent, tool_name, payload_dict, execution_context)
+    normalized += _build_continuation_hint(payload_dict)
+    normalized += await _build_outline_hint(agent, payload_dict, execution_context)
 
     normalized += _build_verdict_due_hint(agent, execution_context, runs_before)
     normalized += _build_imputation_hint(agent, execution_context, failed_before)

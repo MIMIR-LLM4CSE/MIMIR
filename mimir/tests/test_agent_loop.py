@@ -47,11 +47,10 @@ from mimir.client.agent_core import MimirAgent
 from mimir.tests.support.backend import ScriptedBackend
 import mimir.client.query_engine.loop_base as loop_base_module
 import mimir.client.query_engine.turn as turn_module
-from mimir.tests.support.loops import as_loop_run, run_plan
+from mimir.tests.support.loops import as_loop_run, run_plan, query_agent
 from mimir.client.core.turn_state import TurnState
-from mimir.client.context.carry import CarryContext
 from mimir.client.guardrails.nudges import messages as nudge_messages
-from mimir.tests.support.agents import FakeAgent, fake_agent, lent
+from mimir.tests.support.agents import fake_agent, lent
 
 
 def _reminder_calls(backend, text: str) -> list[int]:
@@ -123,7 +122,7 @@ class MaybeCompactIntraQueryTests(unittest.TestCase):
             return [{"role": "assistant", "content": "SUMMARY"}]
         with patch.object(history_module, "_INTRA_QUERY_COMPACT_TOKENS", 1):
             history_module._maybe_compact_intra_query(
-                messages, "S", build_execution_context(), compacted, token_counter=len,
+                messages, build_execution_context(), compacted, token_counter=len,
             )
 
         self.assertEqual(messages[:2], original_head)
@@ -142,7 +141,7 @@ class MaybeCompactIntraQueryTests(unittest.TestCase):
         # Huge budget → never triggers; compact_fn must not be called.
         with patch.object(history_module, "_INTRA_QUERY_COMPACT_TOKENS", 10**9):
             history_module._maybe_compact_intra_query(
-                messages, "S", {}, _compact, token_counter=len,
+                messages, {}, _compact, token_counter=len,
             )
         self.assertEqual(messages, snapshot)
         self.assertEqual(called["n"], 0)
@@ -152,7 +151,7 @@ class MaybeCompactIntraQueryTests(unittest.TestCase):
         snapshot = [dict(m) for m in messages]
         with patch.object(history_module, "_INTRA_QUERY_COMPACT_TOKENS", 1):
             history_module._maybe_compact_intra_query(
-                messages, "S", {}, lambda m: [{"role": "assistant", "content": "X"}],
+                messages, {}, lambda m: [{"role": "assistant", "content": "X"}],
                 token_counter=len,
             )
         self.assertEqual(messages, snapshot)
@@ -160,7 +159,7 @@ class MaybeCompactIntraQueryTests(unittest.TestCase):
     def test_noop_when_no_compact_fn(self) -> None:
         messages = self._messages(n_middle=4)
         snapshot = [dict(m) for m in messages]
-        history_module._maybe_compact_intra_query(messages, "S", build_execution_context(), None, token_counter=len)
+        history_module._maybe_compact_intra_query(messages, build_execution_context(), None, token_counter=len)
         self.assertEqual(messages, snapshot)
 
     def test_newest_step_kept_with_its_calls(self) -> None:
@@ -172,7 +171,7 @@ class MaybeCompactIntraQueryTests(unittest.TestCase):
         messages = self._messages(n_middle=4)[:-4] + [last, *results]
         with patch.object(history_module, "_INTRA_QUERY_COMPACT_TOKENS", 1):
             history_module._maybe_compact_intra_query(
-                messages, "S", build_execution_context(),
+                messages, build_execution_context(),
                 lambda m: [{"role": "user", "content": "SUMMARY"}], token_counter=len,
             )
         self.assertEqual(messages[-6:], [last, *results])
@@ -187,7 +186,7 @@ class MaybeCompactIntraQueryTests(unittest.TestCase):
                     *[{"role": "assistant", "content": f"tail{i}"} for i in range(4)]]
         with patch.object(history_module, "_INTRA_QUERY_COMPACT_TOKENS", 1):
             history_module._maybe_compact_intra_query(
-                messages, "S", build_execution_context(),
+                messages, build_execution_context(),
                 lambda m: [{"role": "user", "content": "SUMMARY"}], token_counter=len,
                 opening=opening,
             )
@@ -257,7 +256,7 @@ class PostDispatchInjectTests(unittest.TestCase):
 
     def test_injects_repeat_corrective_and_consumes_alert(self) -> None:
         messages: list[dict] = []
-        ec = build_execution_context(repeat_alert=("code_check_file", 2))
+        ec = build_execution_context(repeat_alert=2)
         asyncio.run(dispatch_module.post_dispatch_inject(fake_agent(), messages, ec))
         self.assertIsNone(ec.nudges.repeat_alert)          # consumed
         self.assertEqual(len(messages), 1)
@@ -311,7 +310,7 @@ class FinalizeAnswerTests(unittest.TestCase):
 
         result = asyncio.run(
             loop_base_module.finalize_answer(
-                agent, "q", "Done.", ec, messages, logger=None,
+                agent, "q", "Done.", ec, messages,
             )
         )
 
@@ -375,7 +374,7 @@ class FinalizeAnswerTests(unittest.TestCase):
         result = asyncio.run(
             loop_base_module.finalize_answer(
                 agent, "q", "Nothing changed.", build_execution_context(dirty_written_files=set()),
-                [{"role": "system", "content": "S"}], logger=None,
+                [{"role": "system", "content": "S"}],
             )
         )
         self.assertEqual(result, "Nothing changed.")
@@ -390,13 +389,13 @@ class FinalizeAnswerTests(unittest.TestCase):
         agent.turn.opening_message = opening
         ec = build_execution_context(dirty_written_files={"a.py"})
         said = [{"role": "system", "content": "S"}, opening, {"role": "assistant", "content": "Running."}]
-        result = asyncio.run(loop_base_module.finalize_answer(agent, query, "Running.", ec, said, logger=None))
+        result = asyncio.run(loop_base_module.finalize_answer(agent, query, "Running.", ec, said))
         self.assertEqual(result, "Running.")
         acted = [{"role": "system", "content": "S"}, opening,
                  {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]},
                  {"role": "tool", "tool_call_id": "1", "content": "{}"},
                  {"role": "assistant", "content": "OOM: resubmitted."}]
-        result = asyncio.run(loop_base_module.finalize_answer(agent, query, "OOM.", ec, acted, logger=None))
+        result = asyncio.run(loop_base_module.finalize_answer(agent, query, "OOM.", ec, acted))
         self.assertIn("Verification ledger", result)
 
     def test_no_memory_is_written_on_the_models_behalf(self) -> None:
@@ -413,7 +412,7 @@ class FinalizeAnswerTests(unittest.TestCase):
             loop_base_module.finalize_answer(
                 agent, "remember that the project uses pytest", "Noted.",
                 build_execution_context(dirty_written_files={"a.py"}),
-                [{"role": "system", "content": "S"}], logger=None,
+                [{"role": "system", "content": "S"}],
             )
         )
         self.assertEqual(calls, [])
@@ -441,7 +440,7 @@ class PlanModeContextBudgetTests(unittest.TestCase):
             model="m", tools=[], tool_caps=dict(_CHECKLIST_CAPS),
             compact_messages=lambda middle: [{"role": "assistant", "content": "SUMMARY"}],turn=TurnState())
 
-        async def _finalize(agent, query, answer, execution_context, messages, logger):
+        async def _finalize(agent, query, answer, execution_context, messages):
             return answer
 
         with patch.object(streaming_module, "get_backend", lambda: backend), \
@@ -451,7 +450,7 @@ class PlanModeContextBudgetTests(unittest.TestCase):
                 run_plan(
                     agent=agent, query="q", messages=messages,
                     execution_context=build_execution_context(),
-                    max_steps=1, thinking=False, streaming=False, logger=None,
+                    max_steps=1, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -474,7 +473,7 @@ class RunPlanModeTests(unittest.TestCase):
         async def _plan_dispatch(tool_calls, agent, messages, execution_context, *, bound):
             _record_plan_flags(tool_calls, agent, execution_context)
 
-        async def _finalize(agent, query, answer, execution_context, messages, logger):
+        async def _finalize(agent, query, answer, execution_context, messages):
             return answer
 
         agent = fake_agent(model="m", tools=[], tool_caps=dict(_CHECKLIST_CAPS))
@@ -487,7 +486,7 @@ class RunPlanModeTests(unittest.TestCase):
             result = asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
-                    max_steps=10, thinking=False, streaming=False, logger=None,
+                    max_steps=10, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -511,9 +510,9 @@ class RunPlanModeTests(unittest.TestCase):
             dispatches.append(1)
             if len(dispatches) == 1:
                 # Exactly what the real dispatch records on the second identical failure.
-                execution_context.nudges.repeat_alert = ("github_get_file", 2)
+                execution_context.nudges.repeat_alert = 2
 
-        async def _finalize(agent, query, answer, execution_context, messages, logger):
+        async def _finalize(agent, query, answer, execution_context, messages):
             return answer
 
         agent = fake_agent(model="m", tools=[], tool_caps=dict(_CHECKLIST_CAPS))
@@ -526,7 +525,7 @@ class RunPlanModeTests(unittest.TestCase):
             asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages, execution_context=context,
-                    max_steps=10, thinking=False, streaming=False, logger=None,
+                    max_steps=10, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -554,7 +553,7 @@ class RunPlanModeTests(unittest.TestCase):
         async def _plan_dispatch(tool_calls, agent, messages, execution_context, *, bound):
             _record_plan_flags(tool_calls, agent, execution_context)
 
-        async def _finalize(agent, query, answer, execution_context, messages, logger):
+        async def _finalize(agent, query, answer, execution_context, messages):
             return answer
 
         agent = fake_agent(model="m", tools=[], tool_caps=dict(_CHECKLIST_CAPS))
@@ -567,7 +566,7 @@ class RunPlanModeTests(unittest.TestCase):
             result = asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
-                    max_steps=30, thinking=False, streaming=False, logger=None,
+                    max_steps=30, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -599,7 +598,7 @@ class RunPlanModeTests(unittest.TestCase):
             )
             _record_plan_flags(tool_calls, agent, execution_context)
 
-        async def _finalize(agent, query, answer, execution_context, messages, logger):
+        async def _finalize(agent, query, answer, execution_context, messages):
             return answer
 
         agent = fake_agent(model="m", tools=[], tool_caps=dict(_CHECKLIST_CAPS))
@@ -613,7 +612,7 @@ class RunPlanModeTests(unittest.TestCase):
                 run_plan(
                     agent=agent, query="q", messages=messages,
                     execution_context=build_execution_context(read_files={"a.py"}),
-                    max_steps=10, thinking=False, streaming=False, logger=None,
+                    max_steps=10, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -667,7 +666,7 @@ class RunPlanModeTests(unittest.TestCase):
         async def _plan_dispatch(tool_calls, agent, messages, execution_context, *, bound):
             _record_plan_flags(tool_calls, agent, execution_context)
 
-        async def _finalize(agent, query, answer, execution_context, messages, logger):
+        async def _finalize(agent, query, answer, execution_context, messages):
             return answer
 
         agent = fake_agent(model="m", tools=[], tool_caps=dict(_CHECKLIST_CAPS))
@@ -681,7 +680,7 @@ class RunPlanModeTests(unittest.TestCase):
                 run_plan(
                     agent=agent, query="q", messages=messages,
                     execution_context=build_execution_context(read_files={"a.py"}),
-                    max_steps=30, thinking=False, streaming=False, logger=None,
+                    max_steps=30, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -710,7 +709,7 @@ class RunPlanModeTests(unittest.TestCase):
         async def _plan_dispatch(tool_calls, agent, messages, execution_context, *, bound):
             _record_plan_flags(tool_calls, agent, execution_context)
 
-        async def _finalize(agent, query, answer, execution_context, messages, logger):
+        async def _finalize(agent, query, answer, execution_context, messages):
             return answer
 
         agent = fake_agent(model="m", tools=[], tool_caps=dict(_CHECKLIST_CAPS))
@@ -724,7 +723,7 @@ class RunPlanModeTests(unittest.TestCase):
                 run_plan(
                     agent=agent, query="q", messages=messages,
                     execution_context=build_execution_context(read_files={"a.py"}),
-                    max_steps=30, thinking=False, streaming=False, logger=None,
+                    max_steps=30, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -748,7 +747,7 @@ class RunPlanModeTests(unittest.TestCase):
         async def _plan_dispatch(tool_calls, agent, messages, execution_context, *, bound):
             _record_plan_flags(tool_calls, agent, execution_context)
 
-        async def _finalize(agent, query, answer, execution_context, messages, logger):
+        async def _finalize(agent, query, answer, execution_context, messages):
             return answer
 
         agent = fake_agent(model="m", tools=[], tool_caps=dict(_CHECKLIST_CAPS))
@@ -761,7 +760,7 @@ class RunPlanModeTests(unittest.TestCase):
             result = asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
-                    max_steps=10, thinking=False, streaming=False, logger=None,
+                    max_steps=10, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -806,7 +805,7 @@ class RunPlanModeTests(unittest.TestCase):
             result = asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
-                    max_steps=10, thinking=False, streaming=False, logger=None,
+                    max_steps=10, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -861,7 +860,7 @@ class RunPlanModeTests(unittest.TestCase):
             result = asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
-                    max_steps=10, thinking=False, streaming=False, logger=None,
+                    max_steps=10, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -922,7 +921,7 @@ class RunPlanModeTests(unittest.TestCase):
             asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
-                    max_steps=10, thinking=False, streaming=False, logger=None,
+                    max_steps=10, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -943,7 +942,7 @@ class RunPlanModeTests(unittest.TestCase):
         async def _plan_dispatch(tool_calls, agent, messages, execution_context, *, bound):
             _record_plan_flags(tool_calls, agent, execution_context)
 
-        async def _finalize(agent, query, answer, execution_context, messages, logger):
+        async def _finalize(agent, query, answer, execution_context, messages):
             return answer
 
         async def _fake_agent_loop(**kwargs):
@@ -964,7 +963,7 @@ class RunPlanModeTests(unittest.TestCase):
             result = asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages, execution_context=build_execution_context(read_files={"a.py"}),
-                    max_steps=10, thinking=False, streaming=False, logger=None,
+                    max_steps=10, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -997,7 +996,7 @@ class RunPlanModeTests(unittest.TestCase):
                 execution_context.discovery.searched = True
             _record_plan_flags(tool_calls, agent_, execution_context)
 
-        async def _finalize(agent_, query_, answer, execution_context, messages_, logger):
+        async def _finalize(agent_, query_, answer, execution_context, messages_):
             return answer
 
         with patch.object(streaming_module, "get_backend", lambda: backend), \
@@ -1008,7 +1007,7 @@ class RunPlanModeTests(unittest.TestCase):
                 run_plan(
                     agent=agent, query=query, messages=messages,
                     execution_context=build_execution_context(), max_steps=max_steps,
-                    thinking=False, streaming=False, logger=None,
+                    thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -1163,43 +1162,8 @@ class RunPlanModeTests(unittest.TestCase):
 
 
 class RunAgentQueryNonInteractiveTests(unittest.TestCase):
-    def _query_agent(self):
-        class _QueryAgent(FakeAgent):
-            def __init__(self, *args, **kwargs) -> None:
-                super().__init__()
-                super().__init__(*args, **kwargs)
-                self.turn = TurnState()
-                self.carry = CarryContext()
-
-            mode = "agent"
-            model = "dummy"
-            tools = []
-            tool_owner = {}
-            tool_caps = {}
-            thinking_budget = -1
-
-            @staticmethod
-            def new_execution_context():
-                return MimirAgent.new_execution_context()
-
-            @staticmethod
-            def todo_file():
-                return ""
-
-            async def build_system_content(self, **kwargs):
-                return "system"
-
-            async def run_tool(self, tool, args, execution_context=None, run_auto_validation=True, call_id=""):
-                return "{}"
-
-
-            approvals = types.SimpleNamespace(batch=types.SimpleNamespace(pending=[], flush=lambda: True))
-
-
-        return _QueryAgent()
-
     def test_two_step_script_returns_final_answer_without_prompting(self) -> None:
-        agent = self._query_agent()
+        agent = query_agent()
 
         backend = ScriptedBackend([
             {"content": "working", "tool_calls": [_tool_call("noop")]},
@@ -1224,7 +1188,7 @@ class RunAgentQueryNonInteractiveTests(unittest.TestCase):
         self.assertEqual(len(backend.calls), 2)     # tool-call step, then final answer
 
 
-class ModelCallOffTheLoopTests(RunAgentQueryNonInteractiveTests):
+class ModelCallOffTheLoopTests(unittest.TestCase):
     """A model call blocks for its whole stream; on the loop it held up everything else
     the loop serves (the code map a pick asks for, the panel), until it ended."""
 
@@ -1236,7 +1200,7 @@ class ModelCallOffTheLoopTests(RunAgentQueryNonInteractiveTests):
                 time.sleep(1.0)
                 return super().chat(*a, **k)
 
-        agent = self._query_agent()
+        agent = query_agent()
         backend = _Slow([{"content": "final answer"}])
         lags: list[float] = []
 
@@ -1267,14 +1231,14 @@ class ModelCallOffTheLoopTests(RunAgentQueryNonInteractiveTests):
         self.assertLess(max(lags), 0.5)
 
 
-class SkillResolutionTests(RunAgentQueryNonInteractiveTests):
+class SkillResolutionTests(unittest.TestCase):
     """What a query costs in model calls before its first step, and what /name does.
 
     No classifier call precedes the query: the model loads a skill itself from the index.
     """
 
     def _skilled_agent(self):
-        agent = self._query_agent()
+        agent = query_agent()
         agent.skills = {
             "fix-bug": {"description": "repair a defect", "content": "METHOD BODY",
                         "model_invocable": True},
@@ -1348,7 +1312,7 @@ class SkillResolutionTests(RunAgentQueryNonInteractiveTests):
         self.assertEqual(seen["ctx"].bookkeeping.pinned_call_ids, set())
 
 
-class LiveMessagesExposureTests(RunAgentQueryNonInteractiveTests):
+class LiveMessagesExposureTests(unittest.TestCase):
     """The in-flight transcript is readable mid-run and released at the end.
 
     The WS context bar reads it every second; if it were only published at the end
@@ -1356,7 +1320,7 @@ class LiveMessagesExposureTests(RunAgentQueryNonInteractiveTests):
     """
 
     def test_live_messages_track_the_run_then_clear(self) -> None:
-        agent = self._query_agent()
+        agent = query_agent()
         seen: list[int] = []
 
         backend = ScriptedBackend([
@@ -1384,7 +1348,7 @@ class LiveMessagesExposureTests(RunAgentQueryNonInteractiveTests):
         self.assertIsNone(agent.turn.live_messages)
 
 
-class ChecklistTickHoldsThePrefixTests(RunAgentQueryNonInteractiveTests):
+class ChecklistTickHoldsThePrefixTests(unittest.TestCase):
     """A step ticked mid-turn leaves messages[0] as the turn built it: the tick comes back
     in the checklist tool's reply, and the system message is rebuilt only by the next turn."""
 
@@ -1396,7 +1360,7 @@ class ChecklistTickHoldsThePrefixTests(RunAgentQueryNonInteractiveTests):
             fh.write("- [ ] one\n- [ ] two\n- [ ] three\n")
         self.addCleanup(lambda: (os.remove(todo_fp), os.rmdir(d)))
 
-        agent = self._query_agent()
+        agent = query_agent()
         agent.todo_file = lambda: todo_fp
 
         async def _system(**kwargs):
@@ -1473,11 +1437,11 @@ class DrainSteerTests(unittest.TestCase):
         self.assertEqual(msgs2, [{"role": "user", "content": "x"}])
 
 
-class SteerInjectionInLoopTests(RunAgentQueryNonInteractiveTests):
+class SteerInjectionInLoopTests(unittest.TestCase):
     """The steer is injected at the next step boundary of the real agent loop."""
 
     def test_steer_reaches_the_next_model_call(self) -> None:
-        agent = self._query_agent()
+        agent = query_agent()
         # Simulate a steer that arrives WHILE step 1 runs: the first drain (top of
         # step 1) sees nothing; the message is queued and picked up at step 2's drain.
         drains = {"n": 0}
@@ -1521,7 +1485,7 @@ class SteerInjectionInLoopTests(RunAgentQueryNonInteractiveTests):
         Anything appended after it would be merged into the same user turn and bury it.
         """
         import tempfile
-        agent = self._query_agent()
+        agent = query_agent()
 
         # A live checklist, so this test exercises the shape that used to bury steers.
         d = tempfile.mkdtemp()
@@ -1576,7 +1540,7 @@ class SteerInjectionInLoopTests(RunAgentQueryNonInteractiveTests):
         self.assertIn("[ ] two", said[0])
 
 
-class EvidenceHandbackTests(RunAgentQueryNonInteractiveTests):
+class EvidenceHandbackTests(unittest.TestCase):
     """The model gets the ledger BEFORE it writes the conclusion, once per query.
 
     Guards the "successfully implemented, complete and correct" summary printed above
@@ -1585,7 +1549,7 @@ class EvidenceHandbackTests(RunAgentQueryNonInteractiveTests):
     """
 
     def _run_two_answers(self, ec_holder):
-        agent = self._query_agent()
+        agent = query_agent()
         backend = ScriptedBackend([
             {"content": "All done, complete and correct."},
             {"content": "Edited solver.f90; it was never checked."},
@@ -1625,7 +1589,7 @@ class EvidenceHandbackTests(RunAgentQueryNonInteractiveTests):
         self.assertIn("Edited solver.f90", result)
 
 
-class OpenStepsAtTheEndOfATurnTests(RunAgentQueryNonInteractiveTests):
+class OpenStepsAtTheEndOfATurnTests(unittest.TestCase):
     """A checklist left open: said once when the turn concludes, not at all when a run
     that resumes the work is still going."""
 
@@ -1637,7 +1601,7 @@ class OpenStepsAtTheEndOfATurnTests(RunAgentQueryNonInteractiveTests):
         todo = os.path.join(d, "todo_list.md")
         with open(todo, "w", encoding="utf-8") as fh:
             fh.write("- [x] submit the run\n- [ ] read its result\n")
-        agent = self._query_agent()
+        agent = query_agent()
         agent.todo_file = lambda: todo
         agent.host = host
         backend = ScriptedBackend([
@@ -1709,7 +1673,7 @@ class NormalizeModeTests(unittest.TestCase):
             self.assertIn(mode, str(ctx.exception))
 
 
-class AskModeInLoopTests(RunAgentQueryNonInteractiveTests):
+class AskModeInLoopTests(unittest.TestCase):
     """Ask mode runs the ordinary agent loop with a read-only tool surface.
 
     Unlike plan mode it has no checklist requirement, no explore phase, and no
@@ -1717,7 +1681,7 @@ class AskModeInLoopTests(RunAgentQueryNonInteractiveTests):
     """
 
     def _ask_agent(self):
-        agent = self._query_agent()
+        agent = query_agent()
         agent.mode = "ask"
         agent.tool_caps = {
             "write_file": ToolCaps(name="write_file", capabilities=frozenset({PLAN_BLOCKED})),
@@ -1788,7 +1752,7 @@ class AskModeInLoopTests(RunAgentQueryNonInteractiveTests):
         self.assertEqual(dispatched, [])
 
 
-class MidQueryModeSwitchTests(RunAgentQueryNonInteractiveTests):
+class MidQueryModeSwitchTests(unittest.TestCase):
     """The mode is live: flipping it mid-run lands on the very next step.
 
     The flip is performed from inside the dispatch stub, which is where a real
@@ -1801,7 +1765,7 @@ class MidQueryModeSwitchTests(RunAgentQueryNonInteractiveTests):
     }
 
     def _agent(self, start_mode="agent"):
-        agent = self._query_agent()
+        agent = query_agent()
         agent.mode = start_mode
         agent.tool_caps = dict(self._CAPS)
         agent.tools = [{"function": {"name": n}} for n in self._CAPS]
@@ -1934,7 +1898,7 @@ class EmptyTurnTests(unittest.TestCase):
 
     def _run(self, script):
         # Same non-interactive stub the step-budget tests drive the loop with.
-        agent = RunAgentQueryNonInteractiveTests._query_agent(self)
+        agent = query_agent()
         backend = ScriptedBackend(script)
         emitted: list[dict] = []
 
@@ -1971,7 +1935,7 @@ class ProviderStopTests(unittest.TestCase):
     """How a step ends when the provider, not the model, stopped it."""
 
     def _run(self, script, backend=None):
-        agent = RunAgentQueryNonInteractiveTests._query_agent(self)
+        agent = query_agent()
         backend = backend or ScriptedBackend(script)
         emitted: list[dict] = []
         m = agent_loop_module
@@ -2061,7 +2025,7 @@ class PlanLoopModeSwitchTests(unittest.TestCase):
             result = asyncio.run(
                 run_plan(
                     agent=agent, query="q", messages=messages, execution_context=ec,
-                    max_steps=10, thinking=False, streaming=False, logger=None,
+                    max_steps=10, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )
@@ -2221,7 +2185,7 @@ class RepeatedFailingCallGuardTests(unittest.TestCase):
         # Failure 2: crosses SOFT_REPEAT_THRESHOLD → corrective staged once.
         self._dispatch(agent, ec)
         self.assertEqual(ec.bookkeeping.loop_control.call_fails[key], 2)
-        self.assertEqual(ec.nudges.repeat_alert[0], "code_check_file")
+        self.assertEqual(ec.nudges.repeat_alert, 2)
         ec.take("repeat_alert")
 
         # Failure 3: reaches HARD_REPEAT_LIMIT; still executed, not re-warned.
@@ -2444,13 +2408,13 @@ class WriteDiffEmitTests(unittest.TestCase):
             self.assertIn("new content", diffs[0]["patch"])
 
 
-class HeldDraftTests(RunAgentQueryNonInteractiveTests):
+class HeldDraftTests(unittest.TestCase):
     """A turn the loop is about to refuse never reaches the screen: the prose is held while
     a guardrail could still fire.
     """
 
     def _run(self, responses, *, pending, nudge_fires):
-        agent = self._query_agent()
+        agent = query_agent()
         backend = ScriptedBackend(responses)
         streamed: list[str] = []
         fired = {"n": 0}

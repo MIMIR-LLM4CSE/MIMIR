@@ -27,6 +27,7 @@ from mimir.tests.support.state import pin_state_dir
 from mimir.client.core.turn_state import TurnState
 from mimir.tests.support.agents import fake_agent
 from mimir.shared import jobs as shared_jobs
+from mimir.tests.support.connections import FakeWS
 
 
 # ── 2. Client: dispatch detects the descriptor and registers a watcher ─────────
@@ -225,7 +226,7 @@ class LiveRegistrySeamTests(unittest.TestCase):
             tool_caps=registry,
             host=lent(watched=lambda: [],
                       register=lambda d: bool(registered.append(d) or True)),turn=TurnState())
-        out = maybe_rewatch_background_jobs("bash_watch", json.dumps(result), agent)
+        out = maybe_rewatch_background_jobs(json.dumps(result), agent)
 
         self.assertEqual([d["job_key"] for d in registered], [job_key])
         # The note is the only proof a watcher exists. Its absence is exactly what the
@@ -1252,15 +1253,6 @@ class WakeTextTests(unittest.TestCase):
 
 # ── 5. The wake belongs to the session that launched the job ───────────────────
 
-class _FakeWS:
-    """Collects the frames a session would have sent to its client."""
-
-    def __init__(self) -> None:
-        self.sent: list[dict] = []
-
-    async def send(self, raw: str) -> None:
-        self.sent.append(json.loads(raw))
-
 
 class _FakeWorker:
     """Records submitted turns, the way AgentWorker's query queue would."""
@@ -1326,7 +1318,7 @@ class DetachedSessionResumeTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self._tmp, ignore_errors=True)
         pin_state_dir(self, self._tmp)
 
-        self.ws, self.worker = _FakeWS(), _FakeWorker()
+        self.ws, self.worker = FakeWS(), _FakeWorker()
         self.session = Connection(self.ws, FakePool(self.worker))
 
         # A: the conversation that launched the job. B: the one being read now.
@@ -1447,7 +1439,7 @@ class WakeCoalescingTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self._tmp, ignore_errors=True)
         pin_state_dir(self, self._tmp)
 
-        self.ws, self.worker = _FakeWS(), _FakeWorker()
+        self.ws, self.worker = FakeWS(), _FakeWorker()
         self.session = Connection(self.ws, FakePool(self.worker))
         self.here = self.session.store.new_session()
         self.session.store.save_session(self.here)
@@ -1934,7 +1926,7 @@ class CheckinDeliveryTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self._tmp, ignore_errors=True)
         pin_state_dir(self, self._tmp)
 
-        self.ws, self.worker = _FakeWS(), _FakeWorker(watching=["j1"])
+        self.ws, self.worker = FakeWS(), _FakeWorker(watching=["j1"])
         self.session = Connection(self.ws, FakePool(self.worker))
         self.here = self.session.store.new_session()
         self.here.llm_history = [{"role": "user", "content": "build it"}]
@@ -2107,7 +2099,7 @@ class WakeDeliveryLossTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self._tmp, ignore_errors=True)
         pin_state_dir(self, self._tmp)
 
-        self.ws = _FakeWS()
+        self.ws = FakeWS()
         # Two conversations, two agents — the shape production has, and the one a
         # single shared worker cannot tell apart.
         self.launcher, self.onscreen = _FakeWorker(), _FakeWorker()
@@ -2181,7 +2173,6 @@ class WakeDeliveryLossTests(unittest.TestCase):
         started = self.session.view.sub.queue.get_nowait()[1]["_started"]
         self.assertTrue(started)
         self.assertEqual(len(self.launcher.submitted), 1)
-
 
     def test_a_wake_that_started_no_turn_does_not_mark_the_chat_busy(self) -> None:
         """``resumes_active_session`` is a claim the client acts on with a stop button."""
@@ -2288,14 +2279,14 @@ class RewatchDetectionTests(unittest.TestCase):
 
     def test_a_status_result_re_arms_the_run_it_reports(self) -> None:
         out = self.background.maybe_rewatch_background_jobs(
-            "bash_job", self._result(self._descriptor("j1")), self.agent)
+            self._result(self._descriptor("j1")), self.agent)
         self.assertEqual([d["job_key"] for d in self.registered], ["j1"])
         self.assertIn("Now tracking 'j1'", out)
         self.assertIn("do NOT poll", out)
 
     def test_a_listing_re_arms_every_run_still_going(self) -> None:
         out = self.background.maybe_rewatch_background_jobs(
-            "bash_job", self._result(self._descriptor("jA"), self._descriptor("jB")),
+            self._result(self._descriptor("jA"), self._descriptor("jB")),
             self.agent)
         self.assertEqual([d["job_key"] for d in self.registered], ["jA", "jB"])
         self.assertIn("'jA', 'jB'", out)
@@ -2305,7 +2296,7 @@ class RewatchDetectionTests(unittest.TestCase):
         from mimir.client.tools.capabilities import has_cap, BACKGROUNDABLE
         self.assertFalse(has_cap("bash_job", BACKGROUNDABLE, self.agent.tool_caps))
         self.background.maybe_rewatch_background_jobs(
-            "bash_job", self._result(self._descriptor("j1")), self.agent)
+            self._result(self._descriptor("j1")), self.agent)
         self.assertEqual(len(self.registered), 1)
 
     def test_a_descriptor_naming_no_op_to_poll_is_refused(self) -> None:
@@ -2317,21 +2308,21 @@ class RewatchDetectionTests(unittest.TestCase):
                     "not a descriptor"):
             with self.subTest(bad=bad):
                 self.background.maybe_rewatch_background_jobs(
-                    "bash_job", json.dumps({"background_jobs": [bad]}), self.agent)
+                    json.dumps({"background_jobs": [bad]}), self.agent)
         self.assertEqual(self.registered, [])
 
     def test_a_run_already_watched_is_not_announced_again(self) -> None:
         self.agent.host = lent(register=lambda d: (self.registered.append(d), True)[1],
                                watched=lambda: [self._descriptor("j1")])
         out = self.background.maybe_rewatch_background_jobs(
-            "bash_job", self._result(self._descriptor("j1")), self.agent)
+            self._result(self._descriptor("j1")), self.agent)
         self.assertEqual(self.registered, [])
         self.assertNotIn("Now tracking", out)
 
     def test_the_singular_key_is_not_a_re_arm(self) -> None:
         """``background_job`` means *this call launched it* — a different story."""
         payload = json.dumps({"background_job": self._descriptor("j1")})
-        out = self.background.maybe_rewatch_background_jobs("bash_job", payload, self.agent)
+        out = self.background.maybe_rewatch_background_jobs(payload, self.agent)
         self.assertEqual(self.registered, [])
         self.assertEqual(out, payload)
 
@@ -2340,7 +2331,7 @@ class RewatchDetectionTests(unittest.TestCase):
         self.agent.host = lent()   # the CLI lends no watcher
         payload = self._result(self._descriptor("j1"))
         self.assertEqual(
-            self.background.maybe_rewatch_background_jobs("bash_job", payload, self.agent),
+            self.background.maybe_rewatch_background_jobs(payload, self.agent),
             payload)
 
 

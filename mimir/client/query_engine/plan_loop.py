@@ -27,7 +27,6 @@ from .loop_base import (
     StepLoop,
     TurnContext,
     drain_steer,
-    rebuild_system_content,
 )
 from .readonly_guard import filter_readonly_tool_calls, refusal_reply
 
@@ -386,7 +385,7 @@ class PlanLoop(StepLoop):
             emit({"type": "mode", "mode": "agent"})
             # Through the shared rule: the agent-mode prompt renders the checklist this
             # plan just wrote, and the skill block survives the handoff.
-            agent_system = await rebuild_system_content(self.agent, "agent", self.ec)
+            agent_system = await self.agent.build_system_content(active_mode="agent")
             self.messages[0]["content"] = agent_system
             self.messages.append({"role": "user", "content": message("plan_approved_execute")})
             return ModeSwitch("agent", agent_system)

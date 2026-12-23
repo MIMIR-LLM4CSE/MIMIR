@@ -51,37 +51,21 @@ def _refusal(payload: str | None) -> dict:
 
 
 class SkillPullGateTests(unittest.TestCase):
-    """The two refusals; a reload, or any number of skills, passes."""
+    """The two refusals; any other pull passes."""
 
-    def test_a_pull_is_allowed_and_reserves_nothing(self) -> None:
-        context = build_execution_context()
+    def test_a_pull_is_allowed(self) -> None:
         self.assertIsNone(
-            check_skill_pull(_agent(), SKILL_LOAD_TOOL, {"name": "fix-bug"}, context)
+            check_skill_pull(_agent(), SKILL_LOAD_TOOL, {"name": "fix-bug"})
         )
-        self.assertFalse(context.bookkeeping.skills_loaded)
 
     def test_another_tool_is_not_this_gate_s_business(self) -> None:
-        context = build_execution_context()
         self.assertIsNone(
-            check_skill_pull(_agent(), "read_file_lines", {"name": "fix-bug"}, context)
-        )
-
-    def test_a_skill_already_loaded_may_be_loaded_again(self) -> None:
-        context = build_execution_context(skills_loaded={"fix-bug": "call-1"})
-        self.assertIsNone(
-            check_skill_pull(_agent(), SKILL_LOAD_TOOL, {"name": "fix-bug"}, context)
-        )
-
-    def test_no_cap_on_how_many_skills_are_loaded(self) -> None:
-        context = build_execution_context(skills_loaded={
-            "fix-bug": "c1", "write-tests": "c2", "explore-repo": "c3"})
-        self.assertIsNone(
-            check_skill_pull(_agent(), SKILL_LOAD_TOOL, {"name": "refactor-code"}, context)
+            check_skill_pull(_agent(), "read_file_lines", {"name": "fix-bug"})
         )
 
     def test_an_unknown_skill_is_refused_with_the_ones_on_offer(self) -> None:
         refusal = _refusal(
-            check_skill_pull(_agent(), SKILL_LOAD_TOOL, {"name": "nope"}, build_execution_context())
+            check_skill_pull(_agent(), SKILL_LOAD_TOOL, {"name": "nope"})
         )
         self.assertIn("No skill named 'nope'", refusal["error"])
         self.assertIn("fix-bug", refusal["hint"])
@@ -95,7 +79,7 @@ class SkillPullGateTests(unittest.TestCase):
         """
         refusal = _refusal(check_skill_pull(
             _agent(disabled={"write-tests"}),
-            SKILL_LOAD_TOOL, {"name": "write-tests"}, build_execution_context(),
+            SKILL_LOAD_TOOL, {"name": "write-tests"},
         ))
         self.assertIn("No skill named 'write-tests'", refusal["error"])
         self.assertNotIn("disabled", refusal["error"].lower())
@@ -103,7 +87,7 @@ class SkillPullGateTests(unittest.TestCase):
 
     def test_a_user_invoked_only_skill_names_its_slash_command(self) -> None:
         refusal = _refusal(
-            check_skill_pull(_agent(), SKILL_LOAD_TOOL, {"name": "prepare-pr"}, build_execution_context())
+            check_skill_pull(_agent(), SKILL_LOAD_TOOL, {"name": "prepare-pr"})
         )
         self.assertIn("user-invoked only", refusal["error"])
         self.assertIn("/prepare-pr", refusal["hint"])
@@ -232,7 +216,7 @@ class PinSurvivesCompactionTests(unittest.TestCase):
     def test_the_body_survives_the_summary_and_stays_paired(self) -> None:
         messages = _history_with_pinned_body(body_size=2000)
         context = build_execution_context(pinned_call_ids={"pinned"})
-        _maybe_compact_intra_query(messages, "sys", context, self._compact,
+        _maybe_compact_intra_query(messages, context, self._compact,
                                    token_counter=len, token_budget=100)
         bodies = [m for m in messages if m.get("tool_call_id") == "pinned"]
         self.assertEqual(len(bodies), 1)
@@ -249,7 +233,7 @@ class PinSurvivesCompactionTests(unittest.TestCase):
 
     def test_an_unpinned_sibling_of_the_same_turn_is_summarised_away(self) -> None:
         messages = _history_with_pinned_body(body_size=2000)
-        _maybe_compact_intra_query(messages, "sys", build_execution_context(pinned_call_ids={"pinned"}),
+        _maybe_compact_intra_query(messages, build_execution_context(pinned_call_ids={"pinned"}),
                                    self._compact, token_counter=len, token_budget=100)
         self.assertEqual(
             [m for m in messages

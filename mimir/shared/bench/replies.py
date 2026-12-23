@@ -4,7 +4,8 @@ call proposed as data (``{"tool", "args"}``, never prose to be parsed), ``warnin
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+from typing import Any, Callable
 
 from ..responses import err, ok
 from .errors import BenchError
@@ -26,6 +27,14 @@ def success(fields: dict[str, Any] | None = None, *, next: dict[str, Any] | None
     if why:
         out["why"] = why
     return out
+
+
+async def answer(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
+    """*fn* off the loop, a ``BenchError`` as its structured refusal."""
+    try:
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    except BenchError as exc:
+        return failure(exc)
 
 
 def failure(error: BenchError, *, next: dict[str, Any] | None = None,

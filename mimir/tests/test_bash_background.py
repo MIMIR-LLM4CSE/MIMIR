@@ -25,6 +25,7 @@ from mimir.servers.workspace import server_bash
 from mimir.servers.workspace import bash_validation
 
 from mimir.shared.paths.trusted_read_roots import trusted_read_roots
+from mimir.tests.support.jobs import JobsCase
 
 
 def _jobs_on_disk() -> list[str]:
@@ -45,26 +46,7 @@ def _wait_terminal(job_key: str, timeout: float = 15.0) -> dict:
     return payload
 
 
-class BashBackgroundTests(unittest.TestCase):
-    def setUp(self) -> None:
-        # Jobs land under the session's own state dir; point the state dir at a temp
-        # tree so a test run neither reads nor leaves state in the user's own. Set
-        # through the environment rather than by patching a module constant, so what
-        # the test exercises is the real resolution (state_paths.session_state_dir).
-        self._tmp = tempfile.mkdtemp(prefix="mimir-bash-state-")
-        self._orig_state = os.environ.get("MIMIR_STATE_DIR")
-        os.environ["MIMIR_STATE_DIR"] = self._tmp
-
-    def tearDown(self) -> None:
-        for payload in bash_jobs.listing():
-            if payload["state"] == "running":
-                bash_jobs.stop(payload["job_key"])
-        if self._orig_state is None:
-            os.environ.pop("MIMIR_STATE_DIR", None)
-        else:
-            os.environ["MIMIR_STATE_DIR"] = self._orig_state
-        shutil.rmtree(self._tmp, ignore_errors=True)
-
+class BashBackgroundTests(JobsCase):
     def test_a_run_of_slurm_through_ssh_is_that_hosts_not_this_machines(self) -> None:
         # The process here is the ssh session; the panel places a run by its scheduler,
         # and a run without one lands on this machine.
@@ -276,31 +258,12 @@ class BashBackgroundTests(unittest.TestCase):
         self.assertEqual(keys[:2], [second, first])
 
 
-class BlockingRunTests(unittest.TestCase):
+class BlockingRunTests(JobsCase):
     """The blocking path, which runs a job and waits on it.
 
     Same temp jobs root as above, plus a temp state dir: the divert channel is a file
     the client and the server both reach, and a test must not write into the user's.
     """
-
-    def setUp(self) -> None:
-        # One temp state dir now covers both: the job directories AND the divert
-        # channel live under it, which is the point — they belong to the same session.
-        self._state = tempfile.mkdtemp(prefix="mimir-bash-state-")
-        self._tmp = self._state
-        self._orig_state = os.environ.get("MIMIR_STATE_DIR")
-        os.environ["MIMIR_STATE_DIR"] = self._state
-
-    def tearDown(self) -> None:
-        for payload in bash_jobs.listing():
-            if payload["state"] == "running":
-                bash_jobs.stop(payload["job_key"])
-        if self._orig_state is None:
-            os.environ.pop("MIMIR_STATE_DIR", None)
-        else:
-            os.environ["MIMIR_STATE_DIR"] = self._orig_state
-        shutil.rmtree(self._tmp, ignore_errors=True)
-        shutil.rmtree(self._state, ignore_errors=True)
 
     def _await_current(self, timeout: float = 10.0) -> dict:
         """The run the server says it is waiting on, once it says so."""
@@ -487,23 +450,8 @@ class FinishedOutputClipTests(unittest.TestCase):
         self.assertEqual(len(text.splitlines()), 10)
 
 
-class RewatchHandleTests(unittest.TestCase):
+class RewatchHandleTests(JobsCase):
     """Asking a job's state hands back the handle to track it with."""
-
-    def setUp(self) -> None:
-        self._tmp = tempfile.mkdtemp(prefix="mimir-bash-rewatch-")
-        self._orig_state = os.environ.get("MIMIR_STATE_DIR")
-        os.environ["MIMIR_STATE_DIR"] = self._tmp
-
-    def tearDown(self) -> None:
-        for payload in bash_jobs.listing():
-            if payload["state"] == "running":
-                bash_jobs.stop(payload["job_key"])
-        if self._orig_state is None:
-            os.environ.pop("MIMIR_STATE_DIR", None)
-        else:
-            os.environ["MIMIR_STATE_DIR"] = self._orig_state
-        shutil.rmtree(self._tmp, ignore_errors=True)
 
     def _launch(self, command: str = "sleep 30") -> str:
         return server_bash.bash_run(command, background=True)["job_key"]
@@ -870,7 +818,6 @@ class LearnedSchedulersTests(unittest.TestCase):
             self.assertEqual(cluster_site.hosts(), ["host-a", "host-b"],
                              "and the learning goes both ways")
 
-
     def test_a_named_host_is_taken_as_given(self) -> None:
         """The registry is a convenience, not an allowlist.
 
@@ -949,7 +896,6 @@ class LearnedSchedulersTests(unittest.TestCase):
         finally:
             server_bash.submitted_here_by_host = orig
         self.assertNotIn("unwatched", second)
-
 
 
 class SlurmThroughSshTests(unittest.TestCase):

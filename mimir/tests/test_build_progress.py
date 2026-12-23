@@ -7,7 +7,6 @@ a build — that is the point: a ``make`` buried in a chain still prints its cou
 """
 import json
 import os
-import shutil
 import tempfile
 import threading
 import time
@@ -20,6 +19,7 @@ from mimir.shared import build_progress
 from mimir.shared import run_channel
 from mimir.servers.workspace import bash_jobs
 from mimir.servers.workspace import server_bash
+from mimir.tests.support.jobs import JobsCase
 
 
 class ParseTests(unittest.TestCase):
@@ -141,28 +141,7 @@ class TeeInjectionTests(unittest.TestCase):
             "make -j8 | tee -a /jobs/k/progress.log | grep -E 'a|b'")
 
 
-class _JobsSandbox(unittest.TestCase):
-    def setUp(self) -> None:
-        # One temp state dir covers both the job directories and the run channel: they
-        # belong to the same session, which is the point of filing them together.
-        self._state = tempfile.mkdtemp(prefix="mimir-bash-state-")
-        self._tmp = self._state
-        self._orig_state = os.environ.get("MIMIR_STATE_DIR")
-        os.environ["MIMIR_STATE_DIR"] = self._state
-
-    def tearDown(self) -> None:
-        for payload in bash_jobs.listing():
-            if payload["state"] == "running":
-                bash_jobs.stop(payload["job_key"])
-        if self._orig_state is None:
-            os.environ.pop("MIMIR_STATE_DIR", None)
-        else:
-            os.environ["MIMIR_STATE_DIR"] = self._orig_state
-        shutil.rmtree(self._state, ignore_errors=True)
-        shutil.rmtree(self._state, ignore_errors=True)
-
-
-class ForegroundTests(_JobsSandbox):
+class ForegroundTests(JobsCase):
     def test_a_build_count_inside_a_chain_reaches_the_run_channel(self) -> None:
         seen: list[tuple] = []
         path = os.path.join(run_channel._dir("bash_run"), "current.json")
@@ -213,7 +192,7 @@ class ForegroundTests(_JobsSandbox):
         self.assertEqual(set(percents), {None})
 
 
-class BackgroundTests(_JobsSandbox):
+class BackgroundTests(JobsCase):
     def test_a_running_job_status_carries_the_count(self) -> None:
         result = server_bash.bash_run(
             "cd . && echo '[3/12] Building a.o' && sleep 3", background=True)

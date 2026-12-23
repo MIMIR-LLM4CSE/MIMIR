@@ -398,7 +398,7 @@ def empty_turn_retry_message(
     return base + _EMPTY_TURN_ESCALATION[min(attempt, len(_EMPTY_TURN_ESCALATION) + 1) - 2]
 
 
-def repeat_corrective_message(tool_name: str, fails: int) -> str:
+def repeat_corrective_message(fails: int) -> str:
     """One-time mid-loop reminder when a non-write call keeps failing identically."""
     return (
         f"The same operation has now failed {fails} times with identical arguments. "

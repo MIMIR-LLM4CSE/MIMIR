@@ -159,7 +159,7 @@ class CompactionTriggerTests(unittest.TestCase):
 
         with patch.object(history_module, "emit"):
             _maybe_compact_intra_query(
-                messages, "sys", build_execution_context(), compact_fn, token_counter=len,
+                messages, build_execution_context(), compact_fn, token_counter=len,
                 token_budget=1_000,
             )
         self.assertLess(len(messages), original)
@@ -175,7 +175,7 @@ class CompactionTriggerTests(unittest.TestCase):
             messages.append(_ok(f"c{i}"))
         before = list(messages)
         _maybe_compact_intra_query(
-            messages, "sys", {}, lambda middle: [{"role": "assistant", "content": "x"}],
+            messages, {}, lambda middle: [{"role": "assistant", "content": "x"}],
             token_counter=len, token_budget=100_000,
         )
         self.assertEqual(messages, before)
@@ -456,7 +456,7 @@ class EnforceBudgetIntegrationTests(unittest.TestCase):
                           lambda model, mode, ceiling=None: (
                               1_000_000, 200_000, 500_000, 400_000)):
             history_module.enforce_context_budget(
-                messages, "sys", None, build_execution_context(), "m", "full", None, lambda t: len(t) // 4,
+                messages, None, build_execution_context(), "m", "full", None, lambda t: len(t) // 4,
             )
         self.assertIn("elided", messages[1]["tool_calls"][0]["function"]["arguments"]["content"])
         self.assertTrue(any(e.get("notice") == "context" and e.get("kind") == "elide"

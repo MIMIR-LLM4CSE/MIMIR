@@ -115,14 +115,12 @@ def _cluster_gate(call: _PolicyCall) -> PolicyEvaluation | None:
 
 
 def _sealed_gate(call: _PolicyCall) -> PolicyEvaluation | None:
-    violation = check_sealed_exec(call.agent, call.tool_name, call.arguments,
-                                   call.execution_context)
+    violation = check_sealed_exec(call.agent, call.tool_name, call.arguments)
     return call.refuse(violation, "sealed_exec") if violation is not None else None
 
 
 def _skill_gate(call: _PolicyCall) -> PolicyEvaluation | None:
-    violation = check_skill_pull(call.agent, call.tool_name, call.arguments,
-                                  call.execution_context)
+    violation = check_skill_pull(call.agent, call.tool_name, call.arguments)
     return call.refuse(violation, "skill_pull") if violation is not None else None
 
 
@@ -163,7 +161,7 @@ async def _workspace_gate(call: _PolicyCall) -> PolicyEvaluation | None:
     """
     call.oow_targets = out_of_workspace_targets(call.agent, call.tool_name, call.arguments)
     violation = await check_out_of_workspace_access(
-        call.agent, call.tool_name, call.arguments, call.execution_context, call.oow_targets)
+        call.agent, call.tool_name, call.arguments, call.oow_targets)
     if violation is None:
         return None
     call.record_denial(MODE_DENIED_NOTE if call.agent.approvals.unattended

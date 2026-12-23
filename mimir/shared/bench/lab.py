@@ -8,9 +8,9 @@ from __future__ import annotations
 import os
 import re
 import shutil
-from datetime import datetime, timezone
 
 from ..atomic import read_json, write_json
+from ..clock import utc_iso
 from . import campaign, config as config_mod, replies, snapshots
 from .campaign import Bench
 from .errors import BenchError
@@ -26,10 +26,6 @@ MERGE_OPS = ("plan", "start", "next", "resolved", "pause", "drop", "report")
 _TARGET_KEYS = ("file", "function", "module", "component")
 _TAG_RE = re.compile(r"^\s*\[R(\d+)(?:\.(\d+))?\]")
 _MARKERS = re.compile(r"^(<{7}|={7}|>{7})( |$)", re.M)
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _slug(text: str) -> str:
@@ -77,7 +73,7 @@ def request_open(store: BenchStore, name: str, *, mode: str, kind: str, idea: st
         held = next((r for r in rows if token and r.get("token") == token), None)
         if held is None:
             number = 1 + max((int(r["id"][1:]) for r in rows if re.fullmatch(r"R\d+", str(r.get("id")))), default=0)
-            held = {"id": f"R{number}", "at": _now(), "status": "open", "mode": mode, "kind": kind,
+            held = {"id": f"R{number}", "at": utc_iso(), "status": "open", "mode": mode, "kind": kind,
                     "idea": idea.strip(), "targets": clean, "variants": list(variants or []), "campaign": b.active(),
                     "from_trial": b.best().get("trial") if b.active() else None,
                     **{k: v for k, v in (("token", token), ("source", source.strip()),
@@ -104,7 +100,7 @@ def request_update(store: BenchStore, name: str, request: str, *, status: str = 
         if row is None:
             raise BenchError(f"no request {request}", hint="lab_map(op='list') lists them.")
         row.update({k: v for k, v in (("status", status), ("summary", summary), ("conclusion", conclusion)) if v})
-        row["updated"] = _now()
+        row["updated"] = utc_iso()
         _save_requests(b, rows)
     return replies.success({"bench": name, "request": row})
 
@@ -155,7 +151,7 @@ def fork(store: BenchStore, name: str, axis: str, copy_root: str) -> dict:
     os.makedirs(store.lab(child), exist_ok=True)
     write_json(os.path.join(store.lab(child), "fork.json"),
                {"parent": name, "axis": axis.strip(), "parent_campaign": parent.active(),
-                "parent_best": parent.best().get("trial") if parent.active() else None, "at": _now()}, indent=2)
+                "parent_best": parent.best().get("trial") if parent.active() else None, "at": utc_iso()}, indent=2)
     return replies.success({"forked": child, "parent": name, "axis": axis.strip(), "workspace": copy.root},
                            next=replies.proposal("bench_setup", name=child, from_step="doctor"),
                            why=f"{child} is {name} set up again in this copy; measure its start, work the axis, "
@@ -288,7 +284,7 @@ def _start(store: BenchStore, b: Bench, benches: list[str]) -> dict:
     if not sources:
         raise BenchError("no fork to merge", hint="lab_merge(op='plan') lists what each fork kept.")
     sources.sort(key=lambda s: -(s["gain_pct"] or 0))
-    state = {"started": _now(), "phase": "apply", "at": -1, "sources": sources, "campaign": b.active()}
+    state = {"started": utc_iso(), "phase": "apply", "at": -1, "sources": sources, "campaign": b.active()}
     write_json(_merge_path(b), state, indent=2)
     return _next(store, b, state)
 

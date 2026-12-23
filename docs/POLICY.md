@@ -446,8 +446,8 @@ No hand-maintained list restates them. `test_client_helpers` fails if a `*_files
 `inspected_dirs` is `CARRY` but not `FILE_PATH`: it holds directories, and
 deleting a file does not un-inspect the directory that held it.
 
-**One seeder.** `backfill_execution_context()` gives a context every declared field from
-that same table, so an absent field means the same thing to every reader.
+A context is built with every declared field at its default (`ExecutionContext()`), so no
+reader meets an absent one.
 
 ### What each field means
 
@@ -1478,8 +1478,9 @@ non-interactive sessions, and in CI or headless runs.
 ### Batch mode
 
 With `batch_mode` on (`/batch on`), sensitive calls are auto-approved and queued during the
-turn. `flush_pending_review()` then presents a unified diff and a single prompt at the end.
-Rejecting the batch review reverts every file snapshot captured during the turn.
+turn. `BatchReview.flush()` then presents a unified diff and a single prompt before the first
+call that cannot wait (a command, a run). Rejecting the batch review reverts every file
+snapshot captured during the turn.
 
 ---
 

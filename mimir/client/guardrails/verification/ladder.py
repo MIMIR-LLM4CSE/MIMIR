@@ -35,7 +35,7 @@ def mark_file_validated(
 
 
 def register_validation_failure(
-    execution_context: ExecutionContext, target: str, tier: str = "static",
+    execution_context: ExecutionContext, target: str,
 ) -> None:
     """A check of *target* failed: charge it, and send the workflow back to ``edit``."""
     fail_counts = execution_context.checks.validation_fail_count_by_file

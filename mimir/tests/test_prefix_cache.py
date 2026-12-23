@@ -7,7 +7,6 @@ after. So the checklist is rendered into messages[0] as the turn starts, and wit
 it comes back in the checklist tool's own reply, pinned.
 """
 from mimir.tests.support.context import build_execution_context
-import asyncio
 import json
 import os
 import tempfile
@@ -18,7 +17,6 @@ from mimir.client.prompt.system_prompt import (
     CHECKLIST_NOTE_HEAD, build_system_content, checklist_note,
 )
 from mimir.tests.support.golden_caps import build_declared_registry
-import mimir.client.query_engine.loop_base as loop_base_module
 
 
 class _FakeAgent:
@@ -128,24 +126,6 @@ class ChecklistWithinTurnTests(unittest.TestCase):
         self.assertEqual(ctx.bookkeeping.pinned_call_ids, {"s1", "c2"})
 
 
-class RebuildRuleTests(unittest.TestCase):
-    """``messages[0]`` is the mode's prompt at every rebuild: a skill sits in the conversation."""
-
-    def _agent(self):
-        d = tempfile.mkdtemp()
-        fp = os.path.join(d, "todo_list.md")
-        with open(fp, "w", encoding="utf-8") as fh:
-            fh.write("- [ ] one\n")
-        self.addCleanup(lambda: (os.remove(fp), os.rmdir(d)))
-        return _FakeAgent(fp)
-
-    def test_no_skill_block_adds_nothing(self):
-        out = asyncio.run(loop_base_module.rebuild_system_content(self._agent(), "agent", build_execution_context()))
-        self.assertNotIn("SKILL CONTEXT", out)
-
-
-
-
 class PulledSkillLeavesThePrefixAloneTests(unittest.TestCase):
     """A skill the model pulls mid-run stays a tool result in the tail, protected there, so
     the prompt prefix is kept; a /name skill is folded into ``messages[0]``.
@@ -175,12 +155,6 @@ class PulledSkillLeavesThePrefixAloneTests(unittest.TestCase):
         # Not even reassigned: the same string object is still there.
         self.assertIs(messages[0]["content"], before)
         self.assertEqual(ctx.bookkeeping.pinned_call_ids, {"call-1"})
-
-    def test_a_rebuild_after_a_pull_carries_no_skill_block(self):
-        """The body is in the tail."""
-        ctx = build_execution_context(skills_loaded={"fix-bug": "call-1"}, pinned_call_ids={"call-1"})
-        out = asyncio.run(loop_base_module.rebuild_system_content(self._agent(), "agent", ctx))
-        self.assertNotIn("SKILL CONTEXT", out)
 
 
 class JoinedSkillTests(unittest.TestCase):

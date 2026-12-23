@@ -128,14 +128,14 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
         # A path under the workspace root (cwd) — no prompt, no violation.
         rel = "some/in_workspace_file.py"
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "read_file_lines", {"path": rel}, {}))
+            agent, "read_file_lines", {"path": rel}))
         self.assertIsNone(out)
         self.assertEqual(agent.prompts, [])
 
     def test_out_of_workspace_deny_returns_violation(self) -> None:
         agent = self._agent(script=(False, False))
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "read_file_lines", {"path": "/etc/passwd"}, {}))
+            agent, "read_file_lines", {"path": "/etc/passwd"}))
         self.assertIsNotNone(out)
         self.assertIn("outside the workspace", out)
         self.assertEqual(agent.prompts, [os.path.realpath("/etc/passwd")])
@@ -149,26 +149,26 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
         """
         agent = self._agent(script=(True, False))
         args = {"path": "/etc/passwd", "start_line": 1}
-        asyncio.run(gates.check_out_of_workspace_access(agent, "read_file_lines", args, {}))
+        asyncio.run(gates.check_out_of_workspace_access(agent, "read_file_lines", args))
         self.assertEqual(agent.prompt_args, [args])
 
     def test_out_of_workspace_allow_once_grants_then_reprompts(self) -> None:
         agent = self._agent(script=(True, False))
         out1 = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "read_file_lines", {"path": "/tmp/x/f.log"}, {}))
+            agent, "read_file_lines", {"path": "/tmp/x/f.log"}))
         self.assertIsNone(out1)
         # allow-once did NOT record the scope → a second call prompts again.
         out2 = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "read_file_lines", {"path": "/tmp/x/f.log"}, {}))
+            agent, "read_file_lines", {"path": "/tmp/x/f.log"}))
         self.assertIsNone(out2)
         self.assertEqual(len(agent.prompts), 2)
 
     def test_out_of_workspace_always_skips_second_prompt(self) -> None:
         agent = self._agent(script=(True, True))
         asyncio.run(gates.check_out_of_workspace_access(
-            agent, "read_file_lines", {"path": "/tmp/x/f.log"}, {}))
+            agent, "read_file_lines", {"path": "/tmp/x/f.log"}))
         asyncio.run(gates.check_out_of_workspace_access(
-            agent, "read_file_lines", {"path": "/tmp/x/f.log"}, {}))
+            agent, "read_file_lines", {"path": "/tmp/x/f.log"}))
         self.assertEqual(len(agent.prompts), 1)   # "always" → no re-prompt
 
     def test_trusted_read_root_not_prompted_for_reads(self) -> None:
@@ -180,7 +180,7 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
         agent = self._agent(cap=READ)
         log = os.path.join(self._tmp.name, "sessions", "s1", "jobs", "k", "job.log")
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "read_file_lines", {"path": log}, {}))
+            agent, "read_file_lines", {"path": log}))
         self.assertIsNone(out)
         self.assertEqual(agent.prompts, [])
 
@@ -193,7 +193,7 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
             agent = self._agent(cap=READ)
             log = os.path.join(store, "solver", "campaigns", "c1", "trials", "1", "run.log")
             out = asyncio.run(gates.check_out_of_workspace_access(
-                agent, "read_file_lines", {"path": log}, {}))
+                agent, "read_file_lines", {"path": log}))
         self.assertIsNone(out)
         self.assertEqual(agent.prompts, [])
 
@@ -214,7 +214,7 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
             agent = self._agent(cap=READ)
             plan = os.path.join(paths.STATE_DIR, "sessions", "s1", "plans", "p.md")
             out = asyncio.run(gates.check_out_of_workspace_access(
-                agent, "read_file_lines", {"path": plan}, {}))
+                agent, "read_file_lines", {"path": plan}))
             self.assertIsNone(out)
             self.assertEqual(agent.prompts, [])
         finally:
@@ -229,7 +229,7 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
             agent = self._agent(cap=EDIT, script=(False, False))  # would DENY if asked
             probe = os.path.join(scratch_roots()[0], "probe.py")
             out = asyncio.run(gates.check_out_of_workspace_access(
-                agent, "write_file", {"path": probe}, {}))
+                agent, "write_file", {"path": probe}))
             self.assertIsNone(out)
             self.assertEqual(agent.prompts, [])
         finally:
@@ -244,11 +244,11 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
             agent = self._agent(cap=EDIT, script=(False, False))  # would DENY if asked
             wrapper = os.path.join(store, "solver", "files", "run.sh")
             self.assertIsNone(asyncio.run(gates.check_out_of_workspace_access(
-                agent, "write_file", {"path": wrapper}, {})))
+                agent, "write_file", {"path": wrapper})))
             self.assertEqual(agent.prompts, [])
             ledger = os.path.join(store, "solver", "campaigns", "c1", "ledger.jsonl")
             self.assertIsNotNone(asyncio.run(gates.check_out_of_workspace_access(
-                agent, "write_file", {"path": ledger}, {})))
+                agent, "write_file", {"path": ledger})))
 
     def test_scratchpad_grant_does_not_widen_to_its_parent(self) -> None:
         # The exemption must be the scratchpad specifically, not "the temp dir is
@@ -263,7 +263,7 @@ class OutOfWorkspaceGateTests(_TmpStateDir):
         ):
             with self.subTest(path=path):
                 out = asyncio.run(gates.check_out_of_workspace_access(
-                    agent, "write_file", {"path": path}, {}))
+                    agent, "write_file", {"path": path}))
                 self.assertIsNotNone(out)
 
 
@@ -301,7 +301,7 @@ class ShellPathApprovalTests(_TmpStateDir):
     def test_file_operand_outside_workspace_prompts(self) -> None:
         agent = self._agent(script=(True, False))
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": "cat /etc/passwd"}, {}))
+            agent, "run_shell", {"command": "cat /etc/passwd"}))
         self.assertIsNone(out)
         self.assertEqual(agent.prompts, [os.path.realpath("/etc/passwd")])
 
@@ -311,13 +311,13 @@ class ShellPathApprovalTests(_TmpStateDir):
                             ("gcc /tmp/x.c -o out.o", "/tmp/x.c"),
                             ("cp /etc/hosts here.txt", "/etc/hosts")):
             agent = self._agent(script=(True, False))
-            asyncio.run(gates.check_out_of_workspace_access(agent, "run_shell", {"command": cmd}, {}))
+            asyncio.run(gates.check_out_of_workspace_access(agent, "run_shell", {"command": cmd}))
             self.assertIn(os.path.realpath(target), agent.prompts, cmd)
 
     def test_denied_path_blocks_the_call(self) -> None:
         agent = self._agent(script=(False, False))
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": "cat /etc/passwd"}, {}))
+            agent, "run_shell", {"command": "cat /etc/passwd"}))
         self.assertIsNotNone(out)
         self.assertIn("outside the workspace", out)
 
@@ -335,7 +335,7 @@ class ShellPathApprovalTests(_TmpStateDir):
                     "cat $(which python)", "cat `echo /etc/passwd`"):
             with self.subTest(cmd):
                 out = asyncio.run(gates.check_out_of_workspace_access(
-                    agent, "run_shell", {"command": cmd}, {}))
+                    agent, "run_shell", {"command": cmd}))
                 self.assertIsNone(out)
                 self.assertEqual(agent.prompts, [])
 
@@ -345,7 +345,7 @@ class ShellPathApprovalTests(_TmpStateDir):
         # the server with no way for the user to grant it.
         agent = self._agent(script=(True, False))
         asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": "gcc -I$CUDA_HOME/include /tmp/x.c -o a.out"}, {}))
+            agent, "run_shell", {"command": "gcc -I$CUDA_HOME/include /tmp/x.c -o a.out"}))
         self.assertIn(os.path.realpath("/tmp/x.c"), agent.prompts)
 
     def test_quoted_metacharacter_does_not_hide_the_path(self) -> None:
@@ -359,7 +359,7 @@ class ShellPathApprovalTests(_TmpStateDir):
                     'grep "a>b" /tmp/outside/q'):
             agent.prompts = []
             asyncio.run(gates.check_out_of_workspace_access(
-                agent, "run_shell", {"command": cmd}, {}))
+                agent, "run_shell", {"command": cmd}))
             self.assertIn(os.path.realpath("/tmp/outside/q"), agent.prompts, cmd)
 
     def test_path_after_an_out_of_workspace_cd_asks_once(self) -> None:
@@ -368,21 +368,21 @@ class ShellPathApprovalTests(_TmpStateDir):
         # server as a root, so asking again for a path under it decides nothing.
         agent = self._agent(script=(True, True))
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": "cd /etc && cat passwd"}, {}))
+            agent, "run_shell", {"command": "cd /etc && cat passwd"}))
         self.assertIsNone(out)
         self.assertEqual(agent.prompts, [os.path.realpath("/etc")])
 
     def test_cd_outside_workspace_prompts(self) -> None:
         agent = self._agent(script=(True, False))
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": "cd /tmp/elsewhere && ls"}, {}))
+            agent, "run_shell", {"command": "cd /tmp/elsewhere && ls"}))
         self.assertIsNone(out)
         self.assertEqual(agent.prompts, [os.path.realpath("/tmp/elsewhere")])
 
     def test_cd_outside_workspace_denied_blocks_the_call(self) -> None:
         agent = self._agent(script=(False, False))
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": "cd /etc && cat passwd"}, {}))
+            agent, "run_shell", {"command": "cd /etc && cat passwd"}))
         self.assertIsNotNone(out)
         self.assertIn("outside the workspace", out)
 
@@ -390,7 +390,7 @@ class ShellPathApprovalTests(_TmpStateDir):
         # `cd ..` leaves the workspace just as surely as an absolute path.
         agent = self._agent(script=(False, False))
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": "cd ../.. && ls"}, {}))
+            agent, "run_shell", {"command": "cd ../.. && ls"}))
         self.assertIsNotNone(out)
 
     def test_chained_cds_accumulate(self) -> None:
@@ -398,7 +398,7 @@ class ShellPathApprovalTests(_TmpStateDir):
         # the first stays inside, the second escapes and must prompt.
         agent = self._agent(script=(False, False))
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": "cd sub && cd ../../.. && ls"}, {}))
+            agent, "run_shell", {"command": "cd sub && cd ../../.. && ls"}))
         self.assertIsNotNone(out)
 
     def test_approval_is_recorded_for_the_server(self) -> None:
@@ -406,7 +406,7 @@ class ShellPathApprovalTests(_TmpStateDir):
         # approved cd would still be refused server-side.
         agent = self._agent(script=(True, True))
         asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": "cd /tmp/granted && ls"}, {}))
+            agent, "run_shell", {"command": "cd /tmp/granted && ls"}))
         from mimir.shared.paths import approved_roots as approved_roots
         self.assertIn(os.path.realpath("/tmp/granted"), approved_roots.approved_roots())
 
@@ -416,7 +416,7 @@ class ShellPathApprovalTests(_TmpStateDir):
         agent = _FakeAgent(approval_mod.ApprovalManager(),
                            cap=READ, script=(False, False))
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "read_file_lines", {"path": "notes.txt", "q": "cd /etc"}, {}))
+            agent, "read_file_lines", {"path": "notes.txt", "q": "cd /etc"}))
         self.assertIsNone(out)
         self.assertEqual(agent.prompts, [])
 
@@ -455,6 +455,13 @@ class _FakeEngineAgent(_FakeExecAgent):
         return str(path).endswith(".py")
 
 
+def _evaluate(agent, command):
+    return asyncio.run(engine.evaluate_tool_preconditions(
+        agent=agent, tool_name="run_shell", arguments={"command": command},
+        execution_context=build_execution_context(searched=True),
+    ))
+
+
 class SingleApprovalPerCallTests(_TmpStateDir):
     """One call, one question: the out-of-workspace prompt subsumes the sensitive-tool one."""
 
@@ -462,15 +469,9 @@ class SingleApprovalPerCallTests(_TmpStateDir):
         return _FakeEngineAgent(
             _asking_for("run_shell"), script=script)
 
-    def _evaluate(self, agent, command):
-        return asyncio.run(engine.evaluate_tool_preconditions(
-            agent=agent, tool_name="run_shell", arguments={"command": command},
-            execution_context=build_execution_context(searched=True),
-        ))
-
     def test_outside_workspace_asks_once(self) -> None:
         agent = self._agent()
-        out = self._evaluate(agent, "mkdir /tmp/outside/build")
+        out = _evaluate(agent, "mkdir /tmp/outside/build")
         self.assertIsNone(out.violation)
         self.assertEqual(agent.prompts, [os.path.realpath("/tmp/outside/build")])
         self.assertEqual(agent.tool_approvals, [])   # no second card
@@ -478,14 +479,14 @@ class SingleApprovalPerCallTests(_TmpStateDir):
     def test_inside_workspace_still_asks_the_sensitive_card(self) -> None:
         # Nothing outside → the ordinary approval is the only one, and must remain.
         agent = self._agent()
-        out = self._evaluate(agent, "mkdir build")
+        out = _evaluate(agent, "mkdir build")
         self.assertIsNone(out.violation)
         self.assertEqual(agent.prompts, [])
         self.assertEqual(agent.tool_approvals, ["run_shell"])
 
     def test_denied_outside_path_still_blocks(self) -> None:
         agent = self._agent(script=(False, False))
-        out = self._evaluate(agent, "mkdir /tmp/outside/build")
+        out = _evaluate(agent, "mkdir /tmp/outside/build")
         self.assertIsNotNone(out.violation)
         self.assertIn("outside the workspace", out.violation)
         self.assertEqual(agent.tool_approvals, [])
@@ -512,7 +513,7 @@ One per path would put three cards in front of the user for
     def test_every_path_arrives_in_a_single_prompt(self) -> None:
         agent = self._agent()
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": self.COMMAND}, {}))
+            agent, "run_shell", {"command": self.COMMAND}))
         self.assertIsNone(out)
         self.assertEqual(agent.prompt_calls, 1)
         self.assertEqual(set(agent.prompts), self._expected())
@@ -520,7 +521,7 @@ One per path would put three cards in front of the user for
     def test_one_allow_grants_all_of_them(self) -> None:
         agent = self._agent()
         asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": self.COMMAND}, {}))
+            agent, "run_shell", {"command": self.COMMAND}))
         # allow-once records the sidecar grant the servers read (not an "always" scope)
         for path in self._expected():
             self.assertIn(path, agent.approvals.paths.allowed)
@@ -528,7 +529,7 @@ One per path would put three cards in front of the user for
     def test_one_deny_blocks_and_grants_nothing(self) -> None:
         agent = self._agent(script=(False, False))
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": self.COMMAND}, {}))
+            agent, "run_shell", {"command": self.COMMAND}))
         self.assertIsNotNone(out)
         self.assertEqual(agent.prompt_calls, 1)
         # The refusal names the paths it refused, not just the first one it saw.
@@ -547,32 +548,26 @@ class ApprovalModeTests(_TmpStateDir):
         agent.approvals.approval_mode = mode
         return agent
 
-    def _evaluate(self, agent, command):
-        return asyncio.run(engine.evaluate_tool_preconditions(
-            agent=agent, tool_name="run_shell", arguments={"command": command},
-            execution_context=build_execution_context(searched=True),
-        ))
-
     def test_manual_asks_for_both(self) -> None:
         inside = self._agent("manual")
-        self._evaluate(inside, "mkdir build")
+        _evaluate(inside, "mkdir build")
         self.assertEqual(inside.tool_approvals, ["run_shell"])
         outside = self._agent("manual")
-        self._evaluate(outside, "mkdir /tmp/outside/manual")
+        _evaluate(outside, "mkdir /tmp/outside/manual")
         self.assertEqual(outside.prompt_calls, 1)
 
     def test_auto_passes_tools_but_still_asks_to_leave_the_workspace(self) -> None:
         inside = self._agent("auto")
-        out = self._evaluate(inside, "mkdir build")
+        out = _evaluate(inside, "mkdir build")
         self.assertIsNone(out.violation)
         self.assertEqual(inside.tool_approvals, [])     # no card built
         outside = self._agent("auto")
-        self._evaluate(outside, "mkdir /tmp/outside/auto")
+        _evaluate(outside, "mkdir /tmp/outside/auto")
         self.assertEqual(outside.prompt_calls, 1)       # the boundary still asks
 
     def test_auto_all_asks_nothing_and_still_grants_the_paths(self) -> None:
         agent = self._agent("auto_all")
-        out = self._evaluate(agent, "mkdir /tmp/outside/autoall")
+        out = _evaluate(agent, "mkdir /tmp/outside/autoall")
         self.assertIsNone(out.violation)
         self.assertEqual(agent.prompt_calls, 0)
         self.assertEqual(agent.tool_approvals, [])
@@ -584,7 +579,7 @@ class ApprovalModeTests(_TmpStateDir):
         # unextracted bypasses the mode entirely: auto_all asks nothing, grants nothing,
         # and the server then refuses the access the mode was meant to have allowed.
         agent = self._agent("auto_all")
-        out = self._evaluate(agent, 'mkdir /tmp/outside/autoallq; echo "(done)"')
+        out = _evaluate(agent, 'mkdir /tmp/outside/autoallq; echo "(done)"')
         self.assertIsNone(out.violation)
         self.assertEqual(agent.prompt_calls, 0)
         self.assertIn(os.path.realpath("/tmp/outside/autoallq"),
@@ -594,13 +589,13 @@ class ApprovalModeTests(_TmpStateDir):
         # The switch has to work in the middle of a run: the engine reads the manager
         # at each call, so flipping it between two calls changes the second one.
         agent = self._agent("manual")
-        self._evaluate(agent, "mkdir build")
+        _evaluate(agent, "mkdir build")
         self.assertEqual(agent.tool_approvals, ["run_shell"])
         agent.approvals.approval_mode = "auto"
-        self._evaluate(agent, "mkdir build2")
+        _evaluate(agent, "mkdir build2")
         self.assertEqual(agent.tool_approvals, ["run_shell"])   # no second card
         agent.approvals.approval_mode = "manual"
-        self._evaluate(agent, "mkdir build3")
+        _evaluate(agent, "mkdir build3")
         self.assertEqual(agent.tool_approvals, ["run_shell", "run_shell"])
 
     def test_auto_does_not_revive_a_settled_refusal(self) -> None:
@@ -620,9 +615,8 @@ class ApprovalModeTests(_TmpStateDir):
                         "ln -s build/out latest && cat latest", "rm -rf build"):
             with self.subTest(command):
                 agent = self._agent("auto")
-                self.assertIsNone(self._evaluate(agent, command).violation)
+                self.assertIsNone(_evaluate(agent, command).violation)
                 self.assertEqual((agent.tool_approvals, agent.prompt_calls), ([], 0))
-
 
     def test_auto_asks_about_the_git_configuration_every_repository_reads(self) -> None:
         home = os.path.realpath(tempfile.mkdtemp(dir=self._tmp.name))
@@ -630,12 +624,12 @@ class ApprovalModeTests(_TmpStateDir):
             for var in ("GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME"):
                 os.environ.pop(var, None)
             agent = self._agent("auto")
-            self._evaluate(agent, "git config --global user.name x")
+            _evaluate(agent, "git config --global user.name x")
             self.assertEqual(agent.prompts, [os.path.join(home, ".gitconfig")])
             for mode, command in (("auto", "git config --global --get user.name"),
                                   ("auto_all", "git config --global user.name x")):
                 agent = self._agent(mode)
-                self.assertIsNone(self._evaluate(agent, command).violation)
+                self.assertIsNone(_evaluate(agent, command).violation)
                 self.assertEqual(agent.prompt_calls, 0)
 
 
@@ -738,7 +732,7 @@ class ProtectedWorkspacePathTests(_TmpStateDir):
 
     def _write(self, agent, rel):
         return asyncio.run(gates.check_out_of_workspace_access(
-            agent, "write_file", {"path": os.path.join(self._root, rel)}, {}))
+            agent, "write_file", {"path": os.path.join(self._root, rel)}))
 
     def test_writing_a_plugin_or_git_config_is_asked_in_manual_alone(self) -> None:
         for rel in (".mimir/plugins/x.py", ".git/config", ".vscode/tasks.json",
@@ -756,7 +750,7 @@ class ProtectedWorkspacePathTests(_TmpStateDir):
         agent = self._shell()
         agent.approvals.approval_mode = "auto"
         asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": "cp .git/config /opt/elsewhere"}, {}))
+            agent, "run_shell", {"command": "cp .git/config /opt/elsewhere"}))
         self.assertEqual(agent.prompts, ["/opt/elsewhere"])
 
     def test_a_child_with_nobody_to_ask_is_told_auto_is_enough(self) -> None:
@@ -767,22 +761,22 @@ class ProtectedWorkspacePathTests(_TmpStateDir):
     def test_an_ordinary_write_and_a_read_are_not(self) -> None:
         agent = self._writer()
         self.assertIsNone(asyncio.run(gates.check_out_of_workspace_access(
-            agent, "write_file", {"path": os.path.join(self._root, "src/a.py")}, {})))
+            agent, "write_file", {"path": os.path.join(self._root, "src/a.py")})))
         reader = _FakeAgent(approval_mod.ApprovalManager(),
                             cap=READ, script=(False, False))
         reader.workspace_root = self._root
         self.assertIsNone(asyncio.run(gates.check_out_of_workspace_access(
-            reader, "read_file_lines", {"path": os.path.join(self._root, ".git/config")}, {})))
+            reader, "read_file_lines", {"path": os.path.join(self._root, ".git/config")})))
         self.assertEqual(agent.prompt_calls + reader.prompt_calls, 0)
 
     def test_a_shell_write_is_asked_and_a_shell_read_is_not(self) -> None:
         agent = self._shell()
         out = asyncio.run(gates.check_out_of_workspace_access(
-            agent, "run_shell", {"command": "echo x > .git/config"}, {}))
+            agent, "run_shell", {"command": "echo x > .git/config"}))
         self.assertIsNotNone(out)
         quiet = self._shell()
         self.assertIsNone(asyncio.run(gates.check_out_of_workspace_access(
-            quiet, "run_shell", {"command": "cat .git/config"}, {})))
+            quiet, "run_shell", {"command": "cat .git/config"})))
         self.assertEqual(quiet.prompt_calls, 0)
 
     def test_the_card_says_why(self) -> None:

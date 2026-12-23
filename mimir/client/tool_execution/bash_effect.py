@@ -294,7 +294,7 @@ def _fallback_changes(probe: _Probe) -> list[tuple[str, int, int, list[str]]]:
     return changed
 
 
-def report(probe: _Probe | None, root_display: str = "") -> str:
+def report(probe: _Probe | None) -> str:
     """The BASH_EFFECT annotation for a finished call, or "" when nothing changed."""
     if probe is None:
         return ""

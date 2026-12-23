@@ -10,9 +10,10 @@ that record: the kinds of machine, who may use a partition, what is free.
 import hashlib
 import json
 import re
+from typing import Any
 
 
-def as_int(value: str) -> int | None:
+def as_int(value: Any) -> int | None:
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -104,7 +105,6 @@ def aggregate_node_types(nodes: list[dict]) -> list[dict]:
     # Most immediately usable first: idle nodes, then raw size.
     out.sort(key=lambda g: (-g["by_state"].get("idle", 0), -(g["cpus"] or 0)))
     return out
-
 
 
 # Fields of an aggregated node type that describe the *machine*, not its current

@@ -350,7 +350,7 @@ class CardSubjectTests(unittest.TestCase):
             tool_owner={"bench_decide": "bench"},
             tool_caps={"bench_decide": ToolCaps(name="bench_decide", arg_roles={"subject": ("name",)})},
             approvals=types.SimpleNamespace(describe_risk=lambda tool: "",
-                                            _approval_scope_label=lambda tool, server, args: ""))
+                                            _approval_scope_label=lambda tool, args: ""))
         cards: list[dict] = []
         w.human.emit_prompt = lambda payload, **_kw: cards.append(payload)
 

@@ -49,18 +49,10 @@ def _store() -> BenchStore:
     return BenchStore.at()
 
 
-async def _answer(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
-    """*fn* off the loop, a ``BenchError`` as its structured refusal."""
-    try:
-        return await asyncio.to_thread(fn, *args, **kwargs)
-    except BenchError as exc:
-        return replies.failure(exc)
-
-
 async def _measured(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
-    """``_answer`` for a call that measures: once under way it is announced, so that a client
+    """``replies.answer`` for a call that measures: once under way it is announced, so that a client
     shows the trial running before its answer comes."""
-    work = asyncio.ensure_future(_answer(fn, *args, **kwargs))
+    work = asyncio.ensure_future(replies.answer(fn, *args, **kwargs))
     if not (await asyncio.wait({work}, timeout=_UNDER_WAY_S))[0]:
         state.changed(mcp, STATE)
     return await work
@@ -158,7 +150,7 @@ async def bench_status(
     """Read a bench back: its overview, its campaigns, the trial running (settled once its job ends), the
     last checks of a closed campaign (final), the trials, what they cost and brought (efficiency), a trial's diff, logs or metrics, its configuration, the disk it takes, the
     doctor, what a proxy store becomes as benches (what='import'), or the manual."""
-    return await _answer(_campaign.status, _store(), name, what, trial, path, campaign, against)
+    return await replies.answer(_campaign.status, _store(), name, what, trial, path, campaign, against)
 
 
 @state.publish(mcp, STATE, "mimir.bench/1",

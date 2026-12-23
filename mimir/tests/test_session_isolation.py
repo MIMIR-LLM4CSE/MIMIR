@@ -4,31 +4,22 @@ A turn parked on a plan-approval prompt survives a session switch, so its card, 
 answer and its `open_editor` must all reach the conversation it started in and not the one
 now on screen. These tests pin the three seams that fence a turn to its own session.
 """
-import json
 import unittest
 
-from mimir.tests.support.pools import FakePool
-from mimir.tests.support.connections import bare_session
+from mimir.tests.support.connections import two_conversations
 
-from mimir.client.ui.ws.worker.worker import AgentWorker
-
-
-def _bare_worker(session_id: str | None = None) -> AgentWorker:
-    """A worker with only the queue/state fields the tests touch (no agent, no loop)."""
-    w = AgentWorker("test-model", start=False)
-    w.session_id = session_id
-    return w
+from mimir.tests.support.workers import bare_worker
 
 
 class WorkerStampTests(unittest.TestCase):
     def test_drain_stamps_events_with_the_running_query_session(self):
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w.query_session_id = "s1"
         w.out_q.put({"type": "open_editor", "path": "/plans/a.md"})
         self.assertEqual(w.drain()[0]["session_id"], "s1")
 
     def test_drain_leaves_an_explicit_stamp_alone(self):
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w.query_session_id = "s1"
         w.out_q.put({"type": "output", "text": "x", "session_id": "s2"})
         self.assertEqual(w.drain()[0]["session_id"], "s2")
@@ -40,41 +31,27 @@ class WorkerStampTests(unittest.TestCase):
         may well be reading a different conversation — so the stamp has to name the worker's
         own session rather than mark the event unattributable.
         """
-        w = _bare_worker(session_id="s1")
+        w = bare_worker(session_id="s1")
         w.out_q.put({"type": "output", "text": "x"})
         self.assertEqual(w.drain()[0]["session_id"], "s1")
 
     def test_a_worker_with_no_session_of_its_own_still_stamps_nothing(self):
         """A bare worker (tests, standalone) has no conversation to name."""
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w.out_q.put({"type": "output", "text": "x"})
         self.assertIsNone(w.drain()[0]["session_id"])
 
     def test_a_running_turn_outranks_the_workers_own_session(self):
         """A wake turn names the session it resumes, whoever hosts it."""
-        w = _bare_worker(session_id="s1")
+        w = bare_worker(session_id="s1")
         w.query_session_id = "s2"
         w.out_q.put({"type": "output", "text": "x"})
         self.assertEqual(w.drain()[0]["session_id"], "s2")
 
 
-class _FakeWS:
-    def __init__(self):
-        self.sent = []
-
-    async def send(self, payload):
-        self.sent.append(payload)
-
-
 class SessionFencingTests(unittest.IsolatedAsyncioTestCase):
-    def _session(self, worker, active="s1"):
-        pool = FakePool(worker, active=active)
-        for sid in ("s1", "s2"):
-            pool.conversations.get(sid) or pool.conversations.new(sid)
-        return bare_session(pool, active=active, ws=_FakeWS())
-
     def test_foreign_events_are_dropped_and_own_events_kept(self):
-        sess = self._session(_bare_worker())
+        sess = two_conversations(bare_worker(session_id=None))
         self.assertTrue(sess.screen.is_foreign_event({"type": "open_editor", "session_id": "s2"}))
         self.assertFalse(sess.screen.is_foreign_event({"type": "open_editor", "session_id": "s1"}))
         self.assertFalse(sess.screen.is_foreign_event({"type": "output"}))  # unstamped
@@ -86,12 +63,12 @@ With an agent per conversation the turn has somewhere to go: it streams into
         its own transcript, and a card it is parked on carries the conversation that raised
         it, so neither needs the user to be looking at it.
         """
-        w = _bare_worker(session_id="s1")
+        w = bare_worker(session_id="s1")
         w.query_session_id = "s1"
         w.is_busy = lambda: True
         w.cancel = lambda: self.fail("the turn of the conversation being left was cancelled")
         w.defer = lambda: self.fail("the turn of the conversation being left was deferred")
-        sess = self._session(w)
+        sess = two_conversations(w)
         sess.screen.save = lambda: None
         sess.screen.send_sessions_list = _noop_async
         sess.conversations.load_session = _noop_async
@@ -100,10 +77,10 @@ With an agent per conversation the turn has somewhere to go: it streams into
     async def test_the_answer_of_a_conversation_left_still_lands_in_it(self):
         """Its answer arrives after the user has moved on, and goes to the conversation
         it belongs to — the pool writes it, whichever one is on screen."""
-        w = _bare_worker(session_id="s1")
+        w = bare_worker(session_id="s1")
         w.query_session_id = "s1"
         w.is_busy = lambda: True
-        sess = self._session(w)
+        sess = two_conversations(w)
         sess.pool.workers = {"s1": w}
         sess.screen.send_sessions_list = _noop_async
         sess.conversations.load_session = _noop_async
@@ -114,16 +91,16 @@ With an agent per conversation the turn has somewhere to go: it streams into
         self.assertEqual(sess.pool.conversations.get("s2").display, [])
 
     async def test_set_model_reports_the_new_model_and_derived_settings(self):
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w.model = "old-model"
         w.apply_setting = lambda name, v: (setattr(w, name, v), "")[1]
         w.get_thinking_profile = lambda: {"mechanism": "kwarg"}
         w.setting = lambda name, default=None: {"enforcement": "light"}.get(name, default)
         w.get_temperature_state = lambda: {"supported": True, "value": 0.6}
-        sess = self._session(w)
+        sess = two_conversations(w)
         await sess.panel.on_set_model({"model": "qwen3:30b"})
         self.assertEqual(len(sess.ws.sent), 1)
-        payload = json.loads(sess.ws.sent[0])
+        payload = sess.ws.sent[0]
         self.assertEqual(payload["type"], "model_changed")
         self.assertEqual(payload["model"], "qwen3:30b")
         self.assertEqual(payload["thinking"], {"mechanism": "kwarg"})
@@ -135,50 +112,50 @@ With an agent per conversation the turn has somewhere to go: it streams into
         # Learning that from the extension host's own probe of the address made the
         # picker hostage to a corporate proxy with no route to the cluster; the agent
         # server is connected to the endpoint either way.
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w.served_models = lambda: ["a", "b"]
-        sess = self._session(w)
+        sess = two_conversations(w)
         await sess.panel.send_served_models()
-        payload = json.loads(sess.ws.sent[0])
+        payload = sess.ws.sent[0]
         self.assertEqual(payload["type"], "served_models")
         self.assertEqual(payload["models"], ["a", "b"])
 
     async def test_an_endpoint_that_names_nothing_sends_nothing(self):
         # An empty list is not a choice, and would replace a list the extension
         # host's probe may have got through with on its own.
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w.served_models = lambda: []
-        sess = self._session(w)
+        sess = two_conversations(w)
         await sess.panel.send_served_models()
         self.assertEqual(sess.ws.sent, [])
 
     async def test_a_failing_lookup_does_not_break_the_connection(self):
         # This runs inside the greeting sequence; raising here would abort a session
         # that is otherwise perfectly usable at its default model.
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         def _boom():
             raise RuntimeError("endpoint down")
         w.served_models = _boom
-        sess = self._session(w)
+        sess = two_conversations(w)
         await sess.panel.send_served_models()
         self.assertEqual(sess.ws.sent, [])
 
     async def test_set_model_with_no_name_sends_an_error_not_a_change(self):
-        sess = self._session(_bare_worker())
+        sess = two_conversations(bare_worker(session_id=None))
         await sess.panel.on_set_model({"model": "  "})
         self.assertEqual(len(sess.ws.sent), 1)
-        payload = json.loads(sess.ws.sent[0])
+        payload = sess.ws.sent[0]
         self.assertEqual(payload["type"], "error")
         self.assertNotEqual(payload["type"], "model_changed")
 
     async def test_set_model_failure_is_surfaced_as_an_error(self):
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w.model = "old-model"
         w.apply_setting = lambda name, v: "Agent is not ready yet."
-        sess = self._session(w)
+        sess = two_conversations(w)
         await sess.panel.on_set_model({"model": "qwen3:30b"})
         self.assertEqual(len(sess.ws.sent), 1)
-        payload = json.loads(sess.ws.sent[0])
+        payload = sess.ws.sent[0]
         self.assertEqual(payload["type"], "error")
         self.assertIn("not ready", payload["text"])
 

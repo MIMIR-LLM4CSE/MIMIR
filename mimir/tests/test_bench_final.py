@@ -17,6 +17,7 @@ from mimir.shared.bench.campaign import final
 from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.store import BenchStore
 from mimir.shared.paths.state import workspace_id
+from mimir.tests.support.files import write
 
 # The field is i²; each KERNEL below is a version of the loop, and COST the time it prints.
 SOLVER = """\
@@ -40,12 +41,6 @@ LOOP = "for (int i = 0; i < n; i++) x[i] = (double)i * i;"
 PARALLEL = "\n#pragma omp parallel for\n" + LOOP
 
 
-def _write(path: str, text: str) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
 @unittest.skipUnless(shutil.which("gcc") and shutil.which("make"), "needs gcc and make")
 class FinalTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -56,14 +51,14 @@ class FinalTests(unittest.TestCase):
                                            "MIMIR_MEASURE_LOCK_DIR": os.path.join(tmp, "queue"), "OMP_NUM_THREADS": "4"})
         env.start()
         self.addCleanup(env.stop)
-        _write(os.path.join(self.real, "Makefile"),
+        write(os.path.join(self.real, "Makefile"),
                "solver: src/solver.c\n\tgcc -fopenmp -O1 -w -o solver src/solver.c\n")
         self.code(LOOP, 2.0)
         self.store = BenchStore.at()
         self.addCleanup(exec_seals.unseal, f"bench-{workspace_id(self.real)}-k")
 
     def code(self, kernel: str, cost: float) -> None:
-        _write(os.path.join(self.real, "src", "solver.c"), SOLVER.replace("KERNEL", kernel).replace("COST", str(cost)))
+        write(os.path.join(self.real, "src", "solver.c"), SOLVER.replace("KERNEL", kernel).replace("COST", str(cost)))
 
     def fields(self, **check) -> dict:
         return {"name": "k", "code": {"paths": ["src/"]}, "build": {"cmd": "make"},
@@ -114,7 +109,7 @@ class FinalTests(unittest.TestCase):
         self.assertEqual(rows["case large"]["status"], "ok")
 
     def test_a_build_bound_to_the_project_says_why_memory_is_not_checked(self) -> None:
-        _write(os.path.join(self.real, "Makefile"),
+        write(os.path.join(self.real, "Makefile"),
                f"solver: src/solver.c\n\tgcc -fopenmp -O1 -w -o {self.real}/solver src/solver.c\n")
         rows = self.end(LOOP, 1.0)
         self.assertEqual(rows["memory"]["status"], "not run")

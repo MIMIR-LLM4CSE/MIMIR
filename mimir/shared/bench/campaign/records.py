@@ -7,10 +7,10 @@ import contextlib
 import json
 import os
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from ... import exec_seals
 from ...atomic import read_json, write_json
+from ...clock import utc_iso
 from ...paths.state import active_session_id, workspace_id
 from .. import config as config_mod, runner, snapshots
 from ..config import BenchConfig
@@ -21,10 +21,6 @@ from ..workspace import Workspace
 
 # Above this a bench's directory is worth a word in every answer.
 WARN_BYTES = int(float(os.environ.get("MIMIR_BENCH_WARN_GB", "5")) * 1024**3)
-
-
-def now_utc() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 @dataclass
@@ -138,7 +134,7 @@ def unit_of(metric: str) -> str:
 
 
 def ledger_row(record: dict, verdict: str, kind: str, incumbent: int | None, why: str, note: str = "") -> dict:
-    return {"trial": record["trial"], "at": now_utc(), "note": note, "verdict": verdict, "kind": kind,
+    return {"trial": record["trial"], "at": utc_iso(), "note": note, "verdict": verdict, "kind": kind,
             "incumbent": incumbent, "values": record.get("values", {}), "why": why,
             "feasible": record.get("outcome") == "measured",
             **({"beside": record["beside"]["values"]} if record.get("beside") else {}),
@@ -206,7 +202,7 @@ def seal_program(b: Bench) -> None:
 
 def close_campaign(b: Bench, cid: str, status: str) -> None:
     rec = b.campaign(cid) or {"id": cid}
-    b.save_campaign({**rec, "status": status, "ended": now_utc()})
+    b.save_campaign({**rec, "status": status, "ended": utc_iso()})
     write_json(os.path.join(b.dir(), "last.json"), {"campaign": cid})
     with contextlib.suppress(OSError):
         os.remove(os.path.join(b.dir(), "active.json"))

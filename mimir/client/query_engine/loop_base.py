@@ -54,7 +54,6 @@ class TurnContext:
     max_steps: int = 0
     thinking: bool = False
     streaming: bool = True
-    logger: Any = None
     # token_callback / think_token_callback / think_start_callback / think_end_callback.
     callbacks: dict = field(default_factory=dict)
     # The turn's steps on disk until it is recorded; None writes nothing.
@@ -119,20 +118,12 @@ def _live_mode(agent: AgentPort, active_mode: str, execution_context: ExecutionC
 
 # ── The system message ──────────────────────────────────────────────────────────
 
-async def rebuild_system_content(
-    agent: AgentPort, active_mode: str, execution_context: ExecutionContext,
-) -> str:
-    """The system message after any rebuild. Every rebuild site goes through here."""
-    return await agent.build_system_content(active_mode=active_mode)
-
-
 async def _sync_thinking_directive(
     agent: AgentPort,
     messages: list[dict],
     active_mode: str,
     auto_active: bool,
     system_content: str,
-    execution_context: ExecutionContext,
 ) -> tuple[bool, str]:
     """Rewrite the system message when the run enters or leaves the "auto" rung.
 
@@ -145,24 +136,19 @@ async def _sync_thinking_directive(
     if now == auto_active:
         return auto_active, system_content
     if messages and messages[0].get("role") == "system":
-        system_content = await rebuild_system_content(
-            agent, active_mode, execution_context,
-        )
+        system_content = await agent.build_system_content(active_mode=active_mode)
         messages[0]["content"] = system_content
     return now, system_content
 
 
-async def _apply_mode_switch(
-    agent: AgentPort, messages: list[dict], *, new_mode: str, execution_context: ExecutionContext,
-) -> str:
+async def _apply_mode_switch(agent: AgentPort, messages: list[dict], *, new_mode: str) -> str:
     """Rebuild the mode-dependent system prompt after a mid-run mode change; return it."""
     emit(notice("mode_switched", mode=new_mode))
     emit({"type": "mode", "mode": new_mode})
-    system_content = await rebuild_system_content(agent, new_mode, execution_context)
+    system_content = await agent.build_system_content(active_mode=new_mode)
     if messages and messages[0].get("role") == "system":
         messages[0]["content"] = system_content
     return system_content
-
 
 
 # ── Steering and diagnostics ────────────────────────────────────────────────────
@@ -270,7 +256,7 @@ class StepLoop:
         if live == self.mode:
             return None
         self.system_content = await _apply_mode_switch(
-            self.agent, self.messages, new_mode=live, execution_context=self.ec,
+            self.agent, self.messages, new_mode=live,
         )
         if not self.serves(live):
             return ModeSwitch(live, self.system_content)
@@ -286,7 +272,7 @@ class StepLoop:
         self.thinking = _live_thinking(self.agent, self.thinking)
         self.auto_active, self.system_content = await _sync_thinking_directive(
             self.agent, self.messages, self.mode, self.auto_active,
-            self.system_content, self.ec,
+            self.system_content,
         )
 
     def step_options(self) -> dict:
@@ -337,7 +323,7 @@ class StepLoop:
     def enforce_budget(self, tools: list[dict]) -> None:
         """Fit the history to the window the next call will be measured against."""
         enforce_context_budget(
-            self.messages, self.system_content, tools, self.ec,
+            self.messages, tools, self.ec,
             self.turn.model, self.context_mode, self.compact_fn, self.turn.count_tokens,
             context_ceiling=self.context_ceiling, opening=self.agent.turn.opening_message,
         )
@@ -508,4 +494,4 @@ class StepLoop:
 
     async def finalize(self, answer: str) -> str:
         return await finalize_answer(self.agent, self.turn.query, answer, self.ec,
-                                      self.messages, self.turn.logger)
+                                      self.messages)

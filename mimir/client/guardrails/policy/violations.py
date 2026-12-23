@@ -41,11 +41,10 @@ def _collect_candidate_paths(path: str, execution_context: ContextView | None) -
             if isinstance(paths, set):
                 known.update(str(x) for x in paths if x)
 
-    candidates = sorted({
+    return sorted({
         p for p in known
         if os.path.basename(p).lower() == target_base or target_base in p.lower()
     })
-    return candidates
 
 
 def clarify_path(

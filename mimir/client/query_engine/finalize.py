@@ -4,7 +4,6 @@ Nothing goes to persistent memory here: that is the model's call (``_SECTION_MEM
 """
 from __future__ import annotations
 
-from typing import Any
 
 from ..guardrails.nudges import exercise_route
 from ..guardrails.verification.ladder import record_exercise_obstacle
@@ -29,7 +28,6 @@ async def finalize_answer(
     answer: str,
     execution_context: ExecutionContext,
     messages: list[dict],
-    logger: Any,
 ) -> str:
     """Annotate the answer, save the carry context, record the turn; return the answer."""
     # Asked where the ledger is built, for the case it reports: code written, nothing run.

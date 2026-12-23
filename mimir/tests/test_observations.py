@@ -84,13 +84,29 @@ def _record_order() -> list[str]:
     return order
 
 
+def _shell_agent():
+    from mimir.client.tools.capabilities import ToolCaps
+    reg = {"bash_run": ToolCaps(
+        name="bash_run", scope={"kind": "command_prefix", "args": ["command"]},
+    )}
+    return types.SimpleNamespace(
+        tool_caps=reg,
+        normalize_workspace_path=lambda p: os.path.normpath(p) if p else "",
+        is_code_filepath=lambda p: str(p).endswith(".py"), turn=TurnState())
+
+
+def _edited(dirty=("tests/test_x.py",)):
+    """The context of a turn that wrote the *dirty* files."""
+    ec = build_execution_context()
+    ec.edits.dirty_written_files = set(dirty)
+    ec.edits.code_mutation_started = True
+    return ec
+
+
 class ObserverDispatchOrderTests(unittest.TestCase):
     def test_dispatch_runs_all_handlers_in_order(self) -> None:
         # No handler claims the call: every one runs, in the declared order.
         self.assertEqual(_record_order(), EXPECTED_ORDER)
-
-
-
 
 
 class DelegatedExplorationTests(unittest.TestCase):
@@ -342,22 +358,6 @@ class BashValidationObservationTests(unittest.TestCase):
     reading. ``cd`` rebases relative operands to match the dirty paths.
     """
 
-    def _agent(self):
-        from mimir.client.tools.capabilities import ToolCaps
-        reg = {"bash_run": ToolCaps(
-            name="bash_run", scope={"kind": "command_prefix", "args": ["command"]},
-        )}
-        return types.SimpleNamespace(
-            tool_caps=reg,
-            normalize_workspace_path=lambda p: os.path.normpath(p) if p else "",
-            is_code_filepath=lambda p: str(p).endswith(".py"),turn=TurnState())
-
-    def _ctx(self, dirty):
-        ec = build_execution_context()
-        ec.edits.dirty_written_files = set(dirty)
-        ec.edits.code_mutation_started = True
-        return ec
-
     def _run(self, agent, command, ec, status="ok", stdout="x"):
         payload = {"status": status, "stdout": stdout}
         runtime.record_tool_observation(
@@ -374,20 +374,20 @@ class BashValidationObservationTests(unittest.TestCase):
     def test_a_green_execution_validates_nothing(self):
         # The wave2d case: the suite ends cleanly and that says the program reached its
         # end. Whether solver.py parses is a checker's answer, and nobody ran one.
-        agent, ec = self._agent(), self._ctx({"pkg/mod.py"})
+        agent, ec = _shell_agent(), _edited({"pkg/mod.py"})
         self._run(agent, "pytest -q pkg/mod.py", ec)
         self.assertEqual(ec.checks.validated_files, set())
         self.assertTrue(ec.execution.runs["pytest pkg/mod.py"]["completed"])
 
     def test_a_passing_verdict_validates_nothing_either(self):
-        agent, ec = self._agent(), self._ctx({"pkg/mod.py"})
+        agent, ec = _shell_agent(), _edited({"pkg/mod.py"})
         self._run(agent, "pytest -q pkg/mod.py", ec)
         self._judge(ec)
         self.assertEqual(ec.checks.validated_files, set())
         self.assertEqual(ec.execution.runs["pytest pkg/mod.py"]["verdict"], "pass")
 
     def test_a_failing_verdict_charges_the_run_not_the_file(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "python foo.py", ec)
         self._judge(ec, "fail", "0.00% amplitude reduction against a >90% criterion")
         self.assertEqual(ec.checks.validation_fail_count_by_file, {})
@@ -401,21 +401,21 @@ class BashValidationObservationTests(unittest.TestCase):
     def test_unknown_verdict_leaves_the_run_outstanding(self):
         # "I cannot tell" is a state somebody has to be told about at the end: the run
         # keeps its place in the ledger, carrying the verdict that did not close it.
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "python foo.py", ec)
         self._judge(ec, "unknown", "no reference solution available for this regime")
         self.assertEqual(ec.execution.runs["python foo.py"]["verdict"], "unknown")
 
     def test_a_red_execution_owes_no_verdict(self):
         # Its non-zero exit is the finding; it goes straight onto the repair ladder.
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "python foo.py", ec, status="error")
         self.assertFalse(ec.execution.runs["python foo.py"]["completed"])
         self.assertEqual(ec.execution.runs["python foo.py"]["failures"], 1)
         self.assertEqual(ec.workflow_state, "edit")
 
     def test_a_run_that_declares_its_own_failure_is_treated_as_red(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "python foo.py", ec, stdout="reflection is high\ncheck=fail")
         run = ec.execution.runs["python foo.py"]
         self.assertFalse(run["completed"])
@@ -424,7 +424,7 @@ class BashValidationObservationTests(unittest.TestCase):
     def test_a_bare_suite_validates_nothing(self):
         # `pytest` exercises the tree, but exercising is not checking: it tells us the
         # programs ran, which is exactly what the verdict axis is for.
-        agent, ec = self._agent(), self._ctx({"a.py", "pkg/b.py"})
+        agent, ec = _shell_agent(), _edited({"a.py", "pkg/b.py"})
         self._run(agent, "pytest -q", ec)
         self._judge(ec)
         self.assertEqual(ec.checks.validated_files, set())
@@ -436,13 +436,13 @@ class BashValidationObservationTests(unittest.TestCase):
         # The Diva case: `source set_env_cmake.sh` was recorded as a run owing a
         # verdict, purely because `source` was absent from the validator table. It
         # executes, but it exercises nothing of the project.
-        agent, ec = self._agent(), self._ctx({"solver.f90"})
+        agent, ec = _shell_agent(), _edited({"solver.f90"})
         self._run(agent, "source set_env_cmake.sh", ec)
         self.assertEqual(ec.execution.runs, {})
         self.assertEqual(ec.checks.validated_files, set())
 
     def test_env_setup_around_a_chdir_and_a_probe_is_not_a_run(self):
-        agent, ec = self._agent(), self._ctx({"solver.f90"})
+        agent, ec = _shell_agent(), _edited({"solver.f90"})
         self._run(agent, "cd sub && source env.sh && echo done", ec)
         self.assertEqual(ec.execution.runs, {})
 
@@ -451,13 +451,13 @@ class BashValidationObservationTests(unittest.TestCase):
     def test_a_green_build_is_settled_by_its_exit_code(self):
         # A build reports diagnostics, not results, so there is no output for the
         # model to read — it must never surface as "ran but never judged".
-        agent, ec = self._agent(), self._ctx({"solver.f90"})
+        agent, ec = _shell_agent(), _edited({"solver.f90"})
         self._run(agent, "make -f makefile.cmake", ec)
         self.assertEqual(ec.execution.runs["make makefile.cmake"]["verdict"], "pass")
         self.assertEqual(unsettled_runs(ec), {})
 
     def test_a_build_that_only_prepares_its_environment_first_still_counts(self):
-        agent, ec = self._agent(), self._ctx({"solver.f90"})
+        agent, ec = _shell_agent(), _edited({"solver.f90"})
         self._run(agent, "source env.sh && make", ec, status="error")
         run = ec.execution.runs["source env.sh && make"]
         self.assertFalse(run["completed"])
@@ -466,7 +466,7 @@ class BashValidationObservationTests(unittest.TestCase):
     def test_a_run_in_the_chain_outranks_the_build_before_it(self):
         # `make && ./solver` produced output somebody must judge; the build's own exit
         # code stopped being the last word the moment something ran.
-        agent, ec = self._agent(), self._ctx({"solver.f90"})
+        agent, ec = _shell_agent(), _edited({"solver.f90"})
         self._run(agent, "make && ./solver", ec)
         run = ec.execution.runs["make && ./solver"]
         self.assertEqual(run["effect"], "run")
@@ -475,7 +475,7 @@ class BashValidationObservationTests(unittest.TestCase):
     def test_a_green_build_credits_no_file(self):
         # Which source files a build compiled is not recorded anywhere, so crediting
         # one would be a guess — and the check axis is the one that must stay honest.
-        agent, ec = self._agent(), self._ctx({"solver.f90"})
+        agent, ec = _shell_agent(), _edited({"solver.f90"})
         self._run(agent, "make", ec)
         self.assertEqual(ec.checks.validated_files, set())
 
@@ -484,7 +484,7 @@ class BashValidationObservationTests(unittest.TestCase):
         # exec that names no file. It credits nothing — but it ran, and the base prompt
         # asks for exactly this idiom. The ledger keys it on its whole argv, which is
         # what keeps two unrelated one-liners from reading as two attempts at one thing.
-        agent, ec = self._agent(), self._ctx({"a.py", "b.py"})
+        agent, ec = _shell_agent(), _edited({"a.py", "b.py"})
         self._run(agent, "python -c 'print(check(a))'", ec)
         self.assertEqual(ec.checks.validated_files, set())
         self.assertIn("python -c print(check(a))", ec.execution.runs)
@@ -494,7 +494,7 @@ class BashValidationObservationTests(unittest.TestCase):
         )
 
     def test_a_scratchpad_probe_is_a_run_like_any_other(self):
-        agent, ec = self._agent(), self._ctx({"solver.py", "mesh.py"})
+        agent, ec = _shell_agent(), _edited({"solver.py", "mesh.py"})
         self._run(agent, "python /tmp/mimir-scratch/probe.py", ec)
         self._judge(ec)
         self.assertEqual(ec.checks.validated_files, set())
@@ -505,7 +505,7 @@ class BashValidationObservationTests(unittest.TestCase):
     def test_a_module_exercised_through_an_entry_point_still_owes_a_verdict(self):
         # The command names main.py, which was never edited; mesh.py was. The run is
         # recorded and judged all the same — which file it exercised is not asked.
-        agent, ec = self._agent(), self._ctx({"mesh.py"})
+        agent, ec = _shell_agent(), _edited({"mesh.py"})
         self._run(agent, "python main.py", ec)
         self.assertIn("python main.py", ec.execution.runs)
         self._judge(ec)
@@ -513,7 +513,7 @@ class BashValidationObservationTests(unittest.TestCase):
 
     def test_a_run_that_cannot_be_fixed_releases_the_workflow(self):
         from mimir.client.config.limits import VALIDATION_RETRY_BUDGET
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "ruff check foo.py", ec)
         for _ in range(VALIDATION_RETRY_BUDGET):
             self._run(agent, "python foo.py", ec, status="error")
@@ -522,28 +522,28 @@ class BashValidationObservationTests(unittest.TestCase):
     # ── checkers: a file, never a run ──────────────────────────────────────
 
     def test_py_compile_marks_validated(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "python -m py_compile foo.py", ec)
         self.assertIn("foo.py", ec.checks.validated_files)
         self.assertFalse(ec.execution.runs)
 
     def test_cd_rebases_relative_operand(self):
-        agent, ec = self._agent(), self._ctx({"pkg/mod.py"})
+        agent, ec = _shell_agent(), _edited({"pkg/mod.py"})
         self._run(agent, "cd pkg && ruff check mod.py", ec)
         self.assertIn("pkg/mod.py", ec.checks.validated_files)
 
     def test_same_name_other_dir_is_not_credited(self):
-        agent, ec = self._agent(), self._ctx({"a/mod.py"})
+        agent, ec = _shell_agent(), _edited({"a/mod.py"})
         self._run(agent, "cd b && ruff check mod.py", ec)
         self.assertFalse(ec.checks.validated_files)
 
     def test_conclude_when_last_pending_file_validated(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "ruff check foo.py", ec)
         self.assertEqual(ec.workflow_state, "conclude")
 
     def test_failed_check_increments_fail_count_and_returns_to_edit(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "ruff check foo.py", ec, status="error")
         self.assertEqual(ec.checks.validation_fail_count_by_file.get("foo.py"), 1)
         self.assertNotIn("foo.py", ec.checks.validated_files)
@@ -551,7 +551,7 @@ class BashValidationObservationTests(unittest.TestCase):
 
     def test_exhausted_retry_budget_escapes_to_conclude(self):
         from mimir.client.config.limits import VALIDATION_RETRY_BUDGET
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         for _ in range(VALIDATION_RETRY_BUDGET):
             self._run(agent, "ruff check foo.py", ec, status="error")
         self.assertGreaterEqual(
@@ -560,30 +560,30 @@ class BashValidationObservationTests(unittest.TestCase):
         self.assertEqual(ec.workflow_state, "conclude")
 
     def test_test_file_recorded_in_tests_run_even_on_failure(self):
-        agent, ec = self._agent(), self._ctx({"test_foo.py"})
+        agent, ec = _shell_agent(), _edited({"test_foo.py"})
         self._run(agent, "pytest -q test_foo.py", ec, status="error")
         self.assertIn("test_foo.py", ec.execution.tests_run)
 
     def test_multiple_named_files_all_validated(self):
-        agent, ec = self._agent(), self._ctx({"a.py", "b.py", "c.py"})
+        agent, ec = _shell_agent(), _edited({"a.py", "b.py", "c.py"})
         self._run(agent, "ruff check a.py b.py c.py", ec)
         self.assertEqual(ec.checks.validated_files, {"a.py", "b.py", "c.py"})
 
     def test_whole_project_checker_clears_all_pending(self):
-        agent, ec = self._agent(), self._ctx({"src/a.py", "src/b.py"})
+        agent, ec = _shell_agent(), _edited({"src/a.py", "src/b.py"})
         self._run(agent, "ruff check .", ec)
         self.assertEqual(ec.checks.validated_files, {"src/a.py", "src/b.py"})
 
     def test_c_source_compile_marks_it_validated(self):
         # Language-agnostic per-file: naming a C file in a compile command validates it.
-        agent, ec = self._agent(), self._ctx({"solver.c"})
+        agent, ec = _shell_agent(), _edited({"solver.c"})
         self._run(agent, "gcc solver.c -O2 -o solver.out", ec)
         self.assertIn("solver.c", ec.checks.validated_files)
 
     def test_a_build_is_credited_as_such_and_owes_no_verdict(self):
         # A build sits on its own tier: it needs a toolchain, so nothing demands it,
         # and its exit code is the finding — nothing executed, nothing to judge.
-        agent, ec = self._agent(), self._ctx({"solver.c"})
+        agent, ec = _shell_agent(), _edited({"solver.c"})
         self._run(agent, "gcc -c solver.c -o solver.o", ec)
         self.assertEqual(ec.checks.validation_tier_by_file["solver.c"], "compiled")
         self.assertFalse(ec.execution.runs)
@@ -591,18 +591,18 @@ class BashValidationObservationTests(unittest.TestCase):
     def test_a_syntax_only_compile_is_the_cheap_check(self):
         # The mandatory floor for a compiled language: it parses the translation unit
         # and emits nothing, so it asks no more of the environment than a linter does.
-        agent, ec = self._agent(), self._ctx({"model.f90"})
+        agent, ec = _shell_agent(), _edited({"model.f90"})
         self._run(agent, "gfortran -fsyntax-only model.f90", ec)
         self.assertEqual(ec.checks.validation_tier_by_file["model.f90"], "syntax")
 
     def test_running_the_built_binary_is_a_run(self):
-        agent, ec = self._agent(), self._ctx({"solver.c"})
+        agent, ec = _shell_agent(), _edited({"solver.c"})
         self._run(agent, "gcc -c solver.c -o solver.o", ec)
         self._run(agent, "./solver.out", ec)
         self.assertIn("./solver.out", ec.execution.runs)
 
     def test_fortran_compile_failure_counts(self):
-        agent, ec = self._agent(), self._ctx({"model.f90"})
+        agent, ec = _shell_agent(), _edited({"model.f90"})
         self._run(agent, "gfortran model.f90 -o model.out", ec, status="error")
         self.assertEqual(ec.checks.validation_fail_count_by_file.get("model.f90"), 1)
 
@@ -610,7 +610,7 @@ class BashValidationObservationTests(unittest.TestCase):
         # `py_compile a.py && python a.py`: the checker validates the file, the run is
         # registered on its own. One command, two answers, neither standing in for the
         # other.
-        agent, ec = self._agent(), self._ctx({"a.py"})
+        agent, ec = _shell_agent(), _edited({"a.py"})
         self._run(agent, "python -m py_compile a.py && python a.py", ec)
         self.assertIn("a.py", ec.checks.validated_files)
         # keyed by identity: `python -m X` reports as X, and flags drop out
@@ -619,22 +619,6 @@ class BashValidationObservationTests(unittest.TestCase):
 
 class RedTestRunObservationTests(unittest.TestCase):
     """A test runner's own failure report outranks the exit code of a pipe or ``; echo``."""
-
-    def _agent(self):
-        from mimir.client.tools.capabilities import ToolCaps
-        reg = {"bash_run": ToolCaps(
-            name="bash_run", scope={"kind": "command_prefix", "args": ["command"]},
-        )}
-        return types.SimpleNamespace(
-            tool_caps=reg,
-            normalize_workspace_path=lambda p: os.path.normpath(p) if p else "",
-            is_code_filepath=lambda p: str(p).endswith(".py"),turn=TurnState())
-
-    def _ctx(self, dirty=("tests/test_x.py",)):
-        ec = build_execution_context()
-        ec.edits.dirty_written_files = set(dirty)
-        ec.edits.code_mutation_started = True
-        return ec
 
     def _run(self, agent, command, ec, status="ok", stdout="x"):
         runtime.record_tool_observation(
@@ -651,7 +635,7 @@ class RedTestRunObservationTests(unittest.TestCase):
     PIPED = 'pytest tests/test_x.py -q 2>&1 | tail -15'
 
     def test_a_red_suite_behind_a_pipe_is_not_a_pass(self):
-        agent, ec = self._agent(), self._ctx()
+        agent, ec = _shell_agent(), _edited()
         self._run(agent, self.PIPED, ec, status="ok", stdout=self.RED)
         run = ec.execution.runs[run_ledger_key(self.PIPED)]
         self.assertFalse(run["completed"])
@@ -660,32 +644,32 @@ class RedTestRunObservationTests(unittest.TestCase):
     def test_a_green_suite_behind_a_pipe_still_passes(self):
         # The demotion reads one way only: a report cannot rescue a red exit, and the
         # absence of a red report must not manufacture one.
-        agent, ec = self._agent(), self._ctx()
+        agent, ec = _shell_agent(), _edited()
         self._run(agent, self.PIPED, ec, status="ok", stdout=self.GREEN)
         self.assertTrue(ec.execution.runs[run_ledger_key(self.PIPED)]["completed"])
 
     def test_a_red_test_charges_no_per_file_budget(self):
         # Debugging a red test is the work. Charging the file's retry budget here walks a
         # model that is legitimately diagnosing its way to `conclude` mid-diagnosis.
-        agent, ec = self._agent(), self._ctx()
+        agent, ec = _shell_agent(), _edited()
         for _ in range(VALIDATION_RETRY_BUDGET + 1):
             self._run(agent, self.PIPED, ec, status="ok", stdout=self.RED)
         self.assertEqual(ec.checks.validation_fail_count_by_file, {})
 
     def test_the_run_itself_still_carries_the_failure(self):
         # Not charging a FILE is not the same as not recording the failure.
-        agent, ec = self._agent(), self._ctx()
+        agent, ec = _shell_agent(), _edited()
         self._run(agent, self.PIPED, ec, status="ok", stdout=self.RED)
         self._run(agent, self.PIPED, ec, status="ok", stdout=self.RED)
         self.assertEqual(ec.execution.runs[run_ledger_key(self.PIPED)]["failures"], 2)
 
     def test_the_test_file_is_still_recorded_as_run(self):
-        agent, ec = self._agent(), self._ctx()
+        agent, ec = _shell_agent(), _edited()
         self._run(agent, self.PIPED, ec, status="ok", stdout=self.RED)
         self.assertIn("tests/test_x.py", ec.execution.tests_run)
 
     def test_prose_naming_a_failure_is_not_a_report(self):
-        agent, ec = self._agent(), self._ctx()
+        agent, ec = _shell_agent(), _edited()
         self._run(agent, self.PIPED, ec, status="ok",
                   stdout="2 failed to converge before the boundary\n")
         self.assertTrue(ec.execution.runs[run_ledger_key(self.PIPED)]["completed"])
@@ -693,14 +677,14 @@ class RedTestRunObservationTests(unittest.TestCase):
     # ── which test files a run covered ─────────────────────────────────────
 
     def test_a_suite_run_covers_the_known_test_files(self):
-        agent, ec = self._agent(), self._ctx()
+        agent, ec = _shell_agent(), _edited()
         ec.discovery.existing_paths |= {"tests/test_x.py", "tests/unit/test_y.py", "other/test_z.py"}
         self._run(agent, "pytest -q", ec, stdout=self.GREEN)
         self.assertTrue({"tests/test_x.py", "tests/unit/test_y.py", "other/test_z.py"}
                         <= ec.execution.tests_run)
 
     def test_a_directory_run_covers_what_lies_under_it(self):
-        agent, ec = self._agent(), self._ctx()
+        agent, ec = _shell_agent(), _edited()
         ec.discovery.existing_paths |= {"tests/test_x.py", "other/test_z.py"}
         self._run(agent, "python -m pytest tests/", ec, stdout=self.GREEN)
         self.assertIn("tests/test_x.py", ec.execution.tests_run)
@@ -889,14 +873,8 @@ class PluginValidatorObservationTests(unittest.TestCase):
             tool_caps=reg,
             normalize_workspace_path=lambda p: os.path.normpath(p) if p else "",turn=TurnState())
 
-    def _ctx(self, dirty):
-        ec = build_execution_context()
-        ec.edits.dirty_written_files = set(dirty)
-        ec.edits.code_mutation_started = True
-        return ec
-
     def test_successful_validate_tool_marks_file_validated(self):
-        agent, ec = self._agent(), self._ctx({"pkg/mod.py"})
+        agent, ec = self._agent(), _edited({"pkg/mod.py"})
         runtime.record_tool_observation(
             agent, "pack_validate", {"filepath": "pkg/mod.py"}, '{"status": "ok"}', ec,
         )
@@ -904,7 +882,7 @@ class PluginValidatorObservationTests(unittest.TestCase):
         self.assertEqual(ec.workflow_state, "conclude")
 
     def test_failing_validate_tool_leaves_file_pending(self):
-        agent, ec = self._agent(), self._ctx({"pkg/mod.py"})
+        agent, ec = self._agent(), _edited({"pkg/mod.py"})
         runtime.record_tool_observation(
             agent, "pack_validate", {"filepath": "pkg/mod.py"}, '{"status": "error"}', ec,
         )
@@ -985,14 +963,11 @@ class ExecutionToolObservationTests(unittest.TestCase):
         self.assertFalse(ec.execution.runs)
 
 
-
 class ValidationTierTests(unittest.TestCase):
     """How much a green check proved (``validation_tier_by_file``). Running code is recorded
     as a run, never as file evidence.
     """
 
-    _agent = BashValidationObservationTests._agent
-    _ctx = BashValidationObservationTests._ctx
     _run = BashValidationObservationTests._run
     _judge = BashValidationObservationTests._judge
 
@@ -1000,18 +975,18 @@ class ValidationTierTests(unittest.TestCase):
         return ec.checks.validation_tier_by_file.get(path)
 
     def test_py_compile_is_syntax_tier(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "python -m py_compile foo.py", ec)
         self.assertEqual(self.tier(ec), "syntax")
 
     def test_linters_are_static_tier(self):
         for cmd in ("ruff check foo.py", "python -m mypy foo.py"):
-            agent, ec = self._agent(), self._ctx({"foo.py"})
+            agent, ec = _shell_agent(), _edited({"foo.py"})
             self._run(agent, cmd, ec)
             self.assertEqual(self.tier(ec), "static", cmd)
 
     def test_an_execution_earns_no_tier_however_green(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "pytest -q foo.py", ec,
                   stdout="1 passed in 0.3s\nTest passed: solution is finite and stable.")
         self._judge(ec)
@@ -1020,14 +995,14 @@ class ValidationTierTests(unittest.TestCase):
     def test_a_printed_invariant_earns_nothing(self):
         # A number in stdout is a string: unfalsifiable from out here, so it buys no
         # tier. The bench keeps its references server-side precisely because of this.
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "pytest -q foo.py", ec,
                   stdout="l2_rel=3.2e-4\nconvergence_order=3.98\n1 passed")
         self._judge(ec)
         self.assertIsNone(self.tier(ec))
 
     def test_failing_check_is_not_credited(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "ruff check foo.py", ec, status="error")
         self.assertIsNone(self.tier(ec))
         self.assertNotIn("foo.py", ec.checks.validated_files)
@@ -1035,22 +1010,22 @@ class ValidationTierTests(unittest.TestCase):
     def test_declared_failing_verdict_overrides_a_green_exit(self):
         # The wave2d boundary test: the script decided its own criteria were unmet,
         # printed so, and returned 0 — which the ledger would otherwise read as a pass.
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "python foo.py", ec, stdout="reflection is high\ncheck=fail")
         self.assertFalse(ec.execution.runs["python foo.py"]["completed"])
 
     def test_prose_about_a_failed_check_is_not_a_verdict(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "pytest -q foo.py", ec, stdout="the check failed to converge early on")
         self.assertTrue(ec.execution.runs["pytest foo.py"]["completed"])
 
     def test_passing_verdict_never_rescues_a_red_exit(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "pytest -q foo.py", ec, status="error", stdout="check=pass")
         self.assertFalse(ec.execution.runs["pytest foo.py"]["completed"])
 
     def test_tier_never_downgrades(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "ruff check foo.py", ec)
         self.assertEqual(self.tier(ec), "static")
         # A weaker check afterwards does not un-prove what the stronger one established.
@@ -1059,14 +1034,14 @@ class ValidationTierTests(unittest.TestCase):
         self.assertEqual(self.tier(ec), "static")
 
     def test_strongest_check_in_a_chain_wins(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "python -m py_compile foo.py && ruff check foo.py", ec)
         self.assertEqual(self.tier(ec), "static")
 
     def test_reedit_retracts_the_tier(self):
         # Evidence is about a specific revision of the file.
         from mimir.client.guardrails.observations.files import record_code_edit
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "ruff check foo.py", ec)
         self.assertEqual(self.tier(ec), "static")
         record_code_edit(ec, "foo.py")
@@ -1077,14 +1052,14 @@ class ValidationTierTests(unittest.TestCase):
         # A run is a past event and its verdict is a statement about what that event
         # showed; re-editing does not undo either, it only makes them out of date.
         from mimir.client.guardrails.observations.files import record_code_edit
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "python foo.py", ec)
         self._judge(ec)
         record_code_edit(ec, "foo.py")
         self.assertEqual(ec.execution.runs["python foo.py"]["verdict"], "pass")
 
     def test_failed_validation_retracts_the_tier(self):
-        agent, ec = self._agent(), self._ctx({"foo.py"})
+        agent, ec = _shell_agent(), _edited({"foo.py"})
         self._run(agent, "ruff check foo.py", ec)
         self.assertEqual(self.tier(ec), "static")
         ec.edits.dirty_written_files.add("foo.py")
@@ -1092,7 +1067,7 @@ class ValidationTierTests(unittest.TestCase):
         self.assertIsNone(self.tier(ec))
 
     def test_whole_project_checker_stamps_every_pending_file(self):
-        agent, ec = self._agent(), self._ctx({"a.py", "b.py"})
+        agent, ec = _shell_agent(), _edited({"a.py", "b.py"})
         self._run(agent, "ruff check .", ec)
         self.assertEqual(ec.checks.validated_files, {"a.py", "b.py"})
         for p in ("a.py", "b.py"):
@@ -1101,15 +1076,13 @@ class ValidationTierTests(unittest.TestCase):
     def test_extension_pack_validator_defaults_to_static(self):
         # A VALIDATE-capability tool checked something but tells us no more than that.
         from mimir.client.guardrails.verification.ladder import mark_file_validated
-        ec = self._ctx({"foo.py"})
+        ec = _edited({"foo.py"})
         mark_file_validated(ec, "foo.py")
         self.assertEqual(self.tier(ec), "static")
 
 
 class UncheckableFileTests(unittest.TestCase):
     """The in-process floor makes every text file checkable; only a binary file escapes."""
-
-    _ctx = BashValidationObservationTests._ctx
 
     def _sweep(self, name, content):
         from mimir.client.guardrails import observations
@@ -1119,7 +1092,7 @@ class UncheckableFileTests(unittest.TestCase):
         mode = "wb" if isinstance(content, bytes) else "w"
         with open(path, mode) as handle:
             handle.write(content)
-        ec = self._ctx(set())
+        ec = _edited(set())
         observations.files.record_code_edit(ec, name)
         sweep_builtin_checks(ec, lambda p: os.path.join(directory, p))
         return ec, path
@@ -1181,23 +1154,13 @@ class MissingCommandImputationTests(unittest.TestCase):
     whether this host happens to have `make` must not decide whether these pass.
     """
 
-    def _agent(self):
-        from mimir.client.tools.capabilities import ToolCaps
-        reg = {"bash_run": ToolCaps(
-            name="bash_run", scope={"kind": "command_prefix", "args": ["command"]},
-        )}
-        return types.SimpleNamespace(
-            tool_caps=reg,
-            normalize_workspace_path=lambda p: os.path.normpath(p) if p else "",
-            is_code_filepath=lambda p: str(p).endswith(".py"),turn=TurnState())
-
     def _red(self, command, dirty={"solver.c"}, stderr="boom", returncode=1):
         """Run *command* red, with what the shell reported."""
         ec = build_execution_context()
         ec.edits.dirty_written_files = set(dirty)
         ec.edits.code_mutation_started = True
         runtime.record_tool_observation(
-            self._agent(), "bash_run", {"command": command},
+            _shell_agent(), "bash_run", {"command": command},
             json.dumps({"status": "error", "stdout": "", "stderr": stderr,
                         "returncode": returncode}), ec,
         )

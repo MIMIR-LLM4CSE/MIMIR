@@ -16,6 +16,7 @@ from mimir.shared.bench import campaign, config, snapshots, versions
 from mimir.shared.bench.store import BenchStore
 from mimir.shared.bench.workspace import Workspace
 from mimir.shared.paths.state import workspace_id
+from mimir.tests.support.files import write
 
 # The time is a cost times what the machine is worth now, read from outside the project.
 SOLVER = """\
@@ -27,12 +28,6 @@ print("Elapsed:", float(cfg["cost"]) * float(open(sys.argv[2]).read()), "s")
 """
 
 
-def _write(path: str, text: str) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
 class _Tree(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = os.path.realpath(tempfile.mkdtemp())
@@ -42,7 +37,7 @@ class _Tree(unittest.TestCase):
 
     def write(self, rel: str, text: str) -> str:
         path = os.path.join(self.real, rel)
-        _write(path, text)
+        write(path, text)
         return path
 
 
@@ -75,7 +70,7 @@ class CopyTests(_Tree):
         script = self.write("run.sh", f"cd {self.real} && ./solver\n")
         self.assertIn("run.sh", self.keep("sh run.sh"))
         self.assertFalse(os.path.isdir(self.to))
-        _write(script, "./solver\n")
+        write(script, "./solver\n")
         self.assertEqual(self.keep("sh run.sh"), "")
         self.assertIn("run.cmd", self.keep(f"sh {self.real}/run.sh"))
         with mock.patch.dict(os.environ, {"PYTHONPATH": os.path.join(self.real, "src")}):
@@ -113,7 +108,7 @@ class ConfirmTests(_Tree):
     def setUp(self) -> None:
         super().setUp()
         self.pace = os.path.join(self.tmp, "pace")
-        _write(self.pace, "1.0")
+        write(self.pace, "1.0")
         self.write("solve.py", SOLVER)
         self.write("src/kernel.txt", "cost=2.0\n")
         env = mock.patch.dict(os.environ, {"MIMIR_BENCH_DIR": os.path.join(self.tmp, "benches")})
@@ -143,7 +138,7 @@ class ConfirmTests(_Tree):
 
     def test_a_machine_that_sped_up_is_no_gain(self) -> None:
         self.setup_bench()
-        _write(self.pace, "0.9")
+        write(self.pace, "0.9")
         self.write("src/kernel.txt", "cost=2.0\nnote=x\n")
         res = campaign.try_trial(self.store, "k", "nothing, on a faster clock")
         self.assertEqual((res["verdict"], res["kind"]), ("reject", "not_confirmed"), res)

@@ -162,16 +162,8 @@ class RewindHandlers(Handlers):
                            _TURN_STOP_SECS)
             return False
         self.pool.bus.pump_once()
-        sub = self.view.sub
-        if sub is None:
-            return True
-        kept = []
-        while not sub.queue.empty():
-            ev, extras = sub.queue.get_nowait()
-            if ev.get("session_id") != session_id:
-                kept.append((ev, extras))
-        for item in kept:
-            sub.queue.put_nowait(item)
+        if self.view.sub is not None:
+            self.view.sub.forget(session_id)
         return True
 
     async def _stop_runs(self, plan: RewindPlan) -> tuple[list[str], list[str], list[str]]:

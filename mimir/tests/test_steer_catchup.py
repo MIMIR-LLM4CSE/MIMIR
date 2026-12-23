@@ -6,7 +6,6 @@ runs them as the next turn and tells the client.
 from __future__ import annotations
 
 import asyncio
-import json
 import queue as _queue
 import shutil
 import tempfile
@@ -21,6 +20,7 @@ from mimir.client.ui.ws.worker.worker import AgentWorker
 from mimir.tests.support.pools import FakePool
 from mimir.tests.support.state import pin_state_dir
 from mimir.client.core.turn_state import TurnState
+from mimir.tests.support.connections import FakeWS
 
 
 class _FakeAgent:
@@ -108,14 +108,6 @@ async def _read_then_answer(w: AgentWorker) -> str:
     return "done"
 
 
-class _FakeWS:
-    def __init__(self) -> None:
-        self.sent: list[dict] = []
-
-    async def send(self, raw: str) -> None:
-        self.sent.append(json.loads(raw))
-
-
 class _FakeWorker:
     def __init__(self) -> None:
         self.submitted: list[tuple] = []
@@ -154,7 +146,7 @@ class TheCatchUpTurnTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self._tmp, ignore_errors=True)
         pin_state_dir(self, self._tmp)
 
-        self.ws, self.worker = _FakeWS(), _FakeWorker()
+        self.ws, self.worker = FakeWS(), _FakeWorker()
         self.session = Connection(self.ws, FakePool(self.worker))
         conv = self.session.pool.conversations.new()
         conv.history = [{"role": "user", "content": "do it"}]
@@ -264,7 +256,7 @@ class SteerSentIntoARunThatHasJustEndedTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self._tmp, ignore_errors=True)
         pin_state_dir(self, self._tmp)
 
-        self.ws, self.worker = _FakeWS(), _FakeWorker()
+        self.ws, self.worker = FakeWS(), _FakeWorker()
         self.worker.out_q = _queue.Queue()
         self.worker.is_busy = lambda: False      # the turn ended a moment ago
         # What the ordinary query path reads on the way in, and nothing of what is

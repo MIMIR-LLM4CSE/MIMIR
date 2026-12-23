@@ -3,6 +3,7 @@
 The subscription opens before the handshake, the journal replays from the watermark,
 then the gate rises to the replay's end, collapsing events seen twice.
 """
+import asyncio
 import json
 import tempfile
 import unittest
@@ -12,24 +13,12 @@ import os
 
 from mimir.shared.processes import proc_starttime
 from mimir.client.session import jobs_on_disk
-from mimir.client.ui.ws.worker.worker import AgentWorker
+from mimir.client.ui.ws.connection.router import EventRouter
 from mimir.tests.support.pools import FakePool
-from mimir.tests.support.connections import bare_session
+from mimir.tests.support.connections import bare_session, FakeWS
 from mimir.tests.support.state import pin_state_dir
-
-
-class _FakeWS:
-    def __init__(self) -> None:
-        self.sent: list[dict] = []
-
-    async def send(self, payload: str) -> None:
-        self.sent.append(json.loads(payload))
-
-
-def _bare_worker(session_id: str = "s1") -> AgentWorker:
-    w = AgentWorker("test-model", start=False)
-    w.session_id = session_id
-    return w
+from mimir.tests.support.workers import bare_worker
+from mimir.tests.support.jobs import already_scanned
 
 
 class _ReplayCase(unittest.IsolatedAsyncioTestCase):
@@ -38,9 +27,9 @@ class _ReplayCase(unittest.IsolatedAsyncioTestCase):
         pin_state_dir(self, self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
 
-        self.worker = _bare_worker("s1")
+        self.worker = bare_worker(session_id="s1")
         self.pool = FakePool(self.worker, active="s1")
-        self.sess = bare_session(self.pool, ws=_FakeWS())
+        self.sess = bare_session(self.pool, ws=FakeWS())
 
     def _produce(self, *texts: str) -> None:
         """Let the agent emit, with nobody attached, and the pump record it."""
@@ -53,6 +42,16 @@ class _ReplayCase(unittest.IsolatedAsyncioTestCase):
 
     def _frames(self) -> list[dict]:
         return [m for m in self.sess.ws.sent if m.get("type") == "replay"]
+
+    async def _delivered(self) -> list[str]:
+        """What the connection's own loop sends live of what is queued."""
+        before = len(self.sess.ws.sent)
+        loop = asyncio.create_task(EventRouter(self.sess).run())
+        while not self.sess.view.sub.queue.empty():
+            await asyncio.sleep(0)
+        await asyncio.sleep(0.02)
+        loop.cancel()
+        return [m["text"] for m in self.sess.ws.sent[before:] if m.get("type") == "output"]
 
     def _replayed(self) -> list[str]:
         return [e["text"] for f in self._frames() for e in f["events"]]
@@ -107,24 +106,23 @@ class NoDuplicateNoGapTests(_ReplayCase):
         self._attach()
         self._produce("a", "b")           # queued on the subscription AND journaled
         await self.sess.send_replay()
-        delivered = []
-        while not self.sess.view.sub.queue.empty():
-            ev, _extras = self.sess.view.sub.queue.get_nowait()
-            if self.sess.view.sub.wants(ev):
-                delivered.append(ev["text"])
         self.assertEqual(self._replayed(), ["a", "b"])
-        self.assertEqual(delivered, [], "an event was both replayed and delivered live")
+        self.assertEqual(await self._delivered(), [], "an event was both replayed and delivered live")
 
     async def test_an_event_produced_after_the_replay_still_arrives_live(self):
         self._produce("a")
         self._attach()
         await self.sess.send_replay()
         self._produce("b")
-        live = [ev["text"] for ev, _x in
-                [self.sess.view.sub.queue.get_nowait()
-                 for _ in range(self.sess.view.sub.queue.qsize())]
-                if self.sess.view.sub.wants(ev)]
-        self.assertEqual(live, ["b"])
+        self.assertEqual(await self._delivered(), ["b"])
+
+    async def test_what_an_overflow_dropped_is_delivered_first_and_once(self):
+        self._attach()
+        self.sess.view.sub.queue = asyncio.Queue(maxsize=2)
+        self._produce(*"abcde")
+        self.assertEqual(await self._delivered(), list("abcde"))
+        self._produce("f")
+        self.assertEqual(await self._delivered(), ["f"])
 
     async def test_nothing_produced_between_subscribing_and_reading_is_lost(self):
         # The gap the ordering rules out: subscribe first, so output in this window is
@@ -245,12 +243,7 @@ class TheGateCannotSilenceAStreamTests(_ReplayCase):
         self._attach()
         await self.sess.send_replay()
         self._produce("the tool row", "the answer")
-        delivered = []
-        while not self.sess.view.sub.queue.empty():
-            ev, _x = self.sess.view.sub.queue.get_nowait()
-            if self.sess.view.sub.wants(ev):
-                delivered.append(ev["text"])
-        self.assertEqual(delivered, ["the tool row", "the answer"],
+        self.assertEqual(await self._delivered(), ["the tool row", "the answer"],
                          "the gate silenced the conversation")
 
     async def test_a_filtered_event_is_counted_rather_than_vanishing(self):
@@ -303,7 +296,7 @@ class ANewConversationRendersNothingYetTests(unittest.IsolatedAsyncioTestCase):
     """A new conversation starts with no watermark of its own."""
 
     def setUp(self) -> None:
-        self.sess = bare_session(FakePool(_bare_worker("s1"), active="s1"))
+        self.sess = bare_session(FakePool(bare_worker(session_id="s1"), active="s1"))
         self.sess.view.rendered_seq = 1234          # the conversation being left
         self.sess.screen.publish_title = lambda *a, **k: None
         self.sess.screen.send_sessions_list = _noop
@@ -346,7 +339,7 @@ class EndedJobsAreReportedOnAttachTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self._tmp.cleanup)
 
         self.handled: list[dict] = []
-        pool = FakePool(_bare_worker("s1"), active="s1")
+        pool = FakePool(bare_worker(session_id="s1"), active="s1")
         self.sess = bare_session(pool)
 
         def _consume(ev):
@@ -354,19 +347,6 @@ class EndedJobsAreReportedOnAttachTests(unittest.IsolatedAsyncioTestCase):
             return False
 
         pool.wakes.consume = _consume
-
-    def _baseline(self, session_id: str) -> None:
-        """This session has been looked at before — the ordinary state.
-
-        Only the very first scan establishes a baseline rather than reporting, and that
-        case has its own tests below.
-        """
-        # Beside the session's other sidecars, not inside ``jobs/``: that directory is
-        # read as a list of job handles, and a stray file there reads as a live run.
-        path = os.path.join(self._tmp.name, "sessions", session_id)
-        os.makedirs(path, exist_ok=True)
-        with open(os.path.join(path, ".wake_baseline"), "w") as fh:
-            fh.write("0")
 
     def _ended_job(self, session_id: str, job_key: str, exit_code: int) -> None:
         job_dir = os.path.join(self._tmp.name, "sessions", session_id, "jobs", job_key)
@@ -376,7 +356,7 @@ class EndedJobsAreReportedOnAttachTests(unittest.IsolatedAsyncioTestCase):
                        "pid_starttime": 1}, fh)
         with open(os.path.join(job_dir, "exit_code"), "w") as fh:
             fh.write(str(exit_code))
-        self._baseline(session_id)
+        already_scanned(self._tmp.name, session_id)
 
     def _live_job(self, session_id: str, job_key: str) -> None:
         job_dir = os.path.join(self._tmp.name, "sessions", session_id, "jobs", job_key)
@@ -475,7 +455,7 @@ class TheStoredWatermarkTests(unittest.IsolatedAsyncioTestCase):
     """The client's statement of what it has rendered, kept across connections."""
 
     def setUp(self) -> None:
-        self.sess = bare_session(FakePool(_bare_worker("s1"), active="s1"))
+        self.sess = bare_session(FakePool(bare_worker(session_id="s1"), active="s1"))
         self.sess.screen.save = lambda: None
 
     async def test_the_transcript_carries_the_watermark_forward(self):

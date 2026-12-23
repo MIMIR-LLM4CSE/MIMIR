@@ -322,10 +322,7 @@ class ApprovalManager:
         # body. Asked once per host, which is what "always" then covers. Keyed on the
         # declared `host` scope kind, not the tool name.
         spec = scope_spec(tool_name, self.tool_caps)
-        if spec and spec.get("kind") == "host":
-            return True
-
-        return False
+        return bool(spec and spec.get("kind") == "host")
 
     def describe_risk(self, tool_name: str) -> str:
         return risk_note_of(tool_name, self.tool_caps) or "performs a sensitive action"
@@ -443,17 +440,14 @@ class ApprovalManager:
             return True
 
         wildcard = self._wildcard_tool_scope(tool_name)
-        if wildcard in self.approved_scopes:
-            return True
-
-        return False
+        return wildcard in self.approved_scopes
 
     def granted(self, tool_name: str, server_name: str, arguments: dict) -> bool:
         """Whether an "always" the user gave this session already covers this call."""
         return self._is_scope_approved(
             tool_name, server_name, self._approval_scope(tool_name, server_name, arguments))
 
-    def _approval_scope_label(self, tool_name: str, server_name: str, arguments: dict) -> str:
+    def _approval_scope_label(self, tool_name: str, arguments: dict) -> str:
         """What "always" will approve, in words: ``<phrase> (<token>)``, ``<phrase>``, or "this tool"."""
         token, phrase = self._scope_token(tool_name, arguments)
         if not phrase:
@@ -467,7 +461,7 @@ class ApprovalManager:
         arguments: dict,
     ) -> str:
         args_json = json.dumps(arguments, indent=2, ensure_ascii=False, default=str)
-        always_scope = self._approval_scope_label(tool_name, server_name, arguments)
+        always_scope = self._approval_scope_label(tool_name, arguments)
         return (
             f"\n🔑 Approval required\n"
             f"Server : {server_name}\n"

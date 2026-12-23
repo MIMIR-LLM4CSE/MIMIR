@@ -256,7 +256,7 @@ def bash_validation(call: Call) -> None:
             mark_file_validated(execution_context, target, tier)
         else:
             # A specific-file failure is attributable; a whole-project failure is not.
-            register_validation_failure(execution_context, target, tier)
+            register_validation_failure(execution_context, target)
     # A green project-wide check covers every still-pending file. A failing one is not
     # attributable to a single file, so it leaves pending untouched (the model narrows
     # down or re-runs per file).

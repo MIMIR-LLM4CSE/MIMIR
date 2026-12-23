@@ -88,9 +88,7 @@ def definitions(rel: str, text: str) -> list[tuple[str, str, int]]:
 
 def _is_build_file(name: str) -> bool:
     low = name.lower()
-    return (name == "CMakeLists.txt" or low.endswith(".cmake") or name == "meson.build"
-            or name == "setup.py" or name == "pyproject.toml" or low.endswith(".mk")
-            or low in ("makefile", "gnumakefile"))
+    return (name == "CMakeLists.txt" or low.endswith((".cmake", ".mk")) or name == "meson.build" or name == "setup.py" or name == "pyproject.toml" or low in ("makefile", "gnumakefile"))
 
 
 def walk(root: str) -> list[str]:
@@ -139,7 +137,7 @@ def _facts(root: str, rel: str, read: Callable[[str], str | None], cached: bool)
     return facts
 
 
-def _compile_commands(root: str, read: Callable[[str], str | None], rels: list[str]) -> set[str]:
+def _compile_commands(root: str, read: Callable[[str], str | None]) -> set[str]:
     """The include directories of a ``compile_commands.json`` at the root or one level down."""
     cands = ["compile_commands.json"] + sorted(
         f"{d}/compile_commands.json" for d in os.listdir(root)
@@ -186,7 +184,7 @@ def _build(root: str, rels: list[str], read: Callable[[str], str | None]) -> bui
             build_files.read_pyproject(text, build)
         else:
             build_files.read_makefile(d, text, build)
-    build.include_dirs |= _compile_commands(root, read, rels)
+    build.include_dirs |= _compile_commands(root, read)
     return build
 
 

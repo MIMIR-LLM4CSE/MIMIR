@@ -21,16 +21,11 @@ class _StubAgent:
         self.closed_in = asyncio.current_task()
 
 
-def _bare_worker() -> AgentWorker:
-    """A worker with its fields but no thread."""
-    return bare_worker()
-
-
 class CloseRunsInTheOwningTaskTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_setup_and_close_share_a_task(self) -> None:
         """The anyio invariant: the task that entered the stack is the one that exits it."""
-        worker = _bare_worker()
+        worker = bare_worker()
         agent = _StubAgent()
         opened_in: list[asyncio.Task | None] = []
 
@@ -53,7 +48,7 @@ class CloseRunsInTheOwningTaskTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_failed_setup_closes_what_it_had_connected(self) -> None:
         """Half of ~19 servers connected is still half of ~19 subprocesses."""
-        worker = _bare_worker()
+        worker = bare_worker()
         agent = _StubAgent()
 
         async def _setup() -> None:
@@ -76,7 +71,7 @@ class CloseRunsInTheOwningTaskTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_query_loop_ending_closes_the_agent(self) -> None:
         """``shutdown``'s sentinel is the whole close mechanism."""
-        worker = _bare_worker()
+        worker = bare_worker()
         agent = _StubAgent()
 
         async def _setup() -> None:
@@ -101,7 +96,7 @@ class WorkPendingTests(unittest.TestCase):
     """What eviction must read. ``is_busy`` answers a narrower question."""
 
     def setUp(self) -> None:
-        self.worker = _bare_worker()
+        self.worker = bare_worker()
 
     def test_an_idle_worker_has_no_work(self) -> None:
         self.assertFalse(self.worker.has_work_pending())
@@ -128,14 +123,12 @@ class AcloseWithoutALoopTests(unittest.TestCase):
     """``aclose`` on a worker that never built an agent must not hang or raise."""
 
     def test_no_agent_no_wait(self) -> None:
-        worker = _bare_worker()
+        worker = bare_worker()
         done = threading.Event()
         threading.Thread(target=lambda: (worker.aclose(timeout=1.0), done.set()),
                          daemon=True).start()
         self.assertTrue(done.wait(5.0), "aclose waited for a close that cannot happen")
         self.assertIsNone(worker._query_q.get_nowait(), "no sentinel was sent")
-
-
 
 
 class NoAgentWorkerTests(unittest.TestCase):

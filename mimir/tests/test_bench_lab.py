@@ -18,6 +18,8 @@ from mimir.shared import exec_seals
 from mimir.shared.bench import campaign, config as config_mod, lab, mapview, profiles
 from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.store import BenchStore
+from mimir.tests.support.files import write
+from mimir.tests.support.benches import kern_fields, seal_of
 
 # The time is the sum of two costs set on lines far apart, so two forks can each edit one.
 SOLVER = """\
@@ -31,28 +33,8 @@ print("Elapsed:", float(cfg["cost_a"]) + float(cfg["cost_b"]), "s")
 _FILLER = "".join(f"pad{i}=0\n" for i in range(8))
 
 
-def _write(path: str, text: str) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
 def _kernel(root: str, a: str = "1.0", b: str = "1.0") -> None:
-    _write(os.path.join(root, "src", "kernel.txt"), f"cost_a={a}\n{_FILLER}cost_b={b}\n")
-
-
-def _fields() -> dict:
-    return {"name": "kern",
-            "code": {"paths": ["src/"]},
-            "run": {"cmd": f"{sys.executable} solve.py {{trial.outputs}}", "repeat": 3,
-                    "time": {"regex": r"Elapsed:\s+([0-9.]+)", "unit": "s"}},
-            "check": {"metrics": {"l2_rel": {"lte": 1e-9}}},
-            "goal": {"minimize": "time_s"}}
-
-
-def _wid(root: str) -> str:
-    from mimir.shared.paths.state import workspace_id
-    return workspace_id(os.path.realpath(root))
+    write(os.path.join(root, "src", "kernel.txt"), f"cost_a={a}\n{_FILLER}cost_b={b}\n")
 
 
 class _Lab(unittest.TestCase):
@@ -60,14 +42,14 @@ class _Lab(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.real = os.path.join(self.tmp, "real")
-        _write(os.path.join(self.real, "solve.py"), SOLVER)
+        write(os.path.join(self.real, "solve.py"), SOLVER)
         _kernel(self.real)
         env = mock.patch.dict(os.environ, {"MIMIR_BENCH_DIR": os.path.join(self.tmp, "benches")})
         env.start()
         self.addCleanup(env.stop)
         self.store = BenchStore.at()
-        self.addCleanup(exec_seals.unseal, f"bench-{_wid(self.real)}-kern")
-        self.assertEqual(campaign.setup(self.store, self.real, "kern", fields=_fields())["status"], "ok")
+        self.addCleanup(exec_seals.unseal, seal_of(self.real))
+        self.assertEqual(campaign.setup(self.store, self.real, "kern", fields=kern_fields())["status"], "ok")
 
     def fork(self, axis: str, a: str = "1.0", b: str = "1.0") -> str:
         """A copy of the parent's tree, forked on *axis*, set up, edited and kept."""
@@ -75,7 +57,7 @@ class _Lab(unittest.TestCase):
         shutil.copytree(self.real, copy)
         res = lab.fork(self.store, "kern", axis, copy)
         child = res["forked"]
-        self.addCleanup(exec_seals.unseal, f"bench-{_wid(copy)}-{child}")
+        self.addCleanup(exec_seals.unseal, seal_of(copy, child))
         self.assertEqual(res["next"]["tool"], "bench_setup")
         self.assertEqual(campaign.setup(self.store, "", child, from_step="doctor")["status"], "ok")
         _kernel(copy, a, b)
@@ -137,7 +119,7 @@ class ForkTests(_Lab):
 
     def test_a_copy_missing_what_the_bench_edits_is_refused(self) -> None:
         copy = os.path.join(self.tmp, "bare")
-        _write(os.path.join(copy, "solve.py"), SOLVER)
+        write(os.path.join(copy, "solve.py"), SOLVER)
         with self.assertRaises(BenchError) as caught:
             lab.fork(self.store, "kern", "x", copy)
         self.assertIn("src", caught.exception.cause)
@@ -186,7 +168,7 @@ class MergeTests(_Lab):
     def test_a_fork_measured_again_on_a_slower_machine_keeps_its_gain(self) -> None:
         child = self.fork("fast a", a="0.2")
         copy = campaign.Bench.open(self.store, child).ws.root
-        _write(os.path.join(copy, "solve.py"), SOLVER.replace('print("Elapsed:", ', 'print("Elapsed:", 3 * (').replace(
+        write(os.path.join(copy, "solve.py"), SOLVER.replace('print("Elapsed:", ', 'print("Elapsed:", 3 * (').replace(
             ', "s")', '), "s")'))
         again = campaign.try_trial(self.store, child, "", rebaseline=True)
         self.assertEqual(again["verdict"], "baseline", again)
@@ -195,8 +177,8 @@ class MergeTests(_Lab):
 
     def test_a_metric_to_maximise_merges_the_largest_gain_first(self) -> None:
         campaign.decide(self.store, "kern", "end")
-        _write(os.path.join(self.real, "solve.py"), SOLVER + 'print(f"rate={4 / (float(cfg[\'cost_a\']) + float(cfg[\'cost_b\']))}")\n')
-        fields = {**_fields(), "goal": {"maximize": "rate"}}
+        write(os.path.join(self.real, "solve.py"), SOLVER + 'print(f"rate={4 / (float(cfg[\'cost_a\']) + float(cfg[\'cost_b\']))}")\n')
+        fields = {**kern_fields(), "goal": {"maximize": "rate"}}
         self.assertEqual(campaign.setup(self.store, self.real, "kern", fields=fields)["status"], "ok")
         small, large = self.fork("cost a", a="0.6"), self.fork("cost b", b="0.0")
         plan = lab.merge(self.store, "plan", "kern")
@@ -209,7 +191,7 @@ class MergeTests(_Lab):
         copy = os.path.join(self.tmp, "copy-idle")
         shutil.copytree(self.real, copy)
         child = lab.fork(self.store, "kern", "idle", copy)["forked"]
-        self.addCleanup(exec_seals.unseal, f"bench-{_wid(copy)}-{child}")
+        self.addCleanup(exec_seals.unseal, seal_of(copy, child))
         campaign.setup(self.store, "", child, from_step="doctor")
         plan = lab.merge(self.store, "plan", "kern")
         self.assertEqual(plan["sources"], [])
@@ -246,8 +228,8 @@ class MapTests(_Lab):
         self.assertEqual(fork["benches_meta"][0]["fork_of"], "kern")
 
     def test_a_configuration_kept_is_a_step_whose_gain_counts(self) -> None:
-        fields = _fields()
-        _write(os.path.join(self.real, "quick.py"),
+        fields = kern_fields()
+        write(os.path.join(self.real, "quick.py"),
                open(os.path.join(self.real, "solve.py"), encoding="utf-8").read() + 'print("Elapsed: 0.5 s")\n')
         fields["run"]["cmd"] = fields["run"]["cmd"].replace("solve.py", "quick.py")
         self.assertEqual(campaign.setup(self.store, self.real, "kern", fields=fields)["verdict"], "baseline")
@@ -321,13 +303,13 @@ class ProfileTests(_Lab):
         def git(*args: str) -> None:
             subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.real, check=True,
                            capture_output=True)
-        _write(os.path.join(self.real, "build.py"), "open('tool.bin', 'a').write('x')\n")
-        _write(os.path.join(self.real, "tool.bin"), "x")
+        write(os.path.join(self.real, "build.py"), "open('tool.bin', 'a').write('x')\n")
+        write(os.path.join(self.real, "tool.bin"), "x")
         git("init", "-q")
         git("add", "-A")
         git("commit", "-qm", "start")
         campaign.decide(self.store, "kern", "end")
-        campaign.setup(self.store, self.real, "kern", fields={**_fields(), "build": {"cmd": f"{sys.executable} build.py"}})
+        campaign.setup(self.store, self.real, "kern", fields={**kern_fields(), "build": {"cmd": f"{sys.executable} build.py"}})
         profiles.profile(self.store, "kern", "file", tool="cprofile")
         _kernel(self.real, a="0.5")
         self.assertEqual(campaign.try_trial(self.store, "kern", "cheaper")["verdict"], "accept")

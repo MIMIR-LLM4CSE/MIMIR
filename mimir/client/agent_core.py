@@ -203,7 +203,6 @@ class MimirAgent:
         # What a front-end lends (core.ports.AgentHost): a person at the terminal, no
         # watcher and no steer channel, until one attaches its own.
         self.host = AgentHost(human=TerminalHuman())
-        self.session_approved_scopes = self.approvals.approved_scopes
 
         self.last_plan_query: str = ""
         # What one query leaves for the next in this session.
@@ -335,7 +334,6 @@ class MimirAgent:
             raw = target_path_arg(tool_name, arguments, self.tool_caps)
             normalized = self.normalize_workspace_path(raw) if raw else ""
             return [normalized] if normalized else []
-
 
     def todo_file(self) -> str:
         """This agent's own todo_list.md, or '' when it has no planning tool.
@@ -701,7 +699,6 @@ class MimirAgent:
                 mode=mode,
                 thinking=thinking,
                 streaming=streaming,
-                logger=logger,
                 token_callback=token_callback,
                 think_token_callback=think_token_callback,
                 think_start_callback=think_start_callback,

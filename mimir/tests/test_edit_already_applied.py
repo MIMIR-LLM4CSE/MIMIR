@@ -2,29 +2,13 @@
 anchor still errors. Paths are absolute.
 """
 
-import os
-import tempfile
 import unittest
 
 from mimir.servers.workspace import server_files as sf
+from mimir.tests.support.edits import EditCase
 
 
-class AlreadyAppliedTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self._old_root = sf.ROOT_DIR_ABS
-        sf.ROOT_DIR_ABS = self._tmp.name
-
-    def tearDown(self) -> None:
-        sf.ROOT_DIR_ABS = self._old_root
-        self._tmp.cleanup()
-
-    def _write(self, text: str) -> str:
-        p = os.path.join(self._tmp.name, "t.py")
-        with open(p, "w") as fh:
-            fh.write(text)
-        return p
-
+class AlreadyAppliedTests(EditCase):
     def test_reapplied_replacement_is_noop_not_error(self) -> None:
         fp = self._write("beta = 2\nkeep = 0\n")   # already holds the intended result
         res = sf.replace_in_file(path=fp, old_text="alpha = 1", new_text="beta = 2")

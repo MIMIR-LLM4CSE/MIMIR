@@ -64,7 +64,6 @@ class BuiltinCheckTests(unittest.TestCase):
         )
         outcome = check_file(_write(self.dir, "bomb.xml", bomb))
         self.assertEqual(outcome.status, "ok")
-        self.assertEqual(outcome.checker, "structural")
 
     def test_ini_is_parsed_for_real(self) -> None:
         self.assertEqual(self._status("a.ini", "[s]\nk = v\n"), "ok")
@@ -85,7 +84,6 @@ class BuiltinCheckTests(unittest.TestCase):
         # complaint would be about the wrong grammar entirely.
         outcome = check_file(_write(self.dir, "x.cfg", "not ini at all\njust prose (\n"))
         self.assertEqual(outcome.status, "ok")
-        self.assertEqual(outcome.checker, "structural")
 
     def test_every_extension_with_a_real_parser_is_tracked_as_produced_work(self) -> None:
         # A parser nothing routes a file to is dead code: the sweep only ever sees

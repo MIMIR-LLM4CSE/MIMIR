@@ -27,16 +27,11 @@ from mimir.shared.cluster.schedulers import JobState, Lsf
 from mimir.shared.jobs import SLURM_STATE, recorded_terminal_state
 from mimir.shared.paths.state import workspace_id
 from mimir.tests.support.scheduler import local_slurm
+from mimir.tests.support.files import write
 
 # What trial.sh may call on a node; nothing else is on the PATH it runs with.
 NODE_TOOLS = ("bash", "sh", "date", "grep", "sed", "hostname", "uname", "mkdir", "rm", "tail", "basename",
               "timeout", "cat", "echo", "mv", "dirname", "diff")
-
-
-def _write(path: str, text: str) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
 
 
 def _node_bin(tmp: str) -> str:
@@ -59,7 +54,7 @@ class TrialScriptTests(unittest.TestCase):
 
     def run_plan(self, lines: list[str], env: dict | None = None) -> subprocess.CompletedProcess:
         plan = os.path.join(self.dir, "run.plan")
-        _write(plan, "\n".join(lines) + "\n")
+        write(plan, "\n".join(lines) + "\n")
         path = _node_bin(self.tmp)
         return subprocess.run(["bash", cluster.NODE_SCRIPT, self.dir, plan], capture_output=True, text=True,
                               env={"PATH": path, "HOME": self.tmp, **(env or {})}, timeout=60)
@@ -115,7 +110,7 @@ class TrialScriptTests(unittest.TestCase):
     def facts(self, launcher: str, body: str, env: dict) -> dict:
         """The machine read back from a job of two nodes whose *launcher* does *body*."""
         extra = os.path.join(self.tmp, "launchers")
-        _write(os.path.join(extra, launcher), "#!/bin/bash\n" + body)
+        write(os.path.join(extra, launcher), "#!/bin/bash\n" + body)
         os.chmod(os.path.join(extra, launcher), 0o755)
         res = self.run_plan([], {"PATH": f"{extra}:{os.path.join(self.tmp, 'node-bin')}", **env})
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -167,7 +162,7 @@ class PreflightTests(unittest.TestCase):
 
     def run_lines(self, env: dict, on_node: int = 0, gpus: int = 1) -> subprocess.CompletedProcess:
         smi = os.path.join(self.bin, "nvidia-smi")
-        _write(smi, "#!/bin/sh\n" + "".join(f"echo 'GPU {k}: card'\n" for k in range(on_node)))
+        write(smi, "#!/bin/sh\n" + "".join(f"echo 'GPU {k}: card'\n" for k in range(on_node)))
         os.chmod(smi, 0o755)
         script = "\n".join([*submit.gpu_preflight_lines(gpus), "echo ran"])
         return subprocess.run(["bash", "-c", script], capture_output=True, text=True,
@@ -195,7 +190,7 @@ class MachineTests(unittest.TestCase):
     def machine(self, text: str) -> dict:
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
-        _write(os.path.join(tmp, "machine.txt"), "host=n1\narch=x86_64\ngpu=card\ngpu=card\n" + text)
+        write(os.path.join(tmp, "machine.txt"), "host=n1\narch=x86_64\ngpu=card\ngpu=card\n" + text)
         return cluster.machine(tmp)
 
     def test_the_node_s_gpus_are_not_the_job_s(self) -> None:
@@ -244,7 +239,7 @@ class ClusterCampaignTests(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         self.real = os.path.join(tmp, "real")
-        _write(os.path.join(self.real, "solve.py"), SOLVER)
+        write(os.path.join(self.real, "solve.py"), SOLVER)
         self.kernel("2.0")
         env = mock.patch.dict(os.environ, {"MIMIR_BENCH_DIR": os.path.join(tmp, "benches"),
                                            "MIMIR_STATE_DIR": os.path.join(tmp, "state")})
@@ -263,7 +258,7 @@ class ClusterCampaignTests(unittest.TestCase):
         self.addCleanup(exec_seals.unseal, f"bench-{workspace_id(os.path.realpath(self.real))}-kern")
 
     def kernel(self, cost: str) -> None:
-        _write(os.path.join(self.real, "src", "kernel.txt"), f"cost={cost}\nscale=1\n")
+        write(os.path.join(self.real, "src", "kernel.txt"), f"cost={cost}\nscale=1\n")
 
     def fields(self, **target) -> dict:
         return {"name": "kern", "code": {"paths": ["src/"]},
@@ -364,7 +359,7 @@ class ClusterCampaignTests(unittest.TestCase):
         path = os.path.join(b.trial_dir(0), "trial.json")
         held = read_json(path)
         held["cases"][0]["draws"][0]["wall_s"] = 40.0
-        _write(path, json.dumps(held))
+        write(path, json.dumps(held))
         self.assertIn("wall_time", str(campaign.try_trial(self.store, "kern", "x")["warnings"]))
 
     def test_a_modest_gain_timed_on_another_node_says_so(self) -> None:
@@ -372,7 +367,7 @@ class ClusterCampaignTests(unittest.TestCase):
         campaign.status(self.store, "kern", "trial")
         b = campaign.Bench.open(self.store, "kern")
         path = os.path.join(b.trial_dir(0), "machine.json")
-        _write(path, json.dumps({**read_json(path), "host": "another"}))
+        write(path, json.dumps({**read_json(path), "host": "another"}))
         self.kernel("1.9")
         self.assertIn("pair = true", str(self.settled_trial("5 % faster")["warnings"]))
 
@@ -399,7 +394,7 @@ class ClusterCampaignTests(unittest.TestCase):
     def test_a_launcher_s_memory_is_not_the_program_s(self) -> None:
         fields = self.fields()
         fields["check"] = {"metrics": {"peak_rss_mb": {"of_baseline": 1.1}}}
-        _write(os.path.join(self.real, "go.sh"), "mpirun -n 4 ./solve\n")
+        write(os.path.join(self.real, "go.sh"), "mpirun -n 4 ./solve\n")
         fields["run"]["cmd"] = "bash go.sh"
         answer = campaign.setup(self.store, self.real, "kern", fields=fields)
         self.assertEqual((answer["status"], answer["stopped_at"]), ("error", "doctor"), answer)
@@ -453,7 +448,7 @@ class ClusterCampaignTests(unittest.TestCase):
         campaign.setup(self.store, self.real, "kern", fields=self.fields())
         self.assertFalse(campaign.status(self.store, "kern", "trial").get("warnings"))
         before = campaign.status(self.store, "kern", "config")["text"]
-        _write(os.path.join(self.real, "slow.py"), SOLVER + 'print("Elapsed: 9.0 s")\nopen("extra.csv", "w").write("1")\n')
+        write(os.path.join(self.real, "slow.py"), SOLVER + 'print("Elapsed: 9.0 s")\nopen("extra.csv", "w").write("1")\n')
         fields = self.fields()
         fields["run"]["cmd"] = f"{sys.executable} slow.py {{trial.outputs}}"
         self.assertEqual(campaign.setup(self.store, self.real, "kern", fields=fields)["state"], "running")
@@ -466,7 +461,7 @@ class ClusterCampaignTests(unittest.TestCase):
         self.assertTrue(any("extra.csv" in w for w in said), said)
 
     def test_a_baseline_on_a_node_is_held_to_its_own_spread(self) -> None:
-        _write(os.path.join(self.real, "solve.py"), SOLVER + (
+        write(os.path.join(self.real, "solve.py"), SOLVER + (
             "import numpy as np\nlater = 1 if os.path.isdir(os.path.join(sys.argv[1], '..', '..', 'draws')) else -1\n"
             "np.save(os.path.join(sys.argv[1], 'f.npy'), np.arange(1.0, 9.0) * (1 + 1e-6 * later))\n"))
         campaign.setup(self.store, self.real, "kern", fields=self.fields())
@@ -501,7 +496,7 @@ class ClusterCampaignTests(unittest.TestCase):
     def test_gpus_nothing_stated_are_said_unverified_on_the_baseline_and_a_trial(self) -> None:
         self.sched.env = {}
         smi = os.path.join(os.path.dirname(self.real), "bin", "nvidia-smi")
-        _write(smi, "#!/bin/sh\n[ \"$1\" = -L ] && echo 'GPU 0: card' || echo card\n")
+        write(smi, "#!/bin/sh\n[ \"$1\" = -L ] && echo 'GPU 0: card' || echo card\n")
         os.chmod(smi, 0o755)
         clean = {k: v for k, v in os.environ.items() if k not in cpu_facts.GPU_VISIBILITY_VARS and not k.startswith("SLURM_")}
         with mock.patch.dict(os.environ, {**clean, "PATH": f"{os.path.dirname(smi)}:{os.environ['PATH']}"}, clear=True):
@@ -558,7 +553,7 @@ class ClusterCampaignTests(unittest.TestCase):
         self.assertIn("node-hours", str(caught.exception))
 
     def test_a_build_on_its_partition_is_a_job_the_run_waits_for(self) -> None:
-        _write(os.path.join(self.real, "Makefile"), "all:\n\t@echo built\n")
+        write(os.path.join(self.real, "Makefile"), "all:\n\t@echo built\n")
         fields = {**self.fields(build_on="partition:cpu"), "build": {"cmd": "make"}}
         campaign.setup(self.store, self.real, "kern", fields=fields)
         build, run = self.sched.scripts

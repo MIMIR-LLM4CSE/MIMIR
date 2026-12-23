@@ -16,6 +16,7 @@ from unittest import mock
 from mimir.shared import exec_seals
 from mimir.shared.bench import campaign, migrate
 from mimir.shared.bench.store import BenchStore
+from mimir.tests.support.files import write
 
 SOLVER = """\
 import sys
@@ -27,14 +28,8 @@ print("Elapsed:", cfg["cost"], "s")
 _MARK = "# MIMIR's proxy store: kept out of the project's commits"
 
 
-def _write(path: str, text: str) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
 def _json(path: str, data: object) -> None:
-    _write(path, json.dumps(data))
+    write(path, json.dumps(data))
 
 
 class _Legacy(unittest.TestCase):
@@ -42,8 +37,8 @@ class _Legacy(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         self.root = os.path.realpath(os.path.join(tmp, "proj"))
-        _write(os.path.join(self.root, "solve.py"), SOLVER)
-        _write(os.path.join(self.root, "src", "kernel.txt"), "cost=2.0\n")
+        write(os.path.join(self.root, "solve.py"), SOLVER)
+        write(os.path.join(self.root, "src", "kernel.txt"), "cost=2.0\n")
         subprocess.run(["git", "init", "-q", self.root], check=True)
         self.proxy_dir = os.path.join(self.root, "proxy_bench")
         _json(os.path.join(self.proxy_dir, "registry.json"), {
@@ -60,7 +55,7 @@ class _Legacy(unittest.TestCase):
             "proxy_source_path": os.path.join(self.root, "solve.py"), "primary_metric": "time_s",
             "primary_goal": "min", "repeat": 3,
             "requirements": [{"metric": "l2_rel", "operator": "lte", "threshold": 1e-9}]})
-        _write(os.path.join(session, "ledger.jsonl"), '{"run_id": "r1"}\n{"run_id": "r2"}\n')
+        write(os.path.join(session, "ledger.jsonl"), '{"run_id": "r1"}\n{"run_id": "r2"}\n')
         _json(os.path.join(self.proxy_dir, "history", "wave@20260101.json"), {"steps": []})
         self.exclude = os.path.join(self.root, ".git", "info", "exclude")
         with open(self.exclude, "a", encoding="utf-8") as fh:

@@ -71,8 +71,6 @@ def _emit_interrupted_state(execution_context: ExecutionContext) -> None:
         logger.debug("_emit_interrupted_state: a best-effort step failed and was skipped", exc_info=True)
 
 
-
-
 def _say_checklist(messages: list[dict], todo_file: str) -> None:
     """Put the checklist before the query when it is not what the conversation last said.
 
@@ -124,7 +122,6 @@ async def run_agent_query(
     mode: str | None = None,
     thinking: bool = False,
     streaming: bool = True,
-    logger: Any = None,
     token_callback: Any = None,
     think_token_callback: Any = None,
     think_start_callback: Any = None,
@@ -195,11 +192,10 @@ async def run_agent_query(
     # is enough for a front-end to read the in-flight context without polling the agent.
     agent.turn.live_messages = messages
 
-
     turn = TurnContext(
         agent=agent, query=query, messages=messages,
         execution_context=execution_context, max_steps=max_steps,
-        thinking=thinking, streaming=streaming, logger=logger,
+        thinking=thinking, streaming=streaming,
         callbacks={
             "token_callback": token_callback,
             "think_token_callback": think_token_callback,

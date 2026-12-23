@@ -369,14 +369,15 @@ class VerdictToolTests(unittest.TestCase):
         self.assertEqual(events, [{"type": "verdict", "id": "c1", "verdict": "fail"}])
 
 
+def _judging_agent(judge_name: str | None = "judge_it"):
+    reg = {}
+    if judge_name:
+        reg[judge_name] = ToolCaps(name=judge_name, capabilities=frozenset({JUDGE}))
+    return types.SimpleNamespace(tool_caps=reg, turn=TurnState())
+
+
 class VerdictDueHintTests(unittest.TestCase):
     """The just-in-time ask, attached to the run's own result rather than the prompt."""
-
-    def _agent(self, judge_name: str | None = "judge_it"):
-        reg = {}
-        if judge_name:
-            reg[judge_name] = ToolCaps(name=judge_name, capabilities=frozenset({JUDGE}))
-        return types.SimpleNamespace(tool_caps=reg, turn=TurnState())
 
     def _ctx(self, commands):
         ec = build_execution_context()
@@ -386,7 +387,7 @@ class VerdictDueHintTests(unittest.TestCase):
 
     def test_a_newly_opened_run_is_asked_about_by_the_declared_tool_name(self) -> None:
         hint = executor._build_verdict_due_hint(
-            self._agent(), self._ctx(["python foo.py"]), set(),
+            _judging_agent(), self._ctx(["python foo.py"]), set(),
         )
         self.assertIn("VERDICT_DUE", hint)
         self.assertIn("judge_it", hint)
@@ -395,12 +396,12 @@ class VerdictDueHintTests(unittest.TestCase):
     def test_a_run_that_was_already_open_is_not_asked_about_again(self) -> None:
         ec = self._ctx(["python foo.py"])
         self.assertEqual(
-            executor._build_verdict_due_hint(self._agent(), ec, {"python foo.py"}), "",
+            executor._build_verdict_due_hint(_judging_agent(), ec, {"python foo.py"}), "",
         )
 
     def test_no_judging_tool_connected_means_nothing_to_ask_for(self) -> None:
         hint = executor._build_verdict_due_hint(
-            self._agent(judge_name=None), self._ctx(["python foo.py"]), set(),
+            _judging_agent(judge_name=None), self._ctx(["python foo.py"]), set(),
         )
         self.assertEqual(hint, "")
 
@@ -469,19 +470,13 @@ class BlockedVerdictTests(unittest.TestCase):
 class ImputationDueHintTests(unittest.TestCase):
     """The mirror ask, on the failing result: a red exit says nothing about whose fault."""
 
-    def _agent(self, judge_name: str | None = "judge_it"):
-        reg = {}
-        if judge_name:
-            reg[judge_name] = ToolCaps(name=judge_name, capabilities=frozenset({JUDGE}))
-        return types.SimpleNamespace(tool_caps=reg, turn=TurnState())
-
     def _ctx(self, command="make", completed=False):
         ec = build_execution_context()
         record_run(ec, command, completed=completed)
         return ec
 
     def test_a_newly_failed_run_is_asked_who_it_belongs_to(self) -> None:
-        hint = executor._build_imputation_hint(self._agent(), self._ctx(), set())
+        hint = executor._build_imputation_hint(_judging_agent(), self._ctx(), set())
         self.assertIn("IMPUTATION_DUE", hint)
         self.assertIn("judge_it", hint)
         self.assertIn("blocked", hint)
@@ -490,20 +485,20 @@ class ImputationDueHintTests(unittest.TestCase):
     def test_it_is_silent_with_no_judging_tool_connected(self) -> None:
         # Nothing to ask for: the alternative it offers would name no tool.
         self.assertEqual(
-            executor._build_imputation_hint(self._agent(None), self._ctx(), set()), "",
+            executor._build_imputation_hint(_judging_agent(None), self._ctx(), set()), "",
         )
 
     def test_a_green_run_is_not_asked_about_here(self) -> None:
         # That half is VERDICT_DUE's; the two never fire on the same result.
         self.assertEqual(
             executor._build_imputation_hint(
-                self._agent(), self._ctx(completed=True), set()), "",
+                _judging_agent(), self._ctx(completed=True), set()), "",
         )
 
     def test_a_failure_already_seen_is_not_asked_about_twice(self) -> None:
         ec = self._ctx()
         self.assertEqual(
-            executor._build_imputation_hint(self._agent(), ec, {"make"}), "",
+            executor._build_imputation_hint(_judging_agent(), ec, {"make"}), "",
         )
 
 

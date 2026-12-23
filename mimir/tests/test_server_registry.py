@@ -14,6 +14,7 @@ from unittest import mock
 from mimir.shared.processes import proc_starttime
 from mimir.client.ui.ws.process import registry as server_registry
 from mimir.tests.support.state import pin_state_dir
+from mimir.tests.support.jobs import dead_pid
 
 
 class _RegistryCase(unittest.TestCase):
@@ -57,15 +58,6 @@ class _RegistryCase(unittest.TestCase):
         port = sock.getsockname()[1]
         sock.close()
         return port
-
-    @staticmethod
-    def _dead_pid() -> int:
-        for pid in range(4194300, 4194200, -1):
-            try:
-                os.kill(pid, 0)
-            except OSError:
-                return pid
-        raise unittest.SkipTest("no free pid to use as a dead one")
 
 
 class PublishAndReadTests(_RegistryCase):
@@ -165,7 +157,7 @@ class LivenessTests(_RegistryCase):
     def test_a_dead_pid_is_not_alive(self):
         server_registry.publish(url="ws://127.0.0.1:1", host="127.0.0.1", port=1)
         entry = server_registry.read()
-        entry["pid"] = self._dead_pid()
+        entry["pid"] = dead_pid()
         self.assertFalse(server_registry.alive(entry))
 
     def test_a_recycled_pid_is_not_mistaken_for_the_server(self):
@@ -209,7 +201,7 @@ class ClearTests(_RegistryCase):
         # undiscoverable.
         server_registry.publish(url="ws://127.0.0.1:1", host="127.0.0.1", port=1)
         entry = server_registry.read()
-        entry["pid"] = self._dead_pid()
+        entry["pid"] = dead_pid()
         with open(server_registry.registry_path(), "w") as fh:
             json.dump(entry, fh)
         server_registry.clear()
@@ -218,7 +210,7 @@ class ClearTests(_RegistryCase):
     def test_a_strangers_entry_can_be_removed_deliberately(self):
         server_registry.publish(url="ws://127.0.0.1:1", host="127.0.0.1", port=1)
         entry = server_registry.read()
-        entry["pid"] = self._dead_pid()
+        entry["pid"] = dead_pid()
         with open(server_registry.registry_path(), "w") as fh:
             json.dump(entry, fh)
         server_registry.clear(only_if_ours=False)

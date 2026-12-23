@@ -277,7 +277,6 @@ def _compactable_span(messages: list[dict], opening: dict | None,
 
 def _maybe_compact_intra_query(
     messages: list[dict],
-    system_content: str,
     execution_context: ExecutionContext,
     compact_fn: Any | None,
     token_counter: Any | None = None,
@@ -631,7 +630,6 @@ def force_fit_to_window(
 
 def enforce_context_budget(
     messages: list[dict],
-    system_content: str,
     step_tools: list[dict] | None,
     execution_context: ExecutionContext,
     model: str,
@@ -661,7 +659,7 @@ def enforce_context_budget(
     compact_budget = max(512, compact_budget - overhead)
     _trim_tool_history(messages, execution_context=execution_context,
                        token_counter=token_counter, token_budget=trim_budget)
-    _maybe_compact_intra_query(messages, system_content, execution_context, compact_fn,
+    _maybe_compact_intra_query(messages, execution_context, compact_fn,
                                token_counter=token_counter, token_budget=compact_budget,
                                opening=opening)
     # Hard backstop, reached only when eviction + summarization still didn't fit: keeps

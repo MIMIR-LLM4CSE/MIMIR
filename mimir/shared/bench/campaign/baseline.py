@@ -6,6 +6,7 @@ import os
 import shutil
 from datetime import datetime, timezone
 
+from ...clock import utc_iso
 from ...atomic import write_json
 from ...cluster import cpu_facts
 from .. import build_trace, measure, replies, runner, snapshots, uncompared
@@ -16,7 +17,7 @@ from . import running
 from .judging import margins_of, prune
 from .launch import gpu_warning, machine_said, no_profile_running, pending_answer, start_trial
 from .outside import outside_left, outside_state
-from .records import Bench, close_campaign, ledger_row, now_utc, seal_program, unit_of, write_record
+from .records import Bench, close_campaign, ledger_row, seal_program, unit_of, write_record
 from .trial import baseline_reference, check_trial
 from .turns import keep_copy
 
@@ -38,7 +39,7 @@ def measure_baseline(b: Bench, steps: list[dict]) -> dict:
     write_json(os.path.join(b.dir(), "active.json"), {"campaign": cid})
     files = snapshots.take(b.ws, b.store.blobs(b.name), b.tracked())
     snapshots.save(os.path.join(b.trial_dir(0), "manifest.json"), files, trial=0)
-    b.save_campaign({"id": cid, "status": "measuring", "started": now_utc(), "workspace": b.ws.root,
+    b.save_campaign({"id": cid, "status": "measuring", "started": utc_iso(), "workspace": b.ws.root,
                      "outside": outside_state(b.ws, list(b.cfg.code_paths))})
     with running.holding(b) as held:
         held.announce(0)

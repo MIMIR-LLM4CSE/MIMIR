@@ -416,9 +416,7 @@ def _looks_like_path(token: str) -> bool:
     """
     if not token or token.startswith("-"):
         return False
-    if token.isdigit():
-        return False
-    return True
+    return not token.isdigit()
 
 
 def _write_operand(argv: list[str]) -> list[str]:

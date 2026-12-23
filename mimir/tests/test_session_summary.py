@@ -6,7 +6,6 @@ model is unreachable or answers with nothing usable. No network here — the
 backend is stubbed.
 """
 
-import json
 import unittest
 
 from mimir.tests.support.pools import FakePool
@@ -14,6 +13,7 @@ from unittest.mock import patch
 
 from mimir.client.session import summary as ss
 from mimir.client.session.store import FullSession
+from mimir.tests.support.connections import FakeWS
 
 
 def _msgs(n: int) -> list[dict]:
@@ -169,14 +169,6 @@ class StoreRoundTripTests(unittest.TestCase):
         self.assertNotEqual(0, ss.SUMMARY_VERSION)
 
 
-class _FakeWS:
-    def __init__(self):
-        self.sent = []
-
-    async def send(self, raw):
-        self.sent.append(json.loads(raw))
-
-
 class _FakeStore:
     def __init__(self, sessions):
         self.sessions = {s.id: s for s in sessions}
@@ -209,7 +201,7 @@ class WSLayerTests(unittest.IsolatedAsyncioTestCase):
         from mimir.client.ui.ws.connection.connection import Connection
         from mimir.client.session.conversation import Conversations
         pool = FakePool(type("W", (), {"model": "m"})(), conversations=Conversations(store))
-        sess = Connection(_FakeWS(), pool)
+        sess = Connection(FakeWS(), pool)
         sess.store = store
         sess.view.conv = None
         sess.view.active_session_id = "s1"

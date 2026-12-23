@@ -8,11 +8,10 @@ import re
 import shutil
 import subprocess
 import time
-from datetime import datetime
-
 
 from mcp.server.fastmcp import FastMCP
 from ...shared.capabilities import tool_caps, CACHEABLE, INSPECT_DIR, READ, SEARCH, SEARCH_WITH_PATH
+from ...shared.clock import utc_stamp
 from ...shared.responses import err, ok
 from .root_paths import require_absolute, resolve_path_in_root
 from ...shared.paths.approved_roots import approved_roots
@@ -285,7 +284,7 @@ def tree_summary(path: str = ".", max_depth: int = 2, max_entries: int = 120, us
             del _TREE_CACHE[key]
 
     tree, lines_count, truncated = _compute_tree_summary(root, max_depth=max_depth, max_entries=max_entries)
-    scanned_at = datetime.utcnow().isoformat() + "Z"
+    scanned_at = utc_stamp()
     _TREE_CACHE[key] = {
         "tree": tree,
         "lines": lines_count,
@@ -302,7 +301,6 @@ def tree_summary(path: str = ".", max_depth: int = 2, max_entries: int = 120, us
         "cached": False,
         "scanned_at": scanned_at,
     })
-
 
 
 # ── searching text ────────────────────────────────────────────────────────────

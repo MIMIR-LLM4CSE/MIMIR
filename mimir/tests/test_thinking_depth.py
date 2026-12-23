@@ -170,9 +170,6 @@ class _LoopAgent(FakeAgent):
     def todo_file():
         return ""
 
-
-
-
     async def run_tool(self, tool, args, execution_context=None, run_auto_validation=True, call_id=""):
         return "{}"
 
@@ -267,7 +264,7 @@ class UnsetSettingsTests(unittest.TestCase):
         messages = [{"role": "system", "content": "S"}]
         auto, sys_content = asyncio.run(
             loop_base_module._sync_thinking_directive(
-                bare, messages, "agent", False, "S", {},
+                bare, messages, "agent", False, "S",
             )
         )
         self.assertFalse(auto)

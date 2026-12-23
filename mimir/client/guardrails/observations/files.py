@@ -157,7 +157,6 @@ def replacement_tracking(call: Call) -> None:
     # replacement-tracking tools) seeds the cross-file completeness check.
     if call.arguments.get("confirm"):
         execution_context.edits.cross_file_grep_old_text = old_text
-        execution_context.edits.cross_file_grep_source = edited_path or ""
 
 
 def edit_loop_clear(call: Call) -> None:

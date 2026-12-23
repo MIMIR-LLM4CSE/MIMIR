@@ -15,9 +15,9 @@ from mimir.client.agent_core import MimirAgent
 from mimir.client.config import parse_temperature, preferences
 from mimir.tests.support.commands import cli
 # Modules, not their TestCase classes: an imported class would be collected twice.
-from mimir.tests import test_session_isolation as _iso
 from mimir.tests import test_thinking_depth as _depth
-from mimir.tests.test_session_isolation import _bare_worker
+from mimir.tests.support.connections import two_conversations
+from mimir.tests.support.workers import bare_worker
 from mimir.tests.test_thinking_depth import _LoopAgent, _tool_call
 from mimir.tests.support.agents import FakeAgent
 
@@ -190,11 +190,8 @@ class CliTests(unittest.TestCase):
 
 
 class WsCommandTests(unittest.IsolatedAsyncioTestCase):
-    def _session(self, worker):
-        return _iso.SessionFencingTests._session(self, worker)
-
     def _worker(self):
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w.model = "m"
         w.state = {"supported": True, "value": None}
         w.apply_setting = lambda name, v: w.state.update(value=v) or ""
@@ -202,24 +199,24 @@ class WsCommandTests(unittest.IsolatedAsyncioTestCase):
         return w
 
     async def test_set_reports_the_held_value(self):
-        sess = self._session(self._worker())
+        sess = two_conversations(self._worker())
         await sess.panel.run_command("/temperature 0.7")
-        self.assertEqual(json.loads(sess.ws.sent[-1]),
+        self.assertEqual(sess.ws.sent[-1],
                          {"type": "temperature", "supported": True, "value": 0.7})
         await sess.panel.run_command("/temperature default")
-        self.assertIsNone(json.loads(sess.ws.sent[-1])["value"])
+        self.assertIsNone(sess.ws.sent[-1]["value"])
 
     async def test_invalid_value_is_an_error_and_changes_nothing(self):
         w = self._worker()
-        sess = self._session(w)
+        sess = two_conversations(w)
         await sess.panel.run_command("/temperature 9")
-        self.assertEqual(json.loads(sess.ws.sent[-1])["type"], "error")
+        self.assertEqual(sess.ws.sent[-1]["type"], "error")
         self.assertIsNone(w.state["value"])
 
     async def test_worker_reads_the_stored_value_before_the_agent_exists(self):
         with _StateDir():
             preferences.save_temperature("m", 0.5)
-            w = _bare_worker()
+            w = bare_worker(session_id=None)
             w.model = "m"
             w._agent = None
             with patch.dict(os.environ, {"LLM_BACKEND": "anthropic"}):

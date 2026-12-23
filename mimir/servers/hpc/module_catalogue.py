@@ -205,8 +205,7 @@ def _collect_tier_b(flavour: str, names: list[str], timeout: int) -> dict:
         "module whatis \"$m\" 2>&1; done <<'MIMIR_EOF'\n" + payload + "\nMIMIR_EOF"
     )
     out = host_probe.run_shell(script, timeout=timeout)
-    return parse_whatis_bulk(out["stdout"] or "", names)
-
+    return parse_whatis_bulk(out["stdout"] or "")
 
 
 @lru_cache(maxsize=1)

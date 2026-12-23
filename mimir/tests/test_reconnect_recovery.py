@@ -8,7 +8,8 @@ import unittest
 
 from mimir.client.session import journal
 from mimir.client.ui.ws.worker.worker import AgentWorker
-from mimir.tests.test_session_isolation import _FakeWS, _bare_worker, SessionFencingTests
+from mimir.tests.support.workers import bare_worker
+from mimir.tests.support.connections import FakeWS, two_conversations
 from mimir.tests.support.state import pin_state_dir
 from mimir.client.core.turn_state import TurnState
 
@@ -21,7 +22,7 @@ def _parked_worker(prompt: dict | None = None, session_id: str = "s1",
     a reconnect finds: shown to a socket that has since gone. Planting one straight
     into the slot would skip the queue that decides what is on screen.
     """
-    w = _bare_worker(session_id=session_id)
+    w = bare_worker(session_id=session_id)
     w.session_title = title
     if prompt is not None:
         w.human.emit_prompt(prompt)
@@ -106,22 +107,19 @@ class ReconnectTests(unittest.IsolatedAsyncioTestCase):
         pin_state_dir(self, self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
 
-    def _session(self, worker):
-        return SessionFencingTests._session(self, worker)
-
     async def test_the_card_a_turn_is_parked_on_comes_back(self):
         card = {"type": "user_question", "id": "q1", "questions": [{"header": "Plan approval"}]}
-        sess = self._session(_parked_worker(card))
+        sess = two_conversations(_parked_worker(card))
         await sess.cards.resend_parked_prompt()
-        self.assertEqual([json.loads(p) for p in sess.ws.sent], [_attributed(card)])
+        self.assertEqual(sess.ws.sent, [_attributed(card)])
 
     async def test_nothing_is_sent_when_no_turn_is_parked(self):
-        sess = self._session(_parked_worker(None))
+        sess = two_conversations(_parked_worker(None))
         await sess.cards.resend_parked_prompt()
         self.assertEqual(sess.ws.sent, [])
 
     async def test_a_socket_that_fails_on_the_resend_does_not_break_the_connection(self):
-        sess = self._session(_parked_worker({"type": "approval", "id": "a1"}))
+        sess = two_conversations(_parked_worker({"type": "approval", "id": "a1"}))
 
         async def _boom(_payload):
             raise ConnectionResetError("gone")
@@ -143,7 +141,7 @@ class ReconnectTests(unittest.IsolatedAsyncioTestCase):
                 w.is_busy = lambda: busy
                 w.out_q.put({"type": "tool_call", "id": "t1"})
                 w.out_q.put({"type": "answer", "text": "what I did"})
-                sess = self._session(w)
+                sess = two_conversations(w)
                 self.assertEqual(sess.pool.bus.attached(), 0)
                 sess.pool.bus.pump_once()
                 self.assertTrue(w.out_q.empty())
@@ -157,12 +155,12 @@ class AgentReadinessTests(unittest.TestCase):
     """
 
     def test_a_worker_without_an_agent_is_not_ready(self):
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w._agent = None
         self.assertFalse(w.agent_ready())
 
     def test_a_worker_with_an_agent_is_ready(self):
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w._agent = object()
         self.assertTrue(w.agent_ready())
 
@@ -171,7 +169,7 @@ class GreetingTests(unittest.IsolatedAsyncioTestCase):
     """The greeting the socket sends, built by the code that really sends it."""
 
     def _session(self, agent):
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w._agent = agent
         w.model = "m"
         w.setting = lambda name, default=None: {
@@ -179,7 +177,7 @@ class GreetingTests(unittest.IsolatedAsyncioTestCase):
             "approval_mode": "normal"}.get(name, default)
         w.get_thinking_profile = lambda: {}
         w.get_temperature_state = lambda: {"supported": True, "value": None}
-        return SessionFencingTests._session(self, w)
+        return two_conversations(w)
 
     def test_the_socket_greeting_admits_the_agent_is_not_up(self):
         self.assertFalse(self._session(None)._greeting()["agent_ready"])
@@ -192,12 +190,12 @@ class GreetingTests(unittest.IsolatedAsyncioTestCase):
         sess = self._session(None)
 
         async def _stop(_payload):
-            sess.ws.sent.append(_payload)
+            sess.ws.sent.append(json.loads(_payload))
             raise ConnectionResetError("caller went away")
 
         sess.ws.send = _stop
         await sess.run()
-        self.assertFalse(json.loads(sess.ws.sent[0])["agent_ready"])
+        self.assertFalse(sess.ws.sent[0]["agent_ready"])
 
 
 class _NoSessions:
@@ -208,7 +206,7 @@ class _NoSessions:
         return []
 
 
-class _ClosedWS(_FakeWS):
+class _ClosedWS(FakeWS):
     """A socket that accepts sends and carries no inbound messages."""
 
     def __aiter__(self):
@@ -225,14 +223,14 @@ class HandshakeIsNotBlockedTests(unittest.IsolatedAsyncioTestCase):
     """
 
     async def test_a_scan_that_never_finishes_does_not_stop_the_first_message(self):
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w.model = "m"
         w.is_busy = lambda: False
         w.setting = lambda name, default=None: {"enforcement": "light"}.get(name, default)
         w.get_thinking_profile = lambda: {}
         w.get_temperature_state = lambda: {"supported": True, "value": None}
         w._agent = object()
-        sess = SessionFencingTests._session(self, w)
+        sess = two_conversations(w)
         sess.conversations.purge_empty_sessions = lambda: None
         sess.panel.send_toggles = _noop_async
         sess.screen.send_sessions_list = _noop_async
@@ -266,7 +264,7 @@ class HandshakeIsNotBlockedTests(unittest.IsolatedAsyncioTestCase):
                          "the first message was never read")
 
 
-class _OneMessageWS(_FakeWS):
+class _OneMessageWS(FakeWS):
     """A socket that yields one message and then ends, like a client that sent one."""
 
     def __init__(self, message: str) -> None:
@@ -287,7 +285,7 @@ class ReadinessAnnouncementTests(unittest.IsolatedAsyncioTestCase):
     """A worker that becomes ready while the socket is set up still announces it."""
 
     def _session(self, worker):
-        sess = SessionFencingTests._session(self, worker)
+        sess = two_conversations(worker)
         sess.out.ws = _ClosedWS()
         # The session init between the greeting and the listen loop is not what is
         # under test; what matters is that the readiness question is asked after it.
@@ -306,7 +304,7 @@ class ReadinessAnnouncementTests(unittest.IsolatedAsyncioTestCase):
         return sess
 
     def _worker(self, agent):
-        w = _bare_worker()
+        w = bare_worker(session_id=None)
         w._agent = agent
         w.model = "m"
         w.is_busy = lambda: False
@@ -333,21 +331,21 @@ class ReadinessAnnouncementTests(unittest.IsolatedAsyncioTestCase):
 
         await sess.run()
 
-        greetings = [json.loads(p) for p in sess.ws.sent if json.loads(p)["type"] == "ready"]
+        greetings = [p for p in sess.ws.sent if p["type"] == "ready"]
         self.assertFalse(greetings[0]["agent_ready"])   # true when the socket opened
         self.assertTrue(greetings[-1]["agent_ready"])   # true by the time it listens
 
     async def test_an_agent_still_starting_is_not_announced_as_ready(self):
         sess = self._session(self._worker(None))
         await sess.run()
-        greetings = [json.loads(p) for p in sess.ws.sent if json.loads(p)["type"] == "ready"]
+        greetings = [p for p in sess.ws.sent if p["type"] == "ready"]
         self.assertEqual(len(greetings), 1)
         self.assertFalse(greetings[0]["agent_ready"])
 
     async def test_an_agent_up_before_the_socket_is_greeted_once(self):
         sess = self._session(self._worker(object()))
         await sess.run()
-        greetings = [json.loads(p) for p in sess.ws.sent if json.loads(p)["type"] == "ready"]
+        greetings = [p for p in sess.ws.sent if p["type"] == "ready"]
         self.assertEqual(len(greetings), 1)
         self.assertTrue(greetings[0]["agent_ready"])
 

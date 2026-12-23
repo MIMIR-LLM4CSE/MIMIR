@@ -555,7 +555,7 @@ The block carries no discovery evidence (read files, existing paths, planned tar
 paths are already in the transcript, and a bare list of them is a pattern the model
 **copies** rather than uses.
 
-**`rebuild_system_content(agent, active_mode, execution_context)`** is the single answer to
+**`agent.build_system_content(active_mode=…)`** is the single answer to
 "what must `messages[0]` be after a rebuild": the mode's prompt. Four sites rebuild it —
 mode switch, thinking-rung change, plan→agent handoff, initial build. No skill is ever in
 it.
@@ -738,7 +738,7 @@ the loop sends live in `nudges/messages.py`.
   it off and render it collapsed. It picks one of three headlines — see
   [POLICY.md](POLICY.md#if-approval-is-refused). `is_incomplete_answer()` is the predicate
   the CLI's re-plan offer and the sub-agent `completed` flag read, off the marker's `status`.
-- `_collect_completion_issues()` splits pending validation into three buckets —
+- `collect_completion_issues()` splits pending validation into three buckets —
   budget-exhausted, failing-but-retryable, fresh-unvalidated — and adds open checklist steps.
   It deliberately does **not** collect a missing verdict, nor a file the plan named and never
   wrote: both print under their own headings, reported and charged at nothing. Its
@@ -1505,8 +1505,8 @@ worker.out_q ──(pump)──► seq ──► transcript.jsonl      (durable,
 
 Three things follow. `out_q` is bounded by a pump tick rather than by how long the user was
 away. The journal being authoritative means a subscription may *drop*: its queue is bounded,
-overflow is reported as a gap, and the client closes that gap by replaying from its
-watermark — the same path as a fresh attach, not a special case. And `seq` is assigned by
+overflow takes the oldest off, and the connection reads those back from the
+journal before anything still queued (`Subscription.recovered`). And `seq` is assigned by
 the pump and by nobody else, which is what makes it a watermark a reconnect can resume from;
 anything else appending to a session's journal goes through `record_client_event` (a query,
 a steer, a compaction record, a job wake).
@@ -1638,8 +1638,9 @@ The no-duplicate / no-gap argument is an **ordering**, and `run()` is where it l
    and chunking also lets the webview draw the first frame while the rest arrive. A cap on
    the total keeps the *end* of the run and says `truncated`.
 4. **only then** raise the subscription's gate to where the replay ended. Events produced
-   while step 3 was running are in both the file tail and the queue; the gate discards the
-   copies at or below it, so the overlap collapses to exactly one. A gate raised before the
+   while step 3 was running are in both the file tail and the queue; the gate, read again as
+   each queued event is sent, discards the copies at or below it, so the overlap collapses to
+   exactly one. A gate raised before the
    frames were sent would have discarded those same events instead — which is why the order
    is not an implementation detail. A socket that dies mid-replay leaves the gate alone, so
    what it did not receive is still live.

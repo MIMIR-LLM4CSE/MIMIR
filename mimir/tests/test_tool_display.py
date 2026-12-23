@@ -56,10 +56,10 @@ class HumanizeToolNameTest(unittest.TestCase):
 
     def test_tool_status_message_delegates(self):
         self.assertEqual(
-            tool_status_message("delete_file", {}), "Deleting file"
+            tool_status_message("delete_file"), "Deleting file"
         )
         self.assertEqual(
-            tool_status_message("cluster_allocate", {"partition": "compute"}),
+            tool_status_message("cluster_allocate"),
             "Allocating cluster",
         )
 

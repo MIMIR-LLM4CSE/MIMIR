@@ -71,12 +71,12 @@ class ToolDispatcher:
         # their file name (approval prompts keep them whole).
         row_args = shorten_display_args(display_name, display_args, self.agent.tool_caps)
         row_label = (label_for(display_name, row_args, self.agent.tool_caps)
-                     or tool_status_message(display_name, row_args))
+                     or tool_status_message(display_name))
         # The salient argument, deduplicated against the text the row will show beside it: the
         # model's description if it wrote one, else the label.
         row_detail = dedup_row_detail(
             call.doing or row_label,
-            tool_arg_preview(display_name, row_args))
+            tool_arg_preview(row_args))
         call_event = {
             "type": "tool_call",
             "id": call.call_id,
@@ -164,7 +164,7 @@ class ToolDispatcher:
             lc.call_fails[key] = lc.call_fails.get(key, 0) + 1
             if lc.call_fails[key] >= SOFT_REPEAT_THRESHOLD and key not in lc.repeat_warned:
                 lc.repeat_warned.add(key)
-                self.ec.nudges.repeat_alert = (call.name, lc.call_fails[key])
+                self.ec.nudges.repeat_alert = lc.call_fails[key]
 
     def append_results(self, admission: Any, results: list[str]) -> None:
         """One tool message per call, in order, then the calls not run; records each message's files by id."""

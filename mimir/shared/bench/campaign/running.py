@@ -8,11 +8,12 @@ import os
 import socket
 from collections.abc import Iterator
 
+from ...clock import utc_iso
 from ... import locks
 from ...atomic import read_json, write_json
 from .. import proc_run
 from ..errors import BenchError
-from .records import Bench, now_utc
+from .records import Bench
 
 
 class Stopped(BenchError):
@@ -34,7 +35,7 @@ class Held:
 
     def announce(self, trial: int, what: str = "trial", note: str = "") -> None:
         """Say that *trial* runs, or, as *what*, the last checks (final)."""
-        write_json(self._info, {"trial": trial, "what": what, "note": note, "since": now_utc(), "pid": os.getpid(),
+        write_json(self._info, {"trial": trial, "what": what, "note": note, "since": utc_iso(), "pid": os.getpid(),
                                 "host": socket.gethostname()})
 
     def on_process(self, pid: int) -> None:

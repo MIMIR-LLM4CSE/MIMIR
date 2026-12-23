@@ -366,7 +366,7 @@ def _type_entry(kind: str) -> dict:
     caps=[CACHEABLE],
     label="Reading MIMIR's extension API: {topic}",
 ))
-def mimir_api(topic: str = "index", name: str = "") -> dict:
+def mimir_api(topic: str = "index") -> dict:
     """Read MIMIR's own extension API — what a `.mimir/` extension may do and where it goes.
 
     Answers from the installed package, so the capability list, the templates and the
@@ -383,7 +383,6 @@ def mimir_api(topic: str = "index", name: str = "") -> dict:
             `loaded` — what is installed and present right now: resolved extension
             directories, the user extensions already on disk, the bundled skills, and
             the server namespaces a user server may not take.
-        name: Unused for now; reserved so a topic can be narrowed to one extension.
     """
     key = (topic or "index").strip().lower().replace("-", "_")
     if key in ("", "index"):

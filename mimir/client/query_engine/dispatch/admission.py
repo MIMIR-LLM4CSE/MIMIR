@@ -58,7 +58,7 @@ class Admission:
     skipped: list[tuple[str, str]] = field(default_factory=list)
 
 
-def _read_call(agent: DispatchAgent, idx: int, tc: Any) -> Call:
+def _read_call(idx: int, tc: Any) -> Call:
     tc = as_dict(tc)
     fn = as_dict(tc.get("function", {}))
     args = normalize_arguments(fn.get("arguments") or {})
@@ -83,7 +83,7 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
     # Per-query loop-control state (dedup + spin guards), outside the schema.
     lc = execution_context.bookkeeping.loop_control
     for idx, tc in enumerate(tool_calls):
-        call = _read_call(agent, idx, tc)
+        call = _read_call(idx, tc)
         if UNPARSED_ARGUMENTS in call.args:
             call.refused = json_error_payload(
                 f"The arguments of this {call.name} call are not valid JSON — most likely "
@@ -126,7 +126,7 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
         elif lc.call_fails.get(key, 0) >= HARD_REPEAT_LIMIT:
             # Hard backstop: an identical non-write call that already failed this often
             # gets feedback instead of spinning to the step ceiling.
-            call.refused = _repeat_blocked_payload(call.name, lc.call_fails[key])
+            call.refused = _repeat_blocked_payload(lc.call_fails[key])
             emit(notice("call_refused", tool=call.name, why="repeated_failure",
                         detail=_detail(call)))
         # A run a watcher is already holding answers both of these on its own: asking
@@ -150,7 +150,7 @@ def admit(tool_calls: list, agent: DispatchAgent, execution_context: ExecutionCo
 
 def _detail(call: Call) -> str | None:
     """What a refused call was about, for whoever reads the notice; None when nothing stands out."""
-    return tool_arg_preview(call.name, call.args) or None
+    return tool_arg_preview(call.args) or None
 
 
 def _unknown_arguments(agent: DispatchAgent, call: Call) -> tuple[list[str], list[str]]:
@@ -315,7 +315,7 @@ def _blocking_wait_payload() -> str:
     )
 
 
-def _repeat_blocked_payload(tool_name: str, fails: int) -> str:
+def _repeat_blocked_payload(fails: int) -> str:
     """Synthetic tool result returned in place of an over-repeated failing call."""
     return json_error_payload(
         (

@@ -353,7 +353,7 @@ async def _spawn_session(*, agent: ConnectorAgent, name: str, script: str,
 
     Separate so the handshakes of a whole registry overlap.
     """
-    if not (script.endswith(".py") or script.endswith(".js")):
+    if not (script.endswith((".py", ".js"))):
         raise ValueError("Server script must be a .py or .js file")
 
     command = sys.executable if script.endswith(".py") else "node"

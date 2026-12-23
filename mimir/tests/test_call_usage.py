@@ -78,7 +78,7 @@ class ContextEventTests(unittest.TestCase):
         messages = _conversation(8)
         summary = [{"role": "assistant", "content": "[Context summary] done"}]
         events = self._events(lambda: history_module._maybe_compact_intra_query(
-            messages, "S", build_execution_context(), lambda middle: summary,
+            messages, build_execution_context(), lambda middle: summary,
             token_counter=len, token_budget=100))
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["kind"], "compact")
@@ -89,7 +89,7 @@ class ContextEventTests(unittest.TestCase):
         messages = _conversation(8)
         before = [dict(m) for m in messages]
         events = self._events(lambda: history_module._maybe_compact_intra_query(
-            messages, "S", build_execution_context(), lambda middle: middle,
+            messages, build_execution_context(), lambda middle: middle,
             token_counter=len, token_budget=100))
         self.assertEqual(events, [{"kind": "compact", "before": events[0]["before"],
                                    "after": events[0]["before"], "summarised": False}])

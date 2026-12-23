@@ -5,8 +5,7 @@ merges the forks' kept edits back, one measured trial each. Library: shared/benc
 
 from __future__ import annotations
 
-import asyncio
-from typing import Annotated, Any, Callable
+from typing import Annotated
 
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
@@ -29,14 +28,6 @@ def _store() -> BenchStore:
     return BenchStore.at()
 
 
-async def _answer(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
-    """*fn* off the loop, a ``BenchError`` as its structured refusal."""
-    try:
-        return await asyncio.to_thread(fn, *args, **kwargs)
-    except BenchError as exc:
-        return replies.failure(exc)
-
-
 Name = Annotated[str, Field(description="The bench's name.")]
 
 
@@ -56,7 +47,7 @@ async def lab_profile(
     the profiler each level needs. Where the trials run on a scheduler's nodes it is a job
     there (state: running, then the views when it ends), for file, function, line, counters
     and kernel. A profile measures nothing and moves no verdict."""
-    return await _answer(profiles.profile, _store(), name, level, focus, tool, job, cancel)
+    return await replies.answer(profiles.profile, _store(), name, level, focus, tool, job, cancel)
 
 
 @mcp.tool(**tool_caps(skill="lab-map", kind="lab", label="Lab map: {op}", readonly_when={"arg": "op", "values": ["list", "get"]}))
@@ -82,14 +73,14 @@ async def lab_map(
     if op not in _MAP_OPS:
         return replies.failure(BenchError(f"op is one of {', '.join(_MAP_OPS)}"))
     if op == "list":
-        return await _answer(lab.request_view, _store(), name)
+        return await replies.answer(lab.request_view, _store(), name)
     if op == "get":
-        return await _answer(lab.request_view, _store(), name, request)
+        return await replies.answer(lab.request_view, _store(), name, request)
     if op == "open":
-        return await _answer(lab.request_open, _store(), name, mode=mode, kind=kind, idea=idea,
+        return await replies.answer(lab.request_open, _store(), name, mode=mode, kind=kind, idea=idea,
                              targets=targets, variants=variants, token=token, source=source,
                              constraints=constraints)
-    return await _answer(lab.request_update, _store(), name, request, status=status, summary=summary,
+    return await replies.answer(lab.request_update, _store(), name, request, status=status, summary=summary,
                          conclusion=conclusion)
 
 
@@ -102,7 +93,7 @@ async def lab_fork(
 ) -> dict:
     """Set bench *name* up again in a sub-agent's copy of the workspace, for one axis:
     ``<name>.<axis>``. Measure its start with bench_setup, then work the axis there."""
-    return await _answer(lab.fork, _store(), name, axis, copy_root or workspace_root())
+    return await replies.answer(lab.fork, _store(), name, axis, copy_root or workspace_root())
 
 
 @mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="lab-merge", kind="lab", caps=[PLAN_BLOCKED], reversibility=RECOVERABLE, label="Lab merge: {op}",
@@ -119,7 +110,7 @@ async def lab_merge(
     """Merge forks' kept edits into bench *name*: plan, start, then next after each
     bench_try it proposes; a conflict stops for resolved (or pause with the user's
     question); drop takes a fork out; report reads it."""
-    return await _answer(lab.merge, _store(), op, name, benches, resolution, question)
+    return await replies.answer(lab.merge, _store(), op, name, benches, resolution, question)
 
 
 @state.publish(mcp, STATE, "mimir.bench.map/1",

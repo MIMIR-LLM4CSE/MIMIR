@@ -12,14 +12,8 @@ from unittest import mock
 
 from mimir.client.session.conversation import Conversation, Conversations, turn_messages
 from mimir.client.session.store import SessionStore, StaleSessionWrite
-from mimir.client.ui.ws.worker.worker import AgentWorker
 from mimir.tests.support.state import pin_state_dir
-
-
-def _bare_worker(session_id: str) -> AgentWorker:
-    w = AgentWorker("test-model", start=False)
-    w.session_id = session_id
-    return w
+from mimir.tests.support.workers import bare_worker
 
 
 class _CommitCase(unittest.TestCase):
@@ -146,7 +140,7 @@ class ThePumpCommitsEveryAnswerTests(_CommitCase):
 
     def _pool_with_bus(self, session_id: str):
         from mimir.tests.support.pools import FakePool
-        worker = _bare_worker(session_id)
+        worker = bare_worker(session_id=session_id)
         pool = FakePool(worker, workers={session_id: worker}, conversations=self.conversations)
         return pool, worker
 

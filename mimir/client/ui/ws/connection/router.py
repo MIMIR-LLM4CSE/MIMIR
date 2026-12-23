@@ -52,7 +52,8 @@ class EventRouter:
         session = self.session
         if session.view.sub is None:
             session.view.sub = session.pool.bus.subscribe()
-        queue = session.view.sub.queue
+        sub = session.view.sub
+        queue = sub.queue
         try:
             while True:
                 item = await self._next(queue)
@@ -62,8 +63,10 @@ class EventRouter:
                         batch.append(queue.get_nowait())
                     except asyncio.QueueEmpty:
                         break
-                for ev, extras in batch:
-                    await self.route(ev, extras)
+                for ev, extras in sub.recovered() + batch:
+                    # A replay may have covered it while it was queued.
+                    if sub.wants(ev):
+                        await self.route(ev, extras)
                 await self._tick()
         except _SocketGone:
             return

@@ -55,6 +55,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - Ending a campaign says when the files on disk are not the best's.
+- **A chat that falls far behind keeps its rows and answers.** Past 2 000 events waiting for a window, the
+  oldest were dropped for good: a tool's row or an answer could be missing until the next
+  reconnect. They are read back from the session's journal, in their place.
+- On a reconnect to a run at work, what it produced meanwhile no longer shows twice.
+- After a replacement in a whole file, the other files that still hold the old text are listed
+  even when one has the edited file's name.
 - Each task of an eval has a scratchpad of its own, gone once it is graded: every task of a run
   shared the first one's, notes and scripts included.
 - `tree_summary` leaves out `site-packages`, `env`, `.ruff_cache` and `.eggs` again.

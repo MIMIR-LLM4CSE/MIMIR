@@ -4,7 +4,7 @@ Everything that persists used to live in ``Connection._drain_loop``, created per
 WebSocket connection: a socket that dropped stopped the journal, left ``out_q`` growing
 and lost a finished turn's answer. These tests pin the inversion — the pump drains and
 journals whether or not a client is listening, ``seq`` has exactly one writer, and a
-subscriber that falls behind is told it has a gap rather than stalling the process.
+subscriber that falls behind reads back what it dropped rather than stalling the process.
 """
 import asyncio
 import tempfile
@@ -12,15 +12,8 @@ import unittest
 
 from mimir.client.session import journal
 from mimir.client.ui.ws.pool.bus import EventBus
-from mimir.client.ui.ws.worker.worker import AgentWorker
 from mimir.tests.support.state import pin_state_dir
-
-
-def _bare_worker(session_id: str | None = None) -> AgentWorker:
-    """A worker with only the fields ``drain()`` touches (no agent, no loop)."""
-    w = AgentWorker("test-model", start=False)
-    w.session_id = session_id
-    return w
+from mimir.tests.support.workers import bare_worker
 
 
 class _FakePool:
@@ -46,7 +39,7 @@ class _BusCase(unittest.TestCase):
 
 class PumpRecordsWhenDetachedTests(_BusCase):
     def test_journals_every_event_with_no_subscriber(self):
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         for i in range(100):
             w.out_q.put({"type": "output", "text": f"line {i}\n"})
@@ -60,7 +53,7 @@ class PumpRecordsWhenDetachedTests(_BusCase):
         self.assertTrue(w.out_q.empty())
 
     def test_stream_deltas_are_not_journaled_and_leave_no_hole(self):
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         w.out_q.put({"type": "output", "text": "a\n"})
         w.out_q.put({"type": "token", "text": "tok"})
@@ -75,7 +68,7 @@ class PumpRecordsWhenDetachedTests(_BusCase):
         # Live-only by design: it must still be delivered, but it carries no seq
         # because nothing replays it.
         async def run():
-            w = _bare_worker("s1")
+            w = bare_worker(session_id="s1")
             bus = EventBus(_FakePool({"s1": w}))
             sub = bus.subscribe()
             w.out_q.put({"type": "token", "text": "tok"})
@@ -88,7 +81,7 @@ class PumpRecordsWhenDetachedTests(_BusCase):
 
     def test_private_answer_keys_reach_neither_journal_nor_wire(self):
         async def run():
-            w = _bare_worker("s1")
+            w = bare_worker(session_id="s1")
             committed = []
             bus = EventBus(_FakePool({"s1": w}),
                             commit=lambda ev, extras: committed.append((ev, dict(extras))))
@@ -122,7 +115,7 @@ class PumpRecordsWhenDetachedTests(_BusCase):
 
     def test_a_failing_commit_does_not_stop_the_fan_out(self):
         async def run():
-            w = _bare_worker("s1")
+            w = bare_worker(session_id="s1")
 
             def boom(_ev, _extras):
                 raise RuntimeError("disk full")
@@ -138,7 +131,7 @@ class PumpRecordsWhenDetachedTests(_BusCase):
 
 class SeqHasOneWriterTests(_BusCase):
     def test_two_sessions_get_independent_gapless_runs(self):
-        w1, w2 = _bare_worker("s1"), _bare_worker("s2")
+        w1, w2 = bare_worker(session_id="s1"), bare_worker(session_id="s2")
         bus = EventBus(_FakePool({"s1": w1, "s2": w2}))
         for i in range(5):
             w1.out_q.put({"type": "output", "text": f"a{i}\n"})
@@ -149,7 +142,7 @@ class SeqHasOneWriterTests(_BusCase):
         self.assertEqual([r["seq"] for r in self._lines("s2")], [1, 2, 3, 4, 5])
 
     def test_a_client_line_shares_the_session_seq_run(self):
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         w.out_q.put({"type": "output", "text": "a\n"})
         bus.pump_once()
@@ -163,12 +156,12 @@ class SeqHasOneWriterTests(_BusCase):
         self.assertEqual(bus.last_seq("s1"), 3)
 
     def test_seq_resumes_across_a_restart_rather_than_restarting(self):
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         w.out_q.put({"type": "output", "text": "a\n"})
         bus.pump_once()
         # A second bus over the same state dir — what a restarted server is.
-        w2 = _bare_worker("s1")
+        w2 = bare_worker(session_id="s1")
         bus2 = EventBus(_FakePool({"s1": w2}))
         w2.out_q.put({"type": "output", "text": "b\n"})
         bus2.pump_once()
@@ -179,7 +172,7 @@ class SeqHasOneWriterTests(_BusCase):
 class SubscriberTests(_BusCase):
     def test_the_watermark_filters_what_the_client_already_rendered(self):
         async def run():
-            w = _bare_worker("s1")
+            w = bare_worker(session_id="s1")
             bus = EventBus(_FakePool({"s1": w}))
             sub = bus.subscribe()
             sub.rendered_through("s1", 2)
@@ -194,9 +187,9 @@ class SubscriberTests(_BusCase):
 
         asyncio.run(run())
 
-    def test_an_overflowing_subscriber_is_gapped_not_blocking(self):
+    def test_an_overflowing_subscriber_reads_back_what_it_dropped(self):
         async def run():
-            w = _bare_worker("s1")
+            w = bare_worker(session_id="s1")
             bus = EventBus(_FakePool({"s1": w}))
             sub = bus.subscribe()
             sub.queue = asyncio.Queue(maxsize=3)
@@ -205,10 +198,8 @@ class SubscriberTests(_BusCase):
 
             # The pump completes: a client that cannot keep up never holds it.
             self.assertEqual(bus.pump_once(), 10)
-            self.assertTrue(sub.gapped)
-            self.assertEqual(sub.queue.qsize(), 3)
-            # It kept the END of the stream, which is what a client needs most; the
-            # beginning is what the journal replays best.
+            self.assertEqual([ev["seq"] for ev, _ in sub.recovered()], list(range(1, 8)))
+            self.assertEqual(sub.recovered(), [], "recovered twice")
             tail = [sub.queue.get_nowait()[0]["seq"] for _ in range(3)]
             self.assertEqual(tail, [8, 9, 10])
             # And nothing was lost from the record.
@@ -218,7 +209,7 @@ class SubscriberTests(_BusCase):
 
     def test_unsubscribing_stops_delivery_and_leaves_the_journal_alone(self):
         async def run():
-            w = _bare_worker("s1")
+            w = bare_worker(session_id="s1")
             bus = EventBus(_FakePool({"s1": w}))
             sub = bus.subscribe()
             sub.close()
@@ -233,7 +224,7 @@ class SubscriberTests(_BusCase):
 
 class ReadSinceTests(_BusCase):
     def test_reads_only_what_came_after_the_watermark(self):
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         for i in range(6):
             w.out_q.put({"type": "output", "text": f"{i}\n"})
@@ -244,7 +235,7 @@ class ReadSinceTests(_BusCase):
         self.assertFalse(truncated)
 
     def test_a_limit_keeps_the_most_recent_and_says_it_truncated(self):
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         for i in range(10):
             w.out_q.put({"type": "output", "text": f"{i}\n"})
@@ -266,7 +257,7 @@ class ConcludedTests(_BusCase):
     """
 
     def test_an_answer_marks_the_session_concluded(self):
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         self.assertIsNone(bus.concluded_at("s1"))
         w.out_q.put({"type": "answer", "text": "done"})
@@ -276,7 +267,7 @@ class ConcludedTests(_BusCase):
     def test_an_error_concludes_too(self):
         # The turn is over either way; calling only a success a conclusion would leave
         # a failed session looking busy for ever.
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         w.out_q.put({"type": "error", "text": "backend gone"})
         bus.pump_once()
@@ -285,7 +276,7 @@ class ConcludedTests(_BusCase):
     def test_an_error_writes_nothing(self):
         # A failed turn has no answer to write; handed to the committer it would close
         # the history on an empty reply.
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         committed = []
         bus = EventBus(_FakePool({"s1": w}),
                         commit=lambda ev, extras: committed.append(ev))
@@ -295,7 +286,7 @@ class ConcludedTests(_BusCase):
         self.assertEqual(committed, [])
 
     def test_output_alone_never_counts_as_concluded(self):
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         for i in range(5):
             w.out_q.put({"type": "output", "text": f"{i}\n"})
@@ -303,7 +294,7 @@ class ConcludedTests(_BusCase):
         self.assertIsNone(bus.concluded_at("s1"))
 
     def test_a_parked_card_is_not_a_conclusion(self):
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         w.out_q.put({"type": "approval", "id": "a1", "tool": "bash_run"})
         bus.pump_once()
@@ -312,7 +303,7 @@ class ConcludedTests(_BusCase):
     def test_producing_again_clears_the_conclusion(self):
         # The clock restarts rather than letting a stale conclusion stand: this is what
         # makes "idle for N" mean idle throughout, not idle at some point.
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         w.out_q.put({"type": "answer", "text": "done"})
         bus.pump_once()
@@ -324,7 +315,7 @@ class ConcludedTests(_BusCase):
     def test_a_job_waking_a_session_clears_its_conclusion(self):
         # A background job that finishes wakes the conversation that launched it, so a
         # session that had concluded is working again — and must stop counting as idle.
-        w = _bare_worker("s1")
+        w = bare_worker(session_id="s1")
         bus = EventBus(_FakePool({"s1": w}))
         w.out_q.put({"type": "answer", "text": "launched the build"})
         bus.pump_once()
@@ -333,7 +324,7 @@ class ConcludedTests(_BusCase):
         self.assertIsNone(bus.concluded_at("s1"))
 
     def test_conclusions_are_tracked_per_session(self):
-        w1, w2 = _bare_worker("s1"), _bare_worker("s2")
+        w1, w2 = bare_worker(session_id="s1"), bare_worker(session_id="s2")
         bus = EventBus(_FakePool({"s1": w1, "s2": w2}))
         w1.out_q.put({"type": "answer", "text": "done"})
         w2.out_q.put({"type": "output", "text": "still going\n"})
@@ -345,7 +336,7 @@ class ConcludedTests(_BusCase):
 class PumpLoopTests(_BusCase):
     def test_the_loop_keeps_pumping_after_a_failing_tick(self):
         async def run():
-            w = _bare_worker("s1")
+            w = bare_worker(session_id="s1")
             pool = _FakePool({"s1": w})
             bus = EventBus(pool, interval=0.01)
 

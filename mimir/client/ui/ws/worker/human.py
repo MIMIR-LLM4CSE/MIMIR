@@ -67,7 +67,6 @@ def detach_grace() -> float:
         return 30.0
 
 
-
 class HumanBridge:
     """Every card one worker's agent raises, and the answers that settle them."""
 
@@ -85,9 +84,6 @@ class HumanBridge:
         # The card currently on screen, set for exactly as long as it is up. Read by a
         # connection that arrives while the wait is on (see emit_prompt).
         self._pending_prompt: dict | None = None
-        # The raw questions of the pending question card — how a deferred question is
-        # matched to the call that asked it.
-        self._pending_questions: list | None = None
         # When this process last had a client listening, or None while one does. Written
         # by the pump on the event loop and read by the thread that waits, which is why
         # it is a plain float and not an asyncio primitive. See _unattended_past_grace.
@@ -126,7 +122,6 @@ class HumanBridge:
     def resolve_question(self, answers: list | None, req_id: str = "") -> None:
         """Answer one question card. *req_id* is the id it was sent with."""
         self._deliver(req_id, {"answers": answers or []}, "user_question")
-
 
     def _deferred_record(self) -> dict | None:
         """What the turn that just ended was set aside on, or None.
@@ -173,13 +168,11 @@ class HumanBridge:
             nxt = next((p for p in self._prompts.values() if not p.shown), None)
             if nxt is None:
                 self._pending_prompt = None
-                self._pending_questions = None
                 return
             if self._deferring() or self._preanswer_for(nxt.payload) is not None:
                 return
             nxt.shown = True
             self._pending_prompt = dict(nxt.payload)
-            self._pending_questions = nxt.questions
             payload = nxt.payload
         self.worker.out_q.put(payload)
 
@@ -320,7 +313,7 @@ class HumanBridge:
 
         server_name = agent.tool_owner.get(tool_name, "unknown")
         risk = agent.approvals.describe_risk(tool_name)
-        scope_label = agent.approvals._approval_scope_label(tool_name, server_name, arguments)
+        scope_label = agent.approvals._approval_scope_label(tool_name, arguments)
         # Canonical human label ("Bench: try") so the card header matches the
         # tool-activity row instead of showing a bare op name; None when the tool
         # declares no template, and the client falls back to server·tool.

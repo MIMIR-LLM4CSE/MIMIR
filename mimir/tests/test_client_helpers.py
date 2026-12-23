@@ -611,7 +611,6 @@ class ClientHelperTests(unittest.TestCase):
 
         class _QueryAgent(FakeAgent):
             def __init__(self, *args, **kwargs) -> None:
-                super().__init__()
                 super().__init__(*args, **kwargs)
                 self.turn = TurnState()
 
@@ -634,8 +633,6 @@ class ClientHelperTests(unittest.TestCase):
 
             async def run_tool(self, tool, args, execution_context=None, run_auto_validation=True, call_id=""):
                 return "{}"
-
-
 
             approvals = types.SimpleNamespace(batch=types.SimpleNamespace(pending=[], flush=lambda: True))
 
@@ -689,7 +686,7 @@ class ClientHelperTests(unittest.TestCase):
         async def _noop_async(*a, **k):
             return None
 
-        async def _fake_finalize(agent, query, answer, execution_context, messages, logger):
+        async def _fake_finalize(agent, query, answer, execution_context, messages):
             return answer
 
         agent = fake_agent(
@@ -719,7 +716,6 @@ class ClientHelperTests(unittest.TestCase):
                 max_steps=max_steps,
                 thinking=False,
                 streaming=False,
-                logger=None,
                 cb={"think_token_callback": None},
             ))
         return stream_calls["n"]
@@ -1001,7 +997,7 @@ class ClientHelperTests(unittest.TestCase):
                               16_000, 3_200, 10_000, 8_000)), \
              self.assertRaises(history_module.ContextOverflowError) as caught:
             history_module.enforce_context_budget(
-                messages, "S" * 40_000, None, build_execution_context(), "m", "full", None, tok,
+                messages, None, build_execution_context(), "m", "full", None, tok,
             )
         self.assertIn("16,000-token window", str(caught.exception))
         # The repair still ran, so what the caller keeps is a coherent history.
@@ -1019,7 +1015,7 @@ class ClientHelperTests(unittest.TestCase):
                           lambda model, mode, ceiling=None: (
                               16_000, 3_200, 10_000, 8_000)):
             history_module.enforce_context_budget(
-                messages, "sys", None, build_execution_context(), "m", "full", None, lambda t: len(t) // 4,
+                messages, None, build_execution_context(), "m", "full", None, lambda t: len(t) // 4,
             )
         self.assertEqual(len(messages), 2)
 
@@ -1420,7 +1416,6 @@ class ClientHelperTests(unittest.TestCase):
             approvals = types.SimpleNamespace(batch=types.SimpleNamespace(
             record_snapshot=lambda path: None, snapshots={}))
 
-
             @staticmethod
             def rewrite_tool_for_context(name, args): return name, args
 
@@ -1469,13 +1464,13 @@ class ClientHelperTests(unittest.TestCase):
 
         async def run_tool(tool, args, context):
             seen.append((tool, args, context))
-            return json.dumps({"status": "ok", "stdout": "other.py:3:old_name()\n"})
+            return json.dumps({"status": "ok", "stdout": "other.py:3:old_name()\n"
+                               "./src/module.py:9:old_name\nlib/module.py:4:old_name()\n"})
 
         ec = build_execution_context()
         ec.edits.cross_file_grep_old_text = "old_name"
-        ec.edits.cross_file_grep_source = "src/module.py"
         result = asyncio.run(auto_validate_written_file(
-            path="src/module.py", execution_context=ec, shell=("sh_run", "cmd"),
+            path="/w/src/module.py", execution_context=ec, shell=("sh_run", "cmd"),
             run_tool=run_tool, is_code_filepath=lambda path: True,
             absolute_workspace_path_fn=lambda path: path,
         ))
@@ -1485,6 +1480,9 @@ class ClientHelperTests(unittest.TestCase):
         self.assertIn("old_name", args["cmd"])
         self.assertIsNone(context)
         self.assertIn("other.py", result)
+        # The edited file is left out, not another one of the same name.
+        self.assertIn("lib/module.py", result)
+        self.assertNotIn("src/module.py", result)
 
     def _pending_case(self, *, query, execution_context):
         """(probe, fired) for one context — the probe read first, then the real call."""
@@ -1635,7 +1633,6 @@ class ClientHelperTests(unittest.TestCase):
 
         class _FakeAgent(FakeAgent):
             def __init__(self, *args, **kwargs) -> None:
-                super().__init__()
                 super().__init__(*args, **kwargs)
                 self.turn = TurnState()
 
@@ -1762,7 +1759,6 @@ class ClientHelperTests(unittest.TestCase):
 
         class _FakeAgent(FakeAgent):
             def __init__(self, *args, **kwargs) -> None:
-                super().__init__()
                 super().__init__(*args, **kwargs)
                 self.turn = TurnState()
 
@@ -1789,7 +1785,6 @@ class ClientHelperTests(unittest.TestCase):
 
         class _FakeAgent(FakeAgent):
             def __init__(self, *args, **kwargs) -> None:
-                super().__init__()
                 super().__init__(*args, **kwargs)
                 self.turn = TurnState()
 

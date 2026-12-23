@@ -16,6 +16,7 @@ import subprocess
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, replace
 
+from ...clock import utc_iso
 from ... import jobs
 from ...atomic import read_json, write_json
 from .. import cluster, measure, measure_queue, proc_run, runner, versions
@@ -25,7 +26,7 @@ from ..ratchet import MIN_IMPROVEMENT, RANK_ALPHA, better_by_rank, effective_rep
 from ..workspace import Workspace
 from .confirm import MODEST
 from .gain import campaign_gain
-from .records import Bench, now_utc
+from .records import Bench
 from .trial import DRAW_TIMEOUT_S, held_answer, held_to
 from .turns import by_turns, copy_of
 
@@ -184,7 +185,7 @@ def begin(b: Bench, rec: dict, best: dict, watcher: dict) -> dict:
     """Check *best* against the start of the open campaign *rec*: the record of ``final.json``,
     ``state`` done with its ``rows``, or running with the job that ``read_back`` settles."""
     cid = rec["id"]
-    out: dict = {"state": "done", "best": best["trial"], "started": now_utc(), "rows": [], "probes": []}
+    out: dict = {"state": "done", "best": best["trial"], "started": utc_iso(), "rows": [], "probes": []}
     if b.files(best["trial"]) == b.files(0):
         return {**out, "why": "the best is the start's code: nothing to check"}
     shutil.rmtree(directory(b, cid), ignore_errors=True)

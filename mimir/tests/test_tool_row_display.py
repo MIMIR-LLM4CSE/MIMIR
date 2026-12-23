@@ -155,18 +155,18 @@ class ObjectPreviewTests(unittest.TestCase):
     """
 
     def test_the_verdict_a_call_records(self) -> None:
-        self.assertEqual(tool_arg_preview("t", {"verdict": "pass", "reason": "14 passed"}),
+        self.assertEqual(tool_arg_preview({"verdict": "pass", "reason": "14 passed"}),
                          "pass")
 
     def test_a_url_keeps_its_path(self) -> None:
         # The host alone said "it is reaching the network" and nothing about for what.
         self.assertEqual(
-            tool_arg_preview("t", {"url": "https://api.github.com/repos/foo/bar/x.py"}),
+            tool_arg_preview({"url": "https://api.github.com/repos/foo/bar/x.py"}),
             "api.github.com/repos/foo/bar/x.py")
 
     def test_a_long_url_keeps_the_end_of_its_path(self) -> None:
         # The end of a path names the thing; the middle is navigation.
-        out = tool_arg_preview("t", {"url": "https://h.io/" + "deep/" * 20 + "solver.py"})
+        out = tool_arg_preview({"url": "https://h.io/" + "deep/" * 20 + "solver.py"})
         self.assertTrue(out.startswith("h.io/…"), out)
         self.assertTrue(out.endswith("solver.py"), out)
         self.assertLessEqual(len(out), 48)
@@ -176,19 +176,19 @@ class ObjectPreviewTests(unittest.TestCase):
 
         The port comes back, since it is what tells two local services apart.
         """
-        out = tool_arg_preview("t", {"url": "http://user:secret@localhost:8080/v1/models"})
+        out = tool_arg_preview({"url": "http://user:secret@localhost:8080/v1/models"})
         self.assertEqual(out, "localhost:8080/v1/models")
         self.assertNotIn("secret", out)
 
     def test_a_url_the_parser_cannot_read_still_sheds_its_secrets(self) -> None:
         """A URL the parser cannot read still sheds its credentials and query."""
-        self.assertEqual(tool_arg_preview("t", {"url": "user:secret@host.io/x"}), "host.io/x")
+        self.assertEqual(tool_arg_preview({"url": "user:secret@host.io/x"}), "host.io/x")
         self.assertEqual(
-            tool_arg_preview("t", {"url": "https://tok:x@api.example.com/v1?key=abcd1234"}),
+            tool_arg_preview({"url": "https://tok:x@api.example.com/v1?key=abcd1234"}),
             "api.example.com/v1")
         for leak in ("secret", "abcd1234"):
             for url in ("user:secret@host.io/x", "https://tok:x@api.example.com/v1?key=abcd1234"):
-                self.assertNotIn(leak, tool_arg_preview("t", {"url": url}))
+                self.assertNotIn(leak, tool_arg_preview({"url": url}))
 
     def test_a_remote_file_is_named_with_its_repository(self) -> None:
         """`ci.yml` alone does not say which repository the call reached into.
@@ -198,13 +198,13 @@ class ObjectPreviewTests(unittest.TestCase):
         like a url: the end of the string names the thing.
         """
         self.assertEqual(
-            tool_arg_preview("t", {"owner": "MIMIR-LLM4CSE", "repo": "MIMIR",
+            tool_arg_preview({"owner": "MIMIR-LLM4CSE", "repo": "MIMIR",
                                    "path": ".github/workflows/ci.yml"}),
             "MIMIR-LLM4CSE/MIMIR/.github/workflows/ci.yml")
         # No path: the repository is the object.
-        self.assertEqual(tool_arg_preview("t", {"owner": "f", "repo": "b", "limit": 5}),
+        self.assertEqual(tool_arg_preview({"owner": "f", "repo": "b", "limit": 5}),
                          "f/b")
-        out = tool_arg_preview("t", {"owner": "an-organisation-with-a-long-name",
+        out = tool_arg_preview({"owner": "an-organisation-with-a-long-name",
                                      "repo": "a-long-repository", "path": "x/solver.cpp"})
         self.assertLessEqual(len(out), 48)
         self.assertTrue(out.endswith("solver.cpp"), out)
@@ -213,7 +213,7 @@ class ObjectPreviewTests(unittest.TestCase):
         # "numpy · scipy" is the row; "2 packages" is a row that must be expanded to
         # say anything at all.
         self.assertEqual(
-            tool_arg_preview("t", {"packages": ["numpy", "scipy"],
+            tool_arg_preview({"packages": ["numpy", "scipy"],
                                    "python_executable": "/x/py"}),
             "numpy · scipy")
 
@@ -221,7 +221,7 @@ class ObjectPreviewTests(unittest.TestCase):
         # Seven steps clipped mid-sentence say less than their number does, and the
         # noun of the count is the argument's own name — no list of keys needed.
         self.assertEqual(
-            tool_arg_preview("t", {"steps": [
+            tool_arg_preview({"steps": [
                 "read the dispatch loop", "fix the off-by-one bound",
                 "run the row-display tests", "update the changelog"]}),
             "4 steps")
@@ -229,27 +229,27 @@ class ObjectPreviewTests(unittest.TestCase):
     def test_the_object_wins_over_the_action(self) -> None:
         # `op` selects an action, which the description already carries; the name of the
         # thing acted on is what the row cannot say otherwise.
-        self.assertEqual(tool_arg_preview("t", {"op": "start", "name": "solver"}), "solver")
-        self.assertEqual(tool_arg_preview("t", {"op": "solve", "equation": "x**2-4"}),
+        self.assertEqual(tool_arg_preview({"op": "start", "name": "solver"}), "solver")
+        self.assertEqual(tool_arg_preview({"op": "solve", "equation": "x**2-4"}),
                          "x**2-4")
 
     def test_a_memory_operation_says_which_store_it_touched(self) -> None:
         # Two stores since 1.4.0, and one of these operations wipes one of them.
         self.assertEqual(
-            tool_arg_preview("t", {"scope": "global", "text": "a fact worth keeping"}),
+            tool_arg_preview({"scope": "global", "text": "a fact worth keeping"}),
             "global")
 
     def test_the_action_is_the_fallback_when_there_is_no_object(self) -> None:
-        self.assertEqual(tool_arg_preview("t", {"op": "disk_usage"}), "disk_usage")
+        self.assertEqual(tool_arg_preview({"op": "disk_usage"}), "disk_usage")
 
     def test_a_numeric_identifier_is_not_dropped(self) -> None:
-        self.assertEqual(tool_arg_preview("t", {"job_id": 12345}), "12345")
+        self.assertEqual(tool_arg_preview({"job_id": 12345}), "12345")
 
     def test_a_boolean_is_never_a_preview(self) -> None:
-        self.assertEqual(tool_arg_preview("t", {"confirm": True, "op": "cancel"}), "cancel")
+        self.assertEqual(tool_arg_preview({"confirm": True, "op": "cancel"}), "cancel")
 
     def test_nothing_salient_reads_empty(self) -> None:
-        self.assertEqual(tool_arg_preview("t", {"max_depth": 2, "use_cache": True}), "")
+        self.assertEqual(tool_arg_preview({"max_depth": 2, "use_cache": True}), "")
 
 
 class PolicyBlockSummaryTests(unittest.TestCase):
@@ -437,17 +437,17 @@ class RowPathsAreShortenedTests(unittest.TestCase):
         self.assertEqual(short["path"], self.ABS)
 
     def test_preview_also_shows_the_file_name(self):
-        self.assertEqual(tool_arg_preview("t", {"path": self.ABS}), "observations.py")
+        self.assertEqual(tool_arg_preview({"path": self.ABS}), "observations.py")
 
     def test_preview_keeps_a_remote_path_whole(self):
         # `policy.gates` previews the raw arguments, so the rule lives here too.
         self.assertEqual(
-            tool_arg_preview("t", {"path": ".github/workflows/ci.yml"}),
+            tool_arg_preview({"path": ".github/workflows/ci.yml"}),
             ".github/workflows/ci.yml")
 
     def test_directory_path_keeps_its_last_component(self):
         self.assertEqual(
-            tool_arg_preview("t", {"path": "/a/b/pkg/"}), "pkg")
+            tool_arg_preview({"path": "/a/b/pkg/"}), "pkg")
 
     def test_out_of_workspace_card_keeps_the_absolute_path(self):
         """The location is the decision being approved — it is never shortened.
@@ -532,7 +532,6 @@ class _FakeAgent(FakeAgent):
         self.model = "fake-model"
         self.approvals = None
         self.calls: list[tuple[str, dict]] = []
-
 
     def rewrite_tool_for_context(self, name, args):
         return name, args

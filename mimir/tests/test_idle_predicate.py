@@ -22,6 +22,7 @@ from mimir.client.session import jobs_on_disk
 from mimir.client.ui.ws.pool.pool import AgentPool
 from mimir.tests.support.pools import pool_with
 from mimir.tests.support.state import pin_state_dir
+from mimir.tests.support.jobs import already_scanned
 
 
 class _Worker:
@@ -93,13 +94,6 @@ class _IdleCase(unittest.TestCase):
                 fh.write(state)
         return job_dir
 
-    def _baseline(self, session_id: str) -> None:
-        """Say this session has been scanned before — the ordinary state."""
-        path = os.path.join(self._tmp.name, "sessions", session_id)
-        os.makedirs(path, exist_ok=True)
-        with open(os.path.join(path, ".wake_baseline"), "w") as fh:
-            fh.write("0")
-
     def _deliver(self, session_id: str, job_key: str) -> None:
         """What a consumer does once the turn carrying a wake is submitted."""
         jobs_on_disk.mark_wakes_reported(
@@ -164,7 +158,7 @@ class SlurmSubmissionsEndTests(_IdleCase):
         w = _Worker()
         pool = self._pool({"s1": w})
         self._conclude(pool, "s1", w)
-        self._baseline("s1")
+        already_scanned(self._tmp.name, "s1")
         self._slurm_job("s1", "123456", state="done")
         jobs_on_disk.mark_job_reported("s1", "123456", "hpc")
         self.assertTrue(pool.lifecycle.idle_report()["idle"], pool.lifecycle.idle_report()["reasons"])
@@ -175,7 +169,7 @@ class SlurmSubmissionsEndTests(_IdleCase):
         w = _Worker()
         pool = self._pool({"s1": w})
         self._conclude(pool, "s1", w)
-        self._baseline("s1")
+        already_scanned(self._tmp.name, "s1")
         self._slurm_job("s1", "123456", state="done")
         report = pool.lifecycle.idle_report()
         self.assertFalse(report["idle"])
@@ -186,7 +180,7 @@ class SlurmSubmissionsEndTests(_IdleCase):
         w = _Worker()
         pool = self._pool({"s1": w})
         self._conclude(pool, "s1", w)
-        self._baseline("s1")
+        already_scanned(self._tmp.name, "s1")
         job_dir = self._slurm_job("s1", "123456")
         aged = time.time() - 30 * 24 * 3600
         os.utime(os.path.join(job_dir, "slurm_job_id"), (aged, aged))
@@ -214,7 +208,7 @@ class JobsHoldItOpenTests(_IdleCase):
         pool = self._pool({"s1": w})
         self._conclude(pool, "s1", w)
         self._ended_job("s1", "j1")
-        self._baseline("s1")
+        already_scanned(self._tmp.name, "s1")
         report = pool.lifecycle.idle_report()
         self.assertFalse(report["idle"])
         self.assertTrue(any("nobody has taken in" in r for r in report["reasons"]),
@@ -225,7 +219,7 @@ class JobsHoldItOpenTests(_IdleCase):
         pool = self._pool({"s1": w})
         self._conclude(pool, "s1", w)
         self._ended_job("s1", "j1")
-        self._baseline("s1")
+        already_scanned(self._tmp.name, "s1")
         self._deliver("s1", "j1")
         self.assertTrue(pool.lifecycle.idle_report()["idle"], pool.lifecycle.idle_report()["reasons"])
 

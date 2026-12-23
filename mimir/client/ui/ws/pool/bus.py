@@ -1,8 +1,8 @@
 """The event bus: one pump for the process, the journal as the record.
 
 The pump drains every worker, journals each event under its session's ``seq`` (assigned
-here only), hands it to the pool, then fans it out to 0..N subscribers. A slow
-subscriber may drop events: it re-reads the journal from its watermark.
+here only), hands it to the pool, then fans it out to 0..N subscribers. What a slow
+subscriber's queue drops is read back from the journal.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from ....protocol.events import (
     REPLAY_ONLY_EVENTS,
     pop_answer_extras,
 )
-from ....session.journal import TranscriptLog
+from ....session.journal import TranscriptLog, read_since
 
 logger = logging.getLogger(__name__)
 
@@ -28,17 +28,18 @@ logger = logging.getLogger(__name__)
 # backstop for an event put before its worker was wired to nudge.
 _PUMP_INTERVAL = 1.0
 
-# How many events one subscriber may fall behind before it is told it has a gap. Past
-# this the oldest are dropped: the journal still holds them, so the client recovers by
-# replaying from its watermark rather than by the pump stalling for it.
+# How many events one subscriber may fall behind. Past this the oldest leave the queue:
+# the journal still holds them, and ``recovered`` reads them back, so the pump never
+# stalls for a client.
 _SUBSCRIBER_MAX = 2000
+
 
 class Subscription:
     """One attached client's view of the stream.
 
     Bounded on purpose. The queue is a delivery buffer, not a record: the record is the
-    journal, and a client that cannot keep up is better told about a gap than allowed
-    to make the server hold every event it has not read.
+    journal, and a client that cannot keep up must not make the server hold every event
+    it has not read.
     """
 
     def __init__(self, bus: "EventBus", maxsize: int = _SUBSCRIBER_MAX) -> None:
@@ -52,9 +53,10 @@ class Subscription:
         # everything (the replay covers it). Per conversation because ``seq`` is: one number for
         # the socket would gate out every shorter journal.
         self._rendered: dict[str, int] = {}
-        # Set when the queue overflowed. The client is told, and closes the gap by
-        # replaying from its own watermark.
-        self.gapped: bool = False
+        # What an overflow took off the queue and is still to deliver: per conversation the
+        # first and last ``seq``, and the extras, which the journal does not hold.
+        self._lost: dict[str, tuple[int, int]] = {}
+        self._lost_extras: dict[tuple[str, int], dict] = {}
         self.dropped: int = 0
         # Events the watermark filtered out. Counted and logged rather than silently
         # discarded: a gate set too high is invisible from the outside.
@@ -92,22 +94,39 @@ class Subscription:
     def offer(self, ev: dict, extras: dict | None = None) -> None:
         if not self.wants(ev):
             return
-        item = (ev, extras or {})
-        try:
-            self.queue.put_nowait(item)
-        except asyncio.QueueFull:
-            # Drop the oldest, not the newest: what a client needs most is the end of
-            # the stream, and the beginning is what the journal replays best.
-            try:
-                self.queue.get_nowait()
-                self.dropped += 1
-            except asyncio.QueueEmpty:
-                pass
-            self.gapped = True
-            try:
+        if self.queue.full():
+            # The oldest, so that what is lost comes before everything still queued.
+            self._drop(*self.queue.get_nowait())
+        self.queue.put_nowait((ev, extras or {}))
+
+    def _drop(self, ev: dict, extras: dict) -> None:
+        self.dropped += 1
+        seq, owner = ev.get("seq"), ev.get("session_id") or ""
+        if not isinstance(seq, int):
+            return   # a streamed delta: no journal holds it
+        self._lost[owner] = (self._lost.get(owner, (seq, seq))[0], seq)
+        if extras:
+            self._lost_extras[owner, seq] = extras
+
+    def recovered(self) -> list[tuple[dict, dict]]:
+        """What the queue dropped since the last call, read back from the journal.
+
+        It precedes everything still queued. Prose whose deltas were dropped comes back
+        as the aggregate a replay shows.
+        """
+        lost, self._lost = self._lost, {}
+        extras, self._lost_extras = self._lost_extras, {}
+        return [(ev, extras.get((owner, ev["seq"]), {}))
+                for owner, (first, last) in lost.items()
+                for ev in read_since(owner, first - 1)[0] if ev["seq"] <= last]
+
+    def forget(self, session_id: str) -> None:
+        """Leave undelivered everything of *session_id* still held for this client."""
+        self._lost.pop(session_id, None)
+        for _ in range(self.queue.qsize()):
+            item = self.queue.get_nowait()
+            if item[0].get("session_id") != session_id:
                 self.queue.put_nowait(item)
-            except asyncio.QueueFull:
-                self.dropped += 1
 
     def close(self) -> None:
         self._bus.unsubscribe(self)

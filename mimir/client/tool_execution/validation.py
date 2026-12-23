@@ -134,7 +134,6 @@ async def _check_cross_file_references(
     if execution_context is None:
         return ""
     old_text = execution_context.take("cross_file_grep_old_text")
-    source_file = execution_context.take("cross_file_grep_source")
     tool, argument = shell
     if not old_text or not tool:
         return ""
@@ -158,7 +157,6 @@ async def _check_cross_file_references(
     stdout = grep_payload.get("stdout", "") or ""
 
     # Parse `path:line:text` lines, filter out the file we just edited.
-    source_basename = os.path.basename(source_file) if source_file else ""
     other_file_matches: list[str] = []
     seen_files: set[str] = set()
     for row in stdout.splitlines():
@@ -171,8 +169,7 @@ async def _check_cross_file_references(
             match_path = match_path[2:]
         if not match_path:
             continue
-        match_basename = os.path.basename(match_path)
-        if source_file and (match_path == source_file or match_basename == source_basename):
+        if match_path == edited_path or edited_path.endswith(os.sep + match_path):
             continue
         if match_path not in seen_files:
             seen_files.add(match_path)

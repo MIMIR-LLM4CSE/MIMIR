@@ -13,7 +13,7 @@ from dataclasses import replace
 
 from .. import runner
 from ..config import BenchConfig
-from ..workspace import SKIPPED_DIRS, Workspace
+from ..workspace import SKIPPED_DIRS, Workspace, is_elf
 
 _SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "node", "compiler.sh")
 _NAMES = ("cc", "gcc", "clang", "c++", "g++", "clang++", "CC", "gfortran", "flang", "flang-new", "f77", "f90", "f95",
@@ -78,22 +78,14 @@ def _sections(path: str, wanted: tuple[str, ...]) -> bytes:
 def _binaries(ws: Workspace, argv: list[str]) -> list[str]:
     """What *argv* runs that a build of the workspace makes: the programs it names, else the
     shared libraries a Python command may load."""
-    named = [p for p in (os.path.join(ws.root, a) for a in argv) if os.path.isfile(p) and _is_elf(p)]
+    named = [p for p in (os.path.join(ws.root, a) for a in argv) if os.path.isfile(p) and is_elf(p)]
     if named:
         return named
     found = []
     for d, dirs, names in os.walk(ws.root):
         dirs[:] = [x for x in dirs if x not in SKIPPED_DIRS]
-        found += [p for n in names if n.endswith(".so") and _is_elf(p := os.path.join(d, n))]
+        found += [p for n in names if n.endswith(".so") and is_elf(p := os.path.join(d, n))]
     return found
-
-
-def _is_elf(path: str) -> bool:
-    try:
-        with open(path, "rb") as fh:
-            return fh.read(4) == b"\x7fELF"
-    except OSError:
-        return False
 
 
 def lacking(ws: Workspace, argv: list[str], code: list[str]) -> list[str]:

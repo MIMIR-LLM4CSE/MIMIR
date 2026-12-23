@@ -141,7 +141,6 @@ class Edits:
     code_mutation_started: bool = _spec(lambda: False, (bool,))
     # a confirmed workspace-wide replace, seeding the cross-file completeness check (one-shot)
     cross_file_grep_old_text: str | None = _spec(lambda: None, (str, _NoneType,))
-    cross_file_grep_source: str | None = _spec(lambda: None, (str, _NoneType,))
     # the most recent tracked replacement
     last_replace_old_text: str | None = _spec(lambda: None, (str, _NoneType,))
     last_replace_new_text: str = _spec(lambda: "", (str,))
@@ -225,7 +224,7 @@ class NudgeState:
     last_call_reminders: list[Any] = _spec(list, (list,))
     # one-shot correctives, consumed by the next injection: (tool, failures) of a
     # repeated failing call
-    repeat_alert: tuple[Any, ...] | None = _spec(lambda: None, (tuple, _NoneType))
+    repeat_alert: int | None = _spec(lambda: None, (int, _NoneType))
     # consecutive bare final answers (nudge cutoff)
     consecutive_noop_turns: int = _spec(lambda: 0, (int,))
     # the completion ledger was handed back for a rewrite (once per query)

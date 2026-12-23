@@ -28,10 +28,10 @@ from mimir.client.query_engine.deferral import (
 from mimir.client.ui.ws.connection.connection import Connection
 from mimir.client.ui.ws.worker.worker import AgentWorker
 from mimir.tests.support.backend import ScriptedBackend
-from mimir.tests.test_agent_loop import RunAgentQueryNonInteractiveTests, _tool_call
+from mimir.tests.test_agent_loop import _tool_call
 import mimir.client.query_engine.loop_base as loop_base_module
 import mimir.client.query_engine.turn as turn_module
-from mimir.tests.support.loops import run_plan
+from mimir.tests.support.loops import run_plan, query_agent
 from mimir.client.core.turn_state import TurnState
 from mimir.tests.support.agents import fake_agent
 
@@ -97,7 +97,7 @@ class LoopDeferralTests(unittest.TestCase):
         return result, backend
 
     def test_a_deferred_call_ends_the_turn_and_resumes_on_its_answer(self) -> None:
-        agent = RunAgentQueryNonInteractiveTests._query_agent(self)
+        agent = query_agent()
         agent.turn.deferred_prompts = []
 
         async def _defer(tool_calls, agent, messages, execution_context, *, bound):
@@ -145,7 +145,7 @@ class PlanDecisionDeferralTests(unittest.TestCase):
         agent = fake_agent(model="m", tools=[], tool_caps={}, request_user_question=None, turn=TurnState(deferred_prompts=[]))
         agent.request_user_question = lambda questions: ask(agent)
 
-        async def _finalize(agent, query, answer, execution_context, messages, logger):
+        async def _finalize(agent, query, answer, execution_context, messages):
             return answer
 
         messages = [{"role": "system", "content": "S"}, {"role": "user", "content": "plan it"},
@@ -157,7 +157,7 @@ class PlanDecisionDeferralTests(unittest.TestCase):
             result = asyncio.run(run_plan(
                 agent=agent, query="plan it", messages=messages,
                 execution_context=build_execution_context(),
-                max_steps=10, thinking=False, streaming=False, logger=None,
+                max_steps=10, thinking=False, streaming=False,
                 cb={"think_token_callback": None}, resume_decision=True,
             ))
         return result, backend, agent, messages

@@ -14,7 +14,7 @@ from mimir.client.session.store import SessionStore
 from mimir.client.ui.ws.pool.bus import EventBus
 from mimir.client.ui.ws.connection.connection import Connection
 from mimir.client.ui.ws.worker.worker import AgentWorker
-from mimir.tests.support.connections import bare_session
+from mimir.tests.support.connections import bare_session, FakeWS
 from mimir.tests.support.state import pin_state_dir
 
 
@@ -27,14 +27,6 @@ def _watch(*, done: bool = False):
     class _Watch:
         task = _Task()
     return _Watch()
-
-
-class _FakeWS:
-    def __init__(self) -> None:
-        self.sent: list[dict] = []
-
-    async def send(self, payload: str) -> None:
-        self.sent.append(json.loads(payload))
 
 
 def _worker(session_id: str, title: str = "") -> AgentWorker:
@@ -90,7 +82,7 @@ class _ManyPool:
 
 
 def _session(pool: _ManyPool, active: str) -> Connection:
-    sess = bare_session(pool, active=active, ws=_FakeWS())
+    sess = bare_session(pool, active=active, ws=FakeWS())
     pool.set_active(active)
     return sess
 

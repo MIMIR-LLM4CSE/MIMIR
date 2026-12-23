@@ -120,7 +120,7 @@ class ContinuationHintTests(unittest.TestCase):
         return payload
 
     def test_a_truncated_read_names_the_next_call(self) -> None:
-        hint = ex._build_continuation_hint(_agent(), "read_file_lines", self._payload())
+        hint = ex._build_continuation_hint(self._payload())
         self.assertIn("MORE_CONTENT", hint)
         self.assertIn("1523 lines", hint)
         self.assertIn("start_line=401", hint)
@@ -128,7 +128,7 @@ class ContinuationHintTests(unittest.TestCase):
 
     def test_a_complete_read_says_nothing(self) -> None:
         payload = self._payload(truncated=False, end_line=1523)
-        self.assertEqual(ex._build_continuation_hint(_agent(), "read_file_lines", payload), "")
+        self.assertEqual(ex._build_continuation_hint(payload), "")
 
 
 class OutlineHintTests(unittest.IsolatedAsyncioTestCase):
@@ -159,28 +159,28 @@ class OutlineHintTests(unittest.IsolatedAsyncioTestCase):
             {"name": "propagate_fwd", "line": 731},
             {"name": "propagate_bwd", "line": 1486},
         ])
-        hint = await ex._build_outline_hint(agent, "read_file_lines", self._payload(), ec)
+        hint = await ex._build_outline_hint(agent, self._payload(), ec)
         self.assertIn("OUTLINE", hint)
         self.assertIn("propagate_bwd:1486", hint)
 
     async def test_it_speaks_once_per_file(self) -> None:
         ec = build_execution_context()
         agent = self._agent_with_outline([{"name": "solve", "line": 12}])
-        await ex._build_outline_hint(agent, "read_file_lines", self._payload(), ec)
-        again = await ex._build_outline_hint(agent, "read_file_lines", self._payload(), ec)
+        await ex._build_outline_hint(agent, self._payload(), ec)
+        again = await ex._build_outline_hint(agent, self._payload(), ec)
         self.assertEqual(again, "")
 
     async def test_no_outline_backend_is_not_an_error(self) -> None:
         ec = build_execution_context()
         agent = self._agent_with_outline([], fail=True)
-        hint = await ex._build_outline_hint(agent, "read_file_lines", self._payload(), ec)
+        hint = await ex._build_outline_hint(agent, self._payload(), ec)
         self.assertEqual(hint, "")
 
     async def test_a_complete_read_needs_no_map(self) -> None:
         ec = build_execution_context()
         agent = self._agent_with_outline([{"name": "solve", "line": 12}])
         hint = await ex._build_outline_hint(
-            agent, "read_file_lines", {"path": "/w/solver.f90"}, ec
+            agent, {"path": "/w/solver.f90"}, ec
         )
         self.assertEqual(hint, "")
 
@@ -198,7 +198,7 @@ class OutlineHintTests(unittest.IsolatedAsyncioTestCase):
             imports + fields
             + [{"name": "propagate_fwd", "line": 731, "end_line": 902, "kind": "function"}]
         )
-        hint = await ex._build_outline_hint(agent, "read_file_lines", self._payload(), ec)
+        hint = await ex._build_outline_hint(agent, self._payload(), ec)
         self.assertIn("propagate_fwd:731-902", hint)
         self.assertNotIn("Imported1:", hint)
         self.assertNotIn("field_1:", hint)
@@ -207,7 +207,7 @@ class OutlineHintTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_backend_reporting_no_kinds_still_gets_a_map(self) -> None:
         ec = build_execution_context()
         agent = self._agent_with_outline([{"name": "solve", "line": 12}])
-        hint = await ex._build_outline_hint(agent, "read_file_lines", self._payload(), ec)
+        hint = await ex._build_outline_hint(agent, self._payload(), ec)
         self.assertIn("solve:12", hint)
 
 

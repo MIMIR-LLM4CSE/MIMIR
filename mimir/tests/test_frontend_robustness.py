@@ -12,21 +12,14 @@ from mimir.client.ui.ws.connection.connection import Connection
 from mimir.tests.support.pools import FakePool
 from mimir.client.core.turn_state import TurnState
 from mimir.tests.support.agents import fake_agent
-
-
-class _FakeWS:
-    def __init__(self) -> None:
-        self.sent: list[dict] = []
-
-    async def send(self, raw: str) -> None:
-        self.sent.append(json.loads(raw))
+from mimir.tests.support.connections import FakeWS
 
 
 class HandlerIsolationTests(unittest.TestCase):
     def test_a_failing_handler_reports_and_leaves_the_connection_up(self) -> None:
         # Raised out of _handle, the exception ended the read loop: the socket stayed
         # open and nothing the user sent afterwards was ever read.
-        sess = Connection(_FakeWS(), FakePool())
+        sess = Connection(FakeWS(), FakePool())
 
         async def _boom(_msg):
             raise AttributeError("'NoneType' object has no attribute 'set_backend'")
@@ -75,7 +68,7 @@ class _SettingsPool:
 
 class CommandsBeforeTheFirstQueryTests(unittest.TestCase):
     def _session(self, payload: dict | None = None) -> Connection:
-        sess = Connection(_FakeWS(), _SettingsPool(_StandIn(payload)))
+        sess = Connection(FakeWS(), _SettingsPool(_StandIn(payload)))
         sess.view.active_session_id = "s1"
         return sess
 
@@ -113,7 +106,7 @@ class CommandsBeforeTheFirstQueryTests(unittest.TestCase):
 
 class DeletedSessionTests(unittest.TestCase):
     def test_a_deleted_conversation_leaves_no_bookkeeping_behind(self) -> None:
-        sess = Connection(_FakeWS(), FakePool())
+        sess = Connection(FakeWS(), FakePool())
         names = ("live_rows", "sent_progress", "foreign_withheld", "transcript_sync")
         for name in names:
             setattr(sess.view, name, {"gone": object(), "kept": object()})

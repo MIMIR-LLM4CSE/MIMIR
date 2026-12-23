@@ -102,7 +102,7 @@ def _whatis_description(lines: list[str], load: str) -> str:
     return " ".join(pieces)[:400]
 
 
-def parse_whatis_bulk(stdout: str, names: list[str]) -> dict:
+def parse_whatis_bulk(stdout: str) -> dict:
     """Parse the '@@<name>'-delimited whatis loop into {load: description}."""
     out: dict[str, str] = {}
     current: str | None = None

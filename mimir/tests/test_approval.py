@@ -1,8 +1,10 @@
 import asyncio
+import types
 import unittest
 from unittest import mock
 
 from mimir.tests.support.context import build_execution_context
+from mimir.client.agent_core import MimirAgent
 from mimir.client.guardrails.policy import approval
 from mimir.client.guardrails.policy.approval import ApprovalManager
 from mimir.client.guardrails.workflow import approval_is_settled
@@ -10,7 +12,6 @@ from mimir.client.tools.capabilities import (
     NON_BATCH,
     SENSITIVE,
     ToolCaps,
-    fallbacks,
     names_with_cap,
 )
 from mimir.tests.support import golden_caps as golden
@@ -175,7 +176,7 @@ class ScopeNarrowingTests(unittest.TestCase):
         return self.m._approval_scope(tool, "srv", args)
 
     def _label(self, tool, args):
-        return self.m._approval_scope_label(tool, "srv", args)
+        return self.m._approval_scope_label(tool, args)
 
     def test_bash_command_family(self) -> None:
         args = {"command": "cd /work && make test -j4"}
@@ -213,22 +214,9 @@ class ScopeNarrowingTests(unittest.TestCase):
 
 
 class ReseedClassificationTests(unittest.TestCase):
-    """Re-seeding from the live registry mutates in place: ``approved_scopes`` and the
-    classification containers keep their identity, and non-batch gating stays correct.
+    """Re-seeding from the live registry mutates in place: the classification
+    containers keep their identity, and non-batch gating stays correct.
     """
-
-    @staticmethod
-    def _reseed(manager, tool_caps):
-        # Mirrors MimirAgent.seed_classification_from_caps verbatim.
-        manager.sensitive_tools.clear()
-        manager.sensitive_tools.update(names_with_cap(SENSITIVE, tool_caps))
-        manager.non_batch_tools.clear()
-        manager.non_batch_tools.update(names_with_cap(NON_BATCH, tool_caps))
-        manager.fallback_tools.clear()
-        manager.fallback_tools.update(
-            {n: fallbacks(n, tool_caps) for n in tool_caps if fallbacks(n, tool_caps)}
-        )
-        manager.tool_caps = tool_caps
 
     def _registry(self):
         # A small live-style registry: bash_run is sensitive+non_batch with a fallback.
@@ -244,15 +232,13 @@ class ReseedClassificationTests(unittest.TestCase):
 
     def test_reseed_preserves_aliases_and_non_batch(self):
         manager = ApprovalManager()
-        # Capture aliases the way agent_core.py does.
-        scopes_alias = manager.approved_scopes
         sensitive_alias = manager.sensitive_tools
         non_batch_alias = manager.non_batch_tools
 
-        self._reseed(manager, self._registry())
+        MimirAgent.seed_classification_from_caps(types.SimpleNamespace(
+            approvals=manager, tool_caps=self._registry(), report_capability_consistency=lambda: None))
 
         # Object identity preserved (mutated in place, not reassigned).
-        self.assertIs(manager.approved_scopes, scopes_alias)
         self.assertIs(manager.sensitive_tools, sensitive_alias)
         self.assertIs(manager.non_batch_tools, non_batch_alias)
 
@@ -265,23 +251,6 @@ class ReseedClassificationTests(unittest.TestCase):
         self.assertTrue(manager.is_sensitive("bash_run", {}))
         self.assertIn("bash_run", manager.non_batch_tools)
         self.assertNotIn("read_file_lines", manager.non_batch_tools)
-
-    def test_resetting_the_path_grants_keeps_the_scopes_alias(self):
-        # reset_allowed_paths rebuilt approved_scopes to drop its path tokens, which
-        # left agent.session_approved_scopes pointing at the old set.
-        import tempfile
-        from unittest import mock
-        from mimir.client.config import paths
-
-        manager = ApprovalManager()
-        scopes_alias = manager.approved_scopes
-        with tempfile.TemporaryDirectory() as state, \
-                mock.patch.object(paths, "STATE_DIR", state):
-            manager.paths.grant("/opt/data", always=True)
-            self.assertTrue(manager.paths.covers("/opt/data/x.csv"))
-            manager.paths.reset()
-        self.assertIs(manager.approved_scopes, scopes_alias)
-        self.assertFalse(manager.paths.covers("/opt/data/x.csv"))
 
 
 class SettledRefusalTests(unittest.TestCase):

@@ -168,7 +168,6 @@ class TrimBreaksPairingTests(unittest.TestCase):
         ]
         enforce_context_budget(
             messages,
-            system_content="S",
             step_tools=None,
             execution_context=build_execution_context(),
             model="test-model",

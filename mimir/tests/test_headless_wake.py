@@ -17,6 +17,7 @@ from mimir.client.session.store import SessionStore
 from mimir.client.ui.ws.pool.pool import AgentPool
 from mimir.tests.support.pools import pool_with
 from mimir.tests.support.state import pin_state_dir
+from mimir.tests.support.jobs import already_scanned
 
 
 class _Worker:
@@ -70,12 +71,6 @@ class _HeadlessCase(unittest.TestCase):
         self.store.save_session(s)
         return s
 
-    def _baseline(self, session_id: str) -> None:
-        path = os.path.join(self._tmp.name, "sessions", session_id)
-        os.makedirs(path, exist_ok=True)
-        with open(os.path.join(path, ".wake_baseline"), "w") as fh:
-            fh.write("0")
-
     def _ended_job(self, session_id: str, job_key: str, exit_code: int = 0) -> None:
         job_dir = os.path.join(self._tmp.name, "sessions", session_id, "jobs", job_key)
         os.makedirs(job_dir, exist_ok=True)
@@ -84,7 +79,7 @@ class _HeadlessCase(unittest.TestCase):
                        "pid": 1, "pid_starttime": 1}, fh)
         with open(os.path.join(job_dir, "exit_code"), "w") as fh:
             fh.write(str(exit_code))
-        self._baseline(session_id)
+        already_scanned(self._tmp.name, session_id)
 
     def _complete(self, session_id: str, job_key: str = "j1", **fields) -> dict:
         ev = {"type": "job_complete", "job_key": job_key, "server": "bash",

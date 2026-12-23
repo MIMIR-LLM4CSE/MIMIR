@@ -24,11 +24,10 @@ async def post_dispatch_inject(
     model is still calling tools when they apply.
     """
     # one-time corrective for a repeated identical failing call
-    alert = execution_context.take("repeat_alert")
-    if alert:
-        name, fails = alert
+    fails = execution_context.take("repeat_alert")
+    if fails:
         inject_reminder(
-            messages, repeat_corrective_message(name, fails), category="repeat_call",
+            messages, repeat_corrective_message(fails), category="repeat_call",
             execution_context=execution_context,
         )
 

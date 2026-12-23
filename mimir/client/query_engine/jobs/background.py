@@ -44,7 +44,7 @@ def detect_background_job(name: str, result_text: str, agent: JobsAgent) -> dict
     return jobs.launched(parse_tool_payload(result_text) if isinstance(result_text, str) else None)
 
 
-def maybe_rewatch_background_jobs(name: str, result_text: str, agent: JobsAgent) -> str:
+def maybe_rewatch_background_jobs(result_text: str, agent: JobsAgent) -> str:
     """Put watchers on the in-flight runs a result reported — a status answer's, or
     the one an adopter just handed over.
 

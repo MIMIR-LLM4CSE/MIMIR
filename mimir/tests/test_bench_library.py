@@ -14,6 +14,7 @@ from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.store import BenchStore, name_problem
 from mimir.shared.paths.state import bench_dir
 from mimir.shared.bench.workspace import Workspace
+from mimir.tests.support.files import write
 
 VALID = """\
 name = "kernel"
@@ -44,12 +45,6 @@ minimize = "time_s"
 """
 
 
-def _write(path: str, text: str) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
 class _Tree(unittest.TestCase):
     """A workspace with a few source files, reached also through a symbolic link."""
 
@@ -57,10 +52,10 @@ class _Tree(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.real = os.path.realpath(os.path.join(self.tmp, "real"))
-        _write(os.path.join(self.real, "src", "kernel.f90"), "k0\n")
-        _write(os.path.join(self.real, "src", "gpu", "a.f90"), "a0\n")
-        _write(os.path.join(self.real, "src", "gpu", "deep", "b.f90"), "b0\n")
-        _write(os.path.join(self.real, "harness", "run.sh"), "true\n")
+        write(os.path.join(self.real, "src", "kernel.f90"), "k0\n")
+        write(os.path.join(self.real, "src", "gpu", "a.f90"), "a0\n")
+        write(os.path.join(self.real, "src", "gpu", "deep", "b.f90"), "b0\n")
+        write(os.path.join(self.real, "harness", "run.sh"), "true\n")
         self.link = os.path.join(self.tmp, "link")
         os.symlink(self.real, self.link)
         self.ws = Workspace.at(self.link)
@@ -139,10 +134,10 @@ class StoreTests(unittest.TestCase):
 
     def test_usage_and_gc_keep_what_a_manifest_names(self) -> None:
         st = BenchStore(os.path.join(self.tmp, "bench"))
-        _write(st.config_path("k"), VALID)
+        write(st.config_path("k"), VALID)
         ws = Workspace.at(self.tmp)
-        _write(os.path.join(self.tmp, "kept.txt"), "kept")
-        _write(os.path.join(self.tmp, "dropped.txt"), "dropped, and longer")
+        write(os.path.join(self.tmp, "kept.txt"), "kept")
+        write(os.path.join(self.tmp, "dropped.txt"), "dropped, and longer")
         kept = snapshots.take(ws, st.blobs("k"), ["kept.txt"])
         snapshots.save(os.path.join(st.trial("k", "c1", 1), "manifest.json"), kept)
         snapshots.take(ws, st.blobs("k"), ["dropped.txt"])  # named by no manifest
@@ -164,7 +159,7 @@ class SnapshotTests(_Tree):
     def test_a_snapshot_restores_every_file_through_the_link(self) -> None:
         rels = self.ws.expand(["src"])
         base = snapshots.take(self.ws, self.blobs, rels)
-        _write(os.path.join(self.real, "src", "kernel.f90"), "k1\n")
+        write(os.path.join(self.real, "src", "kernel.f90"), "k1\n")
         os.remove(os.path.join(self.real, "src", "gpu", "a.f90"))
         self.assertEqual(snapshots.differing(self.ws, base), ["src/gpu/a.f90", "src/kernel.f90"])
         self.assertEqual(snapshots.restore(self.ws, self.blobs, base), ["src/gpu/a.f90", "src/kernel.f90"])
@@ -174,14 +169,14 @@ class SnapshotTests(_Tree):
     def test_a_file_absent_from_the_snapshot_is_removed_on_restore(self) -> None:
         base = snapshots.take(self.ws, self.blobs, ["src/kernel.f90", "src/new.f90"])
         self.assertIsNone(base["src/new.f90"])
-        _write(os.path.join(self.real, "src", "new.f90"), "n\n")
+        write(os.path.join(self.real, "src", "new.f90"), "n\n")
         snapshots.restore(self.ws, self.blobs, base)
         self.assertFalse(os.path.exists(os.path.join(self.real, "src", "new.f90")))
 
     def test_a_missing_blob_stops_the_restore_before_any_file_changes(self) -> None:
         base = snapshots.take(self.ws, self.blobs, ["src/kernel.f90", "src/gpu/a.f90"])
-        _write(os.path.join(self.real, "src", "kernel.f90"), "k1\n")
-        _write(os.path.join(self.real, "src", "gpu", "a.f90"), "a1\n")
+        write(os.path.join(self.real, "src", "kernel.f90"), "k1\n")
+        write(os.path.join(self.real, "src", "gpu", "a.f90"), "a1\n")
         os.remove(os.path.join(self.blobs, base["src/kernel.f90"]))
         with self.assertRaises(BenchError) as caught:
             snapshots.restore(self.ws, self.blobs, base)
@@ -193,7 +188,7 @@ class SnapshotTests(_Tree):
 
     def test_diff_and_changed_read_the_blobs(self) -> None:
         a = snapshots.take(self.ws, self.blobs, ["src/kernel.f90"])
-        _write(os.path.join(self.real, "src", "kernel.f90"), "k1\n")
+        write(os.path.join(self.real, "src", "kernel.f90"), "k1\n")
         b = snapshots.take(self.ws, self.blobs, ["src/kernel.f90"])
         self.assertEqual(snapshots.changed(a, b), ["src/kernel.f90"])
         self.assertIn("-k0\n+k1\n", snapshots.diff(self.blobs, a, b))
@@ -229,10 +224,10 @@ class MergeTests(_Tree):
     def test_manifests_merge_per_file(self) -> None:
         rels = ["src/kernel.f90", "src/gpu/a.f90"]
         base = snapshots.take(self.ws, self.blobs, rels)
-        _write(os.path.join(self.real, "src", "kernel.f90"), "k-ours\n")
+        write(os.path.join(self.real, "src", "kernel.f90"), "k-ours\n")
         ours = snapshots.take(self.ws, self.blobs, rels)
         snapshots.restore(self.ws, self.blobs, base)
-        _write(os.path.join(self.real, "src", "gpu", "a.f90"), "a-theirs\n")
+        write(os.path.join(self.real, "src", "gpu", "a.f90"), "a-theirs\n")
         theirs = snapshots.take(self.ws, self.blobs, rels)
         merged, conflicts = snapshots.merge(self.blobs, base, ours, theirs)
         self.assertEqual(conflicts, [])
@@ -309,7 +304,7 @@ class ConfigTests(_Tree):
         cfg = config.parse(VALID.replace('"src/kernel.f90", ', '"src/kernel.f90", "src/gone.f90", "harness/run.sh", '))
         problems = config.check_workspace(cfg, self.ws)
         self.assertEqual(problems, [f"code.paths: src/gone.f90 is not in the workspace {self.real}"])
-        _write(os.path.join(self.real, "src", "kernel.f90"), "call mimir_region_begin()\n")
+        write(os.path.join(self.real, "src", "kernel.f90"), "call mimir_region_begin()\n")
         cfg = config.parse(VALID)
         self.assertIn("uses mimir_region", config.check_workspace(cfg, self.ws)[0])
 

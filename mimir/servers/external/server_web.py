@@ -342,7 +342,7 @@ def _looks_like_html(content_type: str, body: str) -> bool:
     if "html" in content_type.lower():
         return True
     head = body[:2048].lstrip().lower()
-    return head.startswith("<!doctype html") or head.startswith("<html")
+    return head.startswith(("<!doctype html", "<html"))
 
 
 # application/* subtypes that are text despite the family. Anything outside this

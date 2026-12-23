@@ -14,7 +14,7 @@ from ..atomic import read_json, write_json
 from . import runner, snapshots
 from .config import BenchConfig
 from .errors import BenchError
-from .workspace import SKIPPED_DIRS, Workspace
+from .workspace import SKIPPED_DIRS, Workspace, is_elf
 
 # A file up to this size is copied whatever it is; past it, only code and programs are.
 _SMALL = 4 * 1024**2
@@ -71,14 +71,6 @@ def _dated(path: str) -> list[int]:
     return [st.st_size, st.st_mtime_ns]
 
 
-def _is_program(path: str) -> bool:
-    try:
-        with open(path, "rb") as fh:
-            return fh.read(4) == b"\x7fELF"
-    except OSError:
-        return False
-
-
 class _Copy:
     """One copy under way: the ``programs`` it holds, and the large files it shares
     (``linked``) as they are dated."""
@@ -129,7 +121,7 @@ class _Copy:
         if rel not in self.tracked and e.name.endswith(_OF_THE_BUILD):
             os.symlink(e.path, dst)
             return
-        program = (os.access(e.path, os.X_OK) or ".so" in e.name or st.st_size > _SMALL) and _is_program(e.path)
+        program = (os.access(e.path, os.X_OK) or ".so" in e.name or st.st_size > _SMALL) and is_elf(e.path)
         if program or rel in self.tracked or st.st_size <= _SMALL:
             shutil.copy2(e.path, dst)
             self.bytes += st.st_size
@@ -235,7 +227,7 @@ def scripts(ws: Workspace, words: list[str]) -> list[str]:
         path = os.path.realpath(todo.pop())
         if path in seen or not path.startswith(roots) or not os.path.isfile(path):
             continue
-        seen[path] = os.path.getsize(path) <= _SCRIPT_BYTES and not _is_program(path)
+        seen[path] = os.path.getsize(path) <= _SCRIPT_BYTES and not is_elf(path)
         if seen[path]:
             named = {w for w in re.findall(r"[\w./+-]+", runner.read_text(path)) if "/" in w or "." in w}
             todo += [os.path.join(at, w) for w in named for at in (ws.root, os.path.dirname(path))]
@@ -254,7 +246,7 @@ def _built_elsewhere(ws: Workspace, words: list[str]) -> str:
     for word in named:
         path = os.path.realpath(os.path.join(ws.root, word.replace("{bench.dir}", ws.files)))
         home = os.path.dirname(os.path.dirname(path))
-        if (os.path.isfile(path) and os.access(path, os.W_OK) and os.access(path, os.X_OK) and _is_program(path)
+        if (os.path.isfile(path) and os.access(path, os.W_OK) and os.access(path, os.X_OK) and is_elf(path)
                 and not path.startswith((os.path.realpath(ws.root) + os.sep, *_INSTALLED))
                 and not _PYTHON.fullmatch(os.path.basename(path))
                 and not any(os.path.exists(os.path.join(home, mark)) for mark in _ENVIRONMENT)):

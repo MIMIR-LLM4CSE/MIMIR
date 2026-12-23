@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 
+from ...clock import utc_iso
 from ... import jobs
 from ...atomic import read_json
 from ...cluster.schedulers import lsf_minutes
@@ -11,7 +12,7 @@ from .. import cluster, measure, replies, runner, versions
 from ..errors import BenchError
 from ..ratchet import effective_repeat
 from ..workspace import Workspace
-from .records import Bench, now_utc
+from .records import Bench
 from .trial import DRAW_TIMEOUT_S, run_trial
 from .turns import copy_of
 
@@ -57,7 +58,7 @@ def start_trial(b: Bench, number: int, reference_dir: str, best: int | None = No
     if b.cfg.target.local:
         return run_trial(b, number)
     tdir = b.trial_dir(number)
-    record: dict = {"trial": number, "started": now_utc()}
+    record: dict = {"trial": number, "started": utc_iso()}
     if b.cfg.build is not None and b.cfg.target.build_on == "login":
         built = runner.build(b.ws, b.cfg, tdir)
         record["build"] = {k: built.get(k) for k in ("status", "duration_s", "returncode", "error", "log") if k in built}

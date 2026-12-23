@@ -21,6 +21,7 @@ from ...shared.clock import utc_stamp
 from ...shared.cluster.cpu_facts import execution_context, local_os, machine_signature
 from ...shared.responses import ok
 from . import host_probe, module_catalogue
+from .node_records import as_int
 
 
 mcp = FastMCP(
@@ -236,20 +237,15 @@ def machine_state(args: dict) -> dict:
     gpu = profile.get("gpu") or {}
     scheduler = profile.get("scheduler") or {}
 
-    def count(value):
-        try:
-            return int(value)
-        except (TypeError, ValueError):
-            return None
     return {
         "probed": True,
         "probed_at": profile.get("timestamp") or "",
         "host": profile.get("hostname") or "",
         "cpu": {"model": cpu.get("model") or "", "arch": cpu.get("arch") or "",
-                "logical_cpus": count(cpu.get("logical_cpus")),
-                "sockets": count(cpu.get("sockets")),
-                "cores_per_socket": count(cpu.get("cores_per_socket")),
-                "threads_per_core": count(cpu.get("threads_per_core")),
+                "logical_cpus": as_int(cpu.get("logical_cpus")),
+                "sockets": as_int(cpu.get("sockets")),
+                "cores_per_socket": as_int(cpu.get("cores_per_socket")),
+                "threads_per_core": as_int(cpu.get("threads_per_core")),
                 "simd": sorted(k for k, v in (cpu.get("simd") or {}).items() if v)},
         "memory_gb": (profile.get("memory") or {}).get("total_gb"),
         "gpu": {"present": bool(gpu.get("available")), "vendors": list(gpu.get("vendors") or []),

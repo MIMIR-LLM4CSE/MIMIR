@@ -51,8 +51,8 @@ def describe_action(agent: PolicyAgent, tool_name: str, arguments: dict) -> str:
     label = label_for(tool_name, short_args, agent.tool_caps)
     if label:
         return label
-    preview = tool_arg_preview(tool_name, arguments or {})
-    status = tool_status_message(tool_name, arguments or {})
+    preview = tool_arg_preview(arguments or {})
+    status = tool_status_message(tool_name)
     return f"{status}: {preview}" if preview else status
 
 
@@ -244,8 +244,7 @@ def _name_paths(paths: list[str], limit: int = 4) -> str:
 
 
 async def check_out_of_workspace_access(
-    agent: PolicyAgent, tool_name: str, arguments: dict, execution_context: ContextView | None,
-    targets: list[str] | None = None,
+    agent: PolicyAgent, tool_name: str, arguments: dict, targets: list[str] | None = None,
 ) -> str | None:
     """Ask the user once about every outside path of this call; deny when no one can answer.
 
@@ -345,7 +344,6 @@ def _executed_programs(command: str, base: str) -> set[str]:
 
 def check_sealed_exec(
     agent: PolicyAgent, tool_name: str, arguments: dict[str, Any],
-    execution_context: ContextView | None,
 ) -> str | None:
     """Refuse running a file a server sealed (fail-open).
 
@@ -381,7 +379,6 @@ def check_sealed_exec(
 
 def check_skill_pull(
     agent: PolicyAgent, tool_name: str, arguments: dict[str, Any],
-    execution_context: ContextView | None,
 ) -> str | None:
     """Refuse a skill pull the toggles or the skill itself rules out.
 

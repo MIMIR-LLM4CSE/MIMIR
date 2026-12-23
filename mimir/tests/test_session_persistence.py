@@ -12,7 +12,7 @@ import types
 import unittest
 
 from mimir.tests.support.pools import FakePool
-from mimir.tests.support.connections import bare_session
+from mimir.tests.support.connections import bare_session, FakeWS
 from datetime import datetime, timezone
 from unittest import mock
 
@@ -107,18 +107,10 @@ def _session(active="s1", worker=None):
     store = _FakeStore()
     pool = FakePool(worker or _FakeWorker(), active=active, store=store)
     store.saved.conversations = pool.conversations
-    sess = bare_session(pool, active=active, ws=_FakeWS())
+    sess = bare_session(pool, active=active, ws=FakeWS())
     # The journal has one writer, the bus; this is where a session's own records go.
     sess.pool.bus.record_client_event = mock.Mock()
     return sess
-
-
-class _FakeWS:
-    def __init__(self):
-        self.sent: list[str] = []
-
-    async def send(self, payload):
-        self.sent.append(payload)
 
 
 class PreQueryCompactionTests(unittest.IsolatedAsyncioTestCase):
@@ -132,7 +124,7 @@ class PreQueryCompactionTests(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def _sess_with_history(n_middle):
         sess = _session()
-        sess.out.ws = _FakeWS()
+        sess.out.ws = FakeWS()
         history = [{"role": "user", "content": "opening question"}]
         history += [{"role": "assistant", "content": f"step {i}"} for i in range(n_middle)]
         history += [{"role": "user", "content": "last"},
@@ -376,7 +368,6 @@ class TranscriptHandlerTests(unittest.IsolatedAsyncioTestCase):
         await sess.turns.on_transcript({"session_id": "s1", "messages": incoming})
         self.assertEqual(sess.view.conv.display, incoming)
 
-
     async def test_a_notice_this_layer_wrote_does_not_freeze_the_transcript(self):
         """A 🔔 the webview never received must not make its transcript look short.
 
@@ -404,7 +395,7 @@ class TranscriptDeltaTests(unittest.IsolatedAsyncioTestCase):
 
     async def _with_full(self):
         sess = _session()
-        sess.out.ws = _FakeWS()
+        sess.out.ws = FakeWS()
         await sess.turns.on_transcript({"session_id": "s1", "messages": RICH_MESSAGES,
                                        "epoch": "e1", "rev": 0})
         return sess
@@ -443,13 +434,13 @@ class TranscriptDeltaTests(unittest.IsolatedAsyncioTestCase):
         """A restarted server, or a delta whose predecessor was lost on the wire."""
         for held in (False, True):
             sess = await self._with_full() if held else _session()
-            sess.out.ws = getattr(sess, "ws", None) or _FakeWS()
+            sess.out.ws = getattr(sess, "ws", None) or FakeWS()
             before = list(sess.view.conv.display)
             await sess.turns.on_transcript({
                 "session_id": "s1", "delta": True, "epoch": "e1", "base_rev": 7, "rev": 8,
                 "order": ["m1"], "changed": []})
             self.assertEqual(sess.view.conv.display, before)
-            self.assertEqual(json.loads(sess.ws.sent[-1]),
+            self.assertEqual(sess.ws.sent[-1],
                              {"type": "transcript_resync", "session_id": "s1"})
 
     async def test_a_delta_naming_a_message_never_sent_asks_for_the_whole(self):
@@ -458,7 +449,7 @@ class TranscriptDeltaTests(unittest.IsolatedAsyncioTestCase):
             "session_id": "s1", "delta": True, "epoch": "e1", "base_rev": 0, "rev": 1,
             "order": ["m1", "ghost"], "changed": []})
         self.assertEqual(sess.view.conv.display, RICH_MESSAGES)
-        self.assertEqual(json.loads(sess.ws.sent[-1])["type"], "transcript_resync")
+        self.assertEqual(sess.ws.sent[-1]["type"], "transcript_resync")
 
     async def test_a_delta_still_cannot_shorten_the_history(self):
         sess = await self._with_full()
@@ -556,7 +547,7 @@ class TodoRestoreTests(unittest.IsolatedAsyncioTestCase):
             base = datetime.now(timezone.utc).timestamp() + mtime_offset
             os.utime(todo_file, (base, base))
         sess = _session()
-        sess.out.ws = _FakeWS()
+        sess.out.ws = FakeWS()
         sess.screen.emit_context_usage = mock.AsyncMock()
         return sess, todo_file
 
@@ -586,7 +577,7 @@ class TodoRestoreTests(unittest.IsolatedAsyncioTestCase):
         sess, todo_file = self._sess_with_todo_file(self.LIVE, mtime_offset=+60)
         await self._load(sess, todo_file, self.SNAPSHOT, now.isoformat())
         self.assertTrue(
-            any('"checklist_kept"' in payload for payload in sess.ws.sent),
+            any(m.get("notice") == "checklist_kept" for m in sess.ws.sent),
             f"no notice about keeping the newer checklist: {sess.ws.sent}",
         )
 
@@ -634,7 +625,7 @@ class AlwaysResumeTests(unittest.IsolatedAsyncioTestCase):
     def _loaded(self, todos):
         async def _run():
             sess = _session()
-            sess.out.ws = _FakeWS()
+            sess.out.ws = FakeWS()
             sess.screen.emit_context_usage = mock.AsyncMock()
             sess.store.saved["s1"] = FullSession(
                 id="s1", title="t", created_at="x",
@@ -645,7 +636,7 @@ class AlwaysResumeTests(unittest.IsolatedAsyncioTestCase):
                  mock.patch("mimir.client.ui.ws.connection.handlers.conversations.todo_file_for_session",
                             lambda _sid: os.path.join(d, "todo_list.md")):
                 await sess.conversations.load_session("s1")
-            return [json.loads(m) for m in sess.ws.sent]
+            return list(sess.ws.sent)
         return _run()
 
     PENDING = [{"text": "done step", "done": True},

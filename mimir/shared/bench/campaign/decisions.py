@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 
+from ...clock import utc_iso
 from ... import jobs
 from ...atomic import read_json, write_json
 from .. import cluster, replies, snapshots
@@ -13,7 +14,7 @@ from ..store import BenchStore
 from . import final, running
 from .gain import campaign_gain
 from .judging import config_settled, drop_copies, record_stopped
-from .records import Bench, close_campaign, is_base, now_utc, open_campaign, write_record
+from .records import Bench, close_campaign, is_base, open_campaign, write_record
 
 DECISIONS = ("keep", "revert", "judge", "apply", "stop", "end", "clean", "delete")
 
@@ -170,7 +171,7 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
     with store.lock(name):
         for r in rows:
             if r["trial"] == trial:
-                r["judged"] = {"action": action, "reason": reason, "at": now_utc()}
+                r["judged"] = {"action": action, "reason": reason, "at": utc_iso()}
         if action == "keep":
             held = read_json(os.path.join(b.trial_dir(trial), "trial.json"), {}) or {}
             if held.get("outcome") != "measured":

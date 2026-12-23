@@ -5,12 +5,13 @@ from __future__ import annotations
 import os
 from functools import partial
 
+from ...clock import utc_iso
 from ...atomic import read_json
 from .. import measure, measure_queue, runner, uncompared
 from ..config import BenchConfig, Case
 from ..metrics import evaluate_requirements
 from ..ratchet import effective_repeat
-from .records import Bench, now_utc
+from .records import Bench
 
 # How long one draw of a case, or a check, may run here.
 DRAW_TIMEOUT_S = float(os.environ.get("MIMIR_BENCH_DRAW_TIMEOUT_S", "1800"))
@@ -78,7 +79,7 @@ def run_trial(b: Bench, number: int) -> dict:
     (``_FirstDraw``), with its values and draws. The baseline (trial 0) keeps its first
     draw's outputs (``baseline_reference``)."""
     tdir = b.trial_dir(number)
-    record: dict = {"trial": number, "started": now_utc()}
+    record: dict = {"trial": number, "started": utc_iso()}
     built = runner.build(b.ws, b.cfg, tdir)
     record["build"] = {k: built.get(k) for k in ("status", "duration_s", "returncode", "error", "log") if k in built}
     if built["status"] not in ("ok", "skipped"):

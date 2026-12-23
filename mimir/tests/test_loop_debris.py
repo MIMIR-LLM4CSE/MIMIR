@@ -17,14 +17,13 @@ from mimir.client.query_engine import streaming as streaming_module
 from mimir.client.protocol.messages import merge_consecutive_user_messages
 from mimir.tests.support.backend import ScriptedBackend
 from mimir.tests.test_agent_loop import (
-    RunAgentQueryNonInteractiveTests,
     _CHECKLIST_CAPS,
     _record_plan_flags,
     _tool_call,
 )
 import mimir.client.query_engine.loop_base as loop_base_module
 import mimir.client.query_engine.turn as turn_module
-from mimir.tests.support.loops import run_plan
+from mimir.tests.support.loops import run_plan, query_agent
 from mimir.tests.support.agents import fake_agent
 
 
@@ -38,7 +37,7 @@ class _LoopRunner(unittest.TestCase):
     """Drives the real agent loop against a scripted backend."""
 
     def _run(self, script, *, max_steps=8):
-        agent = RunAgentQueryNonInteractiveTests._query_agent(self)
+        agent = query_agent()
         backend = ScriptedBackend(script)
         emitted: list[dict] = []
 
@@ -170,7 +169,7 @@ class InterruptedTurnRecordTests(unittest.TestCase):
     """A stopped turn owns the transcript the front-end reads back, not the previous turn's."""
 
     def _run_cancelled(self):
-        agent = RunAgentQueryNonInteractiveTests._query_agent(self)
+        agent = query_agent()
         # What the slot held from a turn of another session.
         agent.turn.last_full_messages = [{"role": "user", "content": "older task"},
                                      {"role": "assistant", "content": "older answer"}]
@@ -207,7 +206,7 @@ class InterleavedReasoningTests(unittest.TestCase):
     """A step's reasoning reaches the next step of the same turn, and no further."""
 
     def _run(self, history=None):
-        agent = RunAgentQueryNonInteractiveTests._query_agent(self)
+        agent = query_agent()
         backend = ScriptedBackend([
             {"content": "", "thinking": "GPU 7 is idle",
              "tool_calls": [_tool_call("read_file", call_id="a")]},
@@ -248,7 +247,7 @@ class SkillContextTests(unittest.TestCase):
     """The skill block joins the query that invoked it, once per conversation."""
 
     def _messages_for(self, history):
-        agent = RunAgentQueryNonInteractiveTests._query_agent(self)
+        agent = query_agent()
         agent.skills = {"refactor": {"content": "METHOD."}}
         seen: dict = {}
         backend = ScriptedBackend([{"content": "done"}])
@@ -326,7 +325,7 @@ class PlanModeEmptyTurnTests(unittest.TestCase):
         async def _plan_dispatch(tool_calls, agent, messages, execution_context, *, bound):
             _record_plan_flags(tool_calls, agent, execution_context)
 
-        async def _finalize(agent, query, answer, execution_context, messages, logger):
+        async def _finalize(agent, query, answer, execution_context, messages):
             return answer
 
         agent = fake_agent(model="m", mode="plan", tools=[], tool_caps=dict(_CHECKLIST_CAPS))
@@ -339,7 +338,7 @@ class PlanModeEmptyTurnTests(unittest.TestCase):
                 run_plan(
                     agent=agent, query="q", messages=messages,
                     execution_context=build_execution_context(read_files={"a.py"}),
-                    max_steps=10, thinking=False, streaming=False, logger=None,
+                    max_steps=10, thinking=False, streaming=False,
                     cb={"think_token_callback": None},
                 )
             )

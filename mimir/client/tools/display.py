@@ -136,7 +136,7 @@ def _humanize_tool_name(name: str) -> str:
     return " ".join(tokens)[:1].upper() + " ".join(tokens)[1:]
 
 
-def tool_status_message(name: str, args: dict[str, Any]) -> str:
+def tool_status_message(name: str) -> str:
     return _humanize_tool_name(name)
 
 
@@ -240,7 +240,7 @@ def _preview_object(args: dict[str, Any]) -> str:
     return next((v for v in (_preview_value(k, args.get(k)) for k in _OBJECT_KEYS) if v), "")
 
 
-def tool_arg_preview(name: str, args: dict[str, Any]) -> str:
+def tool_arg_preview(args: dict[str, Any]) -> str:
     """The salient argument of a call, shown beside its description, or "".
 
     Tried in order: command, search pattern, url, owner/repo, file, object keys, ``op``.

@@ -2,11 +2,10 @@
 region as it now stands.
 """
 
-import os
-import tempfile
 import unittest
 
 from mimir.servers.workspace import server_files as sf, text_edits
+from mimir.tests.support.edits import EditCase
 
 
 class ChangedSpanTests(unittest.TestCase):
@@ -30,22 +29,7 @@ class ChangedSpanTests(unittest.TestCase):
         self.assertEqual(self._span("a\n", "a\nb\n"), (2, 2))
 
 
-class OrientationPayloadTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self._old_root = sf.ROOT_DIR_ABS
-        sf.ROOT_DIR_ABS = self._tmp.name
-
-    def tearDown(self) -> None:
-        sf.ROOT_DIR_ABS = self._old_root
-        self._tmp.cleanup()
-
-    def _write(self, text: str, name: str = "t.py") -> str:
-        p = os.path.join(self._tmp.name, name)
-        with open(p, "w") as fh:
-            fh.write(text)
-        return p
-
+class OrientationPayloadTests(EditCase):
     def _numbered_body(self, n: int) -> str:
         return "".join(f"line_{i} = {i}\n" for i in range(1, n + 1))
 
@@ -103,28 +87,13 @@ class OrientationPayloadTests(unittest.TestCase):
         self.assertEqual(applied["line_delta"], 0)
 
 
-class AnchorMissHandsBackTheAnchorTests(unittest.TestCase):
+class AnchorMissHandsBackTheAnchorTests(EditCase):
     """A failed anchor is a request for the current text — answer it with the text.
 
     Sending the caller off to read the file is only right when nothing in the reply
     shows the site; when the excerpt is right there, ordering a read anyway is what
     turns one failed edit into a search plus a read.
     """
-
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self._old_root = sf.ROOT_DIR_ABS
-        sf.ROOT_DIR_ABS = self._tmp.name
-
-    def tearDown(self) -> None:
-        sf.ROOT_DIR_ABS = self._old_root
-        self._tmp.cleanup()
-
-    def _write(self, text: str) -> str:
-        p = os.path.join(self._tmp.name, "t.py")
-        with open(p, "w") as fh:
-            fh.write(text)
-        return p
 
     def test_near_match_points_at_the_excerpt_not_at_a_read(self) -> None:
         fp = self._write("a = 0\nb = 0\nvalue    =   compute()\nc = 0\nd = 0\n")

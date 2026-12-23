@@ -16,6 +16,15 @@ SKIPPED_DIRS = frozenset({".git", ".hg", ".svn", "__pycache__", ".mimir", "node_
 _GLOB = set("*?[")
 
 
+def is_elf(path: str) -> bool:
+    """Whether *path* is a compiled program or library."""
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(4) == b"\x7fELF"
+    except OSError:
+        return False
+
+
 def is_pattern(entry: str) -> bool:
     """Whether a code.paths entry is a glob rather than one path."""
     return bool(_GLOB & set(entry))

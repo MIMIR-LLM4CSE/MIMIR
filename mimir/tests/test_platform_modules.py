@@ -197,6 +197,9 @@ class CatalogueTestCase(unittest.TestCase):
             job()
         return len(jobs)
 
+    def _build_count(self):
+        return sum(1 for s in self.shell.scripts if "module -t avail" in s)
+
 
 class NoModuleSystemTests(CatalogueTestCase):
     flavour = "none"
@@ -317,9 +320,6 @@ class TclModulesTests(CatalogueTestCase):
 
 
 class FreshnessSignalTests(CatalogueTestCase):
-    def _build_count(self):
-        return sum(1 for s in self.shell.scripts if "module -t avail" in s)
-
     def test_unchanged_tree_is_not_rebuilt(self):
         self.mod.platform_search("cuda")
         self.assertEqual(self._build_count(), 1)
@@ -491,9 +491,6 @@ class SearchTests(CatalogueTestCase):
 
 
 class RefreshTests(CatalogueTestCase):
-    def _build_count(self):
-        return sum(1 for s in self.shell.scripts if "module -t avail" in s)
-
     def test_refresh_rebuilds_a_fresh_catalogue(self):
         self.mod.platform_search("cuda")
         self.run_pending()

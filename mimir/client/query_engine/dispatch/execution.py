@@ -110,7 +110,6 @@ class _ResultRow:
         return json_error_payload(message, hint=hint)
 
 
-
 def _snapshot(agent: DispatchAgent, targets: list[str]) -> dict[str, str | None]:
     """Each target's content just before this call.
 
@@ -198,7 +197,7 @@ async def _follow_runs(agent: DispatchAgent, call: Call, result: str, ok: bool) 
         else:
             result = await await_background_job(descriptor, agent, result)
     if isinstance(result, str):
-        result = maybe_rewatch_background_jobs(call.name, result, agent)
+        result = maybe_rewatch_background_jobs(result, agent)
     return result
 
 

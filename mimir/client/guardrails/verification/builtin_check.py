@@ -36,13 +36,11 @@ class CheckOutcome:
     """What the built-in floor found in one file.
 
     ``status`` is the verdict, ``tier`` what strength of evidence a pass established
-    (empty when nothing was established), ``checker`` which storey answered, and
-    ``detail`` the one-line diagnostic the model is shown when it failed.
+    (empty when nothing was established), and ``detail`` the one-line diagnostic the model is shown when it failed.
     """
 
     status: str
     tier: str = ""
-    checker: str = ""
     detail: str = ""
 
 
@@ -537,16 +535,15 @@ def check_file(path: str) -> CheckOutcome:
         # than the environment deciding again what gets checked.
         detail = parser(text, path)
         if detail is not None:
-            checker = parser.__name__.removeprefix("_check_")
             if detail:
-                return CheckOutcome(STATUS_FAIL, TIER_SYNTAX, checker, detail)
-            return CheckOutcome(STATUS_OK, TIER_SYNTAX, checker)
+                return CheckOutcome(STATUS_FAIL, TIER_SYNTAX, detail)
+            return CheckOutcome(STATUS_OK, TIER_SYNTAX)
 
     profile = _PROFILE_BY_EXTENSION.get(extension, _PROSE)
     detail = _structural_scan(text, profile)
     if detail:
-        return CheckOutcome(STATUS_FAIL, TIER_STRUCTURAL, "structural", detail)
-    return CheckOutcome(STATUS_OK, TIER_STRUCTURAL, "structural")
+        return CheckOutcome(STATUS_FAIL, TIER_STRUCTURAL, detail)
+    return CheckOutcome(STATUS_OK, TIER_STRUCTURAL)
 
 
 # ── The sweep ─────────────────────────────────────────────────────────────────
@@ -582,7 +579,7 @@ def sweep_builtin_checks(execution_context: ExecutionContext, absolute_path_fn=N
             execution_context.checks.unverifiable_files.add(path)
         elif outcome.status == STATUS_FAIL:
             findings[path] = outcome.detail
-            register_validation_failure(execution_context, path, outcome.tier)
+            register_validation_failure(execution_context, path)
         else:
             findings.pop(path, None)
             mark_file_validated(execution_context, path, outcome.tier)
