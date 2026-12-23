@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.3.0] — 2026-12-23
+
 ### Added
 - **A modest gain is measured twice.** On this machine, a gain under 25 % that its draws leave
   in doubt is drawn again beside the best, by turns, from a copy of each version; one that does
