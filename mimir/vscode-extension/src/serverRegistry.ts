@@ -33,9 +33,6 @@ export interface ServerEntry {
   url: string;
   host: string;
   port: number;
-  workspace?: string;
-  state_dir?: string;
-  started_at?: number;
   model?: string;
   autonomy?: string;
   /** True once the server has made itself survivable; see `detach.py`. */

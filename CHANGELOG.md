@@ -47,6 +47,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   left to it.
 - `python -m mimir.evals.same_code <bench>` tries the best's own files again and counts how many
   such trials a bench keeps.
+- **A sub-agent's card says how long it ran**, or has been running, and, opened, what it changed in
+  its copy: the files, with the lines added and removed.
 
 ### Changed
 - Each draw starts on an empty `{trial.outputs}`, as the first always did.

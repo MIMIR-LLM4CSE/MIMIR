@@ -2221,7 +2221,7 @@ Every message is one JSON object per send.
     {"type": "todo",           "items": [{"text": "...", "done": false}]}
     {"type": "error",          "text": "..."}
     {"type": "sessions_list",  "sessions": [{"id": "...", "title": "...",
-                               "created_at": "...", "updated_at": "...", "preview": "...",
+                               "updated_at": "...", "preview": "...",
                                "running": false,   # a turn of it is in flight
                                "parked": false,    # its turn waits on a card: no timeout,
                                                    # so it stays stopped until answered

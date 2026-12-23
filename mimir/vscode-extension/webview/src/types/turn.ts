@@ -138,8 +138,6 @@ export interface TurnIdleMessage {
  *  Not rendered — the reducer uses it to drop the superseded draft. */
 export interface NudgeInjectedMessage {
   type: "nudge_injected";
-  category: string;
-  text: string;
 }
 
 /** A whole prose block, recorded for replay only (live clients have its `token`s).

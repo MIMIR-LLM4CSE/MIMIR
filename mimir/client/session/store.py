@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import shutil
+import time
 import uuid
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
@@ -17,6 +18,7 @@ from typing import Any
 from ..config import paths
 from ...shared.atomic import write_json
 from ...shared.atomic import read_json
+from ...shared.clock import card_epoch
 from ...shared.paths.state import (
     ACTIVITY_FILENAME,
     RUNS_FILENAME,
@@ -74,6 +76,17 @@ def _still_running(card: dict) -> bool:
     return True
 
 
+def _elapsed_secs(card: dict) -> int | None:
+    """How long a sub-agent ran, or has been running; None when its end is not known.
+
+    Worked out here: the card's stamps are this machine's local time, which the window
+    showing them may not share.
+    """
+    started = card_epoch(card.get("started_at"))
+    ended = time.time() if card.get("state") == "running" else card_epoch(card.get("ended_at"))
+    return max(0, round(ended - started)) if started and ended else None
+
+
 def list_subagents(session_id: str) -> list[dict]:
     """The sub-agents this session spawned, newest first, from their ``subagent.json`` cards.
 
@@ -88,7 +101,7 @@ def list_subagents(session_id: str) -> list[dict]:
         directory = os.path.join(base, name)
         if not os.path.isdir(directory):
             continue
-        card = {"id": name, "state": "unknown"}
+        card: dict[str, Any] = {"id": name, "state": "unknown"}
         try:
             with open(os.path.join(directory, "subagent.json"), "r", encoding="utf-8") as f:
                 card.update(json.load(f))
@@ -100,6 +113,9 @@ def list_subagents(session_id: str) -> list[dict]:
         # for the life of the session.
         if card.get("state") == "running" and not _still_running(card):
             card["state"] = "abandoned"
+        elapsed = _elapsed_secs(card)
+        if elapsed is not None:
+            card["elapsed_s"] = elapsed
         card.pop("context", None)   # the caller's preamble: the detail view reads it
         answer = card.get("answer") or ""
         if len(answer) > _CARD_ANSWER_CHARS:
@@ -185,7 +201,6 @@ def read_subagent(session_id: str, sub_id: str) -> dict:
 class SessionMeta:
     id: str
     title: str
-    created_at: str
     updated_at: str
     preview: str = ""
     summary: str = ""
@@ -240,7 +255,6 @@ class FullSession:
         return SessionMeta(
             id=self.id,
             title=self.title,
-            created_at=self.created_at,
             updated_at=self.updated_at,
             preview=self.preview,
             summary=self.summary,
@@ -336,7 +350,6 @@ class SessionStore:
                 metas.append(SessionMeta(
                     id=data.get("id", fname[:-5]),
                     title=data.get("title", ""),
-                    created_at=data.get("created_at", ""),
                     updated_at=data.get("updated_at", ""),
                     preview=data.get("preview", ""),
                     summary=data.get("summary", ""),

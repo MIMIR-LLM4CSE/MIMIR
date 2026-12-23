@@ -5463,6 +5463,7 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
   overflow: hidden;
 }
 .subagent-text.is-answer { --text-accent: var(--ui-green); }
+.subagent-text.is-changes { --text-accent: var(--ui-blue); }
 .subagent-row.state-failed .subagent-text.is-answer,
 .subagent-row.state-abandoned .subagent-text.is-answer { --text-accent: var(--ui-coral); }
 .subagent-text-head {

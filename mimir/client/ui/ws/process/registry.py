@@ -10,7 +10,6 @@ import http.client
 import json
 import logging
 import os
-import time
 
 from .....shared.processes import is_running, proc_starttime
 from .....shared import locks
@@ -94,8 +93,6 @@ def publish(*, url: str, host: str, port: int, **extra) -> dict | None:
         "host": host,
         "port": int(port),
         "workspace": os.path.realpath(workspace_root()),
-        "state_dir": paths.STATE_DIR,
-        "started_at": time.time(),
         **extra,
     }
     path = registry_path()
@@ -120,8 +117,7 @@ def update(**fields) -> dict | None:
     return publish(url=merged.pop("url"), host=merged.pop("host"),
                    port=merged.pop("port"),
                    **{k: v for k, v in merged.items()
-                      if k not in ("protocol", "pid", "pid_starttime", "workspace",
-                                   "state_dir", "started_at")})
+                      if k not in ("protocol", "pid", "pid_starttime", "workspace")})
 
 
 def read() -> dict | None:

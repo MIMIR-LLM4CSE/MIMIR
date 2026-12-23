@@ -17,7 +17,6 @@ export interface TodoMessage {
 export interface SessionMeta {
   id: string;
   title: string;
-  created_at: string;
   updated_at: string;
   preview?: string;
   /** One-sentence description of what was done in the session. */

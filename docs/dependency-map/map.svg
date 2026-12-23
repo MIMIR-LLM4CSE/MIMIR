@@ -26,7 +26,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 </style>
 <rect class="bg" width="1155" height="1026"/>
 <text class="head" x="14" y="26">MIMIR dependency map</text>
-<text class="meta" x="14" y="44">66 units · 321 load-time edges · 9 deferred-only · 0 rule breaks · 0 cycles across units</text>
+<text class="meta" x="14" y="44">66 units · 322 load-time edges · 9 deferred-only · 0 rule breaks · 0 cycles across units</text>
 <rect class="band" x="8" y="60" width="966" height="48" rx="4"/>
 <text class="label" x="14" y="82">rank 11</text>
 <text class="label" x="14" y="96">front-ends</text>
@@ -199,6 +199,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M562,152 C562,193 485.5,193 485.5,234" stroke-width="2"><title>client.session → client.query_engine · 1 import(s)</title></path>
 <path class="edge" d="M562,152 C562,193 663.5,193 663.5,234" stroke-width="2"><title>client.session → client.query_engine.jobs · 1 import(s)</title></path>
 <path class="edge" d="M562,152 C562,453 180.5,453 180.5,754" stroke-width="3"><title>client.session → shared.atomic · 3 import(s)</title></path>
+<path class="edge" d="M562,152 C562,507 307,507 307,862" stroke-width="2"><title>client.session → shared.clock · 1 import(s)</title></path>
 <path class="edge" d="M562,152 C562,453 808,453 808,754" stroke-width="2"><title>client.session → shared.jobs · 1 import(s)</title></path>
 <path class="edge" d="M562,152 C562,541 432,541 432,930" stroke-width="3"><title>client.session → shared.paths · 3 import(s)</title></path>
 <path class="edge" d="M562,152 C562,473 191,473 191,794" stroke-width="2"><title>client.session → shared.processes · 1 import(s)</title></path>
@@ -313,7 +314,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M1082.5,98 C1082.5,426 180.5,426 180.5,754" stroke-width="3.6"><title>servers.agent_state → shared.atomic · 5 import(s)</title></path>
 <path class="edge" d="M1082.5,98 C1082.5,426 275,426 275,754" stroke-width="3.3"><title>servers.agent_state → shared.capabilities · 4 import(s)</title></path>
 <path class="edge" d="M1082.5,98 C1082.5,426 380,426 380,754" stroke-width="2"><title>servers.agent_state → shared.checklist · 1 import(s)</title></path>
-<path class="edge" d="M1082.5,98 C1082.5,480 307,480 307,862" stroke-width="2.6"><title>servers.agent_state → shared.clock · 2 import(s)</title></path>
+<path class="edge" d="M1082.5,98 C1082.5,480 307,480 307,862" stroke-width="3"><title>servers.agent_state → shared.clock · 3 import(s)</title></path>
 <path class="edge" d="M1082.5,98 C1082.5,514 250,514 250,930" stroke-width="2.6"><title>servers.agent_state → shared.cluster · 2 import(s)</title></path>
 <path class="edge" d="M1082.5,98 C1082.5,426 641,426 641,754" stroke-width="2"><title>servers.agent_state → shared.embed · 1 import(s)</title></path>
 <path class="edge" d="M1082.5,98 C1082.5,514 344.5,514 344.5,930" stroke-width="2"><title>servers.agent_state → shared.git_project · 1 import(s)</title></path>
@@ -443,7 +444,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <g class="node shared"><title>shared.build_progress — How far along a build says it is, parsed from its output (never tracked).</title><rect x="150" y="862" width="118" height="26" rx="4"/><text x="209" y="879" text-anchor="middle">build_progress</text></g>
 <g class="node shared"><title>shared.capabilities — The server side of tool capabilities: :func:`tool_caps` declares what a tool means.</title><rect x="223" y="754" width="104" height="26" rx="4"/><text x="275" y="771" text-anchor="middle">capabilities</text></g>
 <g class="node shared"><title>shared.checklist — The task checklist on disk, one format for both ends.</title><rect x="339" y="754" width="82" height="26" rx="4"/><text x="380" y="771" text-anchor="middle">checklist</text></g>
-<g class="node shared"><title>shared.clock — The current time in UTC, in the forms MIMIR writes.</title><rect x="280" y="862" width="54" height="26" rx="4"/><text x="307" y="879" text-anchor="middle">clock</text></g>
+<g class="node shared"><title>shared.clock — The current time in UTC, in the forms MIMIR writes, and a sub-agent card&#x27;s stamps read back.</title><rect x="280" y="862" width="54" height="26" rx="4"/><text x="307" y="879" text-anchor="middle">clock</text></g>
 <g class="node shared"><title>shared.cluster</title><rect x="216" y="930" width="68" height="26" rx="4"/><text x="250" y="947" text-anchor="middle">cluster</text></g>
 <g class="node shared"><title>shared.code_map — A workspace&#x27;s code as a map: its Python, C/C++ and Fortran files, the dependencies between</title><rect x="433" y="754" width="75" height="26" rx="4"/><text x="470.5" y="771" text-anchor="middle">code_map</text></g>
 <g class="node shared"><title>shared.diff_text — A diff bounded for reading: each line cut short, and the whole held to a size.</title><rect x="520" y="754" width="82" height="26" rx="4"/><text x="561" y="771" text-anchor="middle">diff_text</text></g>

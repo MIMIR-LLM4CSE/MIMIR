@@ -3,7 +3,7 @@ import { CHAT_MIN_WIDTH, drawerDocks, groupSessions } from "./drawerUtils";
 import type { SessionMeta } from "../types";
 
 const session = (id: string, updated_at: string, over: Partial<SessionMeta> = {}): SessionMeta => ({
-  id, title: `title ${id}`, created_at: updated_at, updated_at, ...over,
+  id, title: `title ${id}`, updated_at, ...over,
 });
 
 describe("where the drawer goes", () => {

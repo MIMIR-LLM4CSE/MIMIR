@@ -7,6 +7,7 @@
  * error: a child that died before finishing is exactly what the user needs to see.
  */
 import type { SubAgent } from "../types";
+import { formatDuration } from "../hooks/useElapsed";
 import { noticeCard } from "../notices";
 
 /** What the row says the child is doing, in the user's words rather than the file's. */
@@ -40,6 +41,26 @@ function durationLabel(secs: number): string {
   if (secs < 3600) return `${Math.round(secs / 60)} min`;
   const hours = Math.round((secs / 3600) * 10) / 10;
   return `${hours} h`;
+}
+
+/** How long it ran, or has been running: "42s", "4m 12s", "1.5 h"; "" when not known. */
+export function elapsedText(sub: SubAgent): string {
+  const secs = sub.elapsed_s;
+  if (secs === undefined) return "";
+  if (secs < 60) return `${secs}s`;
+  return secs < 3600 ? formatDuration(secs * 1000) : durationLabel(secs);
+}
+
+/**
+ * What it changed in its copy, as Markdown: git's total, then a line per file. The total
+ * comes first, so a folded card still says it.
+ */
+export function changesText(sub: SubAgent): string {
+  const files = sub.workspace?.files_changed ?? [];
+  if (!files.length) return "";
+  const lines = (sub.workspace?.diffstat ?? "").split("\n").filter((line) => line.trim());
+  const total = lines.pop()?.trim() ?? `${files.length} file${files.length > 1 ? "s" : ""} changed`;
+  return `${total}\n\n\`\`\`text\n${(lines.length ? lines : files).join("\n")}\n\`\`\``;
 }
 
 /**

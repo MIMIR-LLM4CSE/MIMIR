@@ -302,7 +302,7 @@ describe("chatReducer", () => {
     const state = run([
       { type: "submit_query", text: "fix it" },
       { type: "token", text: "All done!" },
-      { type: "nudge_injected", category: "validation", text: "check it first" },
+      { type: "nudge_injected" },
     ]);
 
     expect(state.draft).toBe("");

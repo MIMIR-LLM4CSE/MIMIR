@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   activityRows,
   anyRunning,
+  changesText,
+  elapsedText,
   grantSummary,
   parseTodo,
   promptText,
@@ -132,6 +134,38 @@ describe("anyRunning", () => {
   it("is what a live view polls on", () => {
     expect(anyRunning([{ state: "finished" }, { state: "running" }])).toBe(true);
     expect(anyRunning([{ state: "finished" }])).toBe(false);
+  });
+});
+
+describe("elapsedText", () => {
+  it("reads in the unit a person counts in", () => {
+    expect(elapsedText(sub({ elapsed_s: 42 }))).toBe("42s");
+    expect(elapsedText(sub({ elapsed_s: 252 }))).toBe("4m 12s");
+    expect(elapsedText(sub({ elapsed_s: 5400 }))).toBe("1.5 h");
+  });
+
+  it("says nothing when the end is not known", () => {
+    expect(elapsedText(sub({ state: "abandoned" }))).toBe("");
+  });
+});
+
+describe("changesText", () => {
+  it("puts git's total before the files, so a folded card says it", () => {
+    expect(changesText(sub({ workspace: {
+      files_changed: ["a.c", "b.c"],
+      diffstat: " a.c | 4 ++--\n b.c | 1 +\n 2 files changed, 3 insertions(+), 2 deletions(-)",
+    } }))).toBe("2 files changed, 3 insertions(+), 2 deletions(-)\n\n"
+      + "```text\n a.c | 4 ++--\n b.c | 1 +\n```");
+  });
+
+  it("names the files when git gave no stat", () => {
+    expect(changesText(sub({ workspace: { files_changed: ["a.c"], diffstat: "" } })))
+      .toBe("1 file changed\n\n```text\na.c\n```");
+  });
+
+  it("says nothing about a child that changed nothing", () => {
+    expect(changesText(sub())).toBe("");
+    expect(changesText(sub({ workspace: { files_changed: [], diffstat: "" } }))).toBe("");
   });
 });
 

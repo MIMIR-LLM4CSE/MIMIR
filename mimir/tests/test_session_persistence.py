@@ -8,6 +8,7 @@ import uuid
 import json
 import os
 import tempfile
+import time
 import types
 import unittest
 
@@ -306,12 +307,24 @@ class StaleRunningCardTests(unittest.TestCase):
         with open(os.path.join(directory, "subagent.json"), "w", encoding="utf-8") as fh:
             json.dump({"started_at": "2026-09-20T11:41:51", **card}, fh)
 
+    def test_how_long_it_ran_is_worked_out_from_its_own_stamps(self):
+        ended = {"state": "finished", "ended_at": "2026-09-20T11:46:03"}
+        self.assertEqual(self._listed(ended)["elapsed_s"], 252)
+        running = {"state": "running", "pid": os.getpid(),
+                   "started_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 60))}
+        self.assertAlmostEqual(self._listed(running)["elapsed_s"], 60, delta=5)
+        # Its process went without writing an end: nothing says when.
+        self.assertNotIn("elapsed_s", self._listed({"state": "failed"}))
+
     def _state(self, card):
+        return self._listed(card)["state"]
+
+    def _listed(self, card):
         with tempfile.TemporaryDirectory() as tmp:
             self._card(tmp, card)
             with mock.patch("mimir.client.session.store._sessions_dir",
                             return_value=tmp):
-                return list_subagents("s1")[0]["state"]
+                return list_subagents("s1")[0]
 
     def test_running_by_a_process_that_is_gone_reads_as_abandoned(self):
         self.assertEqual(

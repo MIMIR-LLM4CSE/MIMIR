@@ -174,8 +174,8 @@ export interface SubAgent {
   model?: string;
   budget_secs?: number;
   completed?: boolean;
-  started_at?: string;
-  ended_at?: string;
+  /** How long it ran, or has been running; absent when its end is not known. */
+  elapsed_s?: number;
   /** Its answer or handoff — only sent when one sub-agent is opened. */
   answer?: string;
   /** Its own checklist, raw Markdown — likewise. */
@@ -191,9 +191,8 @@ export interface SubAgent {
     /** Empty when it changed nothing: that branch carried no commit and was dropped. */
     branch?: string;
     path?: string;
-    /** The repository the copy was cut from. */
-    repo?: string;
     files_changed?: string[];
+    /** `git diff --stat` of what it changed, the total on its last line. */
     diffstat?: string;
     /** A copy is kept now; cards written before that say so here. */
     kept?: boolean;

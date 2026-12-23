@@ -4,6 +4,8 @@ import type { SubAgent } from "../types";
 import {
   activityRows,
   anyRunning,
+  changesText,
+  elapsedText,
   grantSummary,
   parseTodo,
   promptText,
@@ -89,7 +91,9 @@ export const SubAgentsPanel: React.FC<Props> = ({
             >
               <span className="subagent-task" title={taskTitle(sub)}>{taskTitle(sub)}</span>
               <span className="subagent-meta">
-                <span className={`subagent-state state-${sub.state}`}>{stateLabel(sub)}</span>
+                <span className={`subagent-state state-${sub.state}`}>
+                  {[stateLabel(sub), elapsedText(sub)].filter(Boolean).join(" · ")}
+                </span>
                 <span className="subagent-grant" title={grantSummary(sub)}>{grantSummary(sub)}</span>
               </span>
               <span className="drawer-chevron" aria-hidden="true" />
@@ -148,6 +152,9 @@ export const SubAgentsPanel: React.FC<Props> = ({
                     text={detail.answer}
                   />
                 )}
+                {detail && changesText(detail) && (
+                  <SubAgentText kind="changes" title="Changes" text={changesText(detail)} />
+                )}
                 {detail && !detail.answer && todo.length === 0 && (
                   <div className="sessions-empty">
                     It left no checklist and no handoff.
@@ -162,11 +169,13 @@ export const SubAgentsPanel: React.FC<Props> = ({
   );
 };
 
+const TEXT_ICON = { prompt: "↳", answer: "✦", changes: "±" } as const;
+
 /**
- * What a sub-agent was asked, or what it handed back: a card with its title, the text as
+ * What a sub-agent was asked, what it handed back or what it changed: a card with its title, the text as
  * Markdown, folded to a few lines with a fade when it is longer, and opened in place.
  */
-const SubAgentText: React.FC<{ kind: "prompt" | "answer"; title: string; text: string }> = ({
+const SubAgentText: React.FC<{ kind: keyof typeof TEXT_ICON; title: string; text: string }> = ({
   kind, title, text,
 }) => {
   const [open, setOpen] = useState(false);
@@ -179,7 +188,7 @@ const SubAgentText: React.FC<{ kind: "prompt" | "answer"; title: string; text: s
   return (
     <section className={`subagent-text is-${kind}${open ? " is-open" : ""}${long && !open ? " is-clipped" : ""}`}>
       <div className="subagent-text-head">
-        <span className="subagent-text-icon" aria-hidden="true">{kind === "prompt" ? "↳" : "✦"}</span>
+        <span className="subagent-text-icon" aria-hidden="true">{TEXT_ICON[kind]}</span>
         <span className="subagent-text-title">{title}</span>
         {long && (
           <button className="subagent-text-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>

@@ -7,6 +7,7 @@ import json
 import os
 import threading
 import time
+from ....shared.clock import card_epoch
 from ....shared.jobs import descriptor, op
 from . import limits
 from . import human
@@ -131,19 +132,6 @@ CARD_STATE_TO_JOB = {
     "failed": "crashed",
     "abandoned": "crashed",
 }
-
-
-def card_epoch(stamp: str | None) -> float:
-    """A card's timestamp as seconds, or 0 when it has none that parses.
-
-    The cards write local time without an offset, and both ends of an elapsed time come
-    from the same card — so a naive parse subtracts correctly, and a stamp that does not
-    parse yields 0 rather than failing a read.
-    """
-    try:
-        return time.mktime(time.strptime(str(stamp), "%Y-%m-%dT%H:%M:%S"))
-    except (TypeError, ValueError):
-        return 0.0
 
 
 def entry_from_card(job_key: str) -> dict | None:
