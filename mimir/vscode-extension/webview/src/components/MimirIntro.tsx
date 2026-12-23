@@ -47,5 +47,3 @@ export function MimirIntro({ loop = false }: { loop?: boolean }): JSX.Element {
     />
   );
 }
-
-

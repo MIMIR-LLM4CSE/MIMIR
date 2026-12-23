@@ -13,7 +13,6 @@ interface Props {
   onChange: (value: string) => void;
   ariaLabel: string;
   className?: string;
-  title?: string;
 }
 
 /** Past this many options the list gets a filter field: an endpoint can serve dozens. */
@@ -26,7 +25,7 @@ const FILTER_FROM = 8;
  * once the list is long.
  */
 export const Picker: React.FC<Props> = ({
-  value, options, onChange, ariaLabel, className = "", title,
+  value, options, onChange, ariaLabel, className = "",
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -106,7 +105,7 @@ export const Picker: React.FC<Props> = ({
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-label={`${ariaLabel}: ${current?.label ?? value}`}
-        title={title ?? current?.title ?? current?.label}
+        title={current?.title ?? current?.label}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={(e) => {
           if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {

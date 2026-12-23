@@ -447,4 +447,3 @@ MESSAGES: dict[str, str] = {
 def message(message_id: str) -> str:
     """A constant message as it is in force: the variant's text, else the code's."""
     return prompt_variants.text("messages", message_id, MESSAGES[message_id])
-

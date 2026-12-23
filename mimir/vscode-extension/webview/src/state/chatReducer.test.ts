@@ -309,7 +309,7 @@ describe("chatReducer", () => {
     expect(state.messages.map((m) => m.role)).toEqual(["user"]);
   });
 
-  it("accumulates thinking chunks into one live block and pendingThinking", () => {
+  it("accumulates thinking chunks into one live block", () => {
     const state = run([
       { type: "thinking_start" },
       { type: "thinking", text: "first" },
@@ -320,7 +320,6 @@ describe("chatReducer", () => {
     expect(state.liveThinkingBlocks).toHaveLength(1);
     expect(state.liveThinkingBlocks[0].text).toContain("first");
     expect(state.liveThinkingBlocks[0].text).toContain("second");
-    expect(state.pendingThinking).toBe("firstsecond");
     expect(state.toolCallAfterToken).toBe(true);
   });
 
@@ -338,19 +337,7 @@ describe("chatReducer", () => {
     expect(last.text).toBe("the final answer");
     // The draft is superseded, not appended beside the answer.
     expect(state.messages.filter((m) => m.text === "partial")).toHaveLength(0);
-    expect(state.pendingThinking).toBe("");
     expect(state.pendingDiffs).toHaveLength(0);
-  });
-
-  it("attaches accumulated thinking to the final answer", () => {
-    const state = run([
-      { type: "thinking_start" },
-      { type: "thinking", text: "reasoning" },
-      { type: "token", text: "body" },
-      { type: "answer", text: "done" },
-    ]);
-    const answer = state.messages.find((m) => m.kind === "text" && m.text === "done");
-    expect(answer?.thinking).toBe("reasoning");
   });
 
   it("creates a running tool activity in liveToolCalls on tool_call", () => {

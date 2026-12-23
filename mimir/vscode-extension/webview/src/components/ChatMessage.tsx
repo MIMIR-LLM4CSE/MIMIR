@@ -1,7 +1,7 @@
-import React, { useState } from "react";
-import type { ChatMessage as IChatMessage } from "../types";
+import React from "react";
+import type { ChatMessage as IChatMessage, DiffEntry } from "../types";
 import { MarkdownContent } from "./MarkdownContent";
-import { FileDiff } from "./FileDiff";
+import { FileDiff, openDiff } from "./FileDiff";
 import { countDiffLines } from "./diffUtils";
 import { ToolActivityList } from "./ToolActivityList";
 import { CommandResult } from "./CommandResult";
@@ -9,11 +9,11 @@ import { ThinkingPanel } from "./ThinkingPanel";
 import { CompletionReport } from "./CompletionReport";
 import { splitAnswerCompletion } from "./completionUtils";
 import { splitAnswerLedger } from "./ledgerUtils";
-import { vscodePostMessage } from "../hooks/useWebSocket";
 import { MentionText } from "./MentionText";
 import type { SkillNames } from "./mentionHighlight";
 import { MessageEditor } from "./MessageEditor";
 import type { Rewind } from "../hooks/useRewind";
+import { useRowChoice } from "../hooks/useRowChoice";
 
 interface Props {
   message: IChatMessage;
@@ -29,12 +29,52 @@ interface Props {
   latestExec?: string;
 }
 
-const ChatMessageInner: React.FC<Props> = ({ message, onRetry, onEdit, edit, skills, latestExec }) => {
-  // Per-file disclosure state of the editing card, keyed by file path (stable
-  // across file_progress merges). Declared before any early return — hooks
-  // must run unconditionally.
-  const [openDiffs, setOpenDiffs] = useState<Record<string, boolean>>({});
+/** A file the agent wrote, one step of the rail: its diff opens under its line. */
+const EditedFile: React.FC<{ id: string; diff: DiffEntry; live: boolean }> = ({ id, diff, live }) => {
+  const [open, setOpen] = useRowChoice(id);
+  const { adds, dels } = countDiffLines(diff.patch ?? "");
+  const name = diff.file.split("/").pop() || diff.file;
+  // The directory alone, never the path again: the row shows the file name beside it.
+  // Empty for a file at the root.
+  const dir = diff.file.slice(0, diff.file.length - name.length).replace(/\/$/, "");
+  return (
+    <div className="edit-file rail-step" data-tone="edit">
+      <div className={`edit-file-row${live ? " edit-file-row--live" : ""}`}>
+        <span className={`step-dot${live ? " step-dot--live" : ""}`} aria-hidden="true" />
+        <span className="tool-kind">
+          {live ? "Changing" : diff.is_delete ? "Deleted" : diff.is_new ? "Created" : "Changed"}
+        </span>
+        <button className="edit-file-name" title={diff.file} onClick={() => openDiff(diff)}>
+          {name}
+        </button>
+        {dir && <span className="edit-file-path" title={diff.file}>{dir}</span>}
+        {!live && (
+          <>
+            <span className="edit-stat edit-stat--add">+{adds}</span>
+            <span className="edit-stat edit-stat--del">−{dels}</span>
+          </>
+        )}
+        {diff.patch && (
+          <button
+            className="edit-file-disclose"
+            onClick={() => setOpen(!open)}
+            aria-expanded={!!open}
+            aria-label={open ? `Hide diff: ${diff.file}` : `Show diff: ${diff.file}`}
+          >
+            <span className={`edit-file-chevron${open ? " edit-file-chevron--open" : ""}`}>▸</span>
+          </button>
+        )}
+      </div>
+      {open && diff.patch && (
+        <div className="edit-file-diff">
+          <FileDiff diff={diff} hideHeader />
+        </div>
+      )}
+    </div>
+  );
+};
 
+const ChatMessageInner: React.FC<Props> = ({ message, onRetry, onEdit, edit, skills, latestExec }) => {
   // Approval cards belong to the GlobalApprovalBar above the input; rendering one inline
   // as well would show the same card twice.
   if (message.kind === "approval" && message.approval) {
@@ -58,6 +98,7 @@ const ChatMessageInner: React.FC<Props> = ({ message, onRetry, onEdit, edit, ski
   if (message.kind === "thinking") {
     return (
       <ThinkingPanel
+        id={message.id}
         text={message.text ?? ""}
         live={false}
         durationMs={message.thinkingDurationMs}
@@ -67,69 +108,11 @@ const ChatMessageInner: React.FC<Props> = ({ message, onRetry, onEdit, edit, ski
   }
 
   if (message.kind === "editing") {
-    const diffs = message.diffs ?? [];
     return (
       <div className="edit-card">
-        {diffs.map((d, i) => {
-          const { adds, dels } = countDiffLines(d.patch ?? "");
-          const name = d.file.split("/").pop() || d.file;
-          // The directory alone, never the path again: the row already shows the
-          // file name beside it, so rendering the whole path repeated the name and
-          // pushed the part that actually disambiguates off the end of the line.
-          // Empty for a file at the root, where there is nothing to disambiguate.
-          const dir = d.file.slice(0, d.file.length - name.length).replace(/\/$/, "");
-          const isNew = d.is_new;
-          const isDelete = d.is_delete;
-          const open = !!openDiffs[d.file];
-          const hasPatch = !!d.patch;
-          return (
-            <div key={i} className="edit-file rail-step" data-tone="edit">
-              <div className={`edit-file-row${message.live ? " edit-file-row--live" : ""}`}>
-                <span className={`step-dot${message.live ? " step-dot--live" : ""}`} aria-hidden="true" />
-                <span className="tool-kind">
-                  {message.live ? "Changing" : isDelete ? "Deleted" : isNew ? "Created" : "Changed"}
-                </span>
-                <button
-                  className="edit-file-name"
-                  title={d.file}
-                  onClick={() => {
-                    if (d.new_content !== undefined) {
-                      vscodePostMessage({ type: "open_diff", file: d.file, new_content: d.new_content });
-                    } else {
-                      // A clipped patch no longer reverses to the original: open the file.
-                      vscodePostMessage({ type: "open_diff", file: d.file,
-                                          patch: d.truncated ? undefined : d.patch });
-                    }
-                  }}
-                >
-                  {name}
-                </button>
-                {dir && <span className="edit-file-path" title={d.file}>{dir}</span>}
-                {!message.live && (
-                  <>
-                    <span className="edit-stat edit-stat--add">+{adds}</span>
-                    <span className="edit-stat edit-stat--del">−{dels}</span>
-                  </>
-                )}
-                {hasPatch && (
-                  <button
-                    className="edit-file-disclose"
-                    onClick={() => setOpenDiffs((prev) => ({ ...prev, [d.file]: !prev[d.file] }))}
-                    aria-expanded={open}
-                    aria-label={open ? `Hide diff: ${d.file}` : `Show diff: ${d.file}`}
-                  >
-                    <span className={`edit-file-chevron${open ? " edit-file-chevron--open" : ""}`}>▸</span>
-                  </button>
-                )}
-              </div>
-              {open && hasPatch && (
-                <div className="edit-file-diff">
-                  <FileDiff diff={d} hideHeader />
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {(message.diffs ?? []).map((d) => (
+          <EditedFile key={d.file} id={`${message.id}:${d.file}`} diff={d} live={!!message.live} />
+        ))}
       </div>
     );
   }

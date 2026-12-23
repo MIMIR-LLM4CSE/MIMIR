@@ -233,6 +233,7 @@ webview/src/
 │   ├── useStickToBottom.ts   ← follow a pane's bottom while it streams, and let go when
 │   │                           the reader scrolls up. Used by the transcript and by the
 │   │                           live reasoning panel
+│   ├── useRowChoice.ts       ← what the reader opened or closed in the steps of the thread
 │   └── useOffscreenRows.ts   ← which tool rows have scrolled out of the thread, found by
 │                               `data-tool-id`; what decides when the progress dock shows
 ├── state/
@@ -1037,8 +1038,10 @@ thread's **latest command**, whose IN / OUT panel is open from the call on and c
 next command takes its place. `latestExecId` (`threadBlocks.ts`) picks it across the frozen
 messages and the step in flight, a sub-agent's own commands apart. Which row is open is
 derived at render, and a click overrides it. The thread remembers the clicks of the
-conversation on screen (`RowChoices`), since a row is drawn anew when its step ends. A failed
-row adds a line under itself with the first line of its error.
+conversation on screen (`useRowChoice`), on a row, a reasoning block or an edited file alike,
+since a step is drawn anew when it ends.
+
+A failed row adds a line under itself with the first line of its error.
 
 Visually the slot is subordinate on every axis: dimmer, monospaced, capped at 38% of the
 line, and `flex-shrink: 3` against the description's `1`, so it is the first thing to

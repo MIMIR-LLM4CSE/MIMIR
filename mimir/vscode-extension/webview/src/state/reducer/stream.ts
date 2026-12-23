@@ -61,27 +61,26 @@ export const STREAM_HANDLERS: ChatHandlers = {
       nextSeq: s.nextSeq + 1,
       liveThinkingBlocks: [
         ...s.liveThinkingBlocks,
-        { id: makeId(), text: "", done: false, collapsed: false, startedAt: Date.now(), seq: s.nextSeq },
+        { id: makeId(), text: "", done: false, startedAt: Date.now(), seq: s.nextSeq },
       ],
     };
   },
 
   thinking: (state, action, makeId) => {
     const thinkChunk = action.text;
-    const s = { ...state, pendingThinking: state.pendingThinking + thinkChunk };
-    if (s.liveThinkingBlocks.length === 0) {
+    if (state.liveThinkingBlocks.length === 0) {
       return {
-        ...s,
-        nextSeq: s.nextSeq + 1,
-        liveThinkingBlocks: [{ id: makeId(), text: thinkChunk, done: false, collapsed: false, startedAt: Date.now(), seq: s.nextSeq }],
+        ...state,
+        nextSeq: state.nextSeq + 1,
+        liveThinkingBlocks: [{ id: makeId(), text: thinkChunk, done: false, startedAt: Date.now(), seq: state.nextSeq }],
       };
     }
-    const lastIdx = s.liveThinkingBlocks.length - 1;
-    const last = s.liveThinkingBlocks[lastIdx];
+    const lastIdx = state.liveThinkingBlocks.length - 1;
+    const last = state.liveThinkingBlocks[lastIdx];
     if (!last.done) {
       return {
-        ...s,
-        liveThinkingBlocks: s.liveThinkingBlocks.map((b, i) =>
+        ...state,
+        liveThinkingBlocks: state.liveThinkingBlocks.map((b, i) =>
           i === lastIdx
             ? { ...b, text: b.text + thinkChunk }
             : b
@@ -89,11 +88,11 @@ export const STREAM_HANDLERS: ChatHandlers = {
       };
     }
     return {
-      ...s,
-      nextSeq: s.nextSeq + 1,
+      ...state,
+      nextSeq: state.nextSeq + 1,
       liveThinkingBlocks: [
-        ...s.liveThinkingBlocks,
-        { id: makeId(), text: thinkChunk, done: false, collapsed: false, startedAt: Date.now(), seq: s.nextSeq },
+        ...state.liveThinkingBlocks,
+        { id: makeId(), text: thinkChunk, done: false, startedAt: Date.now(), seq: state.nextSeq },
       ],
     };
   },
@@ -111,21 +110,6 @@ export const STREAM_HANDLERS: ChatHandlers = {
           : b
       ),
     };
-  },
-
-  toggle_thinking: (state, action) => {
-    const { id } = action;
-    let liveThinkingBlocks = state.liveThinkingBlocks;
-    if (liveThinkingBlocks.some((b) => b.id === id)) {
-      liveThinkingBlocks = liveThinkingBlocks.map((b) =>
-        b.id === id ? { ...b, collapsed: !b.collapsed } : b
-      );
-    }
-    // 'live' doubles as the "expanded" flag for frozen thinking messages.
-    const messages = state.messages.map((m) =>
-      m.id === id && m.kind === "thinking" ? { ...m, live: !m.live } : m
-    );
-    return { ...state, liveThinkingBlocks, messages };
   },
 
   output: (state, action) => noteActivity(state, action.text),

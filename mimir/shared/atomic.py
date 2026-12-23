@@ -81,4 +81,3 @@ def write_json(path: str, data: Any, *, trailing_newline: bool = False,
     """Replace *path* with *data* as JSON; *dump_kwargs* go to ``json.dumps``."""
     text = json.dumps(data, **dump_kwargs)
     write_text(path, text + "\n" if trailing_newline else text)
-

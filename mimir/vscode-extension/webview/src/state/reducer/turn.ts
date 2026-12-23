@@ -102,8 +102,7 @@ export const TURN_HANDLERS: ChatHandlers = {
     // turn, authoritative and complete (it carries the verification ledger).
     let s = flushLive({ ...state, draft: "", draftSeq: null, toolCallAfterToken: false }, makeId);
     const diffs = [...s.pendingDiffs];
-    const thinkingText = s.pendingThinking;
-    s = { ...s, pendingDiffs: [], pendingThinking: "", busy: false };
+    s = { ...s, pendingDiffs: [], busy: false };
     // Dropped with the unanswered approval cards: a provisional bubble the answer is a
     // fuller copy of (a plan nobody was asked about, a turn cut off mid-prose). A
     // failed comparison keeps both: a duplicate is recoverable, a lost answer is not.
@@ -122,7 +121,6 @@ export const TURN_HANDLERS: ChatHandlers = {
       kind: "text",
       text: action.text,
       diffs: attachDiffs,
-      thinking: thinkingText || undefined,
     });
     return { ...s, messages };
   },
@@ -179,7 +177,7 @@ export const TURN_HANDLERS: ChatHandlers = {
         ? s.messages.filter((m) => m.kind !== "approval" || !m.approval)
             .map((m) => (stale(m) ? { ...m, live: false } : m))
         : s.messages,
-      busy: false, starting: false, pendingDiffs: [], pendingThinking: "",
+      busy: false, starting: false, pendingDiffs: [],
     };
   },
 

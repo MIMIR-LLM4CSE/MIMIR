@@ -193,5 +193,3 @@ def effective_repeat(asked: int, metric: str) -> int:
 # A baseline whose draws spread past this share of their median is no reference: a quiet
 # laptop spreads a one-second run by 10 to 20 %.
 NOISE_CEILING = 0.5
-
-

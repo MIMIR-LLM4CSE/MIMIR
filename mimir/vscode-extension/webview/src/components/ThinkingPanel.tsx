@@ -1,9 +1,11 @@
 import React, { useLayoutEffect } from "react";
 import { useElapsed, formatDuration } from "../hooks/useElapsed";
+import { useRowChoice } from "../hooks/useRowChoice";
 import { useStickToBottom } from "../hooks/useStickToBottom";
 import { estimateTokens, formatTokens } from "./tokens";
 
 interface Props {
+  id: string;
   /** Accumulated reasoning text. */
   text: string;
   /** True while the model is still emitting reasoning tokens. */
@@ -16,19 +18,19 @@ interface Props {
   tokens?: number;
 }
 
-/**
- * A model reasoning ("thinking") block, a step of the rail like the tool rows:
- *   - live  → its line, with the reasoning streaming below in dim italics;
- *   - frozen → a collapsed <details> line the user can re-open. Native <details>
- *              handles the toggle, so no reducer wiring.
- */
 const TokenCount: React.FC<{ tokens: number }> = ({ tokens }) => (
   <span className="thinking-duration step-tokens" title={`About ${tokens.toLocaleString("en-US")} tokens of reasoning`}>
     {formatTokens(tokens)}
   </span>
 );
 
-export const ThinkingPanel: React.FC<Props> = ({ text, live, startedAt, durationMs, tokens }) => {
+/**
+ * A model reasoning ("thinking") block, a step of the rail like the tool rows:
+ *   - live  → its line, with the reasoning streaming below in dim italics;
+ *   - frozen → a closed <details> line the reader can open.
+ */
+export const ThinkingPanel: React.FC<Props> = ({ id, text, live, startedAt, durationMs, tokens }) => {
+  const [open, setOpen] = useRowChoice(id);
   const elapsed = useElapsed(startedAt ?? Date.now(), live);
   // The reasoning stream follows its own bottom as tokens land, and lets go when
   // the reader scrolls up to re-read (see useStickToBottom).
@@ -53,7 +55,12 @@ export const ThinkingPanel: React.FC<Props> = ({ text, live, startedAt, duration
   }
 
   return (
-    <details className="thinking-block rail-step" data-tone="think">
+    <details
+      className="thinking-block rail-step"
+      data-tone="think"
+      open={!!open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
       <summary className="thinking-summary">
         <span className="step-dot" aria-hidden="true" />
         <span className="thinking-summary-label">Thinking</span>

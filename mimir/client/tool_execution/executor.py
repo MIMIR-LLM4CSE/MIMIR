@@ -503,4 +503,3 @@ def _safe_to_resend(tool_name: str, arguments: dict, caps: Any) -> bool:
     if has_cap(tool_name, PLAN_READONLY, caps):
         return is_readonly_invocation(tool_name, arguments, caps)
     return not is_write(tool_name, caps)
-

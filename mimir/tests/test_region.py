@@ -89,12 +89,17 @@ class RegionTests(_Tmp):
         self.assertGreater(done.peak_rss_kb, 245 * 1024)
         self.assertGreater(r["peak_kb"], 245 * 1024)
 
+    def _check_time(self, done, inside: float, outside: float) -> None:
+        """The region holds its own sleeps and none of the *outside* ones, however loaded
+        the machine is."""
+        self.assertGreater(done.region["time_s"], inside - 0.02)
+        self.assertLess(done.region["time_s"], done.wall_s - outside + 0.02)
+
     def test_a_python_harness(self) -> None:
         h = self._write("h.py", _PY)
         done = self._measure([sys.executable, h, helpers.HERE])
         self._check(done)
-        self.assertGreater(done.region["time_s"], 0.18)
-        self.assertLess(done.region["time_s"], 0.6)
+        self._check_time(done, 0.2, 0.6)
         self.assertEqual(done.fingerprint["programs"], [os.path.basename(os.path.realpath(sys.executable))])
 
     def test_a_c_harness(self) -> None:
@@ -104,7 +109,7 @@ class RegionTests(_Tmp):
         subprocess.run(["gcc", "-O0", "-I", helpers.HERE, self._write("h.c", _C), "-o", exe], check=True)
         done = self._measure([exe])
         self._check(done)
-        self.assertAlmostEqual(done.region["time_s"], 0.2, delta=0.1)
+        self._check_time(done, 0.2, 0.6)
 
     def test_a_fortran_harness(self) -> None:
         if not shutil.which("gfortran"):
@@ -135,9 +140,9 @@ class RegionTests(_Tmp):
                 with region():
                     time.sleep(0.1)
             """))
-        r = self._measure([sys.executable, h, helpers.HERE]).region
-        self.assertEqual(r["count"], 3)
-        self.assertAlmostEqual(r["time_s"], 0.3, delta=0.1)
+        done = self._measure([sys.executable, h, helpers.HERE])
+        self.assertEqual(done.region["count"], 3)
+        self._check_time(done, 0.3, 0.3)
 
 
 def _resolver(code=("src",)):

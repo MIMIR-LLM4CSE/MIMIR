@@ -95,7 +95,6 @@ export interface ChatMessage {
   kind: MessageKind;
   text?: string;
   diffs?: DiffEntry[];
-  thinking?: string;
   /** Reasoning duration (ms) for a frozen kind="thinking" message. */
   thinkingDurationMs?: number;
   /** Reasoning size (tokens) for a frozen kind="thinking" message. */
@@ -103,7 +102,6 @@ export interface ChatMessage {
   approval?: ApprovalMessage;
   /** The structured answer of a session command, for kind="command". */
   command?: CommandOutputMessage;
-  streaming?: boolean;
   /** True while the agent is still editing (pulsing indicator shown). */
   live?: boolean;
   /** Structured tool activity for a frozen kind="tools" message. */

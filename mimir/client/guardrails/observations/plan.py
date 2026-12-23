@@ -17,4 +17,3 @@ def todo_flags(call: Call) -> None:
         execution_context.plan.todo_written = True
     else:
         execution_context.plan.plan_written = True
-

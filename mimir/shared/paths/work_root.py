@@ -24,4 +24,3 @@ def workspace_root() -> str:
 def work_root_env(root: str) -> dict[str, str]:
     """What a server started for work in *root* is told: the root itself."""
     return {"MCP_FILES_ROOT": root, "SEARCH_ROOT": root}
-

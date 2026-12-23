@@ -465,4 +465,3 @@ class HumanBridge:
                 "other_text": a.get("otherText") or a.get("other_text") or None,
             })
         return {"answers": answers}
-

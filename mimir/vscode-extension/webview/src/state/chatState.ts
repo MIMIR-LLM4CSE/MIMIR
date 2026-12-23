@@ -10,7 +10,6 @@ export type ThinkingBlock = {
   /** Its reasoning is over: a later stretch opens a block of its own. */
   done: boolean;
   durationMs?: number;
-  collapsed: boolean;
   /** Epoch ms when this block opened — drives the live timer and frozen duration. */
   startedAt: number;
   /** Arrival stamp, used to place the block among this step's prose and tool
@@ -42,8 +41,6 @@ export interface ChatState {
   toolCallAfterToken: boolean;
   /** Diffs accumulated for the current turn, attached to the final answer. */
   pendingDiffs: DiffEntry[];
-  /** Thinking text accumulated for the current turn. */
-  pendingThinking: string;
   /** Next arrival stamp. Handed to each live item — the draft, a reasoning
    *  block, a tool row — so the order they came in survives being collected
    *  into three separate streams. Monotonic for the life of the window. */
@@ -61,7 +58,6 @@ export const initialChatState: ChatState = {
   starting: false,
   toolCallAfterToken: false,
   pendingDiffs: [],
-  pendingThinking: "",
   nextSeq: 1,
   draftSeq: null,
 };
@@ -76,7 +72,6 @@ export type ChatAction =
   | { type: "session_loaded_messages"; messages: ChatMessage[] }
   | { type: "turn_resumed" }
   | { type: "prompt_answered"; resumes: boolean }
-  | { type: "toggle_thinking"; id: string }
   | { type: "approval_response"; id: string; choice: "y" | "n" | "a" };
 
 export type ChatActionOf<T extends ChatAction["type"]> = Extract<ChatAction, { type: T }>;

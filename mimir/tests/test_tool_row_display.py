@@ -668,4 +668,3 @@ class DispatchRowFieldsTests(unittest.TestCase):
             registry={"mystery_tool": ToolCaps(name="mystery_tool")},
         )
         self.assertEqual(rows[0]["kind"], "tool")
-

@@ -7,7 +7,8 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import React from "react";
-import { ExecOutput, RowChoices, ToolActivityList } from "./ToolActivityList";
+import { ExecOutput, ToolActivityList } from "./ToolActivityList";
+import { RowChoices } from "../hooks/useRowChoice";
 import type { ChatMessage, ToolActivity } from "../types";
 import { stored } from "../testing/stored";
 

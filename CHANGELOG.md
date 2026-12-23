@@ -58,7 +58,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   longer given: it was the launcher's. A bench that judges on it is stopped by the doctor.
 
 ### Fixed
-- A step opened, closed or expanded by hand stays so when it ends, and when the turn's fold is opened again.
+- A step opened or closed by hand (a command, a reasoning block, an edited file) stays so when it
+  ends, and when the turn's fold is opened again.
+- A saved conversation no longer holds each turn's reasoning twice.
 - Ending a campaign says when the files on disk are not the best's.
 - **A chat that falls far behind keeps its rows and answers.** Past 2 000 events waiting for a window, the
   oldest were dropped for good: a tool's row or an answer could be missing until the next

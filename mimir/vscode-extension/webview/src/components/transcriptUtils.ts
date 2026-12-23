@@ -83,14 +83,14 @@ function keepForStorage(m: ChatMessage): boolean {
 }
 
 /**
- * *m* as it should be stored: no in-flight state (`streaming`, `live`, `queued`), no
+ * *m* as it should be stored: no in-flight state (`live`, `queued`), no
  * unanswered approval card, no unbounded output.
  *
  * `provisional` is kept: a reload while its turn is still parked must know the bubble
  * is provisional, so the `answer` replaces it rather than repeating it.
  */
 function pruneMessage(m: ChatMessage): ChatMessage {
-  const { approval, streaming, live, queued, ...rest } = m;
+  const { approval, live, queued, ...rest } = m;
   const tools = rest.tools?.map(pruneTool);
   const diffs = rest.diffs?.map(pruneDiff);
   return { ...rest, ...(tools && { tools }), ...(diffs && { diffs }) };

@@ -18,8 +18,6 @@ from ...tool_execution.direct import call_tool_directly
 class CliHost(CommandHost):
     """The agent this terminal runs in-process, and the REPL state around it."""
 
-    surface = "cli"
-
     def __init__(
         self,
         agent: Any,

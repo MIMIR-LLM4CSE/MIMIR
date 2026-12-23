@@ -184,4 +184,3 @@ def served_models_description(served: list[dict]) -> str:
     except Exception as exc:
         print(f"spawn_agent: model catalog unavailable: {exc}", file=sys.stderr)
         return "Which model the sub-agent runs on. Leave it empty to use your own model."
-

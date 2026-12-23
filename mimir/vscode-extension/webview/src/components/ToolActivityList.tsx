@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import katex from "katex";
 import type { ExecResult, FileTarget, MathResult, ToolActivity } from "../types";
@@ -7,20 +7,7 @@ import { subAgentTail } from "./subAgentUtils";
 import { labelForKind, toneForKind } from "./toolKinds";
 import { callTokensDetail, formatTokens, totalTokens } from "./tokens";
 import { useElapsed, formatDuration } from "../hooks/useElapsed";
-
-/** What the reader opened or closed in the rows of one conversation, by row id. Held by the
- *  thread: a row is drawn anew when its step ends, and when its fold is opened again. */
-export const RowChoices = createContext<Map<string, boolean | null> | null>(null);
-
-/** A state of a row the reader sets, found again when the row is drawn anew. */
-function useRowChoice(key: string): [boolean | null, (next: boolean | null) => void] {
-  const kept = useContext(RowChoices);
-  const [choice, setChoice] = useState(() => kept?.get(key) ?? null);
-  return [choice, (next) => {
-    kept?.set(key, next);
-    setChoice(next);
-  }];
-}
+import { useRowChoice } from "../hooks/useRowChoice";
 
 /** Terminal-style in/out panel for an exec-shaped result: the command (IN) and its
  *  output (OUT), each scrolling inside its own cap. stderr turns red only on a failed

@@ -58,7 +58,6 @@ class CommandHost:
     surfaces that have it.
     """
 
-    surface: str = ""
     agent: Any = None
     # The registry running the command, for one that lists the others (/help).
     registry: "CommandRegistry | None" = None

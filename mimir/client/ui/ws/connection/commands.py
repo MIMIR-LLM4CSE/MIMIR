@@ -29,8 +29,6 @@ if TYPE_CHECKING:
 class WsCommandHost(CommandHost):
     """The conversation on screen, as one connection sees it."""
 
-    surface = "ws"
-
     def __init__(self, screen: "Screen") -> None:
         self.screen = screen
 

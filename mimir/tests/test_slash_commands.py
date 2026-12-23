@@ -101,8 +101,6 @@ class RoutingTests(unittest.TestCase):
 class _Host(CommandHost):
     """A front-end with no agent: settings land in a dict, tool calls answer *payload*."""
 
-    surface = "ws"
-
     def __init__(self, payload: dict | None = None) -> None:
         self.values: dict = {}
         self.payload = payload or {"status": "ok"}

@@ -422,4 +422,3 @@ def launch_background(command: str, cwd: str, preamble: str) -> dict:
                 "Its log is readable at the path above while it runs.",
         "background_job": shell_descriptor(job_key, launched["job_dir"]),
     })
-

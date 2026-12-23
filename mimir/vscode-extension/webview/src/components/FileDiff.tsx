@@ -11,8 +11,8 @@ interface Props {
   hideHeader?: boolean;
 }
 
-function handleOpenFile(diff: DiffEntry, e: React.MouseEvent) {
-  e.stopPropagation();
+/** Open *diff* in the VS Code diff editor. */
+export function openDiff(diff: DiffEntry): void {
   if (diff.new_content !== undefined) {
     // Pre-write approval: open VS Code diff editor (current ↔ proposed).
     vscodePostMessage({ type: "open_diff", file: diff.file, new_content: diff.new_content });
@@ -96,7 +96,7 @@ export const FileDiff: React.FC<Props> = ({ diff, hideHeader }) => {
           <button
             className="file-diff-filename"
             title={diff.new_content !== undefined ? `Open diff: ${diff.file}` : `Open: ${diff.file}`}
-            onClick={(e) => handleOpenFile(diff, e)}
+            onClick={(e) => { e.stopPropagation(); openDiff(diff); }}
           >
             {diff.file.split("/").pop() || diff.file}
           </button>

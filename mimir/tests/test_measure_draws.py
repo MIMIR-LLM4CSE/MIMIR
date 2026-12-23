@@ -135,5 +135,3 @@ class ProfilerToolTests(unittest.TestCase):
             missed = profiling.profile([sys.executable, script], out, work, [script], tool="py-spy",
                                        timeout=60)
         self.assertIn("py-spy", missed["unavailable"])
-
-

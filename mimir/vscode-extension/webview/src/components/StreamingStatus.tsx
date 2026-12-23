@@ -130,9 +130,13 @@ const MimirSpinner: React.FC = () => {
   );
 };
 
+const Dots: React.FC = () => (
+  <span className="streaming-dots" aria-hidden="true">
+    <span /><span /><span />
+  </span>
+);
+
 interface StreamingStatusProps {
-  /** Show the three trailing bouncing dots. Off when a spinner is already shown. */
-  showDots?: boolean;
   /** A fixed, quieter line in place of the cycling word: something other than the
    *  model is being waited on. */
   label?: string;
@@ -142,10 +146,10 @@ interface StreamingStatusProps {
  * Animated status shown while a bubble is streaming or the model is thinking.
  * The current word's letters fall in from the top one-by-one (left → right),
  * hold, then keep falling out downward in the same order before the next word
- * enters. Led by a morphing rune glyph, optionally trailed by three gently
+ * enters. Led by a morphing rune glyph and trailed by three gently
  * bouncing dots.
  */
-export const StreamingStatus: React.FC<StreamingStatusProps> = ({ showDots = true, label }) => {
+export const StreamingStatus: React.FC<StreamingStatusProps> = ({ label }) => {
   const [idx, setIdx] = React.useState(() => Math.floor(Math.random() * STREAMING_PHASES.length));
   const [phase, setPhase] = React.useState<"in" | "out">("in");
 
@@ -181,11 +185,7 @@ export const StreamingStatus: React.FC<StreamingStatusProps> = ({ showDots = tru
       <span className="streaming-status streaming-status--setup" aria-live="polite">
         <MimirSpinner />
         <span>{label}</span>
-        {showDots && (
-          <span className="streaming-dots" aria-hidden="true">
-            <span /><span /><span />
-          </span>
-        )}
+        <Dots />
       </span>
     );
   }
@@ -205,11 +205,7 @@ export const StreamingStatus: React.FC<StreamingStatusProps> = ({ showDots = tru
           </span>
         ))}
       </span>
-      {showDots && (
-        <span className="streaming-dots" aria-hidden="true">
-          <span /><span /><span />
-        </span>
-      )}
+      <Dots />
     </span>
   );
 };

@@ -116,4 +116,3 @@ export function useWebSocket({
 
   return { send, connect, fetchModels, disconnect, getConfig, createSession, switchSession, deleteSession, renameSession };
 }
-

@@ -57,5 +57,3 @@ NOISY_METRICS = tuple(name for name, m in CATALOG.items() if m.noisy)
 # run's, since another architecture, SIMD width or GPU rounds differently.
 REFERENCE_ERRORS = ("l2_rel", "linf_rel", "l2_abs", "linf_abs")
 assert all(CATALOG[name].needs == "reference" for name in REFERENCE_ERRORS)
-
-

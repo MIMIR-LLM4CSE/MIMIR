@@ -108,7 +108,6 @@ export function flushLive(
         role: "agent" as const,
         kind: "thinking" as const,
         text: e.block.text,
-        live: false, // start collapsed — user can click to expand
         thinkingDurationMs: e.block.durationMs ?? Math.max(0, frozenAt - e.block.startedAt),
         thinkingTokens: e.block.tokens,
       };
@@ -118,7 +117,6 @@ export function flushLive(
       seq: e.seq,
       role: "agent" as const,
       kind: "tools" as const,
-      live: false,
       tools: parked ? e.tools : e.tools.map((t) => settleRow(t, frozenAt)),
     };
   });

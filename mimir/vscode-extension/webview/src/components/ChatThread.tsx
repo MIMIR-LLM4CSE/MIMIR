@@ -3,13 +3,14 @@ import type { ChatMessage, ToolActivity } from "../types";
 import type { ThinkingBlock } from "../state/chatReducer";
 import { ChatMessage as ChatMessageView } from "./ChatMessage";
 import { MarkdownContent } from "./MarkdownContent";
-import { RowChoices, ToolActivityList } from "./ToolActivityList";
+import { ToolActivityList } from "./ToolActivityList";
 import { ThinkingPanel } from "./ThinkingPanel";
 import { GlobalApprovalBar } from "./GlobalApprovalBar";
 import { StreamingStatus } from "./StreamingStatus";
 import { StepsFold } from "./StepsFold";
 import { orderLiveStream } from "./liveStreamUtils";
 import { isStep, latestExecId, layoutThread, type ThreadBlock } from "./threadBlocks";
+import { RowChoices } from "../hooks/useRowChoice";
 import type { Rewind } from "../hooks/useRewind";
 import type { SkillNames } from "./mentionHighlight";
 
@@ -127,8 +128,7 @@ export const ChatThread: React.FC<Props> = ({
   }
   start = Math.min(start, settledCount);
 
-  // What the reader opened or closed, forgotten with the conversation: row ids are only
-  // unique within one.
+  // Forgotten with the conversation: the ids of its rows are only unique within one.
   const rowChoices = useMemo(() => new Map<string, boolean | null>(), [firstId]);
 
   // Where the reader was when the window grew, so the rows they were looking at stay
@@ -240,6 +240,7 @@ export const ChatThread: React.FC<Props> = ({
           node: (
             <ThinkingPanel
               key={entry.block.id}
+              id={entry.block.id}
               text={entry.block.text}
               live={!entry.block.done}
               startedAt={entry.block.startedAt}

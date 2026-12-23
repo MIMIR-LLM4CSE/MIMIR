@@ -28,7 +28,6 @@ export const SESSION_HANDLERS: ChatHandlers = {
       busy: false,
       starting: false,
       pendingDiffs: [],
-      pendingThinking: "",
     };
   },
 };

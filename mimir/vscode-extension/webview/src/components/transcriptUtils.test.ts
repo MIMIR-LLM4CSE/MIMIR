@@ -58,7 +58,7 @@ describe("the stored transcript", () => {
   it("keeps what a reload has to show again", () => {
     const messages: ChatMessage[] = [
       { id: "m1", role: "user", kind: "text", text: "hi" },
-      { id: "m2", role: "agent", kind: "thinking", thinking: "hmm", thinkingTokens: 12 },
+      { id: "m2", role: "agent", kind: "thinking", text: "hmm", thinkingTokens: 12 },
       { id: "m3", role: "agent", kind: "tools", tools: [tool({ parentId: "p1", origin: "explore #1" })] },
       { id: "m4", role: "agent", kind: "editing", diffs: [{ file: "a.py", patch: "@@" }] },
     ];
@@ -67,7 +67,7 @@ describe("the stored transcript", () => {
 
   it("drops the flags that only describe a turn in flight", () => {
     const [out] = stored([
-      { id: "m1", role: "agent", kind: "text", text: "…", streaming: true, live: true, queued: true },
+      { id: "m1", role: "agent", kind: "text", text: "…", live: true, queued: true },
     ]);
     expect(out).toEqual({ id: "m1", role: "agent", kind: "text", text: "…" });
   });

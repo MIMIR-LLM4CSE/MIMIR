@@ -83,4 +83,3 @@ def resolve_extension_dir(env_var: str, dirname: str) -> str:
     keeps one answer for the whole run.
     """
     return _resolve_extension_dir(env_var, dirname, MIMIR_DIR)
-
