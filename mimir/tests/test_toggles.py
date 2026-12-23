@@ -13,9 +13,9 @@ from pathlib import Path
 
 import mimir.client.config.preferences as preferences
 from mimir.client.config import paths
-from mimir.client.config.toggles import Toggles
 from mimir.client.core.extension_set import ExtensionSet
 from mimir.client.agent_core import MimirAgent
+from mimir.tests.support.agents import toggles
 from mimir.tests.support.commands import cli
 from mimir.client.core.turn_state import TurnState
 
@@ -25,8 +25,7 @@ def _fake_agent(*, disabled_servers=(), disabled_skills=(), **overrides):
     fake = types.SimpleNamespace(
         tools=[],
         tool_owner={},
-        toggles=Toggles({"server": set(disabled_servers), "skill": set(disabled_skills)},
-                        persist=False),
+        toggles=toggles(server=disabled_servers, skill=disabled_skills),
         skills={},
         extensions=ExtensionSet(), turn=TurnState())
     for k, v in overrides.items():
@@ -141,20 +140,21 @@ class TogglesStateTests(unittest.TestCase):
 class SetEnabledPersistsTests(unittest.TestCase):
     def test_switching_off_and_on_is_saved_each_time(self) -> None:
         saved = []
-        toggles = Toggles({}, persist=True)
+        switches = toggles()
         with mock.patch("mimir.client.config.toggles.save_disabled",
                         lambda servers, skills, nudges: saved.append(set(servers))):
-            toggles.set_enabled("server", "strings", False)
-            self.assertFalse(toggles.enabled("server", "strings"))
-            toggles.set_enabled("server", "strings", True)
-        self.assertTrue(toggles.enabled("server", "strings"))
+            switches.set_enabled("server", "strings", False)
+            self.assertFalse(switches.enabled("server", "strings"))
+            switches.set_enabled("server", "strings", True)
+        self.assertTrue(switches.enabled("server", "strings"))
         self.assertEqual(saved, [{"strings"}, set()])
 
     def test_an_unknown_kind_is_refused(self) -> None:
         with self.assertRaises(ValueError):
-            Toggles({}, persist=False).set_enabled("policy", "x", False)
+            toggles().set_enabled("policy", "x", False)
 
-    def test_the_agent_switches_through_its_toggles(self) -> None:
+    @mock.patch("mimir.client.config.toggles.save_disabled")
+    def test_the_agent_switches_through_its_toggles(self, _saved) -> None:
         fake = _fake_agent()
         MimirAgent.set_enabled(fake, "skill", "fix-bug", False)
         self.assertFalse(MimirAgent.skill_enabled(fake, "fix-bug"))

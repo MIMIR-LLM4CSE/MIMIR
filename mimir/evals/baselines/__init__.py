@@ -125,7 +125,7 @@ async def run_external(task: BenchTask, adapter: BenchmarkAdapter | BatchAdapter
         return await graded_result(adapter, task, answer,
                                    CheckContext(workspace=workspace, agent=None), measures,
                                    timed_out=timed_out, error=error)
-    except Exception as exc:  # noqa: BLE001 — a failing run is recorded, not fatal
+    except Exception as exc:  # a failing run is recorded, not fatal
         return RunResult(task.id, False, "run crashed", error=f"{type(exc).__name__}: {exc}",
                          variant=agent.name, run_tag=endpoint.run_tag,
                          **metered(meter_entries(meter_log, endpoint.run_tag)))

@@ -367,10 +367,6 @@ class Conversations:
         conversation.saved = True
         return True
 
-    def unsaved(self) -> list[SessionMeta]:
-        """The conversations that exist only here yet, for a listing to show."""
-        return [c.meta() for c in self._open.values() if not c.saved]
-
     def forget(self, session_id: str) -> None:
         """Drop a conversation from memory (and only from memory)."""
         self._open.pop(session_id, None)

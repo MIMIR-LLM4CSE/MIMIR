@@ -235,11 +235,10 @@ class AgentHost:
 
     def watched_marks(self) -> list[str]:
         """The ids and paths of the runs the watcher holds now; best-effort, never raises."""
-        marks = getattr(self.watcher, "watched_marks", None)
-        if marks is None:
+        if self.watcher is None:
             return []
         try:
-            return [m for m in marks() or [] if isinstance(m, str)]
+            return [m for m in self.watcher.watched_marks() or [] if isinstance(m, str)]
         except Exception:
             logger.debug("watched_marks: the watcher could not be read", exc_info=True)
             return []
@@ -250,11 +249,10 @@ class AgentHost:
 
     def note_stopped(self, job_key: str) -> bool:
         """Tell the watcher the agent stopped *job_key* itself; best-effort, never raises."""
-        note = getattr(self.watcher, "note_stopped", None)
-        if note is None:
+        if self.watcher is None:
             return False
         try:
-            return bool(note(job_key))
+            return bool(self.watcher.note_stopped(job_key))
         except Exception:
             logger.debug("note_stopped: the watcher could not be told about %r", job_key, exc_info=True)
             return False

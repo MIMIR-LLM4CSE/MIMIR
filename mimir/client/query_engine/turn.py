@@ -67,7 +67,7 @@ def _emit_interrupted_state(execution_context: ExecutionContext) -> None:
         if ledger is None:
             return
         emit(notice("interrupted", summary=ledger["summary"], rows=list(ledger["rows"])))
-    except Exception:  # noqa: BLE001 — never mask the failure being reported
+    except Exception:  # never mask the failure being reported
         logger.debug("_emit_interrupted_state: a best-effort step failed and was skipped", exc_info=True)
 
 

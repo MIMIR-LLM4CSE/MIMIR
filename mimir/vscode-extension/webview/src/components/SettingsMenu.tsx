@@ -36,9 +36,9 @@ const Row: React.FC<{ label: string; value?: string; onClick: () => void }> = ({
 
 /** The menu's content, on one of its views. */
 export const SettingsMenuView: React.FC<Props & {
-  view: View; onView: (view: View) => void; onClose: () => void;
+  view: View; onView: (view: View) => void;
 }> = ({
-  view, onView, onClose, settings, contextUsage,
+  view, onView, settings, contextUsage,
   subAgentLevel, onSubAgentLevelChange, serverToggles, skillToggles, nudgeToggles, send,
 }) => {
   if (view === "root") {
@@ -135,7 +135,7 @@ export const SettingsMenu: React.FC<Props> = (props) => {
       </button>
       {view && (
         <div className="settings-popover settings-menu">
-          <SettingsMenuView {...props} view={view} onView={setView} onClose={() => setView(null)} />
+          <SettingsMenuView {...props} view={view} onView={setView} />
         </div>
       )}
     </div>

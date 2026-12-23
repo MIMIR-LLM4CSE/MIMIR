@@ -18,7 +18,6 @@ import unittest
 from unittest import mock
 
 import mimir.client.guardrails.policy.engine as policy_manager_module
-from mimir.client.config.toggles import Toggles
 from mimir.client.extensions import (
     ExtensionSet,
     NudgeRule,
@@ -34,7 +33,7 @@ from mimir.client.tool_execution.executor import run_post_tool_annotations
 from mimir.client.extensions.plugins import load_plugins
 from mimir.tests.test_policy_manager import _FakeAgent
 from mimir.client.core.turn_state import TurnState
-from mimir.tests.support.agents import fake_agent, lent
+from mimir.tests.support.agents import fake_agent, lent, toggles
 
 
 def _block_payload(msg: str) -> str:
@@ -48,7 +47,7 @@ class _NudgeAgent:
         self.enforcement = enforcement
         self.model = "dummy"
         self.tool_caps: dict = {}
-        self.toggles = Toggles({"nudge": set(disabled or ())}, persist=False)
+        self.toggles = toggles(nudge=disabled or ())
         self.host = lent()
 
 
@@ -131,8 +130,7 @@ class PolicyPluginTests(ExtensionRegistryResetMixin):
     def test_register_is_idempotent_by_name(self) -> None:
         register_policy_check(PolicyCheck(name="dup", check=lambda a, t, ar, e: None))
         register_policy_check(PolicyCheck(name="dup", check=lambda a, t, ar, e: _block_payload("x")))
-        self.assertEqual(self.extensions.policy_names(), ["dup"])
-        self.assertEqual(len(self.extensions.policy_checks()), 1)
+        self.assertEqual([c.name for c in self.extensions.policy_checks()], ["dup"])
 
     def test_invalid_stage_rejected(self) -> None:
         with self.assertRaises(ValueError):
@@ -301,10 +299,10 @@ class LoaderTests(ExtensionRegistryResetMixin):
             loaded = load_plugins(d)
 
         self.assertEqual(len(loaded.packs), 1)
-        self.assertIn("scanned_policy", loaded.policy_names())
+        self.assertIn("scanned_policy", [c.name for c in loaded.policy_checks()])
         self.assertIn("scanned_nudge", loaded.nudge_names())
         # Nothing registered outside the set it was loaded into.
-        self.assertEqual(self.extensions.policy_names(), [])
+        self.assertEqual(self.extensions.policy_checks(), [])
 
     def test_missing_dir_is_noop(self) -> None:
         self.assertEqual(load_plugins("/nonexistent/path/plugins").packs, [])

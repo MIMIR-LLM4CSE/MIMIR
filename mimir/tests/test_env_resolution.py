@@ -12,7 +12,7 @@ from mimir.client.tools import capabilities as caps
 from mimir.tests.support.context import build_execution_context
 from mimir.client.guardrails.nudges import maybe_append_nudge, maybe_inject_env_resolution
 from mimir.tests.support.golden_caps import build_declared_registry
-from mimir.client.guardrails.observations import Call  # noqa: E402
+from mimir.client.guardrails.observations import Call
 from mimir.client.core.turn_state import TurnState
 from mimir.tests.support.agents import fake_agent
 

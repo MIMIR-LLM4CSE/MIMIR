@@ -5,9 +5,6 @@ anchors and bodies the edit tools take stay unnumbered.
 import os
 import tempfile
 import unittest
-from pathlib import Path
-
-_SERVERS = Path(__file__).resolve().parents[1] / "servers"
 
 from mimir.servers.workspace import server_files as sf, text_edits
 from mimir.servers.workspace import server_search as ss

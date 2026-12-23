@@ -54,15 +54,14 @@ _ENRICH_BUDGET_SECS = int(os.environ.get("MIMIR_MODULE_INDEX_BUDGET", "600"))
 # passing refresh=True cannot stack enrichment threads.
 _REFRESH_DEBOUNCE_SECS = 60
 
-# Re-entrant so a test that runs the "background" work inline does not deadlock.
-_BUILD_LOCK = threading.RLock()
+_BUILD_LOCK = threading.Lock()
 _CATALOGUE_CACHE: dict | None = None
 _ENRICHING = False
 _LAST_BUILD_MONOTONIC: float | None = None
 
 
 def schedule_background(fn) -> None:
-    """Run *fn* off the request path. Replaced in tests to run it inline."""
+    """Run *fn* off the request path."""
     threading.Thread(target=fn, daemon=True).start()
 
 

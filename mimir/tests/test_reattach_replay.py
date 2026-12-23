@@ -91,7 +91,7 @@ class WatermarkTests(_ReplayCase):
         self.sess.view.rendered_seq = 2
         self._attach()
         await self.sess.send_replay()
-        self.assertEqual(self.sess.view.sub.rendered_at("s1"), 2)
+        self.assertEqual(self.sess.view.sub._rendered.get("s1", 0), 2)
 
 
 class NoDuplicateNoGapTests(_ReplayCase):
@@ -99,7 +99,7 @@ class NoDuplicateNoGapTests(_ReplayCase):
         self._produce("a", "b", "c")
         self._attach()
         await self.sess.send_replay()
-        self.assertEqual(self.sess.view.sub.rendered_at("s1"), 3)
+        self.assertEqual(self.sess.view.sub._rendered.get("s1", 0), 3)
 
     async def test_an_already_replayed_event_is_not_delivered_live_as_well(self):
         # The overlap: the subscription was open while the journal was being read, so
@@ -225,7 +225,7 @@ class FramingTests(_ReplayCase):
 
         self.sess.ws.send = _boom
         await self.sess.send_replay()        # must not raise
-        self.assertEqual(self.sess.view.sub.rendered_at("s1"), 0)
+        self.assertEqual(self.sess.view.sub._rendered.get("s1", 0), 0)
 
 
 class TheGateCannotSilenceAStreamTests(_ReplayCase):
@@ -238,7 +238,7 @@ class TheGateCannotSilenceAStreamTests(_ReplayCase):
         self.sess.view.rendered_seq = 9000          # inherited from somewhere else
         self._attach()
         await self.sess.send_replay()
-        self.assertLessEqual(self.sess.view.sub.rendered_at("s1"), 1)
+        self.assertLessEqual(self.sess.view.sub._rendered.get("s1", 0), 1)
 
     async def test_the_stream_still_arrives_after_such_a_watermark(self):
         self.sess.view.rendered_seq = 9000
@@ -279,7 +279,7 @@ class OneGatePerConversationTests(_ReplayCase):
         self.sess.view.rendered_seq = 3
         self._attach()
         await self.sess.send_replay()
-        self.assertEqual(self.sess.view.sub.rendered_at("s1"), 3)
+        self.assertEqual(self.sess.view.sub._rendered.get("s1", 0), 3)
 
         # A conversation this client has rendered nothing of. Its own journal starts
         # again at 1, which is under the gate the first chat raised.
@@ -288,7 +288,7 @@ class OneGatePerConversationTests(_ReplayCase):
                  {"type": "answer", "seq": 3, "session_id": "s2"}]
         self.assertTrue(all(self.sess.view.sub.wants(ev) for ev in fresh),
                         "the gate of one conversation silenced another")
-        self.assertEqual(self.sess.view.sub.rendered_at("s2"), 0)
+        self.assertEqual(self.sess.view.sub._rendered.get("s2", 0), 0)
 
     async def test_the_gate_of_one_conversation_still_holds_for_its_own(self):
         self._produce("a", "b", "c")

@@ -1,10 +1,10 @@
 import asyncio
-import types
 import unittest
+from unittest import mock
 
 from mimir.tests.support.context import build_execution_context
 from mimir.client.guardrails.policy import approval
-from mimir.client.guardrails.policy.approval import ApprovalManager as _ApprovalManager
+from mimir.client.guardrails.policy.approval import ApprovalManager
 from mimir.client.guardrails.workflow import approval_is_settled
 from mimir.client.tools.capabilities import (
     NON_BATCH,
@@ -15,39 +15,36 @@ from mimir.client.tools.capabilities import (
 )
 from mimir.tests.support import golden_caps as golden
 
-# Provide a module-compatible namespace so existing test references work.
-approval_module = types.SimpleNamespace(ApprovalManager=_ApprovalManager)
-
-
 # The live {name: ToolCaps} registry, parsed from server source exactly as the agent
 # builds it at connect — scope specs, confirm_gate roles and risk_notes included.
 _DECLARED = golden.build_declared_registry()
 
 
-def _manager(sensitive=None):
-    """A manager wired to the real declared registry, like a connected agent."""
-    m = _ApprovalManager(set(sensitive or ()), tool_caps=_DECLARED)
-    m.sensitive_tools.update(names_with_cap(SENSITIVE, _DECLARED))
+def _manager(*sensitive, caps=_DECLARED):
+    """A manager wired to *caps* as a connected agent's is, *sensitive* added."""
+    m = ApprovalManager()
+    m.tool_caps = caps
+    m.sensitive_tools.update(names_with_cap(SENSITIVE, caps), sensitive)
     return m
+
+
+def _answered(manager, answers, tool="write_file", path="demo.txt"):
+    """What ``request`` returns to someone typing *answers*, and how often it asked again."""
+    manager.batch_mode = False
+    with mock.patch("builtins.input", side_effect=answers), mock.patch("builtins.print") as said:
+        return *manager.request(tool, "files", {"path": path}), said.call_count
 
 
 class ApprovalManagerTests(unittest.TestCase):
     def test_tracks_always_approval(self) -> None:
-        manager = approval_module.ApprovalManager({"write_file"})
-        manager.batch_mode = False
-        approved, note = manager.request(
-            tool_name="write_file",
-            server_name="files",
-            arguments={"path": "x.txt"},
-            input_func=lambda _: "a",
-            output_func=lambda _: None,
-        )
+        manager = _manager("write_file")
+        approved, note, _again = _answered(manager, ["a"])
         self.assertTrue(approved)
         self.assertEqual(note, "approved for this session")
         self.assertIn("write_file", manager.trusted_tool_names())
 
     def test_render_prompt_includes_server_and_risk(self) -> None:
-        manager = _manager({"write_file"})
+        manager = _manager("write_file")
         prompt = manager.render_prompt(
             tool_name="write_file",
             server_name="files",
@@ -58,33 +55,20 @@ class ApprovalManagerTests(unittest.TestCase):
 
     def test_fallback_suggestions_returns_configured_alternatives(self) -> None:
         # fallback_tools is seeded from the live registry post-connect; emulate that.
-        manager = approval_module.ApprovalManager(
-            {"bash_run"},
-            fallback_tools={"bash_run": ("code_run", "read_file_lines", "grep")},
-        )
+        manager = _manager("bash_run")
+        manager.fallback_tools = {"bash_run": ("code_run", "read_file_lines", "grep")}
         suggestions = manager.fallback_suggestions("bash_run")
         self.assertEqual(suggestions, ("code_run", "read_file_lines", "grep"))
 
     def test_fallback_suggestions_empty_for_unconfigured_tool(self) -> None:
-        manager = approval_module.ApprovalManager({"write_file"})
+        manager = _manager("write_file")
         self.assertEqual(manager.fallback_suggestions("memory_delete"), tuple())
 
     def test_request_denies_after_invalid_responses(self) -> None:
-        manager = approval_module.ApprovalManager({"write_file"})
-        manager.batch_mode = False
-        answers = iter(["?", "maybe", "what"])
-        outputs: list[str] = []
-        approved, note = manager.request(
-            tool_name="write_file",
-            server_name="files",
-            arguments={"path": "demo.txt"},
-            input_func=lambda _: next(answers),
-            output_func=outputs.append,
-            max_attempts=3,
-        )
+        approved, note, again = _answered(_manager("write_file"), ["?", "maybe", "what"])
         self.assertFalse(approved)
         self.assertEqual(note, "denied after invalid approval responses")
-        self.assertEqual(len(outputs), 3)
+        self.assertEqual(again, 3)
 
 
 class DenialKindTests(unittest.TestCase):
@@ -116,15 +100,7 @@ class DenialKindTests(unittest.TestCase):
 
     def test_the_cli_notes_are_exactly_the_ones_request_returns(self) -> None:
         # Guards the mapping against the notes drifting in approval.request().
-        manager = approval_module.ApprovalManager({"write_file"})
-        manager.batch_mode = False
-        _, note = manager.request(
-            tool_name="write_file",
-            server_name="files",
-            arguments={"path": "demo.txt"},
-            input_func=lambda _: "n",
-            output_func=lambda _: None,
-        )
+        _approved, note, _again = _answered(_manager("write_file"), ["n"])
         self.assertEqual(approval.denial_kind(note), approval.DENIAL_DENIED)
 
 
@@ -148,7 +124,7 @@ class SensitivityGateTests(unittest.TestCase):
                 arg_roles={"confirm_gate": ("confirm",)},
             )
         }
-        manager = _ApprovalManager({"danger"}, tool_caps=reg)
+        manager = _manager("danger", caps=reg)
         self.assertTrue(manager.is_sensitive("danger", {"confirm": False}))
 
     def test_http_get_is_sensitive_whatever_its_url(self) -> None:
@@ -267,7 +243,7 @@ class ReseedClassificationTests(unittest.TestCase):
         }
 
     def test_reseed_preserves_aliases_and_non_batch(self):
-        manager = approval_module.ApprovalManager(set())
+        manager = ApprovalManager()
         # Capture aliases the way agent_core.py does.
         scopes_alias = manager.approved_scopes
         sensitive_alias = manager.sensitive_tools
@@ -297,7 +273,7 @@ class ReseedClassificationTests(unittest.TestCase):
         from unittest import mock
         from mimir.client.config import paths
 
-        manager = approval_module.ApprovalManager(set())
+        manager = ApprovalManager()
         scopes_alias = manager.approved_scopes
         with tempfile.TemporaryDirectory() as state, \
                 mock.patch.object(paths, "STATE_DIR", state):

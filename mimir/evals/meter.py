@@ -68,7 +68,7 @@ class _Handler(BaseHTTPRequestHandler):
     meter: Meter
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 — the base's name
+    def log_message(self, format: str, *args: Any) -> None:
         return
 
     def _run_tag(self) -> str:
@@ -88,7 +88,7 @@ class _Handler(BaseHTTPRequestHandler):
         return "/v1" + self.path if bare in ("/chat/completions", "/completions",
                                              "/models") else self.path
 
-    def do_GET(self) -> None:  # noqa: N802 — http.server's name
+    def do_GET(self) -> None:
         path = self._path()
         if path.rstrip("/") == "/v1/models" and self.meter.upstreams and not self.meter.default:
             body = json.dumps({"object": "list", "data": [
@@ -102,7 +102,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(response.status_code, {"Content-Type": response.headers.get(
             "content-type", "application/json")}, response.content)
 
-    def do_POST(self) -> None:  # noqa: N802 — http.server's name
+    def do_POST(self) -> None:
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         path = self._path()
         try:

@@ -29,12 +29,6 @@ class _NoAgentWorker:
     def setting(self, name, default=None):
         return default
 
-    def context_overhead_tokens(self) -> int:
-        return 0  # no agent, so the system prompt and tools are unknown
-
-    def context_overhead_is_measured(self) -> bool:
-        return False
-
     def live_history(self):
         return None
 
@@ -115,10 +109,6 @@ class _CountingBackend(LLMBackend):
     def chat(self, model, messages, tools, thinking, streaming, options, **_):
         return {"role": "assistant", "content": "ok"}
 
-    def list_models(self):
-        return []
-
-
 class RememberedCalibrationTests(unittest.TestCase):
     """What the server measured once is not re-estimated after a restart."""
 
@@ -128,12 +118,12 @@ class RememberedCalibrationTests(unittest.TestCase):
         patcher = patch.object(paths, "STATE_DIR", self._dir.name)
         patcher.start()
         self.addCleanup(patcher.stop)
-        token_calibration.reset_for_tests()
-        self.addCleanup(token_calibration.reset_for_tests)
+        token_calibration._cache = None
+        self.addCleanup(setattr, token_calibration, "_cache", None)
 
     def _fresh_process(self) -> None:
         """What a restart does to the cache: the in-process copy goes, the file stays."""
-        token_calibration.reset_for_tests()
+        token_calibration._cache = None
 
     def test_a_remembered_ratio_counts_the_history_like_the_server_did(self):
         token_calibration.remember_chars_per_token("m", 5.0)
@@ -214,8 +204,8 @@ class MeasuredOverheadTests(unittest.TestCase):
         patcher = patch.object(paths, "STATE_DIR", self._dir.name)
         patcher.start()
         self.addCleanup(patcher.stop)
-        token_calibration.reset_for_tests()
-        self.addCleanup(token_calibration.reset_for_tests)
+        token_calibration._cache = None
+        self.addCleanup(setattr, token_calibration, "_cache", None)
         self._worker = bare_worker("m", None, agent=_StubAgent())
 
     def _overhead(self) -> int:
@@ -235,7 +225,7 @@ class MeasuredOverheadTests(unittest.TestCase):
             json.dumps(agent.tools),
         )
         token_calibration.remember_overhead(key, 36_000)
-        token_calibration.reset_for_tests()  # a fresh process reads it off disk
+        token_calibration._cache = None  # a fresh process reads it off disk
         self.assertEqual(self._overhead(), 36_000)
         self.assertTrue(self._worker.usage.overhead_is_measured())
 
@@ -248,7 +238,7 @@ class MeasuredOverheadTests(unittest.TestCase):
             ),
             36_000,
         )
-        token_calibration.reset_for_tests()
+        token_calibration._cache = None
         self.assertNotEqual(self._overhead(), 36_000)
         self.assertFalse(self._worker.usage.overhead_is_measured())
 

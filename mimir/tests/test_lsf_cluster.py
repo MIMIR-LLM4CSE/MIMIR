@@ -217,8 +217,7 @@ class LsfToolTests(unittest.TestCase):
         stub_attr(self, node_profiles, "host_identity", lambda: {
             "arch": "x86_64", "os": {"id": "rhel", "version": "9.4", "glibc": "2.34"},
             "cpu": {"model": "x", "simd": {}}})
-        with mock.patch.dict(os.environ, {"MIMIR_HPC_JOBS_DIR": os.environ["MIMIR_STATE_DIR"]}):
-            res = server_hpc.cluster_node_profile()
+        res = server_hpc.cluster_node_profile()
         self.assertEqual(res["status"], "ok")
         self.assertEqual(res["node_types"][0]["arch"], "x86_64")
         self.assertEqual(res["execution_context"]["scheduler"], "lsf")
@@ -227,8 +226,7 @@ class LsfToolTests(unittest.TestCase):
         sent = []
         stub_attr(self, node_profiles.submit, "send",
                   lambda host, script, hint: sent.append((host, script)) or ("77", None))
-        with mock.patch.dict(os.environ, {"MIMIR_HPC_JOBS_DIR": os.environ["MIMIR_STATE_DIR"]}):
-            res = server_hpc.cluster_probe_node(partition="normal", scheduler="lsf-a", confirm=True)
+        res = server_hpc.cluster_probe_node(partition="normal", scheduler="lsf-a", confirm=True)
         self.assertEqual(res["status"], "ok")
         host, script = sent[0]
         self.assertEqual(host, "lsf-a")

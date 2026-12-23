@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
-  DIFF_CLIP_CHARS, DIFF_CLIP_NOTE, ERROR_CLIP_CHARS, EXEC_CLIP_CHARS, storedSize, chooseRestoredMessages, planTranscript, pruneForStorage, textBubbleCount,
+  DIFF_CLIP_CHARS, DIFF_CLIP_NOTE, ERROR_CLIP_CHARS, EXEC_CLIP_CHARS, storedSize, chooseRestoredMessages, planTranscript, textBubbleCount,
 } from "./transcriptUtils";
+import { stored } from "../testing/stored";
 import type { ChatMessage, ToolActivity } from "../types";
 
 describe("planTranscript", () => {
@@ -53,7 +54,7 @@ function tool(extra: Partial<ToolActivity> = {}): ToolActivity {
   };
 }
 
-describe("pruneForStorage", () => {
+describe("the stored transcript", () => {
   it("keeps what a reload has to show again", () => {
     const messages: ChatMessage[] = [
       { id: "m1", role: "user", kind: "text", text: "hi" },
@@ -61,11 +62,11 @@ describe("pruneForStorage", () => {
       { id: "m3", role: "agent", kind: "tools", tools: [tool({ parentId: "p1", origin: "explore #1" })] },
       { id: "m4", role: "agent", kind: "editing", diffs: [{ file: "a.py", patch: "@@" }] },
     ];
-    expect(pruneForStorage(messages)).toEqual(messages);
+    expect(stored(messages)).toEqual(messages);
   });
 
   it("drops the flags that only describe a turn in flight", () => {
-    const [out] = pruneForStorage([
+    const [out] = stored([
       { id: "m1", role: "agent", kind: "text", text: "…", streaming: true, live: true, queued: true },
     ]);
     expect(out).toEqual({ id: "m1", role: "agent", kind: "text", text: "…" });
@@ -74,7 +75,7 @@ describe("pruneForStorage", () => {
   it("leaves out a card that describes the moment rather than the conversation", () => {
     // Kept, it is replayed on every load: a conversation reconnected to twenty times
     // reopens on twenty copies of the same notice, each claiming to be now.
-    const out = pruneForStorage([
+    const out = stored([
       { id: "m1", role: "user", kind: "text", text: "go" },
       {
         id: "m2", role: "agent", kind: "command",
@@ -91,7 +92,7 @@ describe("pruneForStorage", () => {
   it("takes the detach notice out however it got there", () => {
     // It is one by nature, so naming it is what removes the copies a transcript is
     // already carrying.
-    const out = pruneForStorage([
+    const out = stored([
       {
         id: "m1", role: "agent", kind: "command",
         command: {
@@ -114,13 +115,13 @@ describe("pruneForStorage", () => {
         items: [{ label: "one" }],
       },
     }];
-    expect(pruneForStorage(messages)).toEqual(messages);
+    expect(stored(messages)).toEqual(messages);
   });
 
   it("leaves out an approval card nobody can answer any more", () => {
     // The reducer rewrites an answered card into text or removes it, so one still
     // holding an `approval` is an unresolved prompt — and it renders as nothing.
-    const out = pruneForStorage([
+    const out = stored([
       { id: "m1", role: "user", kind: "text", text: "go" },
       {
         id: "m2", role: "agent", kind: "approval",
@@ -134,7 +135,7 @@ describe("pruneForStorage", () => {
   });
 
   it("clips captured output and says so, without touching the rest of the row", () => {
-    const [out] = pruneForStorage([
+    const [out] = stored([
       {
         id: "m1", role: "agent", kind: "tools",
         tools: [tool({
@@ -151,7 +152,7 @@ describe("pruneForStorage", () => {
 
   it("leaves a short exec panel exactly as it was", () => {
     const exec = { command: "ls", stdout: "a.py", stderr: "", returncode: 0 };
-    const [out] = pruneForStorage([
+    const [out] = stored([
       { id: "m1", role: "agent", kind: "tools", tools: [tool({ exec })] },
     ]);
     expect(out.tools![0].exec).toEqual(exec);
@@ -159,11 +160,11 @@ describe("pruneForStorage", () => {
 
   it("keeps a compiler-sized error whole and clips a runaway one", () => {
     const long = "e".repeat(EXEC_CLIP_CHARS * 4);
-    const [kept] = pruneForStorage([
+    const [kept] = stored([
       { id: "m1", role: "agent", kind: "tools", tools: [tool({ status: "error", error: long })] },
     ]);
     expect(kept.tools![0].error).toBe(long);
-    const [out] = pruneForStorage([
+    const [out] = stored([
       { id: "m1", role: "agent", kind: "tools",
         tools: [tool({ status: "error", error: "e".repeat(ERROR_CLIP_CHARS + 500) })] },
     ]);
@@ -173,7 +174,7 @@ describe("pruneForStorage", () => {
   it("cuts a large patch at a line, marks it, and drops the proposed content", () => {
     const line = "+" + "d".repeat(99) + "\n";
     const patch = "--- a/big.dat\n+++ b/big.dat\n@@ -0,0 +1 @@\n" + line.repeat(Math.ceil(DIFF_CLIP_CHARS / line.length) + 10);
-    const [out] = pruneForStorage([
+    const [out] = stored([
       { id: "m1", role: "agent", kind: "editing",
         diffs: [{ file: "big.dat", patch, new_content: "x", is_new: true }] },
     ]);
@@ -188,19 +189,19 @@ describe("pruneForStorage", () => {
 
   it("leaves a small patch exactly as it was", () => {
     const diff = { file: "a.py", patch: "@@ -1 +1 @@\n-a\n+b" };
-    const [out] = pruneForStorage([
+    const [out] = stored([
       { id: "m1", role: "agent", kind: "editing", diffs: [diff] },
     ]);
     expect(out.diffs![0]).toEqual(diff);
   });
 });
 
-describe("pruneForStorage and provisional prose", () => {
+describe("the stored transcript and provisional prose", () => {
   it("keeps the provisional mark, unlike the in-flight flags beside it", () => {
     // A turn parked on its approval card can outlive the window it was shown in.
     // Coming back without the mark, the answer that eventually lands repeats the
     // prose instead of replacing it.
-    const [out] = pruneForStorage([
+    const [out] = stored([
       { id: "m1", role: "agent", kind: "text", text: "the plan", provisional: true, live: true },
     ]);
     expect(out).toEqual({ id: "m1", role: "agent", kind: "text", text: "the plan", provisional: true });

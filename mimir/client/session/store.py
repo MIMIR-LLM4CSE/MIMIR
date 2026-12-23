@@ -381,9 +381,6 @@ class SessionStore:
         if os.path.isdir(sidecar):
             shutil.rmtree(sidecar, ignore_errors=True)
 
-    def session_exists(self, session_id: str) -> bool:
-        return os.path.exists(self._path(session_id))
-
     # ── Internal ──────────────────────────────────────────────────────────────
 
     def _path(self, session_id: str) -> str:

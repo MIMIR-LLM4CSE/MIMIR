@@ -57,12 +57,12 @@ def _within_noise(new, old, goal: str, margin: float) -> bool:
 
 
 def objectives_verdict(feasible: bool, values: dict, best_values: dict | None,
-                       objectives: list[dict], margins: dict, neutral: bool = False,
+                       objectives: list[dict], margins: dict,
                        ranks: tuple[float | None, float | None] = (None, None),
                        ) -> tuple[str | None, list, list]:
     """The verdict against several objectives, with those bettered (past their margin) and
     worsened (past their tolerance). Better on some and worse on none accepts; better on none
-    rejects, a *neutral* refactor no worse on any kept; better and worse is ``tradeoff``.
+    rejects; better and worse is ``tradeoff``.
     *ranks*, the rank test's chances for the primary's draws being better then worse, hold a
     gain or a loss on the primary to ``RANK_ALPHA`` as well.
     """
@@ -91,7 +91,7 @@ def objectives_verdict(feasible: bool, values: dict, best_values: dict | None,
         return "tradeoff", better, worse
     if better:
         return "accept", better, worse
-    return ("accept" if neutral and not worse else "reject"), better, worse
+    return "reject", better, worse
 
 
 # ── the draws of a timing ─────────────────────────────────────────────────────
@@ -114,20 +114,11 @@ def _u_statistic(a: list[float], b: list[float]) -> float:
     return sum(1.0 if x < y else 0.5 if x == y else 0.0 for x in a for y in b)
 
 
-def rank_test(a: list[float], b: list[float]) -> float | None:
-    """One-sided Mann–Whitney: the chance that draws of one code rank *a* this far below *b*.
-
-    A small value says *a* is lower (faster, for a time) than *b* beyond what their noise
-    gives. None with fewer than ``RANK_MIN_DRAWS`` a side.
-    """
-    return _rank_test_over([(a, b)])
-
-
-def _rank_test_over(measures: list[tuple[list[float], list[float]]]) -> float | None:
-    """``rank_test`` over several measures of the same two codes, each ranked within itself, so
-    that a machine which moved between two of them favours neither side.
-
-    Exact over every ordering of the pooled draws while they are few, normal past that.
+def rank_test(measures: list[tuple[list[float], list[float]]]) -> float | None:
+    """One-sided Mann–Whitney over measures ``(a, b)`` of the same two codes: the chance that
+    draws of one code rank *a* this far below *b*. Each measure is ranked within itself, so a
+    machine that moved between two favours neither. Exact while the draws are few, normal past
+    that; None with fewer than ``RANK_MIN_DRAWS`` a side.
     """
     numbers = [(_numbers(a), _numbers(b)) for a, b in measures]
     if not numbers or any(min(len(a), len(b)) < RANK_MIN_DRAWS for a, b in numbers):
@@ -181,7 +172,7 @@ def better_by_rank(new: list[float], old: list[float], goal: str) -> float | Non
 def better_over(measures: list[tuple[list[float], list[float]]], goal: str) -> float | None:
     """``better_by_rank`` over several measures, each ``(new, old)``, judged together."""
     sign = -1.0 if goal == "max" else 1.0
-    return _rank_test_over([([sign * x for x in new], [sign * x for x in old]) for new, old in measures])
+    return rank_test([([sign * x for x in new], [sign * x for x in old]) for new, old in measures])
 
 
 # ── measurement policy ────────────────────────────────────────────────────────

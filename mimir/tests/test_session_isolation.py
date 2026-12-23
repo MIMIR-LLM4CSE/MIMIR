@@ -57,21 +57,6 @@ class WorkerStampTests(unittest.TestCase):
         w.out_q.put({"type": "output", "text": "x"})
         self.assertEqual(w.drain()[0]["session_id"], "s2")
 
-    def test_flush_prompts_drops_every_pending_card(self):
-        """A card left behind would be answered by the next turn's response.
-
-        Each card's answer sits in its own slot, so dropping the cards is what drops
-        the answers with them.
-        """
-        w = _bare_worker()
-        w.human.emit_prompt({"type": "approval", "id": "a1"})
-        w.human.emit_prompt({"type": "user_question", "id": "q1"}, questions=[])
-        w._steer_q.put("hurry up")
-        w.flush_prompts()
-        self.assertEqual(dict(w.human._prompts), {})
-        self.assertIsNone(w.human.pending_prompt())
-        self.assertTrue(w._steer_q.empty())
-
 
 class _FakeWS:
     def __init__(self):
@@ -106,7 +91,6 @@ With an agent per conversation the turn has somewhere to go: it streams into
         w.is_busy = lambda: True
         w.cancel = lambda: self.fail("the turn of the conversation being left was cancelled")
         w.defer = lambda: self.fail("the turn of the conversation being left was deferred")
-        w.flush_prompts = lambda: self.fail("its pending card was thrown away")
         sess = self._session(w)
         sess.screen.save = lambda: None
         sess.screen.send_sessions_list = _noop_async

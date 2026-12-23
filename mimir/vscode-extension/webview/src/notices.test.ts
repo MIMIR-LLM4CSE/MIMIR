@@ -1,6 +1,6 @@
 /** The notices as the thread words them: the facts are the harness's, the sentence this side's. */
 import { describe, expect, it } from "vitest";
-import { KNOWN_NOTICES, noticeCard } from "./notices";
+import { noticeCard } from "./notices";
 
 describe("a notice", () => {
   it("says a call blocked by the mode, and why", () => {
@@ -37,9 +37,5 @@ describe("a notice", () => {
   it("unknown here, is shown by its fields", () => {
     expect(noticeCard({ type: "notice", notice: "new_thing", a: 1, session_id: "s" }))
       .toEqual({ title: "new_thing", tone: "empty", note: "a: 1" });
-  });
-
-  it("has a wording for every id", () => {
-    expect(KNOWN_NOTICES.length).toBeGreaterThan(20);
   });
 });

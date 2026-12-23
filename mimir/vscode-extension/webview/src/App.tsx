@@ -50,14 +50,6 @@ import { EndpointForm } from "./components/EndpointForm";
 import { ReconnectPanel } from "./components/ReconnectPanel";
 import { useComposer } from "./hooks/useComposer";
 
-// VS Code webview API (optional — only present inside a webview).
-
-function getWsUrl(): string {
-  // Ask the extension host for config; fall back to default.
-  return (window as unknown as { __MIMIR_WS_URL__?: string }).__MIMIR_WS_URL__
-    ?? "ws://localhost:8765";
-}
-
 
 export const App: React.FC = () => {
   // Streaming / thinking / approval state machine lives in a pure reducer so
@@ -249,7 +241,6 @@ export const App: React.FC = () => {
   };
 
   const { send, getConfig, connect, fetchModels, disconnect, createSession, switchSession, deleteSession, renameSession } = useWebSocket({
-    url: getWsUrl(),
     onMessage: handleServerMessage,
     onClose: () => {
       // Preserve messages and todos — only reset connection/busy state so the

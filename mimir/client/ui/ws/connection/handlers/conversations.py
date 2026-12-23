@@ -242,8 +242,8 @@ class ConversationHandlers(Handlers):
             self.pool.conversations.save(conv)
             await self.screen.send_sessions_list()
         except Exception:
+            # Descriptions are cosmetic: never disturb the session.
             logger.debug("_refresh_session_summary: a best-effort step failed and was skipped", exc_info=True)
-            pass  # Descriptions are cosmetic — never disturb the session.
 
     async def on_clear_todos(self, msg: dict) -> None:
         self.screen.worker.review.clear_todos()

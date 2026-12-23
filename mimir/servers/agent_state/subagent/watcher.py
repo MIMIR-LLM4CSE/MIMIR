@@ -50,7 +50,7 @@ class ChildWatcher(RunWatcher):
     # ── RunWatcher ──────────────────────────────────────────────────────────────
 
     def tool_runner(self):
-        return getattr(self._agent, "run_tool", None)
+        return self._agent.run_tool
 
     def accepts(self) -> bool:
         return not self._handed_over

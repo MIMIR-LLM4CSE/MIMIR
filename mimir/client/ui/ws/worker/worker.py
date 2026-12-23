@@ -402,7 +402,7 @@ class AgentWorker:
             # This turn's agent, not whichever one is on screen: several conversations
             # answer at once, and their modes need not agree.
             answer_ev["_context_mode"] = self._agent.context_mode
-        answer_ev["_submitted_len"] = getattr(self, "_turn_submitted_len", None)
+        answer_ev["_submitted_len"] = self._turn_submitted_len
         deferred = self.human._deferred_record()
         if deferred is not None and not cancelled:
             answer_ev["_deferred"] = deferred
@@ -444,20 +444,6 @@ class AgentWorker:
         self._wake_query_loop()
 
     # ── Public API ────────────────────────────────────────────────────────────
-
-    def full_history(self) -> list | None:
-        """The structured transcript of the last completed query (system excluded), or None."""
-        if self._agent is None:
-            return None
-        msgs = self._agent.turn.last_full_messages
-        return list(msgs) if msgs else None
-
-    def last_turn_start(self) -> int | None:
-        """Where the last turn's own messages begin in :meth:`full_history`, or None to fall back."""
-        if self._agent is None:
-            return None
-        start = self._agent.turn.last_turn_start
-        return start if isinstance(start, int) else None
 
     def live_history(self) -> list | None:
         """The in-flight transcript of the query currently running (system excluded).
@@ -524,17 +510,6 @@ class AgentWorker:
     def has_work_pending(self) -> bool:
         """True while a turn runs here or is queued to run: what eviction reads."""
         return self._current_task is not None or not self._query_q.empty()
-
-
-    def flush_prompts(self) -> None:
-        """Drop every pending human-pause answer and steer message.
-
-        Called right after ``cancel()`` when the turn they belong to is abandoned: a
-        queued answer left behind would be handed to the *next* turn's prompt,
-        approving something the user never saw.
-        """
-        self.human.flush()
-        self._drain_steer_q()
 
 
     def _drain_steer_q(self) -> list[str]:

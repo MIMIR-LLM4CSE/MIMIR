@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import React from "react";
 import { ExecOutput, ToolActivityList } from "./ToolActivityList";
 import type { ChatMessage, ToolActivity } from "../types";
-import { pruneForStorage } from "./transcriptUtils";
+import { stored } from "../testing/stored";
 
 function row(p: Partial<ToolActivity>): ToolActivity {
   return {
@@ -147,12 +147,12 @@ describe("the tool row", () => {
 
   it("survives the round trip through the stored transcript", () => {
     // Restored rows are rendered as they come back: nothing on one may be unserialisable.
-    const stored = JSON.parse(JSON.stringify(
-      pruneForStorage([{
+    const restored = JSON.parse(JSON.stringify(
+      stored([{
         id: "m1", role: "agent", kind: "tools",
         tools: [row({ kind: "github", doing: "fetching the workflow file" })],
       }] as ChatMessage[])
     )) as ChatMessage[];
-    expect(asRead(stored[0].tools!)).toBe("GitHub fetching the workflow file 12ms");
+    expect(asRead(restored[0].tools!)).toBe("GitHub fetching the workflow file 12ms");
   });
 });

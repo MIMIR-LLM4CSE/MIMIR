@@ -167,8 +167,3 @@ def lexical_rank(query: str, texts: list[str]) -> list[tuple[int, int]]:
     scored = [(i, len(qtok & relevance_tokens(t))) for i, t in enumerate(texts)]
     scored.sort(key=lambda s: (-s[1], s[0]))
     return scored
-
-
-def _reset_availability_cache() -> None:
-    """Test hook: clear the memoized backend-availability probe."""
-    is_available.cache_clear()

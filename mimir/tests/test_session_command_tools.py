@@ -5,15 +5,12 @@ meant for the model's calls; both surfaces share one command set.
 from __future__ import annotations
 
 import asyncio
-import os
 import types
 import unittest
 
 from mimir.client.ui.ws.worker.worker import AgentWorker
 from mimir.client.core.turn_state import TurnState
 from mimir.tests.support.agents import fake_agent
-
-_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class _FakeSession:
@@ -44,7 +41,6 @@ def _worker_stub(session: _FakeSession, loop) -> types.SimpleNamespace:
 class CallSessionToolTests(unittest.TestCase):
     def setUp(self) -> None:
         self.loop = asyncio.new_event_loop()
-        self.thread_done = None
 
     def tearDown(self) -> None:
         self.loop.close()

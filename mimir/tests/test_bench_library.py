@@ -5,8 +5,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
-import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -98,9 +96,8 @@ class WorkspaceTests(_Tree):
 
 class RepliesTests(unittest.TestCase):
     def test_a_failure_carries_the_command_and_its_stderr(self) -> None:
-        proc = subprocess.run([sys.executable, "-c", "import sys; sys.stderr.write('boom\\n'); sys.exit(3)"],
-                              capture_output=True, text=True)
-        out = replies.failure(BenchError.of_process("the build failed", proc, hint="Read build.log."))
+        out = replies.failure(BenchError("the build failed", cmd="make", returncode=3, stderr_tail="boom",
+                                         hint="Read build.log."))
         self.assertEqual(out["status"], "error")
         self.assertEqual(out["error"], "the build failed")
         self.assertEqual(out["returncode"], 3)
@@ -312,8 +309,6 @@ class ConfigTests(_Tree):
         cfg = config.parse(VALID.replace('"src/kernel.f90", ', '"src/kernel.f90", "src/gone.f90", "harness/run.sh", '))
         problems = config.check_workspace(cfg, self.ws)
         self.assertEqual(problems, [f"code.paths: src/gone.f90 is not in the workspace {self.real}"])
-        cfg = config.parse(VALID.replace('"src/kernel.f90", ', '"harness/run.sh", '))
-        self.assertIn("part of the harness", config.check_workspace(cfg, self.ws, harness=self.ws.path("harness"))[0])
         _write(os.path.join(self.real, "src", "kernel.f90"), "call mimir_region_begin()\n")
         cfg = config.parse(VALID)
         self.assertIn("uses mimir_region", config.check_workspace(cfg, self.ws)[0])

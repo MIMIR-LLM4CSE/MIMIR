@@ -166,7 +166,7 @@ _PROFILERS = ("perf", "py-spy", "valgrind", "nsys", "ncu", "rocprofv3", "rocprof
 
 def _profilers_probe() -> list[str]:
     """What writes one line per profiler: ``ok <tool> <path>``, or ``no <tool> <why>``."""
-    script = resources.files("mimir.shared.bench").joinpath("node", "tool.sh").read_text(encoding="utf-8")
+    script = (resources.files("mimir.shared.bench") / "node" / "tool.sh").read_text(encoding="utf-8")
     return ["cat > tool.sh <<'MIMIR_TOOL'", script.rstrip("\n"), "MIMIR_TOOL",
             f"for _t in {' '.join(_PROFILERS)}; do",
             '  (if _p=$(bash tool.sh "$_t" 2> "$_t.why"); then echo "ok $_t $_p"',

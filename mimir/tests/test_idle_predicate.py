@@ -353,7 +353,7 @@ class TheClockTests(_IdleCase):
             pool.lifecycle.consider_stopping()
             pool.lifecycle.consider_stopping()
             self.assertTrue(pool.lifecycle.stop_requested.is_set())
-            self.assertTrue(pool.store.session_exists(sid), "the notice was never saved")
+            pool.store.load_session(sid)    # raises if the notice was never saved
             text = conversation.display[-1]["text"]
             self.assertIn("MIMIR stopped", text)
             # Why it stopped, not when: it had nothing to do throughout, and any work

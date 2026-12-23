@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { runsInFlight } from "../components/runDockUtils";
-import { pruneForStorage } from "../components/transcriptUtils";
+import { stored } from "../testing/stored";
 import {
   createChatReducer,
   initialChatState,
@@ -824,7 +824,7 @@ describe("chatReducer", () => {
       expect(rowOf(run([...parked, end])).status).toBe("ok");
       expect(rowOf(run([...parked, end])).durationMs).toBeTypeOf("number");
     }
-    expect(pruneForStorage(run(parked).messages)[0].tools![0].status).toBe("ok");
+    expect(stored(run(parked).messages)[0].tools![0].status).toBe("ok");
   });
 
   it("freezes a thinking block into a kind:'thinking' message with a duration", () => {

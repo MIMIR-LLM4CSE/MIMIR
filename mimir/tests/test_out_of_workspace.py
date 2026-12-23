@@ -18,6 +18,12 @@ import mimir.client.config.paths as paths
 from mimir.tests.support.agents import FakeAgent
 
 
+def _asking_for(tool: str) -> approval_mod.ApprovalManager:
+    manager = approval_mod.ApprovalManager()
+    manager.sensitive_tools.add(tool)
+    return manager
+
+
 class _TmpStateDir(unittest.TestCase):
     """Point the client sidecar (and the server reader) at a temp state dir."""
 
@@ -42,7 +48,7 @@ class _TmpStateDir(unittest.TestCase):
 
 class GrantPathTests(_TmpStateDir):
     def _mgr(self):
-        return approval_mod.ApprovalManager(sensitive_tools=set())
+        return approval_mod.ApprovalManager()
 
     def test_allow_once_writes_sidecar_but_not_scope(self) -> None:
         m = self._mgr()
@@ -114,7 +120,7 @@ class _FakeAgent(FakeAgent):
 
 class OutOfWorkspaceGateTests(_TmpStateDir):
     def _agent(self, cap=READ, script=(True, False)):
-        return _FakeAgent(approval_mod.ApprovalManager(sensitive_tools=set()),
+        return _FakeAgent(approval_mod.ApprovalManager(),
                           cap=cap, script=script)
 
     def test_in_workspace_path_never_prompts(self) -> None:
@@ -289,7 +295,7 @@ class ShellPathApprovalTests(_TmpStateDir):
     """
 
     def _agent(self, script=(True, False)):
-        return _FakeExecAgent(approval_mod.ApprovalManager(sensitive_tools=set()),
+        return _FakeExecAgent(approval_mod.ApprovalManager(),
                               script=script)
 
     def test_file_operand_outside_workspace_prompts(self) -> None:
@@ -407,7 +413,7 @@ class ShellPathApprovalTests(_TmpStateDir):
     def test_non_exec_tool_is_not_scanned_for_cd(self) -> None:
         # The gate is capability-scoped: a command-looking string in a READ tool's
         # argument is not a chdir.
-        agent = _FakeAgent(approval_mod.ApprovalManager(sensitive_tools=set()),
+        agent = _FakeAgent(approval_mod.ApprovalManager(),
                            cap=READ, script=(False, False))
         out = asyncio.run(gates.check_out_of_workspace_access(
             agent, "read_file_lines", {"path": "notes.txt", "q": "cd /etc"}, {}))
@@ -454,7 +460,7 @@ class SingleApprovalPerCallTests(_TmpStateDir):
 
     def _agent(self, script=(True, False)):
         return _FakeEngineAgent(
-            approval_mod.ApprovalManager(sensitive_tools={"run_shell"}), script=script)
+            _asking_for("run_shell"), script=script)
 
     def _evaluate(self, agent, command):
         return asyncio.run(engine.evaluate_tool_preconditions(
@@ -496,7 +502,7 @@ One per path would put three cards in front of the user for
     COMMAND = "cd /tmp/one && python /opt/one/x.py > /var/tmp/one/y.log"
 
     def _agent(self, script=(True, False)):
-        return _FakeExecAgent(approval_mod.ApprovalManager(sensitive_tools=set()),
+        return _FakeExecAgent(approval_mod.ApprovalManager(),
                               script=script)
 
     def _expected(self) -> set[str]:
@@ -536,7 +542,7 @@ class ApprovalModeTests(_TmpStateDir):
 
     def _agent(self, mode):
         agent = _FakeEngineAgent(
-            approval_mod.ApprovalManager(sensitive_tools={"run_shell"}),
+            _asking_for("run_shell"),
             script=(True, False))
         agent.approvals.approval_mode = mode
         return agent
@@ -642,7 +648,7 @@ class UnattendedModeTests(_TmpStateDir):
 
     def _agent(self, mode):
         agent = _FakeEngineAgent(
-            approval_mod.ApprovalManager(sensitive_tools={"run_shell"}),
+            _asking_for("run_shell"),
             script=(True, False))
         agent.approvals.approval_mode = mode
         agent.approvals.unattended = True
@@ -720,12 +726,12 @@ class ProtectedWorkspacePathTests(_TmpStateDir):
         self._root = tempfile.mkdtemp(dir=self._tmp.name)
 
     def _writer(self, script=(False, False), mode="manual"):
-        mgr = approval_mod.ApprovalManager(sensitive_tools=set())
+        mgr = approval_mod.ApprovalManager()
         mgr.approval_mode = mode
         return _FakeWriteAgent(mgr, root=self._root, script=script)
 
     def _shell(self, script=(False, False)):
-        agent = _FakeExecAgent(approval_mod.ApprovalManager(sensitive_tools=set()),
+        agent = _FakeExecAgent(approval_mod.ApprovalManager(),
                                script=script)
         agent.workspace_root = self._root
         return agent
@@ -762,7 +768,7 @@ class ProtectedWorkspacePathTests(_TmpStateDir):
         agent = self._writer()
         self.assertIsNone(asyncio.run(gates.check_out_of_workspace_access(
             agent, "write_file", {"path": os.path.join(self._root, "src/a.py")}, {})))
-        reader = _FakeAgent(approval_mod.ApprovalManager(sensitive_tools=set()),
+        reader = _FakeAgent(approval_mod.ApprovalManager(),
                             cap=READ, script=(False, False))
         reader.workspace_root = self._root
         self.assertIsNone(asyncio.run(gates.check_out_of_workspace_access(
@@ -793,11 +799,11 @@ class ServerRegistryTests(_TmpStateDir):
 
     def test_reading_the_registry_is_refused(self) -> None:
         registry = os.path.join(paths.STATE_DIR, paths.SERVER_REGISTRY_FILENAME)
-        reader = _FakeAgent(approval_mod.ApprovalManager(sensitive_tools=set()),
+        reader = _FakeAgent(approval_mod.ApprovalManager(),
                             cap=READ, script=(True, True))
         self.assertIn("connection token",
                       gates.check_secret_paths(reader, "read_file_lines", {"path": registry}))
-        shell = _FakeExecAgent(approval_mod.ApprovalManager(sensitive_tools=set()),
+        shell = _FakeExecAgent(approval_mod.ApprovalManager(),
                                script=(True, True))
         self.assertIsNotNone(gates.check_secret_paths(
             shell, "run_shell", {"command": f"cat {registry}"}))

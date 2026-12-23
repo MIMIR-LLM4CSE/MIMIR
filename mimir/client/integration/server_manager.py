@@ -502,7 +502,7 @@ async def restart_server(*, agent: ConnectorAgent, name: str) -> bool:
         session = await _session_in_task(agent=agent, name=name, script=script,
                                          restarts=restarts)
         await _handshake(session)
-    except Exception as exc:  # noqa: BLE001 — any failure leaves the server down
+    except Exception as exc:  # any failure leaves the server down
         logger.warning("server %r did not come back: %s", name, exc)
         return False
     agent.sessions[name] = session

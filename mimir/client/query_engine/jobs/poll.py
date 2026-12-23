@@ -102,7 +102,8 @@ def run_marks(payload: dict | None) -> frozenset[str]:
     this run from one that reads something else."""
     payload = payload if isinstance(payload, dict) else {}
     found = [payload.get(k) for k in MARK_FIELDS]
-    for job in payload.get("jobs") if isinstance(payload.get("jobs"), list) else ():
+    jobs = payload.get("jobs")
+    for job in jobs if isinstance(jobs, list) else ():
         if isinstance(job, dict):
             found.extend(job.get(k) for k in _SUBMISSION_MARK_FIELDS)
     return frozenset(str(v) for v in found if isinstance(v, (str, int)) and str(v).strip())

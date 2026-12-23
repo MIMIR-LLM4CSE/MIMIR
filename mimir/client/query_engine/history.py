@@ -293,8 +293,6 @@ def _maybe_compact_intra_query(
     if compact_fn is None:
         return
     _size = token_counter if token_counter is not None else len
-    # token_budget=None means "use the module default" — resolved here (not as a
-    # default arg) so tests patching _INTRA_QUERY_COMPACT_TOKENS still take effect.
     _token_budget = token_budget if token_budget is not None else _INTRA_QUERY_COMPACT_TOKENS
     budget = _token_budget if token_counter is not None else _INTRA_QUERY_COMPACT_CHARS
     total_size = sum(_message_tokens(m, _size) for m in messages)

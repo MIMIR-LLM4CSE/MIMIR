@@ -111,13 +111,10 @@ class ConversationsTests(_CommitCase):
 
     def test_a_new_conversation_is_not_on_disk_until_saved(self):
         conversation = self.conversations.new()
-        self.assertFalse(self.store.session_exists(conversation.id))
-        self.assertEqual([m.id for m in self.conversations.unsaved()], [conversation.id])
+        self.assertEqual(self.store.list_sessions(), [])
         conversation.add_user_message("hello", show=True)
         self.assertTrue(self.conversations.save(conversation))
-        self.assertTrue(self.store.session_exists(conversation.id))
         self.assertEqual(self.store.load_session(conversation.id).title, "hello")
-        self.assertEqual(self.conversations.unsaved(), [])
 
     def test_deleting_forgets_it_too(self):
         s = self._session()

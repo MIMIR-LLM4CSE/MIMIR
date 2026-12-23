@@ -81,11 +81,7 @@ class Usage:
         model = self._model()
         try:
             backend = get_backend()
-            # getattr, not a direct call: a backend stub without the calibration
-            # should fall through to the estimate, not lose the overhead entirely
-            # to the except below.
-            probe = getattr(backend, "measured_prompt_overhead", None)
-            measured = probe(model) if callable(probe) else None
+            measured = backend.measured_prompt_overhead(model)
             mode = agent.mode or ""
             prompt = agent.build_system_content_now(mode)
             tools = agent.advertised_tools_for_mode(mode)

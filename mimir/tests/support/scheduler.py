@@ -38,26 +38,3 @@ def reads_through_stubs(case: unittest.TestCase) -> None:
     original = cluster_commands.capture
     cluster_commands.capture = capture
     case.addCleanup(setattr, cluster_commands, "capture", original)
-
-
-def submit_through_path(case: unittest.TestCase) -> None:
-    """Run what ``commands.run_bash`` is asked to (a submitter) as argv found on the PATH,
-    without the login shell, which would rebuild the PATH a test narrowed to its fakes,
-    until *case* ends. A command not found answers as a shell does, 127."""
-    import shlex
-    import subprocess
-
-    from mimir.shared.cluster import commands as cluster_commands
-    from mimir.shared.responses import err
-
-    def run_bash(script: str, timeout: int, stdin: str | None = None, *, host: str = "") -> dict:
-        try:
-            res = subprocess.run(shlex.split(script), input=stdin, capture_output=True, text=True,
-                                 timeout=timeout)
-        except FileNotFoundError:
-            return err(f"{script}: command not found", returncode=127, stdout="", stderr="")
-        return cluster_commands.command_result(res)
-
-    original = cluster_commands.run_bash
-    cluster_commands.run_bash = run_bash
-    case.addCleanup(setattr, cluster_commands, "run_bash", original)

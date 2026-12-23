@@ -68,9 +68,6 @@ class _FakeStore:
     def new_session(self):
         return FullSession(id=str(uuid.uuid4()), title="", created_at="x", updated_at="x")
 
-    def session_exists(self, sid):
-        return sid in self.saved
-
     def load_session(self, sid):
         if sid not in self.saved:
             raise FileNotFoundError(sid)
@@ -89,9 +86,6 @@ class _FakeWorker:
         self._turn_start = turn_start
         self.review = types.SimpleNamespace(todos=lambda: [])
         self.usage = types.SimpleNamespace()
-
-    def last_turn_start(self):
-        return self._turn_start
 
     def export_agent_state(self):
         return {"carry_context": {}}

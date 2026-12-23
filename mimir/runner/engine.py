@@ -25,6 +25,7 @@ from mimir.client.config import prompt_variants
 from mimir.client.core.ports import AgentHost
 from mimir.client.guardrails.workflow import is_incomplete_answer
 from mimir.client.llm.base import CALL_USAGE_KEYS, call_purpose
+from mimir.shared.paths.state import site_scratch
 
 from .types import BatchAdapter, BenchmarkAdapter, BenchTask, CheckContext, RunResult
 
@@ -114,8 +115,8 @@ async def run_one(
     enforcement: str | None = None,
     keep_workspace: bool = False,
 ) -> RunResult:
-    """Run *task* through a fresh agent and score it with *adapter*; the workspace goes
-    once graded unless *keep_workspace*."""
+    """Run *task* through a fresh agent and score it with *adapter*; the workspace and the
+    agent's scratchpad, its own, go once graded unless *keep_workspace*."""
     # Skip before spending an agent run when a required toolchain is absent.
     missing = missing_requirements(task)
     if missing:
@@ -124,6 +125,13 @@ async def run_one(
     workspace = tempfile.mkdtemp(prefix=f"bench_{task.id}_")
     if task.setup is not None:
         task.setup(workspace)
+    # The agent publishes its scratchpad in the environment: unset, the next task's agent
+    # would work in this one's.
+    outer_scratch = os.environ.get("MIMIR_SCRATCH_DIR")
+    scratch_root = outer_scratch or site_scratch()[0]
+    os.makedirs(scratch_root, exist_ok=True)
+    scratch = tempfile.mkdtemp(prefix=f"scratch_{task.id}_", dir=scratch_root)
+    os.environ["MIMIR_SCRATCH_DIR"] = scratch
     events: list[dict] = []
     orig_cwd = os.getcwd()
     os.chdir(workspace)  # MCP file/search servers root at the cwd they're spawned in
@@ -176,8 +184,13 @@ async def run_one(
         with contextlib.suppress(Exception):
             await agent.cleanup()
         os.chdir(orig_cwd)
+        if outer_scratch is None:
+            os.environ.pop("MIMIR_SCRATCH_DIR", None)
+        else:
+            os.environ["MIMIR_SCRATCH_DIR"] = outer_scratch
         if not keep_workspace:
             shutil.rmtree(workspace, ignore_errors=True)
+            shutil.rmtree(scratch, ignore_errors=True)
 
 
 def missing_requirements(task: BenchTask) -> list[str]:

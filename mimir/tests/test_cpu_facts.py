@@ -5,9 +5,6 @@ contexts (no scheduler, login node, allocation), the batch header, and shell ``s
 from mimir.shared.launcher import launch_argv
 import sys
 import unittest
-from pathlib import Path
-
-_SHARED = Path(__file__).resolve().parents[1] / "shared"
 
 from mimir.shared.cluster import cpu_facts as cpu_facts
 from mimir.shared.cluster import script as job_script

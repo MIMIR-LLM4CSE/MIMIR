@@ -9,9 +9,6 @@ import os
 import tempfile
 import unittest
 import unittest.mock
-from pathlib import Path
-
-_SERVERS = Path(__file__).resolve().parents[1] / "servers"
 
 from mimir.servers.workspace import server_files as sf
 

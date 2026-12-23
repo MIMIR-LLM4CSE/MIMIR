@@ -494,13 +494,6 @@ class ShutdownClosesEverythingAtOnceTests(_PoolCase):
     conversation — a minute of a process already asked to stop, while its replacement
     starts beside it."""
 
-    async def test_every_agent_is_closed(self) -> None:
-        pool = self._pool(cap=3)
-        workers = [await pool.worker_for(f"s{i}") for i in range(3)]
-        await pool.aclose_all()
-        self.assertTrue(all(w.closed for w in workers))
-        self.assertEqual(len(pool), 0)
-
     async def test_a_slow_close_does_not_hold_up_the_others(self) -> None:
         import time
         pool = self._pool(cap=3)

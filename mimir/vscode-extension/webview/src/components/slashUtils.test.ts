@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { detectSlashQuery, filterSkills, filterSlashItems, applySlash, SESSION_COMMANDS } from "./slashUtils";
+import { detectSlashQuery, filterSlashItems, applySlash, SESSION_COMMANDS } from "./slashUtils";
 import type { ToggleItem } from "../types";
 
 const SKILLS: ToggleItem[] = [
@@ -40,21 +40,6 @@ describe("detectSlashQuery", () => {
 
   it("uses the caret, not end of text", () => {
     expect(detectSlashQuery("/fixme", 3)).toEqual({ start: 0, query: "fi", leading: true });
-  });
-});
-
-describe("filterSkills", () => {
-  it("returns all for an empty query", () => {
-    expect(filterSkills(SKILLS, "")).toHaveLength(3);
-  });
-  it("matches on name", () => {
-    expect(filterSkills(SKILLS, "fix").map((s) => s.name)).toEqual(["fix-bug"]);
-  });
-  it("matches on description", () => {
-    expect(filterSkills(SKILLS, "unit").map((s) => s.name)).toEqual(["write-tests"]);
-  });
-  it("is case-insensitive", () => {
-    expect(filterSkills(SKILLS, "REFACTOR").map((s) => s.name)).toEqual(["refactor-code"]);
   });
 });
 

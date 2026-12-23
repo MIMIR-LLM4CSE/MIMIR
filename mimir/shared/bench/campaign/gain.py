@@ -66,7 +66,7 @@ def campaign_gain(b: Bench, rec: dict, best: dict, cid: str = "") -> dict:
     (twice as much is 50 %)."""
     primary = b.cfg.goal.metric
     top = best.get("values", {}).get(primary)
-    on_start = _on_start(top, to_start(b, cid).get(best.get("trial"), 1.0))
+    on_start = _on_start(top, to_start(b, cid).get(best.get("trial", 0), 1.0))
     base = (rec.get("baseline") or {}).get(primary)
     held = relative(on_start, base, b.cfg.goal.direction)
     return {"best": {"trial": best.get("trial"), "value": top, "on_start": on_start},

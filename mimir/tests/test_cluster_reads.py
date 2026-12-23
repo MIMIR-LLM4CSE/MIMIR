@@ -3,9 +3,6 @@ that did not answer is never reported empty.
 """
 
 import unittest
-from pathlib import Path
-
-_SERVERS = Path(__file__).resolve().parents[1] / "servers"
 
 from mimir.shared.cluster import commands as cluster_commands
 from mimir.servers.hpc import cluster_reads, node_records, slurm_nodes

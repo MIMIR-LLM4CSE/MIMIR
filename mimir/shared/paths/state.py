@@ -58,7 +58,7 @@ def global_state_dir(home: str | None = None) -> str:
     """The state shared by every workspace: ``<STATE_HOME>/global/``.
 
     From ``MIMIR_GLOBAL_STATE_DIR``, then *home* (the client passes it), then
-    ``MIMIR_STATE_HOME``, else ``<state_dir()>/global`` (hermetic for tests).
+    ``MIMIR_STATE_HOME``, else ``<state_dir()>/global`` (a state dir of one's own stays whole).
     """
     env = os.environ.get("MIMIR_GLOBAL_STATE_DIR")
     if env:

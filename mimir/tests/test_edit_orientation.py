@@ -5,9 +5,6 @@ region as it now stands.
 import os
 import tempfile
 import unittest
-from pathlib import Path
-
-_SERVERS = Path(__file__).resolve().parents[1] / "servers"
 
 from mimir.servers.workspace import server_files as sf, text_edits
 

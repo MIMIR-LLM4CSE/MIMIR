@@ -82,7 +82,7 @@ def setup(store: BenchStore, root: str, name: str, *, fields: dict | None = None
         problems = config_mod.check_workspace(cfg, ws)
         if problems:
             raise BenchError("; ".join(problems), hint="Fix code.paths, then bench_setup again.")
-        if open_now:
+        if held is not None and open_now:
             return _reconfigure(store, held, path, current, text, cfg, slower)
         os.makedirs(store.files(name), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:

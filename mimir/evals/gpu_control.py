@@ -101,7 +101,7 @@ def compare(source: str, ref: dict[str, float], gpu: dict) -> list[tuple[bool, s
     if not gpu.get("kernels"):
         return [*found, (False, "no kernel seen: only the GPU's occupancy is known here")]
     for name in ("control_heavy", "control_light"):
-        row = next((v for k, v in gpu["kernels"].items() if name in k), {})
+        row: dict = next((v for k, v in gpu["kernels"].items() if name in k), {})
         at = next(i for i, line in enumerate(source.splitlines(), 1) if f"void {name}(" in line)
         share = ref[name.split("_")[1]] / ref["wall"]
         found.append((abs(row.get("share", 0) - share) <= 0.1 and row.get("calls") == LAUNCHES,

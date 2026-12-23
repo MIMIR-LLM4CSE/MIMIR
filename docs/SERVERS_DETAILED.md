@@ -1915,7 +1915,7 @@ What a bench is and how it is measured, with no MCP: the `bench` and `lab` serve
 
 | module | contents |
 |---|---|
-| `errors.py` | `BenchError(cause, cmd, returncode, stderr_tail, hint)`, `of_process` for a finished command, `tail` (the last 20 lines, 2 000 characters at most) |
+| `errors.py` | `BenchError(cause, cmd, returncode, stderr_tail, hint)`, `tail` (the last 20 lines, 2 000 characters at most) |
 | `replies.py` | A bench tool's answer on `shared/responses`' shape: `success(fields, next=…, warnings=…, why=…)`, `failure(BenchError)` (its fields beside `error` and `hint`), `proposal(tool, **args)`, the `next` call as data, which no regex reads back |
 | `workspace.py` | `Workspace.at(root)`: the root resolved once (`realpath`); `rel` (a path relative to it, its directories resolved and a tracked link kept; outside raises), `path`, `entry` and `expand` (a `code.paths` entry, file, directory or glob with `**`, as the files it covers), `covers` (whether a file, existing or not, falls under the entries, a glob read as `glob` reads it) |
 | `store.py` | `BenchStore.at()`: the store `paths.state.bench_dir()` names (`MIMIR_BENCH_DIR`, else `<MIMIR_STATE_DIR>/bench`, else `<MIMIR_STATE_HOME or ~/.mimir>/<workspace id>/bench`, never the workspace); a directory per bench (`bench.toml`, `blobs/`, `references/<name>/`, `campaigns/<id>/trials/<n>/`, `lab/`, `jobs/`), names checked (`name_problem`), the index (`remember`: the workspace each bench measures), a lock per bench, `usage` (bytes per bench, its blobs, references, campaigns and trials) `gc` (the blobs no `manifest.json` of the bench names) and `remove` (a bench and its line in the index) |

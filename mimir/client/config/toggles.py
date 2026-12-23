@@ -13,14 +13,10 @@ TOGGLE_KINDS = ("server", "skill", "nudge")
 
 
 class Toggles:
-    def __init__(self, disabled: dict[str, set[str]] | None = None, *,
-                 persist: bool = True) -> None:
-        if disabled is None:
-            servers, skills, nudges = load_disabled()
-            disabled = {"server": servers, "skill": skills, "nudge": nudges}
-        self.disabled: dict[str, set[str]] = {kind: set(disabled.get(kind) or ())
-                                              for kind in TOGGLE_KINDS}
-        self._persist = persist
+    def __init__(self) -> None:
+        servers, skills, nudges = load_disabled()
+        self.disabled: dict[str, set[str]] = {
+            "server": set(servers), "skill": set(skills), "nudge": set(nudges)}
 
     def enabled(self, kind: str, name: str) -> bool:
         return name not in self.disabled[kind]
@@ -32,5 +28,4 @@ class Toggles:
             self.disabled[kind].discard(name)
         else:
             self.disabled[kind].add(name)
-        if self._persist:
-            save_disabled(self.disabled["server"], self.disabled["skill"], self.disabled["nudge"])
+        save_disabled(self.disabled["server"], self.disabled["skill"], self.disabled["nudge"])

@@ -14,16 +14,13 @@ export function vscodePostMessage(msg: HostMessage): void {
 }
 
 export interface UseWebSocketOptions {
-  url: string;                       // kept for API compat (unused)
   onMessage: (msg: ServerMessage) => void;
   onClose?: () => void;
   onError?: (e: Event) => void;
-  reconnectDelayMs?: number;         // unused (reconnect handled by extension host)
 }
 
 export interface UseWebSocketResult {
   send: (msg: ClientMessage) => void;
-  close: () => void;
   connect: (model: string, backend: string, baseUrl: string, apiKey?: string, remember?: boolean) => void;
   fetchModels: (backend: string, baseUrl: string, apiKey?: string) => void;
   disconnect: () => void;
@@ -82,8 +79,6 @@ export function useWebSocket({
     _vscode?.postMessage({ type: "ws_send", payload: JSON.stringify(msg) });
   }, []);
 
-  const close = useCallback(() => { /* managed by extension host */ }, []);
-
   const disconnect = useCallback(() => {
     _vscode?.postMessage({ type: "disconnect" });
   }, []);
@@ -119,6 +114,6 @@ export function useWebSocket({
     _vscode?.postMessage({ type: "ws_send", payload: JSON.stringify({ type: "rename_session", session_id: sessionId, title }) });
   }, []);
 
-  return { send, close, connect, fetchModels, disconnect, getConfig, createSession, switchSession, deleteSession, renameSession };
+  return { send, connect, fetchModels, disconnect, getConfig, createSession, switchSession, deleteSession, renameSession };
 }
 

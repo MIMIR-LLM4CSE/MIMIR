@@ -29,8 +29,8 @@ class _IsolatedCalibrationCache:
         patcher = patch.object(paths, "STATE_DIR", self._state_dir.name)
         patcher.start()
         self.addCleanup(patcher.stop)
-        token_calibration.reset_for_tests()
-        self.addCleanup(token_calibration.reset_for_tests)
+        token_calibration._cache = None
+        self.addCleanup(setattr, token_calibration, "_cache", None)
         self.addCleanup(self._state_dir.cleanup)
 
 
@@ -52,10 +52,6 @@ class _Backend(LLMBackend):
 
     def context_window(self, model):
         return 1000
-
-    def list_models(self):
-        return []
-
 
 _HISTORY = [
     {"role": "system", "content": "doctrine"},
@@ -108,10 +104,6 @@ class _Server(LLMBackend):
         return {"role": "assistant", "content": "ok",
                 "prompt_tokens": _fixed_tokens(messages, tools) + _history_tokens(messages[1:])}
 
-    def list_models(self):
-        return []
-
-
 def _history(n_turns: int, dense_turns: int = 0) -> list[dict]:
     msgs = [{"role": "system", "content": "doctrine " * 1000}]
     for i in range(n_turns):
@@ -132,7 +124,7 @@ class CharsPerTokenCalibrationTests(_IsolatedCalibrationCache, unittest.TestCase
         backend = _Server()
         messages = _history(6)
         self._step(backend, messages)
-        self.assertAlmostEqual(backend.calibrated_chars_per_token("m"), 5.0, delta=0.05)
+        self.assertAlmostEqual(backend._calibrated_cpt.get("m"), 5.0, delta=0.05)
         self.assertAlmostEqual(backend.measured_prompt_overhead("m"),
                                _fixed_tokens(messages, _TOOLS), delta=50)
 
@@ -148,7 +140,7 @@ class CharsPerTokenCalibrationTests(_IsolatedCalibrationCache, unittest.TestCase
     def test_a_short_history_is_not_a_measurement(self) -> None:
         backend = _Server()
         self._step(backend, _history(0) + [{"role": "user", "content": "hi"}])
-        self.assertIsNone(backend.calibrated_chars_per_token("m"))
+        self.assertIsNone(backend._calibrated_cpt.get("m"))
 
     def test_an_implausible_ratio_is_ignored(self) -> None:
         backend = _Server()
@@ -156,7 +148,7 @@ class CharsPerTokenCalibrationTests(_IsolatedCalibrationCache, unittest.TestCase
         # Far more tokens than the history's characters could make: not a tokenizer.
         backend.note_prompt_usage("m", messages, _fixed_tokens(messages, _TOOLS) + 60_000,
                                   tools=_TOOLS)
-        self.assertIsNone(backend.calibrated_chars_per_token("m"))
+        self.assertIsNone(backend._calibrated_cpt.get("m"))
 
     def test_the_calibrated_ratio_drives_the_heuristic(self) -> None:
         backend = _Server()
@@ -169,7 +161,7 @@ class CharsPerTokenCalibrationTests(_IsolatedCalibrationCache, unittest.TestCase
     def test_a_side_call_does_not_calibrate(self) -> None:
         backend = _Server()
         backend.chat("m", _history(6), [], False, False, {})
-        self.assertIsNone(backend.calibrated_chars_per_token("m"))
+        self.assertIsNone(backend._calibrated_cpt.get("m"))
 
 
 if __name__ == "__main__":

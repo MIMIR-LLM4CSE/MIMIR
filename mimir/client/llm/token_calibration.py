@@ -124,10 +124,3 @@ def remember_chars_per_token(model: str, ratio: float) -> None:
             return
         entries[model] = value
         _save_locked()
-
-
-def reset_for_tests() -> None:
-    """Drop the in-process copy so a test can point STATE_DIR somewhere else."""
-    global _cache
-    with _lock:
-        _cache = None

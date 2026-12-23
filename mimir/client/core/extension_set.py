@@ -61,9 +61,6 @@ class ExtensionSet:
     def post_tool_rules(self) -> list[PostToolRule]:
         return sorted(self._chain("_post_tool").values(), key=lambda r: (r.order, r.name))
 
-    def policy_names(self) -> list[str]:
-        return sorted(self._chain("_checks"))
-
     def nudge_names(self) -> list[str]:
         return sorted(self._chain("_nudges"))
 

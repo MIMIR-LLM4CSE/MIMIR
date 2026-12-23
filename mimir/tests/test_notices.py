@@ -76,7 +76,7 @@ def test_a_refused_or_blocked_call_says_what_it_was():
 
 def test_the_extension_words_every_notice():
     text = WEBVIEW_NOTICES.read_text(encoding="utf-8")
-    table = text[text.index("const WORDING"):text.index("/** The ids worded here")]
+    table = text[text.index("const WORDING"):text.index("/** How *event* reads")]
     keys = set(re.findall(r"^\s{2}(\w+):", table, re.M))
     assert keys == set(NOTICES)
 

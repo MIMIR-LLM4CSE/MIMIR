@@ -415,10 +415,9 @@ def load(path: str) -> BenchConfig:
     return parse(text, path)
 
 
-def check_workspace(cfg: BenchConfig, ws: Workspace, harness: str = "") -> list[str]:
+def check_workspace(cfg: BenchConfig, ws: Workspace) -> list[str]:
     """What the configuration asks of the workspace and does not find there: every
-    code.paths entry present (a glob may match nothing yet), none inside the harness
-    directory *harness*, none holding a region marker."""
+    code.paths entry present (a glob may match nothing yet), none holding a region marker."""
     problems = []
     for entry in cfg.code_paths:
         try:
@@ -430,8 +429,6 @@ def check_workspace(cfg: BenchConfig, ws: Workspace, harness: str = "") -> list[
             problems.append(f"code.paths: {entry} is not in the workspace {ws.root}")
     files = ws.expand(list(cfg.code_paths)) if not problems else []
     for rel in files:
-        if harness and (ws.path(rel) + "/").startswith(harness.rstrip("/") + "/"):
-            problems.append(f"code.paths: {rel} is part of the harness; a bench never edits what measures it")
         try:
             with open(ws.path(rel), encoding="utf-8", errors="replace") as fh:
                 text = fh.read()

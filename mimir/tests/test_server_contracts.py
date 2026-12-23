@@ -16,7 +16,6 @@ import sys
 
 SERVERS_DIR = Path(__file__).resolve().parents[1] / "servers"
 _SHARED_DIR = SERVERS_DIR.parent / "shared"
-_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Ahead of the first ``import mimir``, and ahead of any installed copy of the package:
 # that import binds the package to whichever ``mimir`` is found first, and every later
@@ -27,7 +26,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 from mimir.shared.shell import vocabulary as _shell_vocabulary
 from mimir.tests.support.modules import spec_for
-
 
 
 # Mapping from logical module name to (subdirectory, filename).
@@ -2081,7 +2079,6 @@ class ToolSchemaContractTests(unittest.IsolatedAsyncioTestCase):
         doc = server_bash.report_verdict.__doc__ or ""
         self.assertNotIn('report_verdict("', doc)
         self.assertIn('verdict="pass"', doc)
-
 
 
 class EveryToolDescribesItsParametersTests(unittest.IsolatedAsyncioTestCase):

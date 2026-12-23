@@ -4,12 +4,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from mimir.client.config.toggles import Toggles
+from mimir.client.config.toggles import TOGGLE_KINDS, Toggles
 from mimir.client.context.carry import CarryContext
 from mimir.client.core.extension_set import AMBIENT, ExtensionSet
 from mimir.client.core.human import Unattended
 from mimir.client.core.ports import AgentHost
 from mimir.client.core.turn_state import TurnState
+
+
+def toggles(**off: Any) -> Toggles:
+    """The switches with *off* (names per kind) switched off, whatever the preferences say."""
+    switches = Toggles()
+    switches.disabled = {kind: set(off.get(kind, ())) for kind in TOGGLE_KINDS}
+    return switches
 
 
 def agent_parts() -> dict[str, Any]:
@@ -26,7 +33,7 @@ def agent_parts() -> dict[str, Any]:
         "sessions": {},
         "server_env": {},
         "extensions": ExtensionSet(parent=AMBIENT),
-        "toggles": Toggles({}, persist=False),
+        "toggles": toggles(),
         "turn": TurnState(),
         "carry": CarryContext(),
         "workspace_root": "",

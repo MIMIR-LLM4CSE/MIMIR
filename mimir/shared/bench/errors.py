@@ -4,7 +4,6 @@ failure with a bare ``None``."""
 
 from __future__ import annotations
 
-import subprocess
 from dataclasses import dataclass
 
 # How much of a failed command's stderr an error carries: its end, where the cause is.
@@ -45,9 +44,3 @@ class BenchError(Exception):
         if self.hint:
             out["hint"] = self.hint
         return out
-
-    @classmethod
-    def of_process(cls, cause: str, proc: subprocess.CompletedProcess, hint: str = "") -> "BenchError":
-        """The failure of a finished command: its argv, exit code and stderr's end."""
-        args = proc.args if isinstance(proc.args, str) else " ".join(map(str, proc.args))
-        return cls(cause, cmd=args, returncode=proc.returncode, stderr_tail=tail(proc.stderr), hint=hint)

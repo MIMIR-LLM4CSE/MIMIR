@@ -107,10 +107,6 @@ def _agent():
         tool_caps=caps,turn=TurnState())
 
 
-def _created(path: str) -> str:
-    return json.dumps({"status": "ok", "operation": "created", "path": path})
-
-
 class ContinuationHintTests(unittest.TestCase):
     """A window that stopped short says so, and says where to resume."""
 
@@ -371,4 +367,3 @@ class RepeatedBlockTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

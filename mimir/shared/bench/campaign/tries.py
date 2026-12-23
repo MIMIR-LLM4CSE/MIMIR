@@ -103,7 +103,7 @@ def _jobs_ended(held: dict) -> None:
     """Write a settled trial's ending beside each of its submissions, for the client's scan.
 
     A trial settled before its jobs' directories said so would read as running there."""
-    word = (held.get("answer") or {}).get("state")
+    word = (held.get("answer") or {}).get("state") or ""
     cluster.settled(held.get("jobs") or [], word if jobs.is_terminal(word) else "unknown")
 
 

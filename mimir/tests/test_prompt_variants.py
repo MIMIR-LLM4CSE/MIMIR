@@ -84,12 +84,6 @@ class PromptVariantTests(unittest.TestCase):
                 for phrase in base_phrases:
                     self.assertIn(phrase, base)
 
-    def test_no_variant_is_the_code_s_texts(self) -> None:
-        with use_variant(None) as name:
-            self.assertEqual(name, "")
-            self.assertEqual(system_prompt.build_base_system_content(),
-                             system_prompt._DEFAULT_BASE_SYSTEM_CONTENT)
-
 
 if __name__ == "__main__":
     unittest.main()

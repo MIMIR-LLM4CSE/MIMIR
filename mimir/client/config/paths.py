@@ -11,7 +11,7 @@ import os
 # it is defined once, server-side, and imported here rather than duplicated. The
 # .mimir extension paths come from server-side too: the mimir_api server reports the
 # drop-in locations this module's loaders scan, so both ends read one definition.
-from ...shared.paths.state import (  # noqa: F401  (re-exported)
+from ...shared.paths.state import (
     global_state_dir,
     workspace_id,
 )

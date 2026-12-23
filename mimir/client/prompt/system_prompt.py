@@ -27,8 +27,8 @@ logger = logging.getLogger(__name__)
 # workspace `.mimir/` — that directory is the user's alone; see docs/PLUGINS_DETAILED.md.
 
 
-# The base system prompt: _DEFAULT_DOCTRINE_CONTENT, which ``.mimir/system_prompt.md``
-# replaces, and _CORE_SYSTEM_CONTENT, which it cannot reach. One ``##`` section per
+# The base system prompt: _doctrine_in_force, which ``.mimir/system_prompt.md``
+# replaces, and _core_in_force, which it cannot reach. One ``##`` section per
 # constant, one instruction per line; conditional sections are injected only when their
 # capability is connected.
 # INVARIANT: every guidance nudge's obligation is also stated here in one line, since
@@ -505,42 +505,20 @@ _DELEGATION_CLAUSE = (
 )
 
 
-# The half a ``.mimir/system_prompt.md`` REPLACES: who the agent is, how it writes, how
-# wide it ranges, at what rhythm. An application knows its own domain better than this
-# file does, and nothing downstream reads any of it.
-_DEFAULT_DOCTRINE_CONTENT = "\n\n".join([
-    _SECTION_IDENTITY,
-    _SECTION_STYLE,
-    _SECTION_SCOPE,
-    _SECTION_WORKFLOW,
-    _SECTION_REASONING,
-])
-
-# The half no override can reach. A section belongs here if it is (a) a mechanical fact
-# about this agent's tools, which an application author has no way of knowing, (b) an
-# obligation the loop checks at runtime — every verification-layer nudge and
-# ``needs_incomplete_finalization`` — so dropping it makes the loop enforce a rule the
-# model was never told, or (c) a rule whose violation is not self-correcting. Locked on
-# purpose, with no opt-out, for the same reason policy checks have none.
-_CORE_SYSTEM_CONTENT = "\n\n".join([
-    _SECTION_NON_NEGOTIABLES,
-    _SECTION_LATITUDE,
-    _SECTION_TOOL_RESULTS,
-    _SECTION_DISCOVERY,
-    _SECTION_EDITING,
-    _SECTION_VALIDATION,
-    _SECTION_RUNNING,
-    _SECTION_PLANNING,
-])
-
-_DEFAULT_BASE_SYSTEM_CONTENT = _DEFAULT_DOCTRINE_CONTENT + "\n\n" + _CORE_SYSTEM_CONTENT
-
-
 def _doctrine_in_force() -> str:
+    """The half a ``.mimir/system_prompt.md`` replaces: who the agent is, how it writes, how
+    wide it ranges, at what rhythm. An application knows its own domain better than this file
+    does, and nothing downstream reads any of it."""
     return "\n\n".join(_text(i) for i in ("identity", "style", "scope", "workflow", "reasoning"))
 
 
+# A section belongs in the core if it is (a) a mechanical fact about this agent's tools,
+# which an application author has no way of knowing, (b) an obligation the loop checks at
+# runtime — every verification-layer nudge and ``needs_incomplete_finalization`` — so
+# dropping it makes the loop enforce a rule the model was never told, or (c) a rule whose
+# violation is not self-correcting. No opt-out, for the same reason policy checks have none.
 def _core_in_force() -> str:
+    """The half no override can reach."""
     return "\n\n".join(_text(i) for i in ("non_negotiables", "latitude", "tool_results",
                                          "discovery", "editing", "validation", "running",
                                          "planning"))

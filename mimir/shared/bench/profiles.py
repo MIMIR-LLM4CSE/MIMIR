@@ -117,8 +117,9 @@ def _profile_on_nodes(b: Bench, aim: _Aim) -> dict:
                          hint=f"There: {', '.join(NODE_LEVELS)}. For the others, a bench of the same code with a "
                               "local target, set up in a session on a node.")
     campaign.no_profile_running(b)
-    if (b.profiling() or {}).get("state") == "running":
-        _profile_job(b, b.profiling()["key"])       # ended and not read: what it saw may answer
+    last = b.profiling() or {}
+    if last.get("state") == "running":
+        _profile_job(b, last["key"])       # ended and not read: what it saw may answer
     kept = profiling.kept(aim.out, aim.stamp)
     if "kernel" in aim.levels and not aim.focus:
         raise BenchError(profiling.unnamed(kept), hint="Profile at level 'file' first: it lists the kernels.")
@@ -259,7 +260,7 @@ def _measured(b: Bench, label: str, case: str) -> profiling.Measured:
     own = label.startswith("trial-")
     trial = int(label.split("-")[1]) if own else b.best().get("trial")
     record = (read_json(os.path.join(b.trial_dir(trial), "trial.json")) or {}) if trial is not None else {}
-    ran = next((c for c in record.get("cases") or [] if c.get("case") == case), {})
+    ran: dict = next((c for c in record.get("cases") or [] if c.get("case") == case), {})
     draws = ran.get("draws") or []
 
     def mid(values: list) -> float | None:

@@ -108,9 +108,6 @@ const WORDING: Record<string, Wording> = {
       : `Waiting for the model backend${s(f.backend) ? ` (${s(f.backend)})` : ""}`, { transient: true })),
 };
 
-/** The ids worded here: the vocabulary the harness and this side share. */
-export const KNOWN_NOTICES = Object.keys(WORDING);
-
 /** How *event* reads in the thread, or null when it is not shown. */
 export function noticeCard(event: Fields): NoticeCard | null {
   const { type: _t, notice, session_id: _s, ...fields } = event;

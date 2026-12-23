@@ -47,7 +47,7 @@ def _worker() -> AgentWorker:
     w.session_id = "s1"
     w.query_session_id = "s1"
     w._agent = _FakeAgent()
-    w.human._defer = set()
+    w.human._defer = threading.Event()
     w._turn_submitted_len = 0
     w.review.todos = lambda: []
     w.usage.count_tokens = lambda _text: 0
@@ -269,7 +269,6 @@ class SteerSentIntoARunThatHasJustEndedTests(unittest.TestCase):
         self.worker.is_busy = lambda: False      # the turn ended a moment ago
         # What the ordinary query path reads on the way in, and nothing of what is
         # under test here: the history fits, and there are no @-mentions to resolve.
-        self.worker.get_context_mode = lambda *_a: "flat"
         self.worker.usage.overhead_tokens = lambda: 0
         self.session = Connection(self.ws, FakePool(self.worker))
         conv = self.session.pool.conversations.new()

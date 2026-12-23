@@ -15,18 +15,16 @@ class VerdictTests(unittest.TestCase):
         margins = {"time_s": 0.02, "err": 0.0}
         tolerant = [TIME_ERR[0], {**TIME_ERR[1], "tolerance": 0.5}]
         cases = [
-            ("faster, as exact", True, {"time_s": 9.0, "err": 1e-6}, TIME_ERR, False, "accept"),
-            ("as fast, more exact", True, {"time_s": 10.0, "err": 5e-7}, TIME_ERR, False, "accept"),
-            ("faster, less exact", True, {"time_s": 9.0, "err": 2e-6}, TIME_ERR, False, "tradeoff"),
-            ("faster, less exact within tolerance", True, {"time_s": 9.0, "err": 1.4e-6}, tolerant, False, "accept"),
-            ("no better on any", True, {"time_s": 10.1, "err": 1e-6}, TIME_ERR, False, "reject"),
-            ("a refactor no worse", True, {"time_s": 10.1, "err": 1e-6}, TIME_ERR, True, "accept"),
-            ("a refactor worse on one", True, {"time_s": 10.1, "err": 2e-6}, TIME_ERR, True, "reject"),
-            ("infeasible", False, {"time_s": 1.0, "err": 0.0}, TIME_ERR, False, "reject"),
-            ("one objective, as before", True, {"time_s": 9.0}, TIME_ERR[:1], False, "accept"),
+            ("faster, as exact", True, {"time_s": 9.0, "err": 1e-6}, TIME_ERR, "accept"),
+            ("as fast, more exact", True, {"time_s": 10.0, "err": 5e-7}, TIME_ERR, "accept"),
+            ("faster, less exact", True, {"time_s": 9.0, "err": 2e-6}, TIME_ERR, "tradeoff"),
+            ("faster, less exact within tolerance", True, {"time_s": 9.0, "err": 1.4e-6}, tolerant, "accept"),
+            ("no better on any", True, {"time_s": 10.1, "err": 1e-6}, TIME_ERR, "reject"),
+            ("infeasible", False, {"time_s": 1.0, "err": 0.0}, TIME_ERR, "reject"),
+            ("one objective, as before", True, {"time_s": 9.0}, TIME_ERR[:1], "accept"),
         ]
-        for label, feasible, values, objectives, neutral, expected in cases:
+        for label, feasible, values, objectives, expected in cases:
             with self.subTest(label):
                 verdict, _better, _worse = ratchet.objectives_verdict(
-                    feasible, values, best, objectives, margins, neutral=neutral)
+                    feasible, values, best, objectives, margins)
                 self.assertEqual(verdict, expected)

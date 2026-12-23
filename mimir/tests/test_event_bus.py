@@ -216,22 +216,6 @@ class SubscriberTests(_BusCase):
 
         asyncio.run(run())
 
-    def test_a_filter_fences_a_subscriber_to_its_sessions(self):
-        async def run():
-            w1, w2 = _bare_worker("s1"), _bare_worker("s2")
-            bus = EventBus(_FakePool({"s1": w1, "s2": w2}))
-            sub = bus.subscribe(lambda ev: ev.get("session_id") == "s1")
-            w1.out_q.put({"type": "output", "text": "mine\n"})
-            w2.out_q.put({"type": "output", "text": "theirs\n"})
-            bus.pump_once()
-
-            got = []
-            while not sub.queue.empty():
-                got.append(sub.queue.get_nowait()[0]["text"])
-            self.assertEqual(got, ["mine\n"])
-
-        asyncio.run(run())
-
     def test_unsubscribing_stops_delivery_and_leaves_the_journal_alone(self):
         async def run():
             w = _bare_worker("s1")
@@ -288,7 +272,6 @@ class ConcludedTests(_BusCase):
         w.out_q.put({"type": "answer", "text": "done"})
         bus.pump_once()
         self.assertIsNotNone(bus.concluded_at("s1"))
-        self.assertEqual(bus.concluded_since("s1", now=bus.concluded_at("s1") + 5), 5)
 
     def test_an_error_concludes_too(self):
         # The turn is over either way; calling only a success a conclusion would leave
@@ -318,7 +301,6 @@ class ConcludedTests(_BusCase):
             w.out_q.put({"type": "output", "text": f"{i}\n"})
         bus.pump_once()
         self.assertIsNone(bus.concluded_at("s1"))
-        self.assertIsNone(bus.concluded_since("s1"))
 
     def test_a_parked_card_is_not_a_conclusion(self):
         w = _bare_worker("s1")

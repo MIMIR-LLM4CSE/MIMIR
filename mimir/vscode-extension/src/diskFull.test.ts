@@ -29,13 +29,18 @@ vi.mock("fs", async (importOriginal) => {
 
 import { describeDiskFull, diagnoseDiskFull, diskFullInLog, probeDiskFull } from "./diskFull";
 
+const tempDirs: string[] = [];
+
 function tempDir(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "mimir-diskfull-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mimir-diskfull-"));
+  tempDirs.push(dir);
+  return dir;
 }
 
 afterEach(() => {
   refusal.code = undefined;
   refusal.under = undefined;
+  for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
 describe("reading a full disk from the log", () => {

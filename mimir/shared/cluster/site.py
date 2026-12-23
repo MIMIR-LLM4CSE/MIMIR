@@ -401,9 +401,8 @@ _JOBS_SUBDIR = "hpc_jobs"
 
 
 def jobs_dir() -> str:
-    """Where this session files its submissions (env-overridable for tests)."""
-    return os.environ.get("MIMIR_HPC_JOBS_DIR") or os.path.join(
-        session_state_dir(), _JOBS_SUBDIR)
+    """Where this session files its submissions."""
+    return os.path.join(session_state_dir(), _JOBS_SUBDIR)
 
 
 def _new_job_dir_name(base: str) -> str:
@@ -480,11 +479,7 @@ ADOPTED_FILE = "adopted"
 
 def _owned_jobs_roots() -> list[str]:
     """The job directories of this session and of its sub-agents, at any depth."""
-    roots = [jobs_dir()]
-    if os.environ.get("MIMIR_HPC_JOBS_DIR"):
-        return roots
-    return roots + [os.path.join(d, _JOBS_SUBDIR)
-                    for d in session_family(session_state_dir())[1:]]
+    return [os.path.join(d, _JOBS_SUBDIR) for d in session_family(session_state_dir())]
 
 
 def owned_jobs() -> dict[str, set[str]]:

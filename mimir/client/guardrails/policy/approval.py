@@ -234,14 +234,7 @@ class TrustedToolsView:
 
 
 class ApprovalManager:
-    def __init__(
-        self,
-        sensitive_tools: set[str] | None = None,
-        fallback_tools: dict[str, tuple[str, ...]] | None = None,
-        non_batch_tools: set[str] | None = None,
-        tool_caps: dict[str, ToolCaps] | None = None,
-        session_id: str | None = None,
-    ):
+    def __init__(self, session_id: str | None = None) -> None:
         # Out-of-workspace paths the user let this conversation reach (see PathGrants:
         # per session, mirrored to the sidecar the servers read).
         self.paths = PathGrants(session_id)
@@ -249,15 +242,14 @@ class ApprovalManager:
         self.batch = BatchReview()
         # Classification (sensitive / non-batch / fallback) plus scope-narrowing and
         # risk notes are seeded from the per-agent live registry after servers
-        # connect, via MimirAgent.seed_classification_from_caps(). Constructed empty
-        # by default because no classification happens before connect.
-        self.sensitive_tools = set(sensitive_tools or ())
-        self.fallback_tools = dict(fallback_tools or {})
-        self.non_batch_tools = set(non_batch_tools or ())
+        # connect, via MimirAgent.seed_classification_from_caps(). Empty before that.
+        self.sensitive_tools: set[str] = set()
+        self.fallback_tools: dict[str, tuple[str, ...]] = {}
+        self.non_batch_tools: set[str] = set()
         # Live tool-capability registry (agent.tool_caps). Drives scope narrowing,
         # the confirm/URL sensitivity gates, and risk notes — read so approval logic
         # never re-lists literal tool names.
-        self.tool_caps: dict[str, ToolCaps] = dict(tool_caps or {})
+        self.tool_caps: dict[str, ToolCaps] = {}
 
         # Single source of truth for session approvals.
         # Examples:
@@ -492,24 +484,19 @@ class ApprovalManager:
         server_name: str,
         arguments: dict,
         max_attempts: int = 3,
-        input_func: Callable[[str], str] | None = None,
-        output_func: Callable[[str], None] | None = None,
     ) -> tuple[bool, str]:
-        _ask = input if input_func is None else input_func
-        output_func = print if output_func is None else output_func
-
         def ask(prompt: str) -> str:
             # Blocking on the user, not on the tool: excluded from the tool-call
             # timeout budget this approval sits inside (see human_pause).
             with human_pause.human_pause():
-                return _ask(prompt)
+                return input(prompt)
 
         # Critical safety rule:
         # if there are pending batched file edits and we are about to run a
         # non-batch tool (execution, network, DB write, etc.), force review now.
         if tool_name in self.non_batch_tools and self.batch.has_pending:
             approved_batch = self.batch.flush(
-                output_fn=output_func,
+                output_fn=print,
                 input_fn=ask,
             )
             if not approved_batch:
@@ -533,6 +520,6 @@ class ApprovalManager:
             if choice in {"n", "no", ""}:
                 return False, "denied by user"
             remaining = max_attempts - attempt - 1
-            output_func(f"Please answer with y, n, or a. ({remaining} attempt(s) remaining)")
+            print(f"Please answer with y, n, or a. ({remaining} attempt(s) remaining)")
 
         return False, "denied after invalid approval responses"

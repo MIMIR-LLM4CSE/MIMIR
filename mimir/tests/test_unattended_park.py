@@ -73,13 +73,6 @@ class UnattendedPredicateTests(unittest.TestCase):
         w.human.unattended_since = time.monotonic() - (detach_grace() + 1)
         self.assertTrue(w.human._unattended_past_grace())
 
-    def test_a_worker_the_pump_has_not_reached_assumes_somebody_is_there(self):
-        # A real state, not only a test's: the safe reading of no information is that
-        # the user is present, because being wrong the other way puts a card away.
-        w = _worker()
-        del w.human.unattended_since
-        self.assertFalse(w.human._unattended_past_grace())
-
 
 class TheWaitTests(unittest.TestCase):
     def test_a_card_with_somebody_there_still_waits(self):

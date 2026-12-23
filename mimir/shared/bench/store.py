@@ -104,8 +104,8 @@ class BenchStore:
             os.makedirs(target)
         with self.lock():
             data = self.index()
-            row = data.get(name) if isinstance(data.get(name), dict) else {}
-            row = {k: v for k, v in row.items() if k != "dir"}
+            filed = data.get(name)
+            row = {k: v for k, v in filed.items() if k != "dir"} if isinstance(filed, dict) else {}
             if not home:
                 row["dir"] = target
             data[name] = row

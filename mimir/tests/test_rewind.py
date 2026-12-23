@@ -274,7 +274,7 @@ def _stuck_worker() -> AgentWorker:
     w = AgentWorker("test-model", start=False)
     w.session_id = "s1"
     w._agent = _StuckAgent()
-    w.human._defer = set()
+    w.human._defer = threading.Event()
     w.review.todos = lambda: []
     w.usage.count_tokens = lambda _text: 0
     return w

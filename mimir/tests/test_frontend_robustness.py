@@ -37,19 +37,6 @@ class HandlerIsolationTests(unittest.TestCase):
         self.assertIn("rename_session", sess.ws.sent[-1]["text"])
 
 
-class _Pool:
-    def __init__(self) -> None:
-        self.turns: list[tuple[str, str]] = []
-        self.worker = object()
-
-    def get(self, session_id):
-        return self.worker
-
-    def _submit_turn(self, owner, worker, text) -> bool:
-        self.turns.append((owner, text))
-        return True
-
-
 class _StandIn:
     """What ``Connection.worker`` answers before a conversation's first query."""
 
@@ -64,7 +51,6 @@ class _StandIn:
         fut: concurrent.futures.Future = concurrent.futures.Future()
         fut.set_result(self._payload)
         return fut
-
 
 
 class _SettingsPool:
@@ -125,7 +111,6 @@ class CommandsBeforeTheFirstQueryTests(unittest.TestCase):
         self.assertEqual(sess.ws.sent[-1], {"type": "subagent_level", "level": level})
 
 
-
 class DeletedSessionTests(unittest.TestCase):
     def test_a_deleted_conversation_leaves_no_bookkeeping_behind(self) -> None:
         sess = Connection(_FakeWS(), FakePool())
@@ -146,7 +131,6 @@ class DeletedSessionTests(unittest.TestCase):
         asyncio.run(pool.close("gone"))
         # What was owed goes with the conversation object, which is forgotten.
         self.assertNotIn("gone", pool.conversations._open)
-
 
 
 class CliCommandFailureTests(unittest.TestCase):
@@ -174,7 +158,6 @@ class CliCommandFailureTests(unittest.TestCase):
              mock.patch.object(chat_session, "run_cli_command", _boom):
             asyncio.run(chat_session.run_chat_session(agent))
         self.assertTrue(any("/memory failed" in line for line in printed))
-
 
 
 class CliTurnTests(unittest.TestCase):

@@ -70,17 +70,6 @@ function pruneDiff(diff: DiffEntry): DiffEntry {
   };
 }
 
-/**
- * The transcript as it should be stored: no in-flight state (`streaming`, `live`,
- * `queued`), no unanswered approval card, no unbounded output.
- *
- * `provisional` is kept: a reload while its turn is still parked must know the bubble
- * is provisional, so the `answer` replaces it rather than repeating it.
- */
-export function pruneForStorage(messages: ChatMessage[]): ChatMessage[] {
-  return messages.filter(keepForStorage).map(pruneMessage);
-}
-
 /** Whether *m* belongs in a stored transcript at all. */
 function keepForStorage(m: ChatMessage): boolean {
   if (m.kind === "approval" && m.approval) return false;
@@ -93,7 +82,13 @@ function keepForStorage(m: ChatMessage): boolean {
            && (m.command?.transient || m.command?.command === "detach"));
 }
 
-/** *m* as it should be stored: no in-flight state, no unbounded output. */
+/**
+ * *m* as it should be stored: no in-flight state (`streaming`, `live`, `queued`), no
+ * unanswered approval card, no unbounded output.
+ *
+ * `provisional` is kept: a reload while its turn is still parked must know the bubble
+ * is provisional, so the `answer` replaces it rather than repeating it.
+ */
 function pruneMessage(m: ChatMessage): ChatMessage {
   const { approval, streaming, live, queued, ...rest } = m;
   const tools = rest.tools?.map(pruneTool);

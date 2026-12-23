@@ -403,7 +403,6 @@ class AViewThatEndsReleasesWhatItHoldsTests(_WakeCase):
 
         sess = Connection(_NoWS(), pool)
         sess.store = self.store
-        sess.worker_for_test = worker
         sess.view.conv = None
         sess.view.active_session_id = None
         sess.view.rendered_seq = 0

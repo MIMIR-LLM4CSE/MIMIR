@@ -51,7 +51,7 @@ class WorkerDeferralTests(unittest.TestCase):
     def test_a_deferred_wait_returns_and_names_its_call(self) -> None:
         w = _worker()
         w.human.emit_prompt(dict(_PROMPT))
-        self.assertTrue(w.human.defer_turn())
+        w.human._defer.set()
         token = CURRENT_CALL_ID.set("call-7")
         try:
             self.assertIsNone(w.human.await_response(_PROMPT["id"]))
@@ -62,9 +62,6 @@ class WorkerDeferralTests(unittest.TestCase):
             [{"call_id": "call-7",
               "prompt": {**_PROMPT, "session_id": "s1", "session_title": ""},
               "questions": []}])
-
-    def test_nothing_to_set_aside_when_not_parked(self) -> None:
-        self.assertFalse(_worker().human.defer_turn())
 
     def test_a_card_raised_while_deferring_is_not_sent(self) -> None:
         w = _worker()
@@ -228,9 +225,6 @@ class _FakeWorker:
         self.calls.append("cancel")
         self.parked = None
         return True
-
-    def flush_prompts(self) -> None:
-        self.calls.append("flush")
 
     def submit_resume(self, record, answer, history, session_id=None) -> None:
         self.resumed = (record, answer, history, session_id)

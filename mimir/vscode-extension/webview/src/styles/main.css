@@ -4891,13 +4891,6 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
   animation: drawer-reveal 0.22s var(--ui-ease, ease);
 }
 
-.science-group-nodes {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--fg-dim);
-  text-align: right;
-}
-
 .science-group-action {
   margin-top: 6px;
   font-size: 12px;
@@ -5179,7 +5172,6 @@ body.vscode-light .hljs-deletion, body.vscode-high-contrast-light .hljs-deletion
 .science-line-value,
 .science-group-label,
 .science-group-value,
-.science-group-nodes,
 .science-badge,
 .subagent-grant,
 .subagent-model,

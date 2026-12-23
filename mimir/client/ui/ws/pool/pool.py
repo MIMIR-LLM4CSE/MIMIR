@@ -391,10 +391,7 @@ class AgentPool:
         """Start the idle sweep, if it is not already running."""
         if self._reaper is not None and not self._reaper.done():
             return
-        try:
-            self._reaper = asyncio.get_running_loop().create_task(self._reap_loop())
-        except RuntimeError:
-            self._reaper = None   # no loop (tests calling the pool synchronously)
+        self._reaper = asyncio.get_running_loop().create_task(self._reap_loop())
 
     async def _reap_loop(self) -> None:
         while True:

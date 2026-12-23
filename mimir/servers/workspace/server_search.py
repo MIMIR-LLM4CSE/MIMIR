@@ -52,13 +52,14 @@ _MAX_FILE_SIZE = 2 * 1024 * 1024   # 2 MB — larger files are skipped
 _MAX_READ_LINES = 400
 _TREE_CACHE: dict[str, dict] = {}
 _TREE_CACHE_TTL = 60  # seconds
-_SKIP_DIRS = {
-    ".git", "__pycache__", ".pytest_cache", ".mypy_cache",
-    ".ruff_cache", ".tox", ".eggs", "node_modules",
+# What a tree, and a walk without ripgrep or git, skip: build trees, environments, caches.
+_SKIP_DIRS = frozenset({
+    ".git", ".hg", ".svn", "__pycache__", ".pytest_cache", ".mypy_cache",
+    ".ruff_cache", ".cache", ".tox", ".eggs", "node_modules",
     ".venv", "venv", "env", ".env",
     "dist", "build", "site-packages",
     ".mcp_backups", ".continue",
-}
+})
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -311,9 +312,6 @@ def tree_summary(path: str = ".", max_depth: int = 2, max_entries: int = 120, us
 # nothing at all.
 SEARCH_MAX_MATCHES = 200
 SEARCH_TIME_BUDGET_S = 45.0
-# What a walk without ripgrep or git skips: build trees, environments, caches.
-_SKIP_DIRS = frozenset({".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
-                        ".mypy_cache", ".pytest_cache", "build", "dist", ".tox", ".cache"})
 
 
 def _rg_argv(pattern: str, root: str, glob: str, ignore_case: bool, fixed: bool) -> list[str] | None:

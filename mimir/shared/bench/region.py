@@ -86,7 +86,7 @@ class Regions:
                  before_reset: Callable[[str, int], None] | None = None,
                  on_mark: Callable[[str, list[str]], None] | None = None,
                  gpu: Callable[[], str] | None = None) -> None:
-        self._processes = processes or (lambda: [])
+        self._processes = processes or list
         self._before_reset = before_reset
         self._on_mark = on_mark
         self._gpu = gpu

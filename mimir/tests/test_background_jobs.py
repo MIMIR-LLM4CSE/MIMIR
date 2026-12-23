@@ -29,8 +29,6 @@ from mimir.tests.support.agents import fake_agent
 from mimir.shared import jobs as shared_jobs
 
 
-
-
 # ── 2. Client: dispatch detects the descriptor and registers a watcher ─────────
 
 class _FakeAgent(FakeAgent):
@@ -727,8 +725,6 @@ class TheDispatchAdoptsHandedOverRunsTests(unittest.TestCase):
         approvals = types.SimpleNamespace(batch=types.SimpleNamespace(
             record_snapshot=lambda p: None, snapshots={}))
         return types.SimpleNamespace(
-            _normalize_arguments=lambda a: (json.loads(a) if isinstance(a, str)
-                                            else dict(a)),
             tool_caps={"spawn_agent": ToolCaps(name="spawn_agent",
                                                capabilities={BACKGROUNDABLE})},
             get_tool_file_targets=lambda n, a: [],
@@ -1061,8 +1057,6 @@ class BlockingWaitGuardTests(unittest.TestCase):
         self.assertFalse(self._waits(agent, "sleep 60", name="bash_job"))
 
 
-
-
 # ── 3a. CLI efficient-await: poll in-turn (no model calls), append the summary ──
 
 class AwaitBackgroundJobTests(unittest.TestCase):
@@ -1287,9 +1281,6 @@ class _FakeWorker:
 
     def submit_steer(self, text) -> None:
         self.steered.append(text)
-
-    def full_history(self):
-        return None
 
     def is_busy(self) -> bool:
         return self.query_session_id is not None

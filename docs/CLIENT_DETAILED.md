@@ -486,8 +486,8 @@ query with the referenced content prepended.
 Builds the system prompt and the dynamic blocks appended to it.
 
 **`build_base_system_content()` — doctrine + core.** A resolved `.mimir/system_prompt.md`
-replaces `_DEFAULT_DOCTRINE_CONTENT` (identity, style, scope, workflow, reasoning) and
-nothing else. `_CORE_SYSTEM_CONTENT` is appended after it either way, with no opt-out. A
+replaces `_doctrine_in_force()` (identity, style, scope, workflow, reasoning) and
+nothing else. `_core_in_force()` is appended after it either way, with no opt-out. A
 section is core when it states a mechanical fact about MIMIR's own tools, or an obligation
 the loop checks at runtime — which is why `CoreNudgeCoverageTests` maps every
 verification-layer nudge to a phrase inside it.

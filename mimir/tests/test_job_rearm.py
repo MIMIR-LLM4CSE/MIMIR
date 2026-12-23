@@ -288,7 +288,7 @@ class ScanTests(_ScanCase):
 class _RearmWorker(AgentWorker):
     """A worker with only what the re-arm path touches."""
 
-    def __init__(self, session_id: str) -> None:   # noqa: D107 - no agent, no loop
+    def __init__(self, session_id: str) -> None:   # no agent, no loop
         self.out_q = _queue.Queue()
         self.session_id = session_id
         self.active_session_id = None

@@ -13,8 +13,6 @@ import unittest.mock
 from unittest.mock import patch
 from pathlib import Path
 
-_SERVERS = Path(__file__).resolve().parents[1] / "servers"
-
 from mimir.shared.cluster import commands as cluster_commands
 from mimir.servers.hpc import server_hpc
 from mimir.tests.support.stubs import stub_attr
@@ -205,7 +203,6 @@ class SbatchSubmitTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop("MIMIR_SESSION_ID", None)
-        os.environ.pop("MIMIR_HPC_JOBS_DIR", None)
 
 
     def _submit(self, **kwargs) -> dict:
@@ -690,8 +687,8 @@ class NodeProfileTests(unittest.TestCase):
         # environment back: captured after, it would restore this test's own job dir
         # and every later test would file its submissions into one shared directory.
         self._env = dict(os.environ)
-        self._jobs_dir = os.path.join(self._tmp.name, "jobs")
-        os.environ["MIMIR_HPC_JOBS_DIR"] = self._jobs_dir
+        self._jobs_dir = os.path.join(self._tmp.name, "hpc_jobs")
+        os.environ["MIMIR_STATE_DIR"] = self._tmp.name
         stub_attr(self, hpc_node_profiles, "NODE_PROFILES_DIR", os.path.join(self._tmp.name, "profiles"))
         stub_attr(self, cluster_commands, "run_argv", _fake_scontrol(_SCONTROL))
         stub_attr(self, cluster_commands, "run_bash", _canned({
@@ -1002,7 +999,6 @@ class SlurmCancelTests(unittest.TestCase):
                                       "MIMIR_SESSION_ID": "s-a"}, clear=False)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("MIMIR_HPC_JOBS_DIR", None)
         self._submit("1234")
         # A cancellation finds the job before it sends anything, so this class needs
         # the scheduler to answer "running" as well: a scancel aimed at a scheduler
@@ -1172,7 +1168,6 @@ class WhereAJobsOutputGoesTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop("MIMIR_SESSION_ID", None)
-        os.environ.pop("MIMIR_HPC_JOBS_DIR", None)
         # What else of the user's is running is asked through the shared seam, not
         # through this module's _run_bash — so it is stubbed separately or every case
         # here shells out to a real scheduler and waits out its timeout.
@@ -1531,8 +1526,7 @@ class ManySchedulersOneSessionTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self._jobs = os.path.join(self._tmp.name, "hpc_jobs")
-        env = patch.dict(os.environ, {"MIMIR_HPC_JOBS_DIR": self._jobs,
-                                      "MIMIR_STATE_DIR": self._tmp.name}, clear=False)
+        env = patch.dict(os.environ, {"MIMIR_STATE_DIR": self._tmp.name}, clear=False)
         env.start()
         self.addCleanup(env.stop)
         stub_attr(self, hpc_jobs, "submitted_here_by_host", lambda *_a, **_k: {})
@@ -1744,8 +1738,7 @@ class TheQueueSaysWhatIsWatchedTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self._jobs = os.path.join(self._tmp.name, "hpc_jobs")
-        env = patch.dict(os.environ, {"MIMIR_HPC_JOBS_DIR": self._jobs,
-                                      "MIMIR_STATE_DIR": self._tmp.name}, clear=False)
+        env = patch.dict(os.environ, {"MIMIR_STATE_DIR": self._tmp.name}, clear=False)
         env.start()
         self.addCleanup(env.stop)
 
@@ -1859,7 +1852,7 @@ class SlurmWatchTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self._jobs = os.path.join(self._tmp.name, "hpc_jobs")
-        env = patch.dict(os.environ, {"MIMIR_HPC_JOBS_DIR": self._jobs}, clear=False)
+        env = patch.dict(os.environ, {"MIMIR_STATE_DIR": self._tmp.name}, clear=False)
         env.start()
         self.addCleanup(env.stop)
 

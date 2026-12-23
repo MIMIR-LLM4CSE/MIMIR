@@ -185,9 +185,6 @@ class _FakeStore:
     def list_sessions(self):
         return [s.meta() for s in self.sessions.values()]
 
-    def session_exists(self, sid):
-        return sid in self.sessions
-
     def load_session(self, sid):
         return FullSession.from_dict(self.sessions[sid].to_dict())
 

@@ -414,7 +414,7 @@ async def execute_tool_call(
         result = await session.call_tool(
             tool_name, arguments, progress_callback=_make_subagent_progress_cb(call_id),
             meta=call_meta)
-    except Exception as exc:  # noqa: BLE001 — only a dead server is handled here
+    except Exception as exc:  # only a dead server is handled here
         if not server_gone(exc):
             raise
         owner = agent.tool_owner[tool_name]

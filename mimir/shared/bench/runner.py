@@ -191,7 +191,7 @@ def run_case(ws: Workspace, cfg: BenchConfig, case: Case, trial_dir: str, draws:
     rows: list[dict] = []
     clocks: list[float] = []
     load: dict = {"run": [], "others": [], "allowed": 0}
-    out = {"case": case.name, "cmd": shlex.join(argv), "draws": rows, "clocks_khz": clocks, "cores": load}
+    out: dict = {"case": case.name, "cmd": shlex.join(argv), "draws": rows, "clocks_khz": clocks, "cores": load}
     for k in range(since, since + max(1, draws)):
         if k:
             _set_aside(trial_dir, case.name, k - 1)

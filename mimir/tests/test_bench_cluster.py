@@ -247,7 +247,7 @@ class ClusterCampaignTests(unittest.TestCase):
         _write(os.path.join(self.real, "solve.py"), SOLVER)
         self.kernel("2.0")
         env = mock.patch.dict(os.environ, {"MIMIR_BENCH_DIR": os.path.join(tmp, "benches"),
-                                           "MIMIR_HPC_JOBS_DIR": os.path.join(tmp, "jobs")})
+                                           "MIMIR_STATE_DIR": os.path.join(tmp, "state")})
         env.start()
         self.addCleanup(env.stop)
         local_slurm(self)
@@ -503,7 +503,7 @@ class ClusterCampaignTests(unittest.TestCase):
         smi = os.path.join(os.path.dirname(self.real), "bin", "nvidia-smi")
         _write(smi, "#!/bin/sh\n[ \"$1\" = -L ] && echo 'GPU 0: card' || echo card\n")
         os.chmod(smi, 0o755)
-        clean = {k: v for k, v in os.environ.items() if k not in cpu_facts.GPU_ALLOCATION_VARS}
+        clean = {k: v for k, v in os.environ.items() if k not in cpu_facts.GPU_VISIBILITY_VARS and not k.startswith("SLURM_")}
         with mock.patch.dict(os.environ, {**clean, "PATH": f"{os.path.dirname(smi)}:{os.environ['PATH']}"}, clear=True):
             campaign.setup(self.store, self.real, "kern", fields=self.fields())
             baseline = campaign.status(self.store, "kern", "trial")

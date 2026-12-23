@@ -11,11 +11,11 @@ from mimir.shared.bench import ratchet
 
 class RankTestTests(unittest.TestCase):
     def test_draws_apart_rank_apart_and_mixed_draws_do_not(self) -> None:
-        self.assertAlmostEqual(ratchet.rank_test([1.0, 1.1, 1.05], [2.0, 2.1, 2.05]), 0.05)
-        self.assertGreater(ratchet.rank_test([1.0, 2.0, 3.0], [1.5, 2.5, 3.5]), 0.05)
-        self.assertIsNone(ratchet.rank_test([1.0, 2.0], [3.0, 4.0]))
+        self.assertAlmostEqual(ratchet.rank_test([([1.0, 1.1, 1.05], [2.0, 2.1, 2.05])]), 0.05)
+        self.assertGreater(ratchet.rank_test([([1.0, 2.0, 3.0], [1.5, 2.5, 3.5])]), 0.05)
+        self.assertIsNone(ratchet.rank_test([([1.0, 2.0], [3.0, 4.0])]))
         # Larger samples go through the normal approximation and stay sound.
-        self.assertLess(ratchet.rank_test([1.0] * 30, [2.0] * 30), 1e-6)
+        self.assertLess(ratchet.rank_test([([1.0] * 30, [2.0] * 30)]), 1e-6)
         # For a throughput, larger is better.
         self.assertAlmostEqual(ratchet.better_by_rank([5.0, 5.1, 5.2], [3.0, 3.1, 3.2], "max"), 0.05)
 

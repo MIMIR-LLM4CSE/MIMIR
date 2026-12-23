@@ -9,6 +9,7 @@ import asyncio
 import os
 import shutil
 import unittest
+from unittest import mock
 
 from mimir.runner import BenchTask, CheckContext, run_benchmark
 from mimir.tests.support.backend import ScriptedBackend
@@ -46,6 +47,7 @@ class _RecordingAdapter:
         self.seen.append({
             "task_id": task.id,
             "workspace": ctx.workspace,
+            "scratch": os.environ["MIMIR_SCRATCH_DIR"],
             # The agent itself, not id(): an address freed between tasks is handed
             # straight back to the next allocation, so two distinct agents compared
             # by id() can and do collide. Holding the reference makes reuse
@@ -94,6 +96,18 @@ class IsolationTests(unittest.TestCase):
         self.assertIsNot(a["agent"], b["agent"])
         # task_b's workspace never received task_a's seed file.
         self.assertFalse(b["leaked_a_file"])
+
+    def test_each_task_has_its_own_scratchpad_gone_once_graded(self) -> None:
+        adapter = _RecordingAdapter()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("MIMIR_SCRATCH_DIR", None)
+            asyncio.run(run_benchmark(
+                adapter, model="dummy", get_backend_override=_scripted_override(),
+            ))
+            self.assertNotIn("MIMIR_SCRATCH_DIR", os.environ)
+        a, b = (seen["scratch"] for seen in adapter.seen)
+        self.assertNotEqual(a, b)
+        self.assertFalse(os.path.exists(a) or os.path.exists(b))
 
     def test_cwd_restored_after_run(self) -> None:
         before = os.getcwd()

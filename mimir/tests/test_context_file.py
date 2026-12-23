@@ -13,6 +13,11 @@ import mimir.client.extensions.system_prompt as sp_resolver
 from mimir.client.config.paths import SYSTEM_PROMPT_ENV, SYSTEM_PROMPT_FILENAME
 
 
+def _built_in() -> str:
+    """The base prompt with no override: both halves as the code writes them."""
+    return cb._doctrine_in_force() + "\n\n" + cb._core_in_force()
+
+
 class ResolveContextFileTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -34,10 +39,10 @@ class ResolveContextFileTests(unittest.TestCase):
 
     def _assert_doctrine_is(self, expected: str, resolved: str) -> None:
         """The override replaces the doctrine half; the core half is always appended."""
-        self.assertEqual(resolved, expected + "\n\n" + cb._CORE_SYSTEM_CONTENT)
+        self.assertEqual(resolved, expected + "\n\n" + cb._core_in_force())
 
     def test_default_when_nothing_set(self) -> None:
-        self.assertEqual(cb.build_base_system_content(), cb._DEFAULT_BASE_SYSTEM_CONTENT)
+        self.assertEqual(cb.build_base_system_content(), _built_in())
 
     def test_env_var_replaces_base(self) -> None:
         path = self._write("custom.md", "MY CUSTOM CONTEXT")
@@ -62,12 +67,12 @@ class ResolveContextFileTests(unittest.TestCase):
 
     def test_missing_file_falls_back_to_default(self) -> None:
         os.environ[SYSTEM_PROMPT_ENV] = os.path.join(self.tmp, "does_not_exist.md")
-        self.assertEqual(cb.build_base_system_content(), cb._DEFAULT_BASE_SYSTEM_CONTENT)
+        self.assertEqual(cb.build_base_system_content(), _built_in())
 
     def test_empty_file_falls_back_to_default(self) -> None:
         path = self._write("empty.md", "   \n  ")
         os.environ[SYSTEM_PROMPT_ENV] = path
-        self.assertEqual(cb.build_base_system_content(), cb._DEFAULT_BASE_SYSTEM_CONTENT)
+        self.assertEqual(cb.build_base_system_content(), _built_in())
 
     def test_build_system_content_layers_sections_on_loaded_base(self) -> None:
         self._write(SYSTEM_PROMPT_FILENAME, "BASE")
@@ -129,7 +134,7 @@ class DefaultBaseShapeTests(unittest.TestCase):
     """The shape of the built-in prompt (sections, line breaks, token budget), not its wording."""
 
     def test_default_base_is_sectioned_markdown(self) -> None:
-        base = cb._DEFAULT_BASE_SYSTEM_CONTENT
+        base = _built_in()
         self.assertGreaterEqual(base.count("\n## "), 8, "sections must survive as real markdown headings")
         self.assertGreaterEqual(base.count("\n"), 40, "instructions must be one per line, not one paragraph")
 
@@ -232,13 +237,13 @@ class DefaultBaseShapeTests(unittest.TestCase):
         # Raised 16800 -> 17100 for three rules no tool or nudge carries: the user's
         # language, a message typed mid-turn answered before the next call, and a
         # departure from an approved plan said before it is made. Base sat at 16596.
-        self.assertLess(len(cb._DEFAULT_BASE_SYSTEM_CONTENT), 17100)
+        self.assertLess(len(_built_in()), 17100)
 
     def test_env_resolution_cascade_lives_in_the_nudges_not_the_prompt(self) -> None:
         # The 5-step cascade is covered by env_resolution/env_cleanup nudges, which
         # fire on an actual unresolved import; keeping a copy here cost ~18% of the
         # permanent prompt for a rare case.
-        base = cb._DEFAULT_BASE_SYSTEM_CONTENT
+        base = _built_in()
         for marker in ("(1) DISCOVER", "(2) INSTALL", "(3) CREATE", "(4) CLEANUP"):
             self.assertNotIn(marker, base)
         # The one-line residual must remain: at "light" enforcement the env nudges
@@ -263,7 +268,7 @@ class NudgeCoverageTests(unittest.TestCase):
     def test_every_guidance_nudge_has_a_prompt_counterpart(self) -> None:
         from mimir.client.guardrails.nudges.cascade import CORE_NUDGES
 
-        base = cb._DEFAULT_BASE_SYSTEM_CONTENT
+        base = _built_in()
         guidance = {n.name for n in CORE_NUDGES if n.layer == "guidance"}
         self.assertEqual(
             guidance - self._EXEMPT,
@@ -304,13 +309,13 @@ class CoreNudgeCoverageTests(unittest.TestCase):
     def test_every_verification_nudge_has_a_core_counterpart(self) -> None:
         from mimir.client.guardrails.nudges.cascade import CORE_NUDGES
 
-        core = cb._CORE_SYSTEM_CONTENT
+        core = cb._core_in_force()
         verification = {n.name for n in CORE_NUDGES if n.layer == "verification"}
         self.assertEqual(
             verification - self._EXEMPT,
             set(self._EXPECTED),
             "a verification nudge was added or renamed: state its rule in "
-            "_CORE_SYSTEM_CONTENT and map it here, or justify an exemption",
+            "_core_in_force and map it here, or justify an exemption",
         )
         for category, phrase in self._EXPECTED.items():
             with self.subTest(nudge=category):
@@ -319,7 +324,7 @@ class CoreNudgeCoverageTests(unittest.TestCase):
     def test_the_prompt_names_the_third_ending(self) -> None:
         # Done, impossible, disproportionate. The third is the one a trim would drop
         # first, and dropping it puts back the "if it is possible, it is owed" reading.
-        core = cb._CORE_SYSTEM_CONTENT
+        core = cb._core_in_force()
         self.assertIn("SIMPLY feasible", core)
         self.assertIn("out of proportion", core)
         self.assertIn("correct ending", core)
@@ -344,7 +349,7 @@ class CoreNudgeCoverageTests(unittest.TestCase):
         # so the two ceilings keep one story. Core sat at 12793.
         # Raised 13100 -> 13300 with the base: the last two of those rules are core.
         # Core sat at 12901.
-        self.assertLess(len(cb._CORE_SYSTEM_CONTENT), 13300)
+        self.assertLess(len(cb._core_in_force()), 13300)
 
 
 class SubAgentSectionGateTests(unittest.TestCase):
@@ -382,7 +387,7 @@ class SubAgentSectionGateTests(unittest.TestCase):
                 self.assertNotIn("This exploration parallelises", self._build(False, mode))
 
     def test_section_is_not_baked_into_the_default_base(self) -> None:
-        self.assertNotIn("## Sub-agents", cb._DEFAULT_BASE_SYSTEM_CONTENT)
+        self.assertNotIn("## Sub-agents", _built_in())
 
 
 class AuthorshipSectionTests(unittest.TestCase):
@@ -417,7 +422,7 @@ class AuthorshipSectionTests(unittest.TestCase):
                 self.assertNotIn("## Authorship", self._build(mode))
 
     def test_not_a_non_negotiable(self) -> None:
-        self.assertNotIn("Co-authored-by", cb._CORE_SYSTEM_CONTENT)
+        self.assertNotIn("Co-authored-by", cb._core_in_force())
 
 
 class ClarifySectionGateTests(unittest.TestCase):
@@ -462,7 +467,7 @@ class ClarifySectionGateTests(unittest.TestCase):
         self.assertNotIn("ask_user_question", self._build(True))
 
     def test_section_is_not_baked_into_the_default_base(self) -> None:
-        self.assertNotIn(self._HEADING, cb._DEFAULT_BASE_SYSTEM_CONTENT)
+        self.assertNotIn(self._HEADING, _built_in())
 
     def test_workflow_no_longer_calls_every_ambiguity_a_blocker(self) -> None:
         """The Workflow line used to prescribe stopping on any ambiguity.
@@ -470,7 +475,7 @@ class ClarifySectionGateTests(unittest.TestCase):
         Left as it was, it contradicted this section inside the same prompt: the model
         was told to stop on exactly the case the channel exists to carry.
         """
-        base = cb._DEFAULT_BASE_SYSTEM_CONTENT
+        base = _built_in()
         self.assertNotIn("If a task is ambiguous, unsafe, impossible, or out of scope", base)
         self.assertIn("is not a blocker: put it to the user", base)
 

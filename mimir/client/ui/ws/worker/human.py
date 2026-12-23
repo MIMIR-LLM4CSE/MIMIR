@@ -117,13 +117,6 @@ class HumanBridge:
         self._defer.clear()
         self._preanswer = None
 
-    def flush(self) -> None:
-        """Drop every pending card: the turn they belong to was abandoned."""
-        with self._prompts_lock:
-            self._prompts.clear()
-        self._pending_prompt = None
-        self._pending_questions = None
-
     def resolve_approval(self, choice: str, approved_files: list | None = None,
                          req_id: str = "") -> None:
         """Answer one approval card. *req_id* is the id it was sent with."""
@@ -147,17 +140,6 @@ class HumanBridge:
         if not turn or not prompts:
             return None
         return {**turn, "prompt": prompts[0]["prompt"]}
-
-    def defer_turn(self) -> bool:
-        """Set the parked turn aside instead of cancelling it (see deferral).
-
-        True when a turn was parked on a prompt and is now unwinding; False when there
-        was nothing to set aside, and the caller should fall back to cancelling.
-        """
-        if self._pending_prompt is None or not self.worker.is_busy():
-            return False
-        self._defer.set()
-        return True
 
     def emit_prompt(self, payload: dict, questions: list | None = None) -> dict:
         """Register a card the caller will park on; show it when its turn comes. Returns the payload.
@@ -225,21 +207,18 @@ class HumanBridge:
 
         What matters is whether anyone is attached, not how long the card has waited.
         """
-        # Absent until the pump's first tick reaches this worker, which is a real
-        # state and not only a test's: the safe reading of no information is that
-        # somebody is there, because the cost of being wrong the other way is a card
-        # put away under the user's nose.
-        since = getattr(self, "unattended_since", None)
+        # None also until the pump's first tick: with nothing known, somebody is there, since
+        # being wrong the other way puts a card away under the user's nose.
+        since = self.unattended_since
         if since is None:
             return False
         return (time.monotonic() - since) >= detach_grace()
 
     def _deferring(self) -> bool:
-        defer = getattr(self, "_defer", None)
-        return defer is not None and defer.is_set()
+        return self._defer.is_set()
 
     def _preanswer_for(self, payload: dict | None) -> dict | None:
-        pre = getattr(self, "_preanswer", None)
+        pre = self._preanswer
         if pre is None or payload is None or pre.get("type") != payload.get("type"):
             return None
         return pre

@@ -1,12 +1,10 @@
-"""A dangling symlink costs the tree summary one entry, not the whole call."""
+"""What the tree summary lists: a dangling symlink costs it one entry, not the whole call, and
+environments and build trees cost it nothing."""
 from __future__ import annotations
 
 import os
 import tempfile
 import unittest
-from pathlib import Path
-
-_SERVERS = Path(__file__).resolve().parents[1] / "servers"
 
 from mimir.servers.workspace import server_search as ss
 
@@ -37,6 +35,12 @@ class DanglingSymlinkTests(unittest.TestCase):
     def test_the_broken_link_is_listed_and_named_as_one(self) -> None:
         tree = ss.tree_summary(self.root, max_depth=4, use_cache=False)["tree"]
         self.assertIn("python [broken link]", tree)
+
+    def test_an_environment_or_a_cache_is_not_walked(self) -> None:
+        for name in ("site-packages", "env", ".ruff_cache", ".hg"):
+            os.makedirs(os.path.join(self.root, name, "inside"))
+        tree = ss.tree_summary(self.root, max_depth=4, use_cache=False)["tree"]
+        self.assertNotIn("inside", tree)
 
 
 if __name__ == "__main__":

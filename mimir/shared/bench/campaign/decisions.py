@@ -75,7 +75,7 @@ def _last_checks(b: Bench, rec: dict, best: dict) -> dict:
         with running.holding(b) as held:
             held.announce(best["trial"], "final")
             return final.begin(b, rec, best, final.watcher(b, rec["id"]))
-    except Exception as exc:  # noqa: BLE001 - whatever breaks a check, the campaign closes
+    except Exception as exc:  # whatever breaks a check, the campaign closes
         return {"state": "done", "rows": [{"check": "best", "status": "not run", "why": str(exc)}]}
 
 

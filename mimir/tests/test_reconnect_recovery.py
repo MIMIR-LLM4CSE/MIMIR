@@ -96,11 +96,6 @@ class PendingPromptTests(unittest.TestCase):
         w.out_q.get_nowait()                      # delivered to whoever was connected
         self.assertEqual(w.human.pending_prompt(), _attributed({"type": "approval", "id": "a1"}))
 
-    def test_abandoning_the_turn_forgets_the_card(self):
-        w = _parked_worker({"type": "continue_prompt", "id": "c1", "summary": "3 left"})
-        w.flush_prompts()
-        self.assertIsNone(w.human.pending_prompt())
-
 
 class ReconnectTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
@@ -233,9 +228,7 @@ class HandshakeIsNotBlockedTests(unittest.IsolatedAsyncioTestCase):
         w = _bare_worker()
         w.model = "m"
         w.is_busy = lambda: False
-        w.get_context_mode = lambda: "full"
         w.setting = lambda name, default=None: {"enforcement": "light"}.get(name, default)
-        w.get_approval_mode = lambda: "manual"
         w.get_thinking_profile = lambda: {}
         w.get_temperature_state = lambda: {"supported": True, "value": None}
         w._agent = object()
@@ -317,9 +310,7 @@ class ReadinessAnnouncementTests(unittest.IsolatedAsyncioTestCase):
         w._agent = agent
         w.model = "m"
         w.is_busy = lambda: False
-        w.get_context_mode = lambda: "full"
         w.setting = lambda name, default=None: {"enforcement": "light"}.get(name, default)
-        w.get_approval_mode = lambda: "manual"
         w.get_thinking_profile = lambda: {}
         w.get_temperature_state = lambda: {"supported": True, "value": None}
         return w

@@ -349,7 +349,7 @@ class NodeProfileTests(_Dir):
     def setUp(self) -> None:
         super().setUp()
         self.real = os.path.join(self.root, "real")
-        self.env(MIMIR_BENCH_DIR=os.path.join(self.root, "benches"), MIMIR_HPC_JOBS_DIR=os.path.join(self.root, "jobs"),
+        self.env(MIMIR_BENCH_DIR=os.path.join(self.root, "benches"), MIMIR_STATE_DIR=os.path.join(self.root, "state"),
                  CUDA_HOME="", ROCM_PATH="", NCU_CALLS=os.path.join(self.root, "ncu.calls"))
         self.write("real/src/main.c", _MAIN)
         self.write("real/src/spin.c", _SPIN)

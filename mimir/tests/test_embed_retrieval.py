@@ -7,25 +7,17 @@ from mimir.tests.support.stubs import stub_attr
 import os
 import tempfile
 import unittest
-from pathlib import Path
-
-_ROOT = Path(__file__).resolve().parents[2]
-_SHARED = _ROOT / "mimir" / "shared"
 
 from mimir.shared import embed
 
 from mimir.tests.support.memory import load_memory_server, point_stores
 
 
-def _tool(name: str, description: str) -> dict:
-    return {"type": "function", "function": {"name": name, "description": description}}
-
-
 class EmbedHelperTests(unittest.TestCase):
     def setUp(self):
         self._env = {k: os.environ.get(k) for k in
                      ("LLM_BACKEND", "MIMIR_EMBED_MODEL", "MIMIR_EMBED_BASE_URL")}
-        embed._reset_availability_cache()
+        embed.is_available.cache_clear()
 
     def tearDown(self):
         for k, v in self._env.items():
@@ -33,7 +25,7 @@ class EmbedHelperTests(unittest.TestCase):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-        embed._reset_availability_cache()
+        embed.is_available.cache_clear()
 
     def test_embed_texts_empty_input_returns_empty(self):
         self.assertEqual(embed.embed_texts([]), [])
@@ -75,12 +67,12 @@ class EmbedHelperTests(unittest.TestCase):
     def test_is_available_false_when_backend_down(self):
         original = embed.embed_texts
         embed.embed_texts = lambda texts: None
-        embed._reset_availability_cache()
+        embed.is_available.cache_clear()
         try:
             self.assertFalse(embed.is_available())
         finally:
             embed.embed_texts = original
-            embed._reset_availability_cache()
+            embed.is_available.cache_clear()
 
     def test_lexical_rank_orders_by_overlap_then_index(self):
         ranked = embed.lexical_rank(

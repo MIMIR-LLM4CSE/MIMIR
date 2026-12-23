@@ -108,17 +108,6 @@ export function filterSlashItems(
   );
 }
 
-/** Back-compat alias: skills only. */
-export function filterSkills(skills: ToggleItem[], query: string): ToggleItem[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return skills;
-  return skills.filter(
-    (s) =>
-      s.name.toLowerCase().includes(q) ||
-      (s.description || "").toLowerCase().includes(q)
-  );
-}
-
 export interface ApplySlashResult {
   text: string;
   /** New caret position (just past the inserted token + trailing space). */

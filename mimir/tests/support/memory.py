@@ -9,7 +9,6 @@ from pathlib import Path
 from mimir.tests.support.modules import spec_for
 
 _ROOT = Path(__file__).resolve().parents[3]
-_SHARED = _ROOT / "mimir" / "shared"
 
 
 def load_memory_server():

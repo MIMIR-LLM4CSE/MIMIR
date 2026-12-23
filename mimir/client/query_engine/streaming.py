@@ -245,7 +245,7 @@ def stream_chat(model: str,
             )
             _calibrate_overhead(backend, model, messages, msg, tools)
             return msg
-        except Exception as exc:  # noqa: BLE001 — backend exception types vary by provider
+        except Exception as exc:  # backend exception types vary by provider
             last_exc = exc
             if attempt >= LLM_RETRY_ATTEMPTS or not _is_retryable(exc):
                 break

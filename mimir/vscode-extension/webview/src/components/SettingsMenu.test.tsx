@@ -13,7 +13,7 @@ const settings = {
 const menu = (over: Partial<Props> = {}) =>
   renderToStaticMarkup(
     <SettingsMenuView
-      view="root" onView={noop} onClose={noop} settings={settings}
+      view="root" onView={noop} settings={settings}
       contextUsage={{ used_tokens: 30_000, total_tokens: 110_000, reserved_tokens: 10_000 }}
       subAgentLevel="explore" onSubAgentLevelChange={noop}
       serverToggles={[{ name: "files", description: "", enabled: true },

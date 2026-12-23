@@ -1193,7 +1193,6 @@ class RunAgentQueryNonInteractiveTests(unittest.TestCase):
                 return "{}"
 
 
-
             approvals = types.SimpleNamespace(batch=types.SimpleNamespace(pending=[], flush=lambda: True))
 
 
@@ -1720,8 +1719,6 @@ class AskModeInLoopTests(RunAgentQueryNonInteractiveTests):
     def _ask_agent(self):
         agent = self._query_agent()
         agent.mode = "ask"
-        # The shared stub's _normalize_arguments is an identity; the guard needs the
-        # real one, which parses the JSON-string arguments a backend actually emits.
         agent.tool_caps = {
             "write_file": ToolCaps(name="write_file", capabilities=frozenset({PLAN_BLOCKED})),
             "bash_run": ToolCaps(name="bash_run", capabilities=frozenset({PLAN_READONLY}),
@@ -2587,7 +2584,6 @@ class IdenticalSuccessRepeatTests(unittest.TestCase):
         self.assertNotIn("IDENTICAL_REPEAT", other)
 
 
-
 class BatchReviewTests(unittest.TestCase):
     """Both ways out of the loop review a batch the same way."""
 
@@ -2605,7 +2601,6 @@ class BatchReviewTests(unittest.TestCase):
             fake_agent(approvals=approvals), "done", messages)
         self.assertEqual(answer, "done\nChanges reverted.")
         self.assertEqual(messages[-1]["content"], "Changes reverted.")
-
 
 
 class StreamRetryTests(unittest.TestCase):

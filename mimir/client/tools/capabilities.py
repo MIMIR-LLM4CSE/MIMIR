@@ -14,7 +14,7 @@ from ..config.limits import TOOL_CALL_TIMEOUT_MAX_SECS, TOOL_CALL_TIMEOUT_SECS
 
 # The capability vocabulary is the servers' declaration language, defined once in
 # shared/capabilities.py and re-exported here for the client's readers and plugin packs.
-from ...shared.capabilities import (  # noqa: F401  (re-exported)
+from ...shared.capabilities import (
     BACKGROUNDABLE,
     CACHEABLE,
     CANDIDATE_SEARCH,

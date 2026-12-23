@@ -14,12 +14,17 @@ from unittest import mock
 
 import pytest
 
-_STATE = tempfile.mkdtemp(prefix="mimir-test-state-")
+# Every temporary file of the suite and of the processes it starts, gone when it ends.
+_TMP = tempfile.mkdtemp(prefix="mimir-tests-")
+atexit.register(shutil.rmtree, _TMP, ignore_errors=True)
+os.environ["TMPDIR"] = tempfile.tempdir = _TMP
+
+_STATE = os.path.join(_TMP, "state")
+os.makedirs(_STATE)
 os.environ["MIMIR_STATE_DIR"] = _STATE
 # The global state (seals, the node profiles) falls under it only without these.
 os.environ.pop("MIMIR_STATE_HOME", None)
 os.environ.pop("MIMIR_GLOBAL_STATE_DIR", None)
-atexit.register(shutil.rmtree, _STATE, ignore_errors=True)
 # A call to a test's made-up host would start a real ssh master in the background.
 os.environ["MIMIR_SSH_MULTIPLEX"] = "0"
 # A trial's draws wait for this machine's measure: the suite's own, never a real session's.

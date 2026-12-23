@@ -60,21 +60,16 @@ def _worker(session_id: str, turn: list[dict] | None = None) -> AgentWorker:
     # is what the policy engine reads afresh at each gate, so setting the mode is a
     # rebind and nothing has to be queued.
     w._agent = types.SimpleNamespace(context_mode="full", enforcement="light", non_interactive=False, approvals=types.SimpleNamespace(approval_mode="manual"), apply_setting=lambda name, mode: setattr(w.agent.approvals, name, mode), toggles_state=lambda: {"servers": [], "skills": [], "nudges": []}, turn=TurnState(cancel_flag=threading.Event(), deferred_prompts=None, deferred_turn=None))
-    w._expired_prompt_ids = set()
     w.jobs.watches = {}
     w.is_busy = lambda: w.query_session_id is not None
     w.has_work_pending = lambda: False
     w.agent_ready = lambda: True
     w.human.pending_prompt = lambda: None
-    w.get_context_mode = lambda *a: "full"
-    w.get_enforcement = lambda: "light"
     w.get_thinking_profile = lambda: {}
     w.get_temperature_state = lambda: {"supported": True, "value": None}
     w.review.todos = lambda: []
     w.export_agent_state = lambda: {"carry_context": {}}
-    w.full_history = lambda: None
     w.load_agent_state = lambda _s: None
-    w.last_turn_start = lambda: None
     w.toggles_state = lambda: {"servers": [], "skills": [], "nudges": []}
     w.list_resources = lambda: []
 

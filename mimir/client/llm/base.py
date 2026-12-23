@@ -394,10 +394,6 @@ class LLMBackend(ABC):
             self._calibrated_cpt[model] = ratio
             token_calibration.remember_chars_per_token(model, ratio)
 
-    def calibrated_chars_per_token(self, model: str) -> float | None:
-        """This process's measured chars-per-token for *model*, or None before any measurement."""
-        return self._calibrated_cpt.get(model)
-
     def note_prompt_usage(
         self, model: str, messages: list[dict], prompt_tokens: int,
         tools: list[dict] | None = None,
@@ -506,8 +502,7 @@ class LLMBackend(ABC):
                   thinking: bool, streaming: bool, options: dict, turn: ChatTurn) -> None:
         """Send the request, and hand everything the provider answers to *turn*.
 
-        What every real backend implements. Not abstract only so a test double can
-        stand in for the whole call by overriding :meth:`chat` instead.
+        What every backend implements.
         """
         raise NotImplementedError
 

@@ -233,8 +233,6 @@ def lsf_hosts(env: Mapping[str, str]) -> list[str]:
 # that name none (Slurm writes ``NoDevFiles`` in a job given no GPU).
 GPU_VISIBILITY_VARS = ("CUDA_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES")
 NO_DEVICE = frozenset({"", "-1", "NoDevFiles"})
-# Every variable :func:`gpus_allocated` reads; a trial's job records them.
-GPU_ALLOCATION_VARS = (*GPU_VISIBILITY_VARS, "SLURM_GPUS_ON_NODE", "SLURM_JOB_GPUS", "SLURM_JOB_ID")
 
 
 def _devices(value: str) -> int:

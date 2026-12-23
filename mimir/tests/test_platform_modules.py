@@ -14,7 +14,6 @@ import unittest
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
-_SHARED = _ROOT / "mimir" / "shared"
 
 from mimir.shared import embed
 from mimir.servers.hpc import node_records, slurm_nodes
@@ -183,9 +182,9 @@ class CatalogueTestCase(unittest.TestCase):
 
         self._reset_module_state()
         self.addCleanup(module_catalogue.reset)
-        embed._reset_availability_cache()
+        embed.is_available.cache_clear()
         # Registered before the stub, so it runs after the stub is undone.
-        self.addCleanup(embed._reset_availability_cache)
+        self.addCleanup(embed.is_available.cache_clear)
         stub_attr(self, embed, "is_available", lambda: False)
 
     def _reset_module_state(self):

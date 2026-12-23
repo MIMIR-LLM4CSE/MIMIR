@@ -310,7 +310,7 @@ class StepLoop:
             bounded, cut = bound_step_results(
                 results, model=self.turn.model, context_mode=self.context_mode,
                 token_counter=self.turn.count_tokens, context_ceiling=self.context_ceiling)
-        except Exception:  # noqa: BLE001 — a budget failure must not drop the evidence
+        except Exception:  # a budget failure must not drop the evidence
             logger.debug("bound_results: a best-effort step failed and was skipped", exc_info=True)
             return results
         for before, after in cut:
@@ -331,7 +331,7 @@ class StepLoop:
                       "call": self.turn.count_tokens(written_form(call.get("function"))),
                       "result": self.turn.count_tokens(str(reply.get("content") or ""))
                       + IMAGE_TOKEN_ESTIMATE * len(reply.get("images") or ())})
-            except Exception:  # noqa: BLE001 — a readout must not cost the step
+            except Exception:  # a readout must not cost the step
                 logger.debug("report_call_tokens: a best-effort step failed and was skipped", exc_info=True)
 
     def enforce_budget(self, tools: list[dict]) -> None:
@@ -369,7 +369,7 @@ class StepLoop:
         try:
             try:
                 msg = await self._send(tools, hold, step_callbacks)
-            except Exception as exc:  # noqa: BLE001 — provider error types vary
+            except Exception as exc:  # provider error types vary
                 if not is_context_overflow(exc):
                     raise
                 await self._off_loop(self.fit_after_overflow, tools)

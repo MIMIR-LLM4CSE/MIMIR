@@ -22,7 +22,7 @@ def load_dir(tasks_dir: Path, limit: int | None = None) -> list[BenchTask]:
             id=task_dir.name, query=spec["query"], max_steps=spec.get("max_steps", 40), setup=_setup,
             requires=tuple(spec.get("requires", ("python3",))), modules=tuple(spec.get("modules", ())),
             level=spec.get("level", ""), timeout_secs=spec.get("timeout_secs"),
-            **({"servers": tuple(spec["servers"])} if "servers" in spec else {}),
+            servers=tuple(spec["servers"]) if "servers" in spec else BenchTask.servers,
             meta={"dir": str(task_dir), "spec": spec},
         ))
     return tasks[:limit] if limit is not None else tasks

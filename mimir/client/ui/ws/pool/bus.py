@@ -41,10 +41,8 @@ class Subscription:
     to make the server hold every event it has not read.
     """
 
-    def __init__(self, bus: "EventBus", session_filter: Callable[[dict], bool] | None,
-                 maxsize: int = _SUBSCRIBER_MAX) -> None:
+    def __init__(self, bus: "EventBus", maxsize: int = _SUBSCRIBER_MAX) -> None:
         self._bus = bus
-        self._filter = session_filter
         # ``(event, extras)`` pairs. The extras are the session-layer payload the pump
         # takes off an answer: they must not reach the journal or the wire, but the
         # session that owns the turn still needs them to write its history — so they
@@ -72,13 +70,7 @@ class Subscription:
             return
         self._rendered[session_id] = max(self._rendered.get(session_id, 0), int(seq))
 
-    def rendered_at(self, session_id: str) -> int:
-        """The watermark for one conversation, or 0 if it has none."""
-        return self._rendered.get(session_id or "", 0)
-
     def wants(self, ev: dict) -> bool:
-        if self._filter is not None and not self._filter(ev):
-            return False
         seq = ev.get("seq")
         min_seq = self._rendered.get(ev.get("session_id") or "", 0)
         # Unstamped events are stream deltas: live-only, never replayed, so the
@@ -174,9 +166,8 @@ class EventBus:
 
     # ── Subscribers ───────────────────────────────────────────────────────────
 
-    def subscribe(self, session_filter: Callable[[dict], bool] | None = None
-                  ) -> Subscription:
-        sub = Subscription(self, session_filter)
+    def subscribe(self) -> Subscription:
+        sub = Subscription(self)
         self._subs.append(sub)
         self.ever_attached = True
         return sub
@@ -243,13 +234,6 @@ class EventBus:
     def concluded_at(self, session_id: str) -> float | None:
         """When this session last delivered a final answer, or None (every other state is working)."""
         return self._concluded.get(session_id)
-
-    def concluded_since(self, session_id: str, now: float | None = None) -> float | None:
-        """Seconds since this session concluded, or None if it has not concluded."""
-        at = self._concluded.get(session_id)
-        if at is None:
-            return None
-        return max(0.0, (time.time() if now is None else now) - at)
 
     # ── The journal ───────────────────────────────────────────────────────────
 

@@ -1,8 +1,5 @@
 """Shared helpers for Environment Modules / Lmod shell initialization."""
 
-import os
-
-
 # Env vars Lmod's init/bash needs to locate and evaluate modulefiles. Passed
 # through (when present) on top of an otherwise-minimal subprocess env so that
 # 'module avail'/'module load' actually resolve the site's module tree. Sourcing
@@ -13,21 +10,6 @@ MODULE_ENV_PASSTHROUGH = (
     "LMOD_CMD", "LMOD_DIR", "LMOD_PKG", "LMOD_ROOT",
     "LMOD_SYSTEM_DEFAULT_MODULES", "LMOD_sys", "LMOD_arch", "LMOD_SYSHOST",
 )
-
-
-def module_env(base: dict | None = None) -> dict:
-    """*base* (default: the ambient env) plus every module var that is actually set.
-
-    Returns a new dict; the input is never mutated. A var absent from the ambient
-    environment is absent from the result rather than being set to "", because Lmod
-    treats an empty MODULEPATH differently from an unset one.
-    """
-    env = dict(base if base is not None else os.environ)
-    for name in MODULE_ENV_PASSTHROUGH:
-        value = os.environ.get(name)
-        if value is not None:
-            env[name] = value
-    return env
 
 
 # Makes ``module`` a command in a shell that did not get it (a batch job, ``bash -c``):
