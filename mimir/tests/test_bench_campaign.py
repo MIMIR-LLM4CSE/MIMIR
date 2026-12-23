@@ -15,9 +15,15 @@ import unittest
 from unittest import mock
 
 from mimir.shared import exec_seals
-from mimir.shared.bench import campaign
+from mimir.shared.bench import campaign, config as config_mod
+from mimir.shared.bench.campaign import baseline, doctor
+from mimir.shared.bench.campaign.doctor import commands_missing
+from mimir.shared.bench.campaign.judging import MIN_IMPROVEMENT, margins_of
 from mimir.shared.bench.errors import BenchError
+from mimir.shared.bench.profiling import PROFILE_FILE
 from mimir.shared.bench.store import BenchStore
+from mimir.shared.bench.workspace import Workspace
+from mimir.shared.cluster import cpu_facts
 
 SOLVER = """\
 import os, sys
@@ -190,7 +196,7 @@ class TrialTests(_Bench):
         self.assertTrue(any("noise" in w for w in res["warnings"]))
 
     def test_another_machine_is_incomparable(self) -> None:
-        with mock.patch.object(campaign, "local_machine", return_value={"host": "elsewhere", "machine_signature": "x"}):
+        with mock.patch.object(cpu_facts, "local_machine", return_value={"host": "elsewhere", "machine_signature": "x"}):
             res = campaign.try_trial(self.store, "kern", "moved")
         self.assertEqual((res["verdict"], res["kind"]), ("incomparable", "machine"))
 
@@ -262,10 +268,24 @@ class TrialTests(_Bench):
 
 
     def test_a_large_reference_is_said(self) -> None:
-        with mock.patch.object(campaign, "REFERENCE_WARN_BYTES", 0):
+        with mock.patch.object(baseline, "REFERENCE_WARN_BYTES", 0):
             campaign.decide(self.store, "kern", "end")
             res = campaign.setup(self.store, self.real, "kern", from_step="build")
         self.assertTrue(any("reference's outputs take" in w for w in res.get("warnings", [])), res.get("warnings"))
+
+
+class MaximisedTests(_Bench):
+    """A gain is a gain whichever way the goal points."""
+
+    def test_a_throughput_doubled_is_a_gain_of_half_the_time(self) -> None:
+        _write(os.path.join(self.real, "solve.py"), SOLVER + 'print(f"rate={10 / float(cfg[\'cost\'])}")\n')
+        fields = {**_fields(), "goal": {"maximize": "rate"}}
+        self.assertEqual(campaign.setup(self.store, self.link, "kern", fields=fields)["status"], "ok")
+        self.kernel(cost="1.0")
+        res = campaign.try_trial(self.store, "kern", "twice as fast")
+        self.assertEqual((res["verdict"], res["best"]["value"]), ("accept", 10.0), res)
+        self.assertEqual(campaign.status(self.store, "kern")["gain_pct"], 50.0)
+        self.assertEqual(campaign.decide(self.store, "kern", "end")["gain_pct"], 50.0)
 
 
 class ClockTests(_Bench):
@@ -277,13 +297,13 @@ class ClockTests(_Bench):
         return {**local_machine(), "power": {"governors": [governor]}}
 
     def test_the_clock_set_otherwise_is_incomparable(self) -> None:
-        with mock.patch.object(campaign, "local_machine", return_value=self.machine("performance")):
+        with mock.patch.object(cpu_facts, "local_machine", return_value=self.machine("performance")):
             self.assertEqual(self.setup_bench()["status"], "ok")
-        with mock.patch.object(campaign, "local_machine", return_value=self.machine("powersave")):
+        with mock.patch.object(cpu_facts, "local_machine", return_value=self.machine("powersave")):
             res = campaign.try_trial(self.store, "kern", "same code, another governor")
         self.assertEqual((res["verdict"], res["kind"]), ("incomparable", "machine"), res)
         self.assertIn("clock", res["why"])
-        with mock.patch.object(campaign, "local_machine", return_value=self.machine("performance")):
+        with mock.patch.object(cpu_facts, "local_machine", return_value=self.machine("performance")):
             res = campaign.try_trial(self.store, "kern", "same code, same governor")
         self.assertEqual(res["kind"], "within_margin", res)
 
@@ -314,10 +334,10 @@ class NoiseTests(_Bench):
         self.assertEqual(campaign.setup(self.store, self.link, "kern", fields=fields)["status"], "ok")
         b = campaign.Bench.open(self.store, "kern")
         best = {"draws": {"time_s": [78.0, 80.0, 82.0, 84.0], "peak_rss_mb": [100.0, 100.0, 100.0, 100.0]}}
-        self.assertAlmostEqual(campaign._margins(b, best)["time_s"], 2 / 81)
-        self.assertEqual(campaign._margins(b, best)["peak_rss_mb"], campaign.MIN_IMPROVEMENT)
-        self.assertEqual(campaign._margins(b, {"draws": {"time_s": [3.0, 3.0, 3.0, 3.0]}})["time_s"],
-                         campaign.MIN_IMPROVEMENT)
+        self.assertAlmostEqual(margins_of(b, best)["time_s"], 2 / 81)
+        self.assertEqual(margins_of(b, best)["peak_rss_mb"], MIN_IMPROVEMENT)
+        self.assertEqual(margins_of(b, {"draws": {"time_s": [3.0, 3.0, 3.0, 3.0]}})["time_s"],
+                         MIN_IMPROVEMENT)
 
     def test_cores_other_processes_took_are_said(self) -> None:
         from mimir.shared.bench import measure
@@ -537,9 +557,9 @@ class CommandsTests(_Bench):
         self.assertEqual(campaign.setup(self.store, self.link, "kern", fields=fields)["status"], "ok")
 
     def missing(self, cmd: str) -> list[str]:
-        cfg = campaign.config_mod.parse(campaign.config_mod.dumps({**_fields(), "run": {**_fields()["run"], "cmd": cmd}}),
+        cfg = config_mod.parse(config_mod.dumps({**_fields(), "run": {**_fields()["run"], "cmd": cmd}}),
                                         "bench.toml")
-        return campaign.commands_missing(campaign.Workspace.at(self.real), cfg)
+        return commands_missing(Workspace.at(self.real), cfg)
 
     def test_a_script_an_interpreter_runs_must_be_there(self) -> None:
         python = os.path.basename(sys.executable)
@@ -564,7 +584,7 @@ class LoginNodeTests(_Bench):
     """A local target on a cluster's login node times a shared machine: refused, unless asked."""
 
     def test_the_doctor_refuses_a_login_node_unless_asked(self) -> None:
-        with mock.patch.object(campaign, "execution_context", return_value={"context": "login"}):
+        with mock.patch.object(doctor, "execution_context", return_value={"context": "login"}):
             res = self.setup_bench()
             self.assertEqual((res["status"], res["stopped_at"]), ("error", "doctor"), res)
             self.assertIn("login", res["error"])
@@ -692,7 +712,7 @@ class RebaselineTests(_Bench):
 
     def test_a_rebaseline_has_the_profile_of_the_files_it_measured_again(self) -> None:
         b = campaign.Bench.open(self.store, "kern")
-        _write(os.path.join(self.store.lab("kern"), "profiles", self.cid, "trial-1", campaign.PROFILE_FILE),
+        _write(os.path.join(self.store.lab("kern"), "profiles", self.cid, "trial-1", PROFILE_FILE),
                json.dumps({"level": "file"}))
         self.machine(slow="3")
         campaign.try_trial(self.store, "kern", "", rebaseline=True)
@@ -776,13 +796,13 @@ class RebaselineTests(_Bench):
         self.assertEqual((over["best"]["value"], over["gain_pct"]), (60.0, 50.0))
         rec = campaign.Bench.open(self.store, "kern").campaign()
         elsewhere = {**rec["machine"], "machine_signature": "another", "host": "node2"}
-        with mock.patch.object(campaign, "local_machine", return_value=elsewhere):
+        with mock.patch.object(cpu_facts, "local_machine", return_value=elsewhere):
             res = self.reconfigure(run=self.option("3"))
         self.assertEqual(res["verdict"], "baseline", res)
         self.assertEqual(campaign.status(self.store, "kern")["gain_pct"], 50.0)
 
     def test_a_changed_way_to_run_has_no_profile_of_the_old_one(self) -> None:
-        _write(os.path.join(self.store.lab("kern"), "profiles", self.cid, "trial-1", campaign.PROFILE_FILE),
+        _write(os.path.join(self.store.lab("kern"), "profiles", self.cid, "trial-1", PROFILE_FILE),
                json.dumps({"level": "file"}))
         self.reconfigure(run=self.option("0.5"))
         self.assertIsNone(campaign.Bench.open(self.store, "kern").profile(2))

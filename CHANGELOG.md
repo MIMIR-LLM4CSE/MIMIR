@@ -15,6 +15,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **The gain of a metric to maximise has the right sign.** A bench whose goal is a throughput
+  announced a doubled one as −100 %, and merged its forks smallest gain first. `gain_pct` is
+  the share of the start's time saved, whichever way the goal points.
+
 ## [2.2.0] — 2026-12-21
 
 ### Added

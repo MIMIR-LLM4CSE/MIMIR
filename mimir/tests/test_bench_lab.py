@@ -15,7 +15,7 @@ import unittest
 from unittest import mock
 
 from mimir.shared import exec_seals
-from mimir.shared.bench import campaign, lab, mapview, profiles
+from mimir.shared.bench import campaign, config as config_mod, lab, mapview, profiles
 from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.store import BenchStore
 
@@ -193,6 +193,18 @@ class MergeTests(_Lab):
         plan = lab.merge(self.store, "plan", "kern")
         self.assertEqual([s["gain_pct"] for s in plan["sources"]], [40.0], plan)
 
+    def test_a_metric_to_maximise_merges_the_largest_gain_first(self) -> None:
+        campaign.decide(self.store, "kern", "end")
+        _write(os.path.join(self.real, "solve.py"), SOLVER + 'print(f"rate={4 / (float(cfg[\'cost_a\']) + float(cfg[\'cost_b\']))}")\n')
+        fields = {**_fields(), "goal": {"maximize": "rate"}}
+        self.assertEqual(campaign.setup(self.store, self.real, "kern", fields=fields)["status"], "ok")
+        small, large = self.fork("cost a", a="0.6"), self.fork("cost b", b="0.0")
+        plan = lab.merge(self.store, "plan", "kern")
+        self.assertEqual([(s["bench"], s["gain_pct"]) for s in plan["sources"]], [(large, 50.0), (small, 20.0)], plan)
+        there = campaign.Bench.open(self.store, large).ws.root
+        meta = {m["name"]: m["gain"] for m in mapview.answer(self.store, large, root=there)["benches_meta"]}
+        self.assertEqual(meta[large], 0.5, meta)
+
     def test_a_fork_that_kept_nothing_is_refused_in_the_plan(self) -> None:
         copy = os.path.join(self.tmp, "copy-idle")
         shutil.copytree(self.real, copy)
@@ -355,7 +367,7 @@ class ProfileTests(_Lab):
 
     def test_the_declared_peak_bandwidth_reaches_a_counters_profile(self) -> None:
         bench = campaign.Bench.open(self.store, "kern")
-        target = campaign.config_mod.Target(peak_bandwidth_gbytes_per_s=200.0)
+        target = config_mod.Target(peak_bandwidth_gbytes_per_s=200.0)
         with mock.patch.object(campaign.Bench, "open", return_value=dataclasses.replace(bench, cfg=dataclasses.replace(
                     bench.cfg, target=target))), \
                 mock.patch.object(profiles.profiling, "profile", return_value={}) as run, \

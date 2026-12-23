@@ -31,7 +31,7 @@ def _not_a_login_node():
     """A bench refuses to time a cluster's login node, and the suite run on one would see
     every trial refused: the bench takes this machine for a workstation, unless a test
     says otherwise."""
-    with mock.patch("mimir.shared.bench.campaign.execution_context",
+    with mock.patch("mimir.shared.bench.campaign.doctor.execution_context",
                     return_value={"context": "none"}):
         yield
 

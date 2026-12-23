@@ -14,6 +14,7 @@ import unittest
 from unittest import mock
 
 from mimir.shared import exec_seals
+from mimir.shared.atomic import read_json
 from mimir.shared.bench import campaign, cluster
 from mimir.shared.bench.errors import BenchError
 from mimir.shared.bench.store import BenchStore
@@ -421,7 +422,7 @@ class ClusterCampaignTests(unittest.TestCase):
     def _job_dirs(self, number: int) -> list[str]:
         held = campaign.Bench.open(self.store, "kern")
         trial = os.path.join(held.trial_dir(number), "trial.json")
-        return [j["job_dir"] for j in (campaign.read_json(trial, {}) or {})["jobs"]]
+        return [j["job_dir"] for j in (read_json(trial, {}) or {})["jobs"]]
 
     def test_a_trial_s_submissions_say_they_ended_once_it_settles(self) -> None:
         """The client reads a submission as running until its directory says otherwise,
