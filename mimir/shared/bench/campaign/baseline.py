@@ -12,6 +12,7 @@ from .. import build_trace, measure, replies, runner, snapshots, uncompared
 from ..errors import BenchError
 from ..ratchet import NOISE_CEILING
 from ..store import tree_bytes
+from . import running
 from .judging import margins_of, prune
 from .launch import gpu_warning, machine_said, no_profile_running, pending_answer, start_trial
 from .outside import outside_left, outside_state
@@ -39,12 +40,16 @@ def measure_baseline(b: Bench, steps: list[dict]) -> dict:
     snapshots.save(os.path.join(b.trial_dir(0), "manifest.json"), files, trial=0)
     b.save_campaign({"id": cid, "status": "measuring", "started": now_utc(), "workspace": b.ws.root,
                      "outside": outside_state(b.ws, list(b.cfg.code_paths))})
-    try:
-        _keep_known(b)
-        record = start_trial(b, 0, b.trial_dir(0))
-    except BenchError:
-        close_campaign(b, cid, "failed")
-        raise
+    with running.holding(b) as held:
+        held.announce(0)
+        try:
+            _keep_known(b)
+            record = start_trial(b, 0, b.trial_dir(0))
+        except running.Stopped as exc:
+            record = {"trial": 0, "outcome": "stopped", "cause": exc.cause}
+        except BenchError:
+            close_campaign(b, cid, "failed")
+            raise
     if record["outcome"] == "pending":
         write_record(b, 0, {**record, "steps": steps})
         return pending_answer(b, record, why="the baseline's job is submitted; its answer comes when it ends")

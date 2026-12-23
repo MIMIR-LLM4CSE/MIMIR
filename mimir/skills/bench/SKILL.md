@@ -91,7 +91,9 @@ writes and nothing compares: bring into the check those that are part of the ans
    Where the trials run on a scheduler's nodes the profile is a job too: its answer names
    the call that reads it once it ends, and no trial starts meanwhile.
 2. Edit the files in `code.paths`: one idea per trial, as many files as it needs.
-3. `bench_try(name, note='<what it tries>')` builds, runs every case, checks and judges.
+3. `bench_try(name, note='<what it tries>')` builds, runs every case, checks and judges. Give
+   `expects`, the gain in % you count on, when you have a reason for a number: an edit that
+   brings far less says your picture of the code is wrong, which is worth more than the edit.
 4. Read the answer and follow `next`:
    - **accept** (`improved`): the new best. Try a further idea. Here, a gain under 25 %
      that its draws leave in doubt was measured again, the best and the trial by turns from
@@ -161,7 +163,9 @@ yourself: the `lab-merge` skill has the protocol.
 ## When to stop
 
 When ideas stop paying, summarise: the best against the baseline, what was tried and
-what each gave (`bench_status(what='trials')`). `bench_decide(action='end')` closes the
+what each gave (`bench_status(what='trials')`; `efficiency` for what they cost, `campaigns` and
+`campaign=` to read an earlier one). A `[goal] bound`, the best a model of the machine allows,
+gives the gain left (`left_pct`): near 0, stop. `bench_decide(action='end')` closes the
 campaign with the gain and lifts the seal; `revert` first when the last trial was not kept.
 It checks the best once more, on what no trial ran, and `final` holds each check: the cases
 marked `final`, other thread counts, memory faults, a gain under 25 % measured again against

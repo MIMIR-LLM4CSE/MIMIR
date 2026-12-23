@@ -97,6 +97,7 @@ class BenchCommand(Command):
     help = (("list", "every bench of this workspace, its best against its baseline"),
             ("status <name>", "one bench: goal, target, campaign, best, last trial"),
             ("usage", "the disk the benches take, and where"),
+            ("stop <name>", "end the trial running, here or on a scheduler"),
             ("end <name>", "check a bench's best once more and close its campaign"),
             ("clean <name>", "drop a bench's closed campaigns but the last, and the snapshots nothing names"),
             ("delete <name>", "remove a bench and all it kept, once no campaign is open; the files stay"),
@@ -151,6 +152,15 @@ class BenchCommand(Command):
                 note=("Ask the model to set each up: bench_setup(name=<proxy>, from_proxy=<this store>) writes "
                       "its bench.toml, keeps its sessions' records and measures its baseline. Remove the "
                       "directory once the benches stand."), label="/bench import")
+        if sub == "stop" and len(args) >= 2:
+            payload = await host.call_tool("bench_decide", {"name": args[1], "action": "stop"})
+            if (failed := _failure(payload, "stop")):
+                return failed
+            stopped = payload.get("stopped", payload.get("trial"))
+            return CommandResult(f"Bench '{args[1]}': " + ("nothing was running" if stopped is None else
+                                 "the last checks are stopped" if "final" in (stopped, payload.get("what")) else
+                                 f"trial {stopped} is stopped"),
+                                 tone="empty" if stopped is None else "warn", label="/bench stop")
         if sub == "end" and len(args) >= 2:
             payload = await host.call_tool("bench_decide", {"name": args[1], "action": "end"})
             if (failed := _failure(payload, "end")):

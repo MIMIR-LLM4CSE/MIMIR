@@ -8,6 +8,8 @@ its processes run (``fingerprint``) and its measured regions (``region``).
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import os
 import re
 import signal
@@ -15,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any, Callable
 
 from .device_memory import vendor_of
@@ -23,6 +26,42 @@ from .region import Regions
 # How long a process group gets to exit on SIGTERM before SIGKILL. Short: this runs
 # after a timeout the caller has already waited out.
 _GRACE_S = 2.0
+
+
+# Who is told of the processes this thread's calls start (``told``).
+_TOLD: contextvars.ContextVar[Callable[[int], None] | None] = contextvars.ContextVar("told", default=None)
+
+
+@contextlib.contextmanager
+def told(on_process: Callable[[int], None]) -> Iterator[None]:
+    """Call *on_process* with 0 before each process ``run`` starts in the block, where it may raise,
+    then with its pid."""
+    token = _TOLD.set(on_process)
+    try:
+        yield
+    finally:
+        _TOLD.reset(token)
+
+
+def tell(pid: int = 0) -> None:
+    """Tell the block's listener, if any, of the process *pid*, or that one is about to start."""
+    if (on_process := _TOLD.get()) is not None:
+        on_process(pid)
+
+
+def stop_session(sid: int) -> None:
+    """TERM then KILL every process of the session *sid*, whatever groups it made."""
+    members = SessionMemory(sid)
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        pids = members.pids()
+        for pid in pids:
+            with contextlib.suppress(OSError):
+                os.kill(int(pid), sig)
+        until = time.monotonic() + _GRACE_S
+        while pids and time.monotonic() < until and (pids := members.pids()):
+            time.sleep(0.05)
+        if not pids:
+            return
 
 
 def _terminate_group(proc: subprocess.Popen) -> None:
@@ -54,12 +93,22 @@ def run(argv: list[str], *, timeout: float | None = None, rusage: bool = False,
     nothing of the watchers' stopping), ``region``, ``fingerprint``. *region* is told
     ``"begin"``/``"end"`` and the run's pids as the run's regions open and close.
     """
+    tell()
+    done = _run(argv, timeout, rusage, region, kwargs)
+    if done.returncode:
+        tell()      # ended by whoever listens, maybe: it says so by raising
+    return done
+
+
+def _run(argv: list[str], timeout: float | None, rusage: bool, region: Callable[[str, list[str]], None] | None,
+         kwargs: dict):
     given = kwargs.pop("input", None)
     kwargs.setdefault("start_new_session", True)
     kwargs.setdefault("stdin", subprocess.PIPE if given is not None else subprocess.DEVNULL)
     if (rusage or region) and hasattr(os, "wait4"):
         return _run_measured(argv, timeout, kwargs, region)
     with subprocess.Popen(argv, **kwargs) as proc:
+        tell(proc.pid)
         try:
             stdout, stderr = proc.communicate(given, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -115,6 +164,7 @@ def _reap(argv: list[str], timeout: float | None, kwargs: dict, tree: "SessionMe
         tree.sid = proc.pid
         tree.start()
         try:
+            tell(proc.pid)
             waiter.join(timeout)
             timed_out = waiter.is_alive()
         except BaseException:

@@ -117,6 +117,8 @@ class Goal:
     # The other objectives, each {"metric", "goal", "tolerance"?}: a trial better on the
     # primary and worse on one past its tolerance is a tradeoff.
     also: tuple[dict, ...] = ()
+    # The best value the metric can reach, as far as a model of the machine tells.
+    bound: float | None = None
 
 
 @dataclass(frozen=True)
@@ -359,7 +361,7 @@ def _budget(r: _Reader, data: dict) -> Budget:
 
 def _goal(r: _Reader, data: dict) -> Goal:
     raw = r.get(data, "", "goal", dict, {}, required=True)
-    r.table(raw, "goal", ("minimize", "maximize", "also"))
+    r.table(raw, "goal", ("minimize", "maximize", "also", "bound"))
     lo, hi = r.get(raw, "goal", "minimize", str), r.get(raw, "goal", "maximize", str)
     if bool(lo) == bool(hi):
         r.problem("goal", "names one metric: minimize = \"time_s\" or maximize = \"<metric>\"")
@@ -371,7 +373,11 @@ def _goal(r: _Reader, data: dict) -> Goal:
             r.problem(f"goal.also.{i}", "is {metric = \"<name>\", goal = \"min\" | \"max\", tolerance = <share, 0.1 for 10 %>}")
             continue
         also.append({"metric": o["metric"], "goal": o.get("goal", "min"), "tolerance": float(tol)})
-    return Goal(metric=lo or hi or "", direction="min" if lo else "max", also=tuple(also))
+    bound = r.get(raw, "goal", "bound", (int, float))
+    if bound is not None and bound <= 0:
+        r.problem("goal.bound", "is positive: the best value the metric can reach")
+    return Goal(metric=lo or hi or "", direction="min" if lo else "max", also=tuple(also),
+                bound=None if bound is None else float(bound))
 
 
 def parse(text: str, source: str = "bench.toml") -> BenchConfig:

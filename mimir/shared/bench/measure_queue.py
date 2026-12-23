@@ -16,6 +16,7 @@ from collections.abc import Iterator
 
 from .. import locks
 from ..atomic import read_json, write_text
+from . import proc_run
 
 _POLL_S = 0.5
 
@@ -51,6 +52,7 @@ def measuring(what: str) -> Iterator[dict]:
     if lock is None:
         record["behind"] = (holder() or {}).get("what", "")
     while lock is None:
+        proc_run.tell()
         time.sleep(_POLL_S)
         lock = locks.take(lock_path, blocking=False)
     record["waited_s"] = round(time.monotonic() - started, 1)

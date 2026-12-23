@@ -202,6 +202,12 @@ def judge_rebaseline(b: Bench, rec: dict, record: dict, incumbent: int, note: st
                           + (", and what the configuration changed counts in the gain" if counted else ""), rebaseline=True)
 
 
+def record_stopped(b: Bench, rec: dict, number: int, incumbent: int, note: str, warnings: list[str],
+                   rebaseline: bool) -> dict:
+    return record_verdict(b, rec, {"trial": number, "outcome": "stopped", "values": {}}, "reject", "stopped", incumbent,
+                          note, warnings, "the trial was stopped before it ended", rebaseline=rebaseline)
+
+
 def config_settled(b: Bench, kept: bool) -> bool:
     """The rebaseline a change of bench.toml asked for has settled: the text as it was is
     dropped when it was *kept*, written back otherwise; whether it was written back."""
@@ -246,6 +252,9 @@ def record_verdict(b: Bench, rec: dict, record: dict, verdict: str, kind: str, i
         out["phases"] = measure.phases_moved(phases, _phases_of(b, best.get("trial")))
     if record.get("beside"):
         out["beside"] = base
+    if record.get("expects") is not None:
+        share = relative(value, base, b.cfg.goal.direction)
+        out["gain_pct"], out["expected_pct"] = None if share is None else round((1 - share) * 100, 2), record["expects"]
     if again := record.get("again"):
         out["again"] = {k: v for k, v in again.items() if k != "draws"}
     if record.get("stderr_tail"):

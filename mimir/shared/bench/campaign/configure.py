@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import contextlib
 import os
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from .. import config as config_mod, migrate, replies, runner
 from ..config import BenchConfig
 from ..errors import BenchError
 from ..store import BenchStore
 from ..workspace import Workspace
+from . import running
 from .baseline import measure_baseline
 from .doctor import doctor
 from .judging import config_settled
@@ -168,12 +169,14 @@ def _reconfigure(store: BenchStore, b: Bench, path: str, current: str, text: str
     text as it was comes back when either fails, or when the best is worse under it and not
     *slower* (``record_verdict``)."""
     changed = [_TABLE_OF.get(f, f) for f in BenchConfig.__dataclass_fields__ if getattr(b.cfg, f) != getattr(cfg, f)]
-    free = FREE_IN_A_CAMPAIGN + (("cases",) if runner.cases_of(b.cfg) == runner.cases_of(cfg) else ())
+    free = (FREE_IN_A_CAMPAIGN + (("cases",) if runner.cases_of(b.cfg) == runner.cases_of(cfg) else ())
+            + (("goal",) if replace(b.cfg.goal, bound=None) == replace(cfg.goal, bound=None) else ()))
     fixed = [t for t in changed if t not in REBASELINED_BY + free]
     if fixed:
         raise BenchError(f"{b.name} has a campaign open, and {', '.join(fixed)} cannot change in it",
-                         hint="Only build, run, target, budget, keep_outputs and the final cases change within a campaign; "
+                         hint="Only build, run, target, budget, keep_outputs, the final cases and goal.bound change within a campaign; "
                               "bench_decide(action='end') closes it to measure something else.")
+    running.refuse(b)
     if b.campaign().get("status") == "measuring" or b.campaign().get("pending") is not None:
         raise BenchError(f"{b.name} is measuring", hint="bench_status(what='trial') settles it first.")
     with open(path, "w", encoding="utf-8") as fh:

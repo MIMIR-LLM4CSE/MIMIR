@@ -10,21 +10,22 @@ bench_setup(name, fields={...} | from_file=<bench.toml>, from_step='config')
   again under them; bench.toml comes back as it was if that fails, or if the best is slower
   under another build or command, unless slower=true), [budget] and keep_outputs; what
   another build or run.cmd wins counts in the gain, another target or time source does not; [code], [cases], [check] and [goal] need a campaign of their own.
-bench_try(name, note, rebaseline?)
+bench_try(name, note, rebaseline?, expects?)
   snapshots code.paths, builds, runs every case, checks against the reference and judges
   against the best: verdict accept | reject | tradeoff | incomparable, with kind and why.
   rebaseline=true measures the best's files again (another machine, the clock or files
   outside code.paths changed): checked against the reference, it becomes the base the
   next trials are judged on (verdict baseline), and the gain reads on the start's scale.
-bench_decide(name, action, trial?, reason?)
+  expects, the gain in % the edit should bring, is kept beside what it brought.
+bench_decide(name, action, trial?, reason?, check?)
   revert (code.paths back to the best), keep (a trial becomes the best: a judgement, with
   its reason), judge (an accepted trial is not kept, with its reason), apply (a trial's edit
-  merged onto the files), stop, end (the best checked once more, below, unless check=false,
+  merged onto the files), stop (the trial running, here or on a scheduler), end (the best checked once more, below, unless check=false,
   then the campaign closed whatever the checks say); clean (the closed campaigns but the last,
   and the blobs nothing names), delete (the bench whole, once no campaign is open).
-bench_status(name?, what='overview', trial?)
-  overview | trial (the one running, settled once its job ends) | final (the last checks of a
-  closed campaign) | trials | diff | log |
+bench_status(name?, what='overview', trial?, campaign?, against?)
+  overview | campaigns (every one kept) | trial (the one running, settled once its job ends) | final (the last checks of a
+  closed campaign) | trials | efficiency (what the trials cost, over the gains kept) | diff | log |
   metrics | config | usage | doctor | help.
 
 bench.toml:
@@ -50,6 +51,7 @@ bench.toml:
            peak_bandwidth_gbytes_per_s: what a counters profile's DRAM traffic is a share of
   [budget] max_trials, max_node_hours
   [goal]   minimize = "time_s" | maximize = "<metric>",
+           bound = <the best value the metric can reach>: the overview says the gain left to it,
            also = [{ metric, goal = "min" | "max", tolerance = 0.1 }]   tradeoffs past it
 On a scheduler a trial is a job: its answer says state=running and the verdict comes
 when it ends (bench_status(what='trial')). The job runs node/trial.sh, a shell script,

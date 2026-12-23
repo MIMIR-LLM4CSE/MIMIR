@@ -10,18 +10,20 @@ from ...cluster import cpu_facts
 from .. import cluster, replies, snapshots
 from ..errors import BenchError
 from ..store import BenchStore
+from . import running
 from .baseline import finish_baseline
-from .judging import ceiling_said, judge_rebaseline, judge_trial, not_comparable_here, record_verdict
+from .judging import ceiling_said, judge_rebaseline, judge_trial, not_comparable_here, record_stopped, record_verdict
 from .launch import collected, no_profile_running, pending_answer, start_trial
 from .outside import outside_moved, outside_state
 from .records import Bench, is_base, open_campaign, write_record
 
 
-def try_trial(store: BenchStore, name: str, note: str, rebaseline: bool = False) -> dict:
+def try_trial(store: BenchStore, name: str, note: str, rebaseline: bool = False, expects: float | None = None) -> dict:
     """Snapshot code.paths, build, run, check and judge against the best; on a scheduler,
     submit and judge when ``settle`` finds the job ended. With *rebaseline*, measure the
     best's files again as the base the next trials are judged on (``judge_rebaseline``): on another
-    machine, with the clock or the files outside code.paths as they are now."""
+    machine, with the clock or the files outside code.paths as they are now. *expects* is
+    the gain the edit should bring, in %, kept beside what it brought."""
     b = Bench.open(store, name)
     rec = open_campaign(b)
     if rec.get("pending") is not None:
@@ -29,7 +31,19 @@ def try_trial(store: BenchStore, name: str, note: str, rebaseline: bool = False)
                          hint=f"bench_status(name={name!r}, what='trial') settles it once its job ends; "
                               "bench_decide(action='stop') cancels it.")
     no_profile_running(b)
-    with store.lock(name):
+    # A submission is short: the job it leaves is the campaign's ``pending``.
+    with running.holding(b) as held:
+        return _tried(b, rec, note, rebaseline, expects, held)
+
+
+def _next_number(b: Bench) -> int:
+    """The number after every trial's, one that left no row (its process was killed) included."""
+    tdir = os.path.join(b.campaign_dir(), "trials")
+    return max([r["trial"] for r in b.ledger()] + [int(n) for n in os.listdir(tdir) if n.isdigit()]) + 1
+
+
+def _tried(b: Bench, rec: dict, note: str, rebaseline: bool, expects: float | None, held: running.Held) -> dict:
+    with b.store.lock(b.name):
         rows = b.ledger()
         used = sum(1 for r in rows if not is_base(r))
         if not rebaseline and b.cfg.budget.max_trials is not None and used >= b.cfg.budget.max_trials:
@@ -39,22 +53,24 @@ def try_trial(store: BenchStore, name: str, note: str, rebaseline: bool = False)
         if b.cfg.budget.max_node_hours is not None and hours >= b.cfg.budget.max_node_hours:
             raise BenchError(f"the budget of {b.cfg.budget.max_node_hours} node-hours is spent ({hours:.3g} used)",
                              hint="bench_decide(action='end') closes the campaign; a larger [budget] needs a new setup.")
-        number = max(r["trial"] for r in rows) + 1
+        number = _next_number(b)
         best = b.best()
-        files = snapshots.take(b.ws, store.blobs(name), b.tracked(b.files(best["trial"])))
+        files = snapshots.take(b.ws, b.store.blobs(b.name), b.tracked(b.files(best["trial"])))
         if rebaseline and files != b.files(best["trial"]):
             raise BenchError("a rebaseline measures the best again, and code.paths holds other files",
-                             hint=f"bench_decide(name={name!r}, action='revert') puts the best back; "
+                             hint=f"bench_decide(name={b.name!r}, action='revert') puts the best back; "
                                   "bench_try without rebaseline judges the edit.")
         note = note or ("rebaseline" if rebaseline else "")
         snapshots.save(os.path.join(b.trial_dir(number), "manifest.json"), files, trial=number, note=note)
+        held.announce(number, note=note)
     warnings = []
     if not rebaseline and files == b.files(best["trial"]):
         warnings.append("code.paths holds exactly the best's files: this trial measures the noise")
     elif not rebaseline and (said := ceiling_said(b, best, files)):
         warnings.append(said)
     incumbent = best["trial"]
-    not_run = {"trial": number, "outcome": "not_run", "values": {}}
+    asked = {} if expects is None else {"expects": expects}
+    not_run = {"trial": number, "outcome": "not_run", "values": {}, **asked}
     if b.cfg.target.local:
         machine = cpu_facts.local_machine()
         write_json(os.path.join(b.trial_dir(number), "machine.json"), machine, indent=2)
@@ -64,16 +80,19 @@ def try_trial(store: BenchStore, name: str, note: str, rebaseline: bool = False)
         return record_verdict(b, rec, not_run, "incomparable", "outside", incumbent, note, warnings,
                               f"files outside code.paths changed since the last run ({', '.join(moved[:10])}): "
                               "put them back, or rebaseline to measure against them")
-    record = start_trial(b, number, b.reference_dir(), None if rebaseline else incumbent)
-    if record["outcome"] == "pending":
-        b.save_campaign({**b.campaign(), "pending": number})
-        write_record(b, number, {**record, "note": note, "incumbent": incumbent, "warnings": warnings,
-                                  **({"rebaseline": True} if rebaseline else {})})
-        return pending_answer(b, record, why=f"the {'rebaseline' if rebaseline else 'trial'}'s job is submitted; "
-                                       "its answer comes when it ends")
-    if rebaseline:
-        return judge_rebaseline(b, rec, record, incumbent, note, warnings)
-    return judge_trial(b, rec, record, incumbent, note, warnings)
+    try:
+        record = {**start_trial(b, number, b.reference_dir(), None if rebaseline else incumbent), **asked}
+        if record["outcome"] == "pending":
+            b.save_campaign({**b.campaign(), "pending": number})
+            write_record(b, number, {**record, "note": note, "incumbent": incumbent, "warnings": warnings,
+                                      **({"rebaseline": True} if rebaseline else {})})
+            return pending_answer(b, record, why=f"the {'rebaseline' if rebaseline else 'trial'}'s job is submitted; "
+                                           "its answer comes when it ends")
+        if rebaseline:
+            return judge_rebaseline(b, rec, record, incumbent, note, warnings)
+        return judge_trial(b, rec, record, incumbent, note, warnings)
+    except running.Stopped:
+        return record_stopped(b, rec, number, incumbent, note, warnings, rebaseline)
 
 
 # What a submitted trial's job ending without a measurement is called.
@@ -106,6 +125,8 @@ def settle(store: BenchStore, name: str, number: int | None = None, campaign_id:
             raise BenchError(f"no trial {number} in campaign {campaign_id}")
         raise BenchError(f"{name} has no campaign open, so no trial to settle")
     if number is None:
+        if here := running.now(b):
+            return replies.success({"bench": name, "trial": here["trial"], "state": "running", "since": here["since"]})
         number = 0 if rec.get("status") == "measuring" else rec.get("pending")
     if number is None:
         raise BenchError(f"{name} has no trial running", hint="bench_status(what='trials') lists the settled ones.")

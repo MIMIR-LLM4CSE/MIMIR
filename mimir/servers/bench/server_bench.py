@@ -41,6 +41,8 @@ _RUN_OUTCOME = {
 _CURVE_MAX = 120
 # Long enough for a build and every draw of every case; a draw's own limit is the library's.
 _TRIAL_TIMEOUT_S = 14400  # four hours
+# A call still going after this is announced as running.
+_UNDER_WAY_S = 1.0
 
 
 def _store() -> BenchStore:
@@ -53,6 +55,15 @@ async def _answer(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
         return await asyncio.to_thread(fn, *args, **kwargs)
     except BenchError as exc:
         return replies.failure(exc)
+
+
+async def _measured(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict:
+    """``_answer`` for a call that measures: once under way it is announced, so that a client
+    shows the trial running before its answer comes."""
+    work = asyncio.ensure_future(_answer(fn, *args, **kwargs))
+    if not (await asyncio.wait({work}, timeout=_UNDER_WAY_S))[0]:
+        state.changed(mcp, STATE)
+    return await work
 
 
 Name = Annotated[str, Field(description="The bench's name: letters, digits, '.', '_' or '-'.")]
@@ -87,8 +98,8 @@ async def bench_setup(
     keep_outputs; not what is measured or how it is judged. A build or command the best is
     slower under is put back too, unless slower=true; a faster one counts in the gain. On a scheduler whose nodes do
     not see MIMIR's state, store_dir puts the bench where they do."""
-    return await _answer(campaign.setup, _store(), root, name, fields=fields, from_file=from_file,
-                         from_step=from_step, from_proxy=from_proxy, store_dir=store_dir, slower=slower)
+    return await _measured(campaign.setup, _store(), root, name, fields=fields, from_file=from_file,
+                           from_step=from_step, from_proxy=from_proxy, store_dir=store_dir, slower=slower)
 
 
 @mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE,
@@ -101,13 +112,15 @@ async def bench_try(
     rebaseline: Annotated[bool, Field(description="Measure the best's files again as the base the next trials "
                                                   "are judged on: after a change of machine, of the clock or of "
                                                   "the files outside code.paths.")] = False,
+    expects: Annotated[float | None, Field(description="The gain you expect of this edit, in %, before measuring: "
+                                                       "kept beside what it brings.")] = None,
 ) -> dict:
     """Measure the files code.paths covers as they are now: snapshot, build, run, check
     against the reference and judge against the best. The verdict (accept, reject,
     tradeoff, incomparable) comes with its kind, the change and the reason; on a
     scheduler, once the job ends (state=running until then). With rebaseline, the best
     measured again becomes the base (verdict baseline), checked against the reference."""
-    return await _answer(campaign.try_trial, _store(), name, note, rebaseline)
+    return await _measured(campaign.try_trial, _store(), name, note, rebaseline, expects)
 
 
 @mcp.tool(**tool_caps(arg_roles={"subject": ["name"]}, skill="bench", kind="bench", caps=[PLAN_BLOCKED, CODE_EXEC, BACKGROUNDABLE], reversibility=RECOVERABLE, non_batch=True,
@@ -124,26 +137,28 @@ async def bench_decide(
     """revert puts code.paths back to the best; keep makes a trial the best (a tradeoff
     judged worth it); judge drops an accepted trial; apply merges a trial's edit onto the
     files; end checks the best once more on what no trial ran and closes the campaign,
-    whatever the checks say; stop cancels what runs on a scheduler; clean drops the
+    whatever the checks say; stop ends the trial running, here or on a scheduler; clean drops the
     closed campaigns but the last; delete removes the bench, its records and its blobs."""
-    return await _answer(campaign.decide, _store(), name, action, trial, reason, check)
+    return await _measured(campaign.decide, _store(), name, action, trial, reason, check)
 
 
 @mcp.tool(**tool_caps(skill="bench", kind="bench", label="Bench status: {what}", run_outcome=_RUN_OUTCOME))
 async def bench_status(
     name: Annotated[str, Field(description="The bench; empty: every bench of this workspace.")] = "",
     what: Annotated[str, Field(description=f"One of {', '.join(campaign.VIEWS)}.")] = "overview",
-    trial: Annotated[int | None, Field(description="The trial trial, diff, log and metrics read; default the one "
+    trial: Annotated[int | None, Field(description="The trial that trial, diff, log and metrics read; default the one "
                                                    "running (trial), else the best.")] = None,
     path: Annotated[str, Field(description="import: a proxy store (proxy_bench/, or its tree); empty: this "
                                            "workspace's.")] = "",
-    campaign: Annotated[str, Field(description="trial, final: the campaign it belongs to; empty: the one "
-                                               "open, else the last.")] = "",
+    campaign: Annotated[str, Field(description="The campaign to read, a closed one too; empty: the one open, "
+                                               "else the last (campaigns lists them).")] = "",
+    against: Annotated[int | None, Field(description="diff: the trial to compare with; default: the best it was "
+                                                     "judged against.")] = None,
 ) -> dict:
-    """Read a bench back: its overview, the trial running (settled once its job ends), the
-    last checks of a closed campaign (final), the trials, a trial's diff, logs or metrics, its configuration, the disk it takes, the
+    """Read a bench back: its overview, its campaigns, the trial running (settled once its job ends), the
+    last checks of a closed campaign (final), the trials, what they cost and brought (efficiency), a trial's diff, logs or metrics, its configuration, the disk it takes, the
     doctor, what a proxy store becomes as benches (what='import'), or the manual."""
-    return await _answer(_campaign.status, _store(), name, what, trial, path, campaign)
+    return await _answer(_campaign.status, _store(), name, what, trial, path, campaign, against)
 
 
 @state.publish(mcp, STATE, "mimir.bench/1",

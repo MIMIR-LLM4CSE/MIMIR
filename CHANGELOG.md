@@ -35,6 +35,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `check=false` skips them.
 - **A known answer beside the starting code's**: `[check] references` names a directory of exact
   or trusted fields. The start's distance to it shows at the setup, and no trial may go further.
+- **The trial running on this machine shows** in the bench's panel and in `bench_status`, and
+  stops: `bench_decide(action='stop')`, or `/bench stop <name>`. A second trial, a revert or an
+  end is refused meanwhile, where they used to mix with it.
+- **A closed campaign reads back**: `bench_status(what='campaigns')` lists them, and `trials`,
+  `diff`, `log` and `metrics` take `campaign`; a diff may be `against` any trial.
+- **What the trials cost**: a trial's record says when it started, the seconds its build and runs
+  took, its session, and the gain its author expected (`bench_try(expects=…)`).
+  `bench_status(what='efficiency')` puts these costs over the gains kept.
+- **`[goal] bound`**, the best value the metric can reach: the overview and the panel say the gain
+  left to it.
 - `python -m mimir.evals.same_code <bench>` tries the best's own files again and counts how many
   such trials a bench keeps.
 

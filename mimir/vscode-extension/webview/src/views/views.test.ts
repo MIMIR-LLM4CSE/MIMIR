@@ -169,6 +169,22 @@ describe("the Bench section", () => {
     expect(stateSections([state([bench("kern")])])[0].summary).toBe("kern · open");
   });
 
+  it("says the gain left to the bound, and a best under its last checks", () => {
+    const [open] = stateSections([state([bench("kern", { bound: 0.5, left_pct: 12.345 })])]);
+    expect(open.lines).toContainEqual({ label: "left to the bound", value: "12.35 %" });
+    const [closing] = stateSections([state([bench("kern", { running: 3, doing: "final" })])]);
+    expect(closing.lines).toContainEqual({ label: "state", value: "checking the best before closing", state: "running" });
+  });
+
+  it("names the last check the closed campaign's best failed", () => {
+    const closed = (final: Record<string, unknown>) => stateSections([state([bench("kern", {
+      campaign: null, previous: { campaign: { id: "c1", status: "ended" }, baseline: 2, best: { trial: 1, value: 1 }, final } })])])[0].lines;
+    expect(closed({ state: "done", checks: [{ check: "gain", status: "ok" }, { check: "memory", status: "failed" }] }))
+      .toContainEqual({ label: "last checks", value: "failed: memory", state: "warn" });
+    expect(closed({ state: "done", checks: [{ check: "gain", status: "ok" }, { check: "memory", status: "not run" }] }))
+      .toContainEqual({ label: "last checks", value: "1 passed, 1 not run" });
+  });
+
   it("says the disk a bench takes, marked past the size the server warns at", () => {
     const [small] = stateSections([state([bench("kern", { bytes: 340 * 1024 ** 2, warn_bytes: 5 * 1024 ** 3 })])]);
     expect(small.lines).toContainEqual({ label: "disk", value: "340 MB" });

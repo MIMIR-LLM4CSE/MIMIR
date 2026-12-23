@@ -10,9 +10,9 @@ from ...atomic import read_json, write_json
 from .. import cluster, replies, snapshots
 from ..errors import BenchError
 from ..store import BenchStore
-from . import final
+from . import final, running
 from .gain import campaign_gain
-from .judging import config_settled, drop_copies, record_verdict
+from .judging import config_settled, drop_copies, record_stopped
 from .records import Bench, close_campaign, is_base, now_utc, open_campaign, write_record
 
 DECISIONS = ("keep", "revert", "judge", "apply", "stop", "end", "clean", "delete")
@@ -72,7 +72,9 @@ def _delete(store: BenchStore, name: str) -> dict:
 def _last_checks(b: Bench, rec: dict, best: dict) -> dict:
     """``final.begin``, whatever stops it told as a check that did not run."""
     try:
-        return final.begin(b, rec, best, final.watcher(b, rec["id"]))
+        with running.holding(b) as held:
+            held.announce(best["trial"], "final")
+            return final.begin(b, rec, best, final.watcher(b, rec["id"]))
     except Exception as exc:  # noqa: BLE001 - whatever breaks a check, the campaign closes
         return {"state": "done", "rows": [{"check": "best", "status": "not run", "why": str(exc)}]}
 
@@ -111,6 +113,10 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
     b = Bench.open(store, name)
     if action == "clean":
         return _clean(b)
+    if action == "stop" and (info := running.stop(b)):
+        return replies.success({"bench": name, "stopped": info["trial"], "what": info.get("what", "trial")},
+                               why="it was asked to stop: its own answer says stopped")
+    running.refuse(b)
     rec = b.campaign()
     if action in ("stop", "end") and rec.get("status") == "measuring":
         stopped = _stop(b, 0)
@@ -129,9 +135,8 @@ def decide(store: BenchStore, name: str, action: str, trial: int | None = None, 
         held = read_json(os.path.join(b.trial_dir(number), "trial.json"), {}) or {}
         stopped = _stop(b, number)
         b.save_campaign({k: v for k, v in rec.items() if k != "pending"})
-        return record_verdict(b, rec, {"trial": number, "outcome": "stopped", "values": {}}, "reject", "stopped",
-                              held.get("incumbent", 0), held.get("note", ""), [f"cancelled: {', '.join(stopped) or 'nothing'}"],
-                              "the trial was stopped before it ended", rebaseline=bool(held.get("rebaseline")))
+        return record_stopped(b, rec, number, held.get("incumbent", 0), held.get("note", ""),
+                              [f"cancelled: {', '.join(stopped) or 'nothing'}"], bool(held.get("rebaseline")))
     if rec.get("pending") is not None and action != "end":
         raise BenchError(f"trial {rec['pending']} is still running",
                          hint="bench_status(what='trial') settles it once its job ends; action='stop' cancels it.")

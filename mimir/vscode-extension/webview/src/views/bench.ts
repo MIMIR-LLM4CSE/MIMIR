@@ -1,5 +1,6 @@
 // Where the benches stand (`mimir.bench/1`), as the drawer's Bench section: which bench
-// is followed, its target and campaign, the trial running, the curve of its trials and the
+// is followed, its target and campaign, the trial running, the curve of its trials, the
+// gain left to the bound its goal names, what its last campaign's checks said, and the
 // disk it takes, marked once past the size the server warns at. Until a campaign holds a
 // trial (none open, or its baseline measured), the curve is the last campaign's, and a
 // setup that failed since says where and why.
@@ -61,6 +62,9 @@ function chartOf(bench: Data, shown: Data): PanelChart | undefined {
  *  baseline measured, a setup that failed since its last campaign, or nothing. */
 function stateLine(bench: Data): PanelLine {
   const running = num(bench.running);
+  if (running !== null && str(bench.doing) === "final") {
+    return { label: "state", value: "checking the best before closing", state: "running" };
+  }
   if (running !== null) {
     return { label: "state", value: running === 0 ? "baseline running" : `trial ${running} running`, state: "running" };
   }
@@ -73,6 +77,19 @@ function stateLine(bench: Data): PanelLine {
     return { label: "state", value: at ? `setup failed at the ${at}` : "setup failed", state: "warn" };
   }
   return { label: "state", value: status || "no campaign" };
+}
+
+/** What the last campaign's checks of its best said: a failed one by name, else that they
+ *  passed or still run; nothing when there were none. */
+function checksLine(previous: Data): PanelLine[] {
+  const held = obj(previous.final);
+  if (str(held.state) === "running") return [{ label: "last checks", value: "running", state: "running" }];
+  const rows = arr(held.checks).map(obj);
+  if (!rows.length) return [];
+  const named = (status: string) => rows.filter((r) => str(r.status) === status).map((r) => str(r.check));
+  const failed = named("failed"), skipped = named("not run");
+  if (failed.length) return [{ label: "last checks", value: `failed: ${failed.join(", ")}`, state: "warn" }];
+  return [{ label: "last checks", value: skipped.length ? `${rows.length - skipped.length} passed, ${skipped.length} not run` : "passed" }];
 }
 
 function choiceOf(data: Data): PanelChoice | undefined {
@@ -105,6 +122,7 @@ export function benchSection(data: Data): PanelSection | null {
   if (!open && shown) {
     const held = obj(previous.campaign);
     lines.push({ label: "last campaign", value: [str(held.status), when(str(held.ended))].filter(Boolean).join(" ") });
+    lines.push(...checksLine(previous));
   }
   const chart = shown ? chartOf(bench, shown) : undefined;
   if (shown && !chart) {
@@ -114,6 +132,8 @@ export function benchSection(data: Data): PanelSection | null {
   }
   const maxTrials = num(obj(bench.budget).max_trials);
   if (open && maxTrials !== null) lines.push({ label: "trials", value: `${num(bench.trials) ?? 0} of ${maxTrials}` });
+  const left = num(bench.left_pct);
+  if (open && left !== null) lines.push({ label: "left to the bound", value: `${fmt(left)} %` });
   const bytes = num(bench.bytes), warn = num(bench.warn_bytes);
   if (bytes !== null) {
     lines.push({ label: "disk", value: size(bytes), ...(warn !== null && bytes > warn ? { state: "warn" } : {}) });

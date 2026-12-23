@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 from ... import exec_seals
 from ...atomic import read_json, write_json
-from ...paths.state import workspace_id
+from ...paths.state import active_session_id, workspace_id
 from .. import config as config_mod, runner, snapshots
 from ..config import BenchConfig
 from ..errors import BenchError
@@ -142,7 +142,18 @@ def ledger_row(record: dict, verdict: str, kind: str, incumbent: int | None, why
             "incumbent": incumbent, "values": record.get("values", {}), "why": why,
             "feasible": record.get("outcome") == "measured",
             **({"beside": record["beside"]["values"]} if record.get("beside") else {}),
-            **{k: record[k] for k in ("node_hours", "configured", "counted") if k in record}}
+            **_cost(record),
+            **{k: record[k] for k in ("node_hours", "configured", "counted", "expects") if k in record}}
+
+
+def _cost(record: dict) -> dict:
+    """When a trial started, the seconds its build and its runs took, and the session it was for;
+    each only when known."""
+    built = (record.get("build") or {}).get("duration_s")
+    ran = [d.get("wall_s") or 0.0 for c in record.get("cases") or [] for d in c.get("draws") or []]
+    held = {"started": record.get("started"), "build_s": built, "run_s": round(sum(ran), 3) if ran else None,
+            "session": active_session_id()}
+    return {k: v for k, v in held.items() if v not in (None, "")}
 
 
 def write_record(b: Bench, number: int, record: dict) -> None:
