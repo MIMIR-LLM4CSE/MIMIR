@@ -41,8 +41,7 @@ def host_of(cfg: BenchConfig) -> str:
             hint = (f"Name the host that runs it instead: target.scheduler = {elsewhere[0]!r}"
                     + (f" (known {wanted} hosts: {', '.join(elsewhere)})" if len(elsewhere) > 1 else "") + "."
                     if elsewhere else
-                    f"Name the login host of the {wanted} cluster as target.scheduler; "
-                    "cluster_schedulers(add=...) records it.")
+                    f"Name the login host of the {wanted} cluster as target.scheduler.")
             raise BenchError(f"target.scheduler {wanted!r} means this host's {wanted}, and {have}.", hint=hint)
         return site.LOCAL
     if not site.valid_host(wanted):
@@ -265,8 +264,8 @@ def ended(cfg: BenchConfig, trial_dir: str, jobs: list[dict], bench_dir: str = "
             return {**record, "outcome": "lost",
                     "cause": f"the job ended without writing its log: the compute nodes most likely do not see "
                              f"{trial_dir}. bench_setup(name={cfg.name!r}, store_dir='<a directory the nodes "
-                             "write to>') moves the bench there; cluster_node_profile's paths_seen, or a short "
-                             "cluster_submit with work_dir there, says which they do"}
+                             "write to>') moves the bench there; a short job writing to it says whether "
+                             "they do"}
         return {**record, "outcome": "lost", "cause": "the job ended before trial.sh wrote its results",
                 "stderr_tail": logs[-2000:]}
     record["machine"] = machine(trial_dir)

@@ -1014,7 +1014,7 @@ Tools:
 
 Purpose: workspace shell access with command validation. Any command runs except a
 short denylist; what governs the rest is the user's approval prompt plus path
-confinement, with the no-substitution model kept load-bearing. This is also the
+confinement, which holds because no command stays out of sight. This is also the
 **text-search path**
 (`grep`/`rg`) — there is no dedicated grep tool; a leading `grep`/`rg` classifies
 read-only, so it needs no approval and feeds the same discovery signals a tool would.
@@ -1238,11 +1238,26 @@ Refused in every spelling, including by absolute path and behind a wrapper
 (`timeout 5 /bin/sh -c x` is refused on `sh`).
 
 Three shapes are refused before any command is read, since the words bash would run are
-not the ones checked: a substitution (`$(…)`, backticks, `${…}`, `<(…)`), a heredoc, and a
-brace expansion outside quotes (`{a,/etc/passwd}`, `{1..3}`). A path operand built from an
-expansion (`$HOME/x`) is refused for every command that takes paths, known or not, when
-the command has a `$` or a backtick outside single quotes. A glob part that could match
-`..` (`.*`, `.?`: bash before 5.2 lets it) is confined as the parent it may name.
+not the ones checked: a substitution other than `$(…)` (backticks, `${…}`, `$((…))`,
+`<(…)`), a heredoc, and a brace expansion outside quotes (`{a,/etc/passwd}`, `{1..3}`).
+
+**`$(…)` runs when every command in it only reads** (`shell/effects.py`, `reads_only`):
+`make -j$(nproc)`, `n=$(wc -l < f)`, `echo "$(date +%s)"`. The parser takes each one out
+with bash's own quoting (`quoting.substitution_spans`) and puts its commands in the list
+before the one that uses them, marked `substituted`, so path confinement, the
+out-of-workspace question and every other check see them, in the directory they run in.
+What it prints is unknown, so it may not make a path, a `cd` or redirection target, nor a
+command name; inside it, an expansion may only be printed (`echo`, `printf`). It nests
+four deep.
+
+Where bash and the parser could read a line differently, the line is refused: a comment
+holding a quote or a backslash, `\'` inside `$'…'`, a separator glued to a redirection
+(`;>`), a command name built from an expansion (`$CMD x`, `$''x`).
+
+A path operand built from an expansion (`$HOME/x`) is refused for every command that takes
+paths, known or not, when the command has a `$` or a backtick outside single quotes. A glob
+part that could match `..` (`.*`, `.?`: bash before 5.2 lets it) is confined as the parent
+it may name.
 
 ### Wrappers are unwrapped, not denied
 
@@ -1263,7 +1278,7 @@ classifier reads to decide approval and plan-mode availability.
 
 | Category | Commands | Plan mode | Approval |
 |---|---|---|---|
-| `neutral` | `pwd` `echo` `printf` `which` `basename` `dirname` `realpath` `df` `true` `false` `:` `printenv` `export` | ✅ | ❌ |
+| `neutral` | `pwd` `echo` `printf` `which` `basename` `dirname` `realpath` `df` `true` `false` `:` `printenv` `export` `nproc` `uname` `arch` `whoami` `id` `seq` `date` `hostname` | ✅ | ❌ |
 | `read` | `cat` `head` `tail` `nl` `sed`◆ `wc` `cut` `sort`◆ `uniq` `comm` `tr` `fold` `column` `cksum` `md5sum` `sha256sum` `stat` `file` | ✅ | ❌ |
 | `search` | `grep` `rg` | ✅ | ❌ |
 | `inspect` | `ls` `find` `du` | ✅ | ❌ |
@@ -1322,13 +1337,16 @@ Refused whatever category the head belongs to:
 | TeX shell-escape / `write18`, every spelling | it runs a command out of a document |
 | env managers' `run` / `execute` | they nest an arbitrary command. Install, create and remove run under the approval prompt instead |
 | a path, write-flag value or redirect target outside the workspace and unapproved | the sandbox boundary |
-| `$VAR` in path or redirect position, heredocs, backgrounding, substitution, subshells | the path checked would not be the path used |
+| an expansion in path, redirect or command-name position, heredocs, backgrounding, subshells, any substitution but a `$(…)` that only reads | what is checked would not be what runs |
 
-Each rejection **names the route that replaces it** and never points at a tool to call:
-the payload answers a *shell* call, so any "call X instead" pointer reads as one more
-shell command to try — which is how an agent ends up running the name of an MCP tool.
+Each rejection **names the route that replaces it** and never a tool: a server cannot know
+which others the session has, nor what a site calls its own. Where the route is a tool
+(`sbatch`), the hint is conditional ("if a tool of this session does it, call that tool");
+without one, the action is the user's. No hint says how to get round the refusal, such as
+through a script: the rule is there to keep the action in sight. It adds that a tool is not
+a shell command, which a refused *shell* call would otherwise suggest.
 `test_every_denied_command_names_the_route_that_replaces_it` holds every denied name to a
-non-empty hint.
+non-empty hint, and `test_a_refusal_names_no_tool_of_another_server` to that rule.
 
 The detail behind each row:
 
@@ -1356,8 +1374,9 @@ The detail behind each row:
   uninstall, create, remove and config all run under the approval prompt; every
   `module` sub-command does too.
 - any path operand, write-flag value or redirection target outside the workspace and not
-  approved; a `$VAR` in path or redirection-target position; a heredoc; backgrounding;
-  substitution; a subshell; every shell interpreter and generic runner.
+  approved; a `$VAR` or `$(…)` in path, redirection-target or command-name position; a
+  heredoc; backgrounding; a `$(…)` that does more than read, and every other substitution;
+  a subshell; every shell interpreter and generic runner.
 
 Approval nuances: `bash_run` is `SENSITIVE` + `NON_BATCH`, so it is never queued for
 end-of-turn batch review; an "always" grant is scoped by `_scope_command_prefix` to the
@@ -1401,8 +1420,8 @@ auto-approves everything.
   `ls > /tmp/out.txt` is refused with the same "not approved" message as
   `cat /etc/passwd`, and the client's gate offers that path for approval. A target built
   from an expansion (`> $HOME/x`) is refused: the shell that expands it is not the one
-  checking it. Backgrounding (`&`) and command/process substitution (`$(...)`,
-  backticks, `<(...)`) remain rejected. A single pipe and shell globbing (`*.py`) are
+  checking it. Backgrounding (`&`), backticks and process substitution (`<(...)`) remain
+  rejected. A single pipe and shell globbing (`*.py`) are
   permitted.
 - **Segmentation lives in `shared/shell/syntax.py`** (`parse_segments`), the same
   module the client's gate and classifier import — one tokenizer, so "where does this

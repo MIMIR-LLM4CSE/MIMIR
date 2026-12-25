@@ -132,6 +132,9 @@ NEUTRAL_COMMANDS = frozenset({
     # paths, and unlike ``env`` neither can run a command; an ``export`` holds only
     # for the rest of the one chain, which is fresh per call.
     "printenv", "export",
+    # What the host and the user are, and a sequence of numbers. ``date`` and ``hostname``
+    # set with some arguments: ``effects.readonly_arguments`` tells those apart.
+    "nproc", "uname", "arch", "whoami", "id", "seq", "date", "hostname",
 })
 
 # ── What bash refuses outright ─────────────────────────────────────────────────
@@ -177,6 +180,9 @@ DENIED_COMMANDS = (
     SHELL_INTERPRETERS | COMPOUND_KEYWORDS | DESTRUCTIVE_COMMANDS | CLUSTER_SUBMIT_COMMANDS
 )
 
+
+# A shell ``VAR=value`` assignment word.
+ASSIGNMENT_RE = re.compile(r"^[A-Za-z_]\w*=")
 
 # ── Wrappers: commands whose argument list is another command ──────────────────
 #
@@ -227,6 +233,9 @@ def _unwrap_once(argv: list[str]) -> list[str] | None:
     """The command *argv* wraps, or None when argv[0] is not a wrapper (or wraps nothing)."""
     if not argv:
         return None
+    if ASSIGNMENT_RE.match(argv[0]):
+        # 'A=1 cmd' runs cmd; assignments alone wrap nothing.
+        return next((argv[i:] for i, tok in enumerate(argv) if not ASSIGNMENT_RE.match(tok)), None)
     head = os.path.basename(argv[0]) if is_path_like_command(argv[0]) else argv[0]
     if head not in COMMAND_WRAPPERS:
         return None
@@ -265,7 +274,7 @@ def _unwrap_once(argv: list[str]) -> list[str] | None:
 
 
 def unwrap_argv(argv: list[str]) -> tuple[list[str], list[str]]:
-    """(*argv* with its wrappers stripped, the wrapper heads that were stripped).
+    """(*argv* with its wrappers and leading assignments stripped, the heads stripped).
 
     Callers validate and classify the returned argv as if the wrappers were not there,
     which is what the shell effectively does — while the wrapper list lets a caller that
@@ -323,14 +332,15 @@ READONLY_NESTED_COMMANDS = frozenset(
 # the path-takers is what makes an unknown command's operands confined by default —
 # with a denylist, an unlisted head is the common case, and a head nobody classified is
 # exactly the one whose operands most need the confinement. ``realpath`` is a no-op
-# whose argument *is* a path, hence its exclusion from the exception.
-PATH_INSENSITIVE_COMMANDS = frozenset((NEUTRAL_COMMANDS - {"realpath"}) | {"tr"})
+# whose argument *is* a path, and ``date -r``/``-f`` read one, hence their exclusion.
+PATH_INSENSITIVE_COMMANDS = frozenset((NEUTRAL_COMMANDS - {"realpath", "date"}) | {"tr"})
+
 
 def is_path_like_command(argv0: str) -> bool:
     """True if *argv0* references a program by path (``./a.out``) rather than name.
 
     Existence is intentionally not checked: validation runs before a chained
     compile step has produced the binary. Such a command executes whatever it
-    points at, so its own operands are path-sensitive too.
+    points at, so its own operands are path-sensitive too. An assignment names none.
     """
-    return bool(argv0) and (os.sep in argv0 or argv0.startswith("." + os.sep))
+    return bool(argv0) and os.sep in argv0 and not ASSIGNMENT_RE.match(argv0)

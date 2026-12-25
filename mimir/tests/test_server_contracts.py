@@ -4,6 +4,7 @@ from mimir.servers.workspace import bash_validation
 import contextlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -1307,6 +1308,24 @@ class BashServerTests(unittest.TestCase):
             self.assertTrue(payload["hint"].strip(), name)
             self.assertNotIn("()", payload["hint"], name)
 
+    def test_a_refusal_names_no_tool_of_another_server(self) -> None:
+        # The tool may be off, absent, or another one doing the same under its own name.
+        from mimir.servers.workspace.bash_validation import _DENIAL_HINTS, _PARSE_HINTS
+        from mimir.shared.cluster.site import unwatched_hint
+        from mimir.tests.support.golden_caps import build_declared_registry
+        tools = set(build_declared_registry())
+        for text in (*_DENIAL_HINTS.values(), *_PARSE_HINTS.values(), unwatched_hint({"": ["1"], "h": ["2"]})):
+            self.assertEqual(tools & set(re.findall(r"\w+", text)), set(), text)
+        hint = bash_validation.validate_command("sbatch x", bash_validation.WORKSPACE_ROOT)["hint"]
+        self.assertIn("If a tool of this session does it", hint)
+        self.assertIn("leave it to them", hint)
+
+    def test_a_refusal_suggests_no_way_round_it(self) -> None:
+        from mimir.servers.workspace.bash_validation import _DENIAL_HINTS, _PARSE_HINTS
+        for kind in ("compound", "destructive", "cluster"):
+            self.assertNotIn("script file", _DENIAL_HINTS[kind], kind)
+        self.assertNotIn("script", _PARSE_HINTS["substitution"])
+
     def test_shell_interpreters_are_rejected_with_a_terminal_explanation(self) -> None:
         # 'bash'/'sh'/'eval' would nest a command this validator never sees. The
         # hint must say so, so the agent stops hunting for a wrapper.
@@ -1465,7 +1484,8 @@ class BashServerTests(unittest.TestCase):
         self.assertEqual(
             PATH_INSENSITIVE_COMMANDS,
             {"tr", "echo", "which", "pwd", "df", "basename", "dirname",
-             "true", "false", ":", "printenv", "export", "printf"},
+             "true", "false", ":", "printenv", "export", "printf",
+             "nproc", "uname", "arch", "whoami", "id", "seq", "hostname"},
             "a command stopped being path-confined")
         for command in ("cat", "gcc", "python3", "cd", "module", "rm", "git",
                         "a-command-nobody-classified", "./a.out"):
@@ -1522,14 +1542,14 @@ class BashServerTests(unittest.TestCase):
                     'grep -n "vector<int>(n)" src/a.cc'):
             self.assertEqual(bash_validation.validate_command(cmd, cwd)["status"], "ok", cmd)
         self.assertEqual(
-            bash_validation.validate_command('echo "<(ls)" $(id)', cwd)["status"], "error")
+            bash_validation.validate_command('echo "<(ls)" <(id)', cwd)["status"], "error")
 
     def test_substitution_the_shell_would_run_is_still_refused(self) -> None:
         # Double quotes do NOT make them literal, so those still count — as does
         # anything unquoted. This is the half that must not regress.
         cwd = bash_validation.WORKSPACE_ROOT
         for cmd in ("ls $(echo x)", "cat `whoami`", 'grep -n "`cmd`" f.md',
-                    'echo "$(id)"', "cat <(ls)", "ls ${HOME}"):
+                    'echo "$(rm x)"', "cat <(ls)", "ls ${HOME}"):
             self.assertEqual(bash_validation.validate_command(cmd, cwd)["status"], "error", cmd)
 
     def test_which_reports_absence_as_a_conclusive_answer(self) -> None:
@@ -1709,7 +1729,8 @@ class BashServerTests(unittest.TestCase):
         # actually gated: the side-effect-free categories are exactly the plan-safe ones.
         probe = {"cd": "cd sub", "module": "module avail", "grep": "grep p f.py",
                  "rg": "rg p", "sed": "sed -n 1p f.py", "tr": "tr a b",
-                 "mv": "mv a b", "cp": "cp a b", "find": "find . -name x"}
+                 "mv": "mv a b", "cp": "cp a b", "find": "find . -name x",
+                 "date": "date +%F", "hostname": "hostname -f"}
         for command, category in sorted(categories.items()):
             if category == "env":
                 continue  # the sub-command decides; covered by its own tests

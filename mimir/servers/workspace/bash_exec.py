@@ -135,7 +135,7 @@ def _found_nothing(head: str, returncode: int) -> bool:
 
 
 def _tail_found_nothing(parsed, returncode: int, stdout: str, *, depth: int) -> bool:
-    top = [seg for seg in parsed if not seg.nested and seg.argv]
+    top = [seg for seg in parsed if seg.in_chain and seg.argv]
     if not top:
         return False
     last = top[-1]
@@ -404,8 +404,7 @@ def launch_background(command: str, cwd: str, preamble: str) -> dict:
         "scheduler": scheduler,
         # Said, because the pid above is not where the work is.
         "where": f"Slurm on {scheduler}: the process here is the ssh session, and the "
-                 f"job itself is in {scheduler}'s queue (cluster_queue(scheduler="
-                 f"'{scheduler}')).",
+                 f"job itself is in {scheduler}'s queue.",
     } if scheduler else {}
     return ok({
         "cwd": cwd,

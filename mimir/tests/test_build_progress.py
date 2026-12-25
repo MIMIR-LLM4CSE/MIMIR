@@ -131,7 +131,14 @@ class TeeInjectionTests(unittest.TestCase):
                 self.assertIsNone(self._teed(command))
 
     def test_a_refused_command_is_left_exactly_as_it_came(self) -> None:
-        self.assertIsNone(self._teed("make $(whoami) | tail -3"))
+        self.assertIsNone(self._teed("make $(rm x) | tail -3"))
+
+    def test_a_pipe_inside_a_substitution_does_not_shift_the_splice(self) -> None:
+        inner = "make -j$(lscpu -p | wc -l)"
+        self.assertIsNone(self._teed(f"{inner} | tail -3"))  # lscpu is not a known read
+        inner = "make -j$(cat cpus | wc -l)"
+        teed = self._teed(f"{inner} | tail -3")
+        self.assertTrue(teed.startswith(f"{inner} | tee -a "), teed)
 
     def test_the_quoted_pipe_does_not_shift_the_splice(self) -> None:
         # The parse counts one pipe separator; a naive scan would find two and cut

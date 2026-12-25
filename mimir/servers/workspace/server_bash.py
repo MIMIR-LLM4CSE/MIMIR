@@ -58,7 +58,6 @@ _MAX_TIMEOUT = 120
     caps=[PLAN_READONLY, CODE_EXEC, BACKGROUNDABLE, DIVERTIBLE],
     reversibility=RECOVERABLE,
     non_batch=True,
-    fallbacks=['read_file_lines'],
     scope={"args": ["command"], "kind": "command_prefix"},
     risk_note="runs a shell command in the workspace",
     label="Running shell command",
@@ -116,12 +115,13 @@ def bash_run(command: str, timeout: int = _DEFAULT_TIMEOUT,
     - no shell interpreter (bash, sh, eval, sudo): it would run a command nothing
       here can check, and chaining covers what a script would do. Wrappers that take a
       command are fine ('timeout 60 pytest -q', 'env A=B ./run'). No heredoc — pass the
-      text as a quoted argument. No substitution or subshell, and '&' stays refused:
-      to detach a run, pass background=True rather than backgrounding it in the shell.
-    - no job submission (sbatch/salloc): the cluster tools return a handle this session
-      tracks. A script that submits is followed onto its jobs once it prints their ids
-      or they appear in the queue. No 'dd'/'shred'. These are absent by design: report the limitation
-      instead of trying another spelling.
+      text as a quoted argument. No subshell, and '&' stays refused: to detach a run,
+      pass background=True rather than backgrounding it in the shell.
+    - '$(...)' holds commands that only read ('make -j$(nproc)', 'n=$(wc -l < f)'), and
+      cannot make a path or a command name. No backticks, '${...}' or '$((...))'.
+    - no job submission or cancellation (sbatch, salloc, scancel): where a tool of the
+      session does it, use that. No 'dd'/'shred'. These are absent by design: report the
+      limitation instead of trying another way.
     - 'sed -i' rewrites in place (prefer the file-edit tools); a bare 'pip install'
       provisions the interpreter MIMIR itself runs under.
     - an empty result from a probe ('which pdflatex') is a conclusive "absent", not an
@@ -315,9 +315,8 @@ def bash_watch(pid: int, what: str = "", log: str = "") -> dict:
     is told when it ends and it does not keep this workspace's server alive while it
     runs.
 
-    For a batch job (Slurm or LSF) use cluster_watch(job_id) instead: a job id is not a pid, its
-    liveness lives in the scheduler, and this tool can only watch a process on this
-    host.
+    Not for a batch job (Slurm or LSF): a job id is not a pid, its liveness lives in the
+    scheduler, and this tool can only watch a process on this host.
 
     What it cannot give you is a status. The exit-code trap is installed by the launch,
     and nothing can add it to a process already running, so when the pid goes the state

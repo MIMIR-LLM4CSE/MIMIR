@@ -1770,7 +1770,7 @@ class TheQueueSaysWhatIsWatchedTests(unittest.TestCase):
         res = self._queue("4100|me|RUNNING|0:23|1:00:00|1|node1|smoke,rom")
         self.assertEqual(res["jobs"][0]["watched"], False)
         self.assertEqual(res["unwatched"], ["4100"])
-        self.assertIn("cluster_watch", res["unwatched_hint"])
+        self.assertIn("watches a job by its id", res["unwatched_hint"])
 
     def test_a_recorded_job_is_not_in_the_set(self) -> None:
         self._recorded("4100")

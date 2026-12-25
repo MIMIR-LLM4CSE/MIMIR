@@ -533,9 +533,10 @@ def covered_by(job_id: str, recorded: set[tuple[str | None, str]],
 # Private, because the sentence a caller wants is :func:`unwatched_hint`'s: with two
 # schedulers in play an id alone is ambiguous, and this text does not say which host.
 _UNWATCHED_HINT = (
-    "Nothing is watching these: they were not submitted through the cluster tools, so "
-    "no wake is owed when they end and this workspace's server does not stay alive "
-    "for them. cluster_watch(job_id) adopts one — an array's base id covers every task.")
+    "Nothing is watching these: their submission wrote no record, so no wake is owed when "
+    "they end and this workspace's server does not stay alive for them. If a tool of this "
+    "session watches a job by its id, give it each one — an array's base id covers every "
+    "task.")
 
 
 def unwatched(queued_ids, *, host: str) -> list[str]:
@@ -581,7 +582,7 @@ def unwatched_hint(by_host: dict[str, list[str]]) -> str:
         return _UNWATCHED_HINT
     named = "; ".join(f"{name_of(host)}: {', '.join(ids)}" for host, ids in live.items())
     return (_UNWATCHED_HINT + " These are on more than one scheduler — " + named
-            + " — so name it: cluster_watch(job_id, scheduler=...).")
+            + " — so name it with the id.")
 
 
 # ── A job's state, read into the run words ─────────────────────────────────────

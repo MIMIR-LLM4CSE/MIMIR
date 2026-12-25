@@ -261,7 +261,7 @@ class ChdirTests(unittest.TestCase):
         self.assertFalse(bash_command_is_readonly("cd sub && pytest t.py"))
 
     def test_substitution_is_opaque(self):
-        for cmd in ["cat $(which python)", "echo `whoami`", "cat ${HOME}/x",
+        for cmd in ["cat $(rm x)", "echo `whoami`", "cat ${HOME}/x",
                     "diff <(ls) <(ls)"]:
             self.assertIsNone(classify_bash_command(cmd), cmd)
 
@@ -417,7 +417,7 @@ class TexTests(unittest.TestCase):
         self.assertEqual(classify_bash_command("pdflatex main.tex")[0].head, "pdflatex")
 
     def test_empty_and_malformed(self):
-        for cmd in ["", "   ", "&& ls", "cat $(cat f)", None]:
+        for cmd in ["", "   ", "&& ls", "cat $(cat f", None]:
             self.assertIsNone(classify_bash_command(cmd), repr(cmd))
 
 

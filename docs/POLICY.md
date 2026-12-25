@@ -1124,8 +1124,9 @@ a path — a `grep` pattern, a `sed` script — nor for flags like `-I/usr/inclu
 built from a shell **expansion** raises no prompt either, because the guard refuses it
 outright: expansion happens in the child shell, so the path checked would not be the path
 read. The gate still parses *around* a bare `$VAR`, since a command mixing
-`gcc -I$CUDA_HOME/include` with a genuine outside operand must reach the user. Command
-substitution stays opaque on both sides, because it runs code.
+`gcc -I$CUDA_HOME/include` with a genuine outside operand must reach the user. What a
+`$(…)` reads is asked about like any operand (`echo $(cat /etc/x)`): its commands are in
+the parsed list, and one that does more than read is refused by both sides.
 
 `git config --global` and `--system` write a file no argument names, outside any workspace,
 so the extraction names it (`operands.shared_git_config_written`) and it asks like any
@@ -1386,7 +1387,7 @@ so it holds whichever front-end gave it.
 
 **A read-only shell command is waived in every mode, so read-only has to be proved.**
 `bash_command_is_readonly` places a command by its head, and a reading head stays
-read-only only with arguments that keep it so (`bash_classify._readonly_arguments`): a
+read-only only with arguments that keep it so (`shared/shell/effects.py`, which the parser uses too for what may stand in `$(…)`): a
 `sed` whose every script only prints, parsed command by command as GNU sed reads it (no
 `e`, `w`, `W`, `r`, `R`, `v`, no `s///e` or `s///w`, no `-f`); a `git` reading subcommand
 without `-c`, `--config-env`, `--exec-path`, `--git-dir`, `--work-tree`, `--output`, `-O`,

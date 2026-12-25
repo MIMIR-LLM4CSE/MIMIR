@@ -149,6 +149,7 @@ def tee_command(command: str, log_path: str) -> str | None:
         segments = parse_segments(command)
     except ShellParseError:
         return None  # a command the parser refuses never reaches a shell anyway
+    segments = [seg for seg in segments if seg.in_chain]
     offsets = unquoted_pipe_offsets(command)
 
     seen = 0

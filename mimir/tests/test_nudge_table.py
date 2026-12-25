@@ -136,15 +136,15 @@ class UnwatchedRunNudgeTest(unittest.TestCase):
     def test_ask_mode_has_no_runs_to_hand_over(self):
         self.assertFalse(self._fires(self._context(), mode="ask"))
 
-    def test_the_message_names_the_ids_and_both_handles(self):
+    def test_the_message_names_the_ids_and_no_tool(self):
         from mimir.client.guardrails.nudges.messages import unwatched_run_nudge_message
         text = unwatched_run_nudge_message(
             build_execution_context(unwatched_runs={"4100", "4101"}))
         self.assertIn("4100", text)
         self.assertIn("4101", text)
-        # Both kinds, because the set is kind-agnostic by construction.
-        self.assertIn("cluster_watch", text)
-        self.assertIn("bash_watch", text)
+        # What adopts them depends on the session's servers: a condition, never a name.
+        self.assertIn("If a tool of this session watches a job", text)
+        self.assertNotIn("cluster_watch", text)
         # And the way out, so a job that is deliberately somebody else's is not adopted
         # to silence a reminder.
         self.assertIn("not yours to follow", text)

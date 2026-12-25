@@ -864,7 +864,7 @@ class LearnedSchedulersTests(unittest.TestCase):
                            queued=["4100", "4101_1", "4101_2"])
         # By array, because adoption is by array: two task rows are one descriptor.
         self.assertEqual(result["unwatched"], ["4100", "4101"])
-        self.assertIn("cluster_watch", result["unwatched_hint"])
+        self.assertIn("watches a job by its id", result["unwatched_hint"])
 
     def test_a_remote_queue_read_answers_with_it_too(self):
         result = self._ran(["ssh", "host-a", "squeue -u me"], queued=["99"])

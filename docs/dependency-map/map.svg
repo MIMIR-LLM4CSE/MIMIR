@@ -220,7 +220,7 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fi
 <path class="edge" d="M595,638 C595,696 275,696 275,754" stroke-width="2"><title>client.tools → shared.capabilities · 1 import(s)</title></path>
 <path class="edge deferred" d="M595,638 C595,784 250,784 250,930" stroke-width="2"><title>client.tools → shared.cluster · 1 import(s)</title></path>
 <path class="edge" d="M595,638 C595,696 808,696 808,754" stroke-width="2"><title>client.tools → shared.jobs · 1 import(s)</title></path>
-<path class="edge" d="M595,638 C595,784 599,784 599,930" stroke-width="3.3"><title>client.tools → shared.shell · 4 import(s)</title></path>
+<path class="edge" d="M595,638 C595,784 599,784 599,930" stroke-width="3.6"><title>client.tools → shared.shell · 5 import(s)</title></path>
 <path class="edge" d="M246.5,98 C246.5,139 562,139 562,180" stroke-width="2.6"><title>client.ui.cli → client.agent_core · 2 import(s)</title></path>
 <path class="edge" d="M246.5,98 C246.5,382 518.5,382 518.5,666" stroke-width="2.6"><title>client.ui.cli → client.config · 2 import(s)</title></path>
 <path class="edge" d="M246.5,98 C246.5,328 562,328 562,558" stroke-width="2.6"><title>client.ui.cli → client.context · 2 import(s)</title></path>

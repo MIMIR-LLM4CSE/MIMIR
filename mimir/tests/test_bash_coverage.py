@@ -156,7 +156,7 @@ _CREDITING_CORPUS: list[tuple[str, dict]] = [
 # opaque; `bash -c 'pytest tests/'` left it because the server refuses it outright, so
 # there is no result to credit.
 _KNOWN_UNCREDITED: list[tuple[str, str]] = [
-    ("cat $(ls *.py | head -1)", "command substitution runs code, under a `cat` head"),
+    ("cat `ls *.py | head -1`", "backticks run a command the parser does not read"),
 ]
 
 

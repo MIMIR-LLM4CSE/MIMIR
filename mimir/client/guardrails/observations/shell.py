@@ -298,6 +298,8 @@ def command(call: Call) -> None:
         return call.agent.normalize_workspace_path(based)
 
     for seg in segments:
+        if seg.substituted:
+            continue  # what it read went to a command, not to the model
         kind, operands = seg.kind, seg.operands
         if kind == Kind.CHDIR:
             new_dir = operands[0] if operands else ""

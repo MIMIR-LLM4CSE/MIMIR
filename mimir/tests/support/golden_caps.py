@@ -160,7 +160,6 @@ PATH_ARGS_BY_TOOL = {
 }
 
 FALLBACK_TOOLS = {
-    "bash_run": ("read_file_lines",),
     "write_file": ("replace_in_file", "read_file_lines"),
     "delete_file": ("read_file_lines",),
 }

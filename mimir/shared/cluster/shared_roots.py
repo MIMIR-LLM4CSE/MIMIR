@@ -239,8 +239,8 @@ def paths_seen(host_name: str, partition: str = "") -> dict[str, dict[str, str]]
 
 _REMEDY = ("The work is still possible: put what the job writes where the nodes see it. "
            "A bench: bench_setup(name=..., store_dir='<a directory the nodes write to>') "
-           "moves it there. A batch job: cluster_submit(work_dir=...) puts its log and work "
-           "there; cluster_probe_node(log_dir=...) the probe's. A workspace the nodes do not "
+           "moves it there. A batch job: give a directory there as its work_dir, "
+           "where its log and work go; a node probe, as its log_dir. A workspace the nodes do not "
            "see: copy the project where they do ($WORK, $SCRATCH or the site's names for "
            "them) and work in the copy; a bench set up there runs there from this session. "
            "load_skill('run-on-cluster') says how, under \"When the compute nodes do not "

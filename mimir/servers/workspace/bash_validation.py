@@ -79,15 +79,19 @@ _MODULE_ARG_RE = re.compile(
 _PARSE_HINTS = {
     "empty": "Provide at least one command.",
     "separator": "Check for a leading or doubled ';', '&&', '||' or '|'.",
-    "substitution": "Remove $(...), backticks, ${...}, or process substitution. "
-                    "Double quotes do not protect them. To run a script that "
-                    "contains them, write it to a file with the file-write tool "
-                    "and run that file.",
+    "substitution": "$(...) may hold commands that only read ('make -j$(nproc)', "
+                    "'n=$(wc -l < f)'), and stand anywhere but as a path or a command "
+                    "name. Backticks, ${...}, $((...)) and <(...) are not read here, "
+                    "double-quoted or not: run the inner command first, then write its "
+                    "result out.",
+    "name": "Write the program's name or path out.",
+    "comment": "Drop the comment, or its quotes and backslashes.",
+    "quoting": "Close every quote. Write a quote inside a string as \"it's\", not $'it\\'s'.",
     "operator": "Chaining (';', '&&', '||', '|') and redirection ('> out.txt', "
                 "'2>&1') are allowed; backgrounding ('&') and subshells are not.",
     "heredoc": "A heredoc body is not a command this can validate. Pass the text as "
-               "a quoted argument, or write it with the file-write tool, then "
-               "redirect from it ('< input.txt').",
+               "a quoted argument, or put it in a file, then redirect from it "
+               "('< input.txt').",
     "redirect": "Give the redirection a target file ('> out.txt') or an fd "
                 "('2>&1').",
     "brace": "Write each word out ('cp a.txt b.txt dest/'), or quote the braces when "
@@ -146,8 +150,8 @@ _DENIAL_HINTS = {
     "compound": (
         "'{name}' opens one of the shell's compound commands, whose body this validator "
         "would read as commands headed by keywords. Write the steps as a chain instead "
-        "('make && ./run || echo failed', one command per segment), or put a loop in a "
-        "script file written with the file-write tool and run that file by path."
+        "('make && ./run || echo failed', one command per segment); 'find … -exec' and "
+        "'xargs' go over many files."
     ),
     "destructive": (
         "'{name}' destroys data outside anything this session can review or undo. "
@@ -156,11 +160,11 @@ _DENIAL_HINTS = {
         "checked."
     ),
     "cluster": (
-        "'{name}' submits or cancels a cluster job, which goes through the cluster tools "
-        "instead: submitting returns a job handle this session tracks, resuming on its "
-        "own when the job ends, and cancelling takes one job of yours at a time. "
-        "'squeue'/'sinfo'/'sacct' and 'bjobs'/'bqueues'/'bhosts' are available here for "
-        "inspection. The same tools submit to LSF, with bsub."
+        "'{name}' submits or cancels cluster jobs, which this shell does not do: nothing "
+        "would track what it submits. If a tool of this session does it, call that tool "
+        "(it is not a shell command). Otherwise do not look for another way: tell the user "
+        "what there is to submit or cancel, and leave it to them. 'squeue'/'sinfo'/'sacct' "
+        "and 'bjobs'/'bqueues'/'bhosts' are available here for inspection."
     ),
 }
 

@@ -345,8 +345,10 @@ class BashCommandObservationTests(unittest.TestCase):
         self.assertNotIn("a.py", ec.discovery.read_files)
 
     def test_opaque_command_is_noop(self):
-        ec = self._run("cat $(which python)")  # substitution → unclassifiable
-        self.assertEqual(len(ec.discovery.read_files), 0)
+        # Backticks are not read; a file a $(…) names, or reads for a command, is not one
+        # the model read.
+        for command in ("cat `which python`", "cat $(which python)", "echo $(cat a.py)"):
+            self.assertEqual(len(self._run(command).discovery.read_files), 0, command)
 
     def test_read_search_leaves_discover_state(self):
         ec = self._run("grep foo bar.py")
@@ -832,8 +834,7 @@ class RunLedgerKeyTests(unittest.TestCase):
         )
 
     def test_an_unreadable_command_still_keys_on_its_own_text(self):
-        # Command substitution runs code, so it stays opaque either way: nothing about
-        # it is known well enough to call two of them the same run.
+        # What the substitution prints is unknown, so the text itself is the run's name.
         opaque = 'python3 $(ls tests/test_*.py)'
         self.assertEqual(run_ledger_key(opaque), opaque)
 

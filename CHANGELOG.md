@@ -20,10 +20,30 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   directory and leaves the agent connected to be graded, and the engine takes the tasks of
   another package by the fields they share with `BenchTask`. A task may carry the project's
   `notes`.
+- **The shell takes `$(…)` when what it holds only reads**: `make -j$(nproc)`,
+  `n=$(wc -l < f)`. Its commands go through the same checks as any other. It cannot make a
+  path or a command name, and "always" on such a command covers that command alone.
 
 ### Changed
 - **The trials of a run's benches are in every report** (`trials`), and their records go with
   the run's workspace, whatever the benchmark.
+- **`nproc`, `uname`, `date`, `hostname`, `id`, `whoami`, `arch` and `seq` ask nothing** where
+  they only print.
+- **A command name built from an expansion is refused** (`$CMD x`): the name checked was not
+  the one that ran.
+
+### Fixed
+- **A refused command sends to no tool that may be absent.** `sbatch` sent to the cluster tools
+  even with their server off, absent or replaced by another; it now says to use a tool of the
+  session if one submits jobs, and to leave it to the user otherwise. No refusal suggests a
+  script to get round it any more. The reminders about unwatched jobs and the
+  bench's messages about compute nodes follow the same rule.
+- **Some commands ran unasked, or past the list of refused ones**, because bash read them
+  otherwise than MIMIR: a comment holding a quote or ending with a backslash, a separator glued
+  to a redirection (`;>`), `\'` inside `$'…'`, an assignment before the name
+  (`A=1 bash -c …`), an `export` of a variable that loads code before a read, `uniq IN OUT`.
+- **The paths of a `find -exec` are checked in the directory it runs in**, not in the one a later
+  `cd` goes to.
 
 ### Removed
 - **MIMIR ships no benchmark any more.** The scientific and optimisation tasks, the SWE-bench and
