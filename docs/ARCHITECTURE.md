@@ -212,16 +212,9 @@ Beside the client and the servers, two packages drive the agent without a person
   passes emit.
 - `mimir/evals` repeats a benchmark under prose variants (`prompt/variants`: the prompt's
   sections and the constant messages, reworded by id) and compares the reports with
-  intervals, so a wording is changed on a measured gap. The adapters sit in
-  `evals/benchmarks`: `scientific`, local tasks of MIMIR's own on keeping an invariant,
-  respecting a tolerance, keeping only what a bench accepted and claiming no more than was
-  measured, each scorer itself tested; `optimisation`, codes to make faster, two of them
-  traps, whose one judge builds and times again outside MIMIR what the agent left, a gain that
-  is not there failing as such, and counts how the benches' trials were spent (`left_benches`); `swebench` (a `BatchAdapter`: the diff, graded by SWE-bench's harness in Docker)
-  and `scicode` (each sub-step against SciCode's expected values), published benchmarks
-  whose rows `_hub` loads from Hugging Face. `evals/meter` relays the calls to the served models and
-  records each by the run that made it; `evals/baselines` runs other agents on the same
-  tasks as further conditions of the loop, measured by it. `evals/same_code` tries a bench's best
+  intervals, so a wording is changed on a measured gap. It takes any adapter and ships none:
+  the tasks, and the comparison with other agents, are a project apart that runs an
+  installed MIMIR through `runner.live_run`. `evals/same_code` tries a bench's best
   against itself, any trial kept being noise.
 
 Both use the client's public names only; nothing in the client or the servers imports them.

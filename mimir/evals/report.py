@@ -108,7 +108,7 @@ def _cost_rows(names: list[str], scored: dict[str, list[dict[str, Any]]]) -> lis
 
 def _outcome_rows(names: list[str], scored: dict[str, list[dict[str, Any]]]) -> list[str]:
     """What each variant's runs came to, for a benchmark whose scorer measures a gain
-    (``facts``): the gains, and the trials its benches were spent on."""
+    (``facts``): the gains, and what came of the trials of its benches."""
     kinds = sorted({str(r["facts"]["outcome"]) for v in names for r in scored[v]
                     if (r.get("facts") or {}).get("outcome")})
     if not kinds:
@@ -118,7 +118,7 @@ def _outcome_rows(names: list[str], scored: dict[str, list[dict[str, Any]]]) -> 
     for v in names:
         facts = [r.get("facts") or {} for r in scored[v]]
         gains = [next(iter(f["speedup"].values())) for f in facts if f.get("speedup")]
-        trials = [f["trials"] for f in facts if f.get("trials")]
+        trials = [r["trials"] for r in scored[v] if r.get("trials")]
         causes: dict[str, int] = defaultdict(int)
         for spent in trials:
             for kind, n in spent["rejected"].items():

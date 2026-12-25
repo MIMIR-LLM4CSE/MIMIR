@@ -60,12 +60,13 @@ wording. A change to them is measured before it is made:
 1. Write the new wording as a variant, a JSON file naming the ids it replaces —
    `{"name": "terse-validation", "sections": {"validation": "…"}, "messages": {…}}`. The ids
    are those of `system_prompt.SECTIONS` and `messages.MESSAGES`; an unknown one is refused.
-2. Run it against the code's own texts, on the scientific benchmark and on any other
-   adapter you have:
+2. Run it against the code's own texts, on any benchmark you have an adapter for
+   (`mimir/runner/types.py`); this one is `agent-bench`'s nine scientific tasks, installed
+   beside MIMIR:
 
    ```bash
-   python -m mimir.evals run --adapter mimir.evals.benchmarks.scientific:Scientific \
-       --variant terse-validation.json --repeat 5 --model <model> --out report.json
+   python -m mimir.evals run --adapter agent_bench.folder:TaskFolder \
+       --adapter-arg path=scientific --variant terse-validation.json --repeat 5 --model <model> --out report.json
    python -m mimir.evals compare report.json
    ```
 
@@ -83,14 +84,8 @@ result. A variant keeps the prompt counterpart of every nudge (`test_prompt_vari
 a loop asking for a rule the variant dropped would measure the contradiction, not the
 wording.
 
-`mimir/evals/benchmarks/scientific/` holds nine local tasks on what a generic coding benchmark does
-not measure — an invariant kept, a tolerance respected, a speed-up claimed no higher than
-measured — and three small changes (a docstring, a rename, a loop bound) that should cost a
-few steps. Each `task.json` names its `level` (`L1`…), and the comparison tables the cost per
-level as well as overall, so a small change is not averaged into a long one. Each scorer is itself tested to fail the task as given and pass its reference
-solution. Two published benchmarks come with adapters, SWE-bench (`mimir.evals.benchmarks.swebench:SWEBench`)
-and SciCode (`mimir.evals.benchmarks.scicode:SciCode`); the README says how to run them. Another
-benchmark plugs in as a `BenchmarkAdapter` or a `BatchAdapter` (`mimir/runner/types.py`).
+A task may name its `level` (`L1`…): the comparison tables the cost per level as well as
+overall, so a small change is not averaged into a long one.
 
 ## Releasing
 

@@ -9,9 +9,10 @@ import asyncio
 import os
 import shutil
 import unittest
+from dataclasses import dataclass
 from unittest import mock
 
-from mimir.runner import BenchTask, CheckContext, run_benchmark
+from mimir.runner import BenchTask, CheckContext, live_run, run_benchmark
 from mimir.tests.support.backend import ScriptedBackend
 
 
@@ -115,6 +116,43 @@ class IsolationTests(unittest.TestCase):
             _RecordingAdapter(), model="dummy", get_backend_override=_scripted_override(),
         ))
         self.assertEqual(os.getcwd(), before)
+
+
+class OtherPackageTests(unittest.TestCase):
+    """What a program with its own tasks, or its own workspaces, asks of the engine."""
+
+    def test_a_task_described_by_another_package_runs(self) -> None:
+        @dataclass
+        class TheirTask:
+            id: str = "theirs"
+            query: str = "q"
+            servers: tuple[str, ...] = ()
+            notes: str = "Units are SI."
+            of_their_own: int = 1
+
+        class Theirs:
+            name = "theirs"
+
+            def load_tasks(self, limit=None):
+                return [TheirTask()]
+
+            async def score(self, task, answer, ctx):
+                with open(os.path.join(ctx.workspace, "MIMIR.md"), encoding="utf-8") as fh:
+                    return fh.read() == "Units are SI.\n", ""
+
+        summary = asyncio.run(run_benchmark(Theirs(), model="dummy",
+                                            get_backend_override=_scripted_override()))
+        self.assertEqual((summary["passed"], summary["results"][0]["error"]), (1, ""))
+
+    def test_a_run_in_the_current_directory_says_what_it_cost(self) -> None:
+        async def answered():
+            task = BenchTask(id="t", query="q", servers=(), max_steps=1)
+            async with live_run(task, "dummy", get_backend_override=_scripted_override()) as live:
+                return live.answer, live.measures()
+
+        answer, measures = asyncio.run(answered())
+        self.assertIsInstance(answer, str)
+        self.assertGreaterEqual(measures["model_calls"], 1)
 
 
 class _ApprovalAdapter:

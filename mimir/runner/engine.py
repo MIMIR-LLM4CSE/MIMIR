@@ -16,6 +16,8 @@ import shutil
 import tempfile
 import time
 import traceback
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from mimir.client.extensions import all_servers
@@ -25,8 +27,10 @@ from mimir.client.config import prompt_variants
 from mimir.client.core.ports import AgentHost
 from mimir.client.guardrails.workflow import is_incomplete_answer
 from mimir.client.llm.base import CALL_USAGE_KEYS, call_purpose
+from mimir.shared.paths.extensions import MIMIR_MD_FILENAME
 from mimir.shared.paths.state import site_scratch
 
+from .left_benches import put_away, spent
 from .types import BatchAdapter, BenchmarkAdapter, BenchTask, CheckContext, RunResult
 
 
@@ -107,35 +111,34 @@ async def _run_within(agent: MimirAgent, run: Any, limit: float | None) -> tuple
     return "", True
 
 
-async def run_one(
-    task: BenchTask,
-    adapter: BenchmarkAdapter | BatchAdapter,
-    model: str,
-    get_backend_override: Any | None = None,
-    enforcement: str | None = None,
-    keep_workspace: bool = False,
-) -> RunResult:
-    """Run *task* through a fresh agent and score it with *adapter*; the workspace and the
-    agent's scratchpad, its own, go once graded unless *keep_workspace*."""
-    # Skip before spending an agent run when a required toolchain is absent.
-    missing = missing_requirements(task)
-    if missing:
-        return RunResult(task.id, False, f"skipped: missing {', '.join(missing)}", skipped=True)
+@dataclass
+class LiveRun:
+    """A run answered, its agent still connected: what a scorer is shown."""
 
-    workspace = tempfile.mkdtemp(prefix=f"bench_{task.id}_")
+    agent: MimirAgent
+    answer: str
+    timed_out: bool
+    measures: Callable[[], dict[str, Any]]
+
+
+def _lay_out(task: BenchTask, workspace: str) -> None:
+    """Put in *workspace* what *task* starts with, the project's notes included."""
     if task.setup is not None:
         task.setup(workspace)
-    # The agent publishes its scratchpad in the environment: unset, the next task's agent
-    # would work in this one's.
-    outer_scratch = os.environ.get("MIMIR_SCRATCH_DIR")
-    scratch_root = outer_scratch or site_scratch()[0]
-    os.makedirs(scratch_root, exist_ok=True)
-    scratch = tempfile.mkdtemp(prefix=f"scratch_{task.id}_", dir=scratch_root)
-    os.environ["MIMIR_SCRATCH_DIR"] = scratch
-    events: list[dict] = []
-    orig_cwd = os.getcwd()
-    os.chdir(workspace)  # MCP file/search servers root at the cwd they're spawned in
+    if task.notes:
+        with open(os.path.join(workspace, MIMIR_MD_FILENAME), "w", encoding="utf-8") as fh:
+            fh.write(task.notes.rstrip() + "\n")
 
+
+@contextlib.asynccontextmanager
+async def live_run(task: BenchTask, model: str, *, get_backend_override: Any | None = None,
+                   enforcement: str | None = None, skills_dir: str | None = None,
+                   cost: dict[str, Any] | None = None) -> AsyncIterator[LiveRun]:
+    """A fresh agent's run of *task* in the current directory, connected for the block.
+
+    *skills_dir* replaces the skills it has; *cost* is given what the run cost when it
+    fails, there being no :class:`LiveRun` to ask."""
+    events: list[dict] = []
     # The backend every call takes — the live one, or a scripted one (model-free CI mode) —
     # counted on the way through: the loop's (streaming) and the compaction's (agent_core).
     from unittest.mock import patch
@@ -154,6 +157,8 @@ async def run_one(
         # Override the model-profile default so a whole run can be graded at one
         # nudge level (strict/light/off) regardless of which model is served.
         agent.apply_setting("enforcement", enforcement)
+    if skills_dir is not None:
+        agent.load_skills(skills_dir)
     try:
         with backend_patch:
             refusing = _install_approver(agent, task.approval)
@@ -173,16 +178,58 @@ async def run_one(
                 event_callback=events.append,
             ), task.timeout_secs)
             answered = time.monotonic()
-            return await graded_result(
-                adapter, task, answer, CheckContext(workspace=workspace, agent=agent),
-                lambda: _measures(events, counter, started, answered, refusing),
-                timed_out=timed_out, incomplete=is_incomplete_answer(answer))
+            yield LiveRun(agent, answer, timed_out,
+                          lambda: _measures(events, counter, started, answered, refusing))
     except Exception:
-        return RunResult(task.id, False, "run crashed", error=traceback.format_exc(),
-                         **_measures(events, counter, started, answered, refusing))
+        if cost is not None:
+            cost.update(_measures(events, counter, started, answered, refusing))
+        raise
     finally:
         with contextlib.suppress(Exception):
             await agent.cleanup()
+
+
+async def run_one(
+    task: BenchTask,
+    adapter: BenchmarkAdapter | BatchAdapter,
+    model: str,
+    get_backend_override: Any | None = None,
+    enforcement: str | None = None,
+    keep_workspace: bool = False,
+) -> RunResult:
+    """Run *task* through a fresh agent and score it with *adapter*; the workspace and the
+    agent's scratchpad, its own, go once graded unless *keep_workspace*."""
+    task = BenchTask.of(task)
+    # Skip before spending an agent run when a required toolchain is absent.
+    missing = missing_requirements(task)
+    if missing:
+        return RunResult(task.id, False, f"skipped: missing {', '.join(missing)}", skipped=True)
+
+    workspace = tempfile.mkdtemp(prefix=f"bench_{task.id}_")
+    _lay_out(task, workspace)
+    # The agent publishes its scratchpad in the environment: unset, the next task's agent
+    # would work in this one's.
+    outer_scratch = os.environ.get("MIMIR_SCRATCH_DIR")
+    scratch_root = outer_scratch or site_scratch()[0]
+    os.makedirs(scratch_root, exist_ok=True)
+    scratch = tempfile.mkdtemp(prefix=f"scratch_{task.id}_", dir=scratch_root)
+    os.environ["MIMIR_SCRATCH_DIR"] = scratch
+    orig_cwd = os.getcwd()
+    os.chdir(workspace)  # MCP file/search servers root at the cwd they're spawned in
+    cost: dict[str, Any] = {}
+    try:
+        async with live_run(task, model, get_backend_override=get_backend_override,
+                            enforcement=enforcement, cost=cost) as live:
+            result = await _graded(
+                adapter, task, live.answer, CheckContext(workspace=workspace, agent=live.agent),
+                live.measures, timed_out=live.timed_out, incomplete=is_incomplete_answer(live.answer))
+    except Exception:
+        return RunResult(task.id, False, "run crashed", error=traceback.format_exc(), **cost)
+    else:
+        result.trials = spent(workspace)
+        return result
+    finally:
+        put_away(workspace)
         os.chdir(orig_cwd)
         if outer_scratch is None:
             os.environ.pop("MIMIR_SCRATCH_DIR", None)
@@ -199,7 +246,7 @@ def missing_requirements(task: BenchTask) -> list[str]:
     return missing + [m for m in task.modules if importlib.util.find_spec(m) is None]
 
 
-async def graded_result(adapter: BenchmarkAdapter | BatchAdapter, task: BenchTask,
+async def _graded(adapter: BenchmarkAdapter | BatchAdapter, task: BenchTask,
                         answer: str, ctx: CheckContext, measures: Callable[[], dict[str, Any]],
                         **fields: Any) -> RunResult:
     """*task*'s run, scored by *adapter* — or collected, pending, for a ``BatchAdapter`` —

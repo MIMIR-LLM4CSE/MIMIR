@@ -2372,14 +2372,19 @@ workspace, and `BenchmarkAdapter.score(task, answer, ctx)` grades the run by ins
 integration**; only the integration knows both.
 
 - `types.py` — `BenchTask` (`id`, `query`, `mode`, `max_steps`, `servers`, `setup`,
-  `requires`, `meta`), `CheckContext` (workspace + live agent), and the `BenchmarkAdapter`
-  protocol (`name`, `load_tasks(limit)`, async `score(...)`).
+  `requires`, `notes`, `meta`), `CheckContext` (workspace + live agent), and the `BenchmarkAdapter`
+  protocol (`name`, `load_tasks(limit)`, async `score(...)`). `BenchTask.of(task)` reads
+  another package's task by the fields the two share.
+- `live_run(task, model)` — one run in the current directory, its agent connected for the
+  block: for a program that lays out the workspace and grades it itself.
 - `run_one(...)` — skips up front if any `task.requires` executable is missing; else creates
   a temp workspace, runs `setup`, `chdir`s into it (the file and search servers root at the
   cwd at spawn), and spins up a **fresh** `MimirAgent` so carry context, tool cache and
   history never leak between tasks. An `enforcement` argument overrides the model-profile
   default so a whole run is graded at one fixed nudge level. A per-task crash is recorded as
-  a failed result with its traceback rather than aborting the suite.
+  a failed result with its traceback rather than aborting the suite. The benches the agent
+  leaves are counted (`left_benches.spent`, in `RunResult.trials`) and put away with the
+  workspace, so that the next run of the task does not find them.
 - `run_benchmark(...)` — sets the backend, clears the factory singleton, runs every task,
   and builds the JSON summary. `pass_rate` is over **non-skipped** tasks.
   `get_backend_override` injects a backend factory for a model-free CI mode.
@@ -2436,6 +2441,7 @@ installed.
 | `test_nudge_table.py` | the verification set is disjoint from the guidance set |
 | `test_env_resolution.py` | the mid-loop cascade fires at the failing call, shares the row's budget, respects enforcement — and a successful execution retracts `unresolved_modules` |
 | `test_internal_model_calls.py` | the two calls MIMIR makes on its own behalf go through the configured backend, supply a token sink, and degrade quietly |
+| `test_left_benches.py` | how a run spent the trials of its benches, and their records put away with its workspace |
 | `test_runner.py` | the headless engine model-free: report shape, the auto-approve hook, per-task isolation, and the skip path |
 | `test_builtin_check.py` | the in-process floor, run over every file this repository tracks |
 

@@ -15,6 +15,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Another program can drive a run**: `mimir.runner.live_run` runs one task in the current
+  directory and leaves the agent connected to be graded, and the engine takes the tasks of
+  another package by the fields they share with `BenchTask`. A task may carry the project's
+  `notes`.
+
+### Changed
+- **The trials of a run's benches are in every report** (`trials`), and their records go with
+  the run's workspace, whatever the benchmark.
+
+### Removed
+- **MIMIR ships no benchmark any more.** The scientific and optimisation tasks, the SWE-bench and
+  SciCode adapters, the meter and the comparison with other agents (`--agent`, `--meter`, the
+  `bench` extra) are a project of their own, `agent-bench`. `python -m mimir.evals run` and
+  `compare` take its adapters, or any other.
+
 ## [2.3.0] — 2026-12-23
 
 ### Added

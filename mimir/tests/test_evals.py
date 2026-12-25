@@ -74,8 +74,7 @@ def _args(out: str, **kw) -> argparse.Namespace:
     return argparse.Namespace(**{"adapter": "mimir.tests.test_evals:TwoTasks", "adapter_arg": [],
                                  "variant": [], "repeat": 1, "limit": None, "model": "dummy",
                                  "backend": "vllm", "enforcement": None, "out": out,
-                                 "resume": False, "keep_workspaces": False, "agent": [],
-                                 "meter": None, "meter_log": None, **kw})
+                                 "resume": False, "keep_workspaces": False, **kw})
 
 
 def _scripted():
@@ -220,6 +219,16 @@ class CompareTests(unittest.TestCase):
         self.assertIn("## Cost per run", table)
         self.assertIn("| code | 4.0 | 1.0 | 1000.0 | 50.0 | 75 % | 600.0 | 12.0 | 1.0 | 1.0 |",
                       table)
+
+    def test_the_gains_and_the_trials_are_tabled_by_variant(self) -> None:
+        trials = {"trials": 5, "kept": 1, "rejected": {"check_failed": 3, "regressed": 1}, "swept": 3}
+        runs = [{**_runs("code", 1, 1)[0], "trials": trials,
+                 "facts": {"outcome": "gained", "speedup": {"given": 4.0, "held out": 5.0}}},
+                {**_runs("terse", 0, 1)[0], "facts": {"outcome": "false_gain"}}]
+        table = compare(runs)
+        self.assertIn("| code | 0 | 1 | 4.00x | 5 | 1 | 3 | check_failed 3, regressed 1 |", table)
+        self.assertIn("| terse | 1 | 0 | — | — | — | — | — |", table)
+        self.assertNotIn("## Outcomes", compare(_runs("code", 1, 1)))
 
     def test_skipped_runs_are_not_counted(self) -> None:
         runs = _runs("code", 1, 2) + [{**_runs("code", 0, 1)[0], "skipped": True}]

@@ -44,8 +44,18 @@ class BenchTask:
     # The difficulty tier the benchmark files it under ("L1", "L2", …; "" for none): the
     # report reads the cost per tier, so a small change is not averaged into a long one.
     level: str = ""
+    # What the project's notes say, put in the workspace as its ``MIMIR.md``.
+    notes: str = ""
     # Free-form per-task data the adapter's scorer may need (e.g. expected patch).
     meta: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def of(cls, task: Any) -> BenchTask:
+        """*task* as this engine's own: a benchmark written for another one describes its
+        tasks by the fields the two share, the others keeping their defaults."""
+        if isinstance(task, cls):
+            return task
+        return cls(**{f.name: getattr(task, f.name) for f in fields(cls) if hasattr(task, f.name)})
 
 
 @dataclass
@@ -76,7 +86,6 @@ class RunResult:
     peak_prompt_tokens: int | None = None
     context_events: dict[str, int] = field(default_factory=dict)   # compact, trim, backstop…
     refused: list[dict[str, Any]] = field(default_factory=list)    # requests denied ("refuse")
-    run_tag: str = ""         # the key the run called the models with, as the meter logs it
     nudges: dict[str, int] = field(default_factory=dict)   # reminders that reached the model
     incomplete: bool = False  # the answer itself reports the task unfinished
     elapsed_secs: float = 0.0  # the run and its grade
@@ -85,7 +94,7 @@ class RunResult:
     timed_out: bool = False   # stopped at the task's timeout_secs, graded as it stood
     pending: bool = False     # collected, awaiting a BatchAdapter's grade
     artifact: dict[str, Any] = field(default_factory=dict)   # what collect() kept
-
+    trials: dict[str, Any] = field(default_factory=dict)     # how its benches spent theirs
     facts: dict[str, Any] = field(default_factory=dict)      # what the scorer measured of the run
 
     def as_dict(self) -> dict[str, Any]:

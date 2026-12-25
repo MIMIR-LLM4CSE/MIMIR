@@ -582,44 +582,20 @@ A benchmark whose grader runs once over every answer (SWE-bench's harness) is a
 before it goes, and `grade(runs, label)` returns a verdict per task for the whole batch. A
 task's `timeout_secs` stops its run as Stop does and grades the workspace as it stands.
 
-Two published benchmarks come with adapters, run through `python -m mimir.evals` (each
-`--adapter-arg KEY=VALUE` is a keyword argument of the adapter; `--resume` carries on an
-interrupted report; `pip install -e ".[bench]"` brings their dependencies):
+`python -m mimir.evals run` takes any adapter by its `module:Class`, each `--adapter-arg
+KEY=VALUE` a keyword argument of its constructor; `--resume` carries on an interrupted
+report, and `compare` tables the variants of one or several:
 
 ```bash
-# SWE-bench: dataset=lite|verified|full, instances=<id>,<id>, timeout_secs, hints=true
-python -m mimir.evals run --adapter mimir.evals.benchmarks.swebench:SWEBench \
-    --adapter-arg dataset=verified --repeat 1 --model <model> --out swe.json
-# SciCode: data_dir holds test_data.h5 and SciCode's eval/data/*.txt; background=true
-python -m mimir.evals run --adapter mimir.evals.benchmarks.scicode:SciCode \
-    --adapter-arg data_dir=~/SciCode/eval/data --repeat 1 --model <model> --out scicode.json
+python -m mimir.evals run --adapter my_package:MyAdapter --repeat 3 --model <model> --out run.json
+python -m mimir.evals compare run.json
 ```
 
-SWE-bench's workspace holds the repository at its base commit alone (no later commit is
-among its objects); the diff is graded by SWE-bench's own harness, which needs Docker the
-user can reach. Without it the runs are recorded as skipped, the predictions kept under
-`~/.cache/mimir/bench/swebench/runs/<label>/` with the command that grades them. The agent
-does not get the repository's test environment. SciCode's `test_data.h5` is downloaded as
-SciCode's README says; a problem passes when every tested sub-step does, and the detail
-gives the sub-steps passed.
-
-Two benchmarks are MIMIR's own, local and without a download: `scientific:Scientific`
-(keeping an invariant, a tolerance, what a bench accepted) and `optimisation:Optimisation`,
-which needs a C compiler and `make`. The second gives codes to make faster, two of them
-traps (one with nothing left to gain, one whose loops may not be merged as they stand).
-Each code left is built and timed again outside MIMIR, on one core, beside the one given, on
-the size the agent knew and on one it did not. A changed answer fails, and so does a gain
-claimed and not found (`false_gain`). `compare` tables these outcomes per condition, with the
-median gain and, where a bench was used, the trials kept, the causes of those that were not and
-how many only tried other numbers in the same code (`Swept`):
-
-```bash
-python -m mimir.evals run --adapter mimir.evals.benchmarks.optimisation:Optimisation \
-    --repeat 3 --model <model> --out optimisation.json
-python -m mimir.evals compare optimisation.json
-```
-
-Run it on a machine with nothing else on it: a busy one moves both timings.
+A scorer that times what the agent left returns a fourth element, `facts`: with an `outcome`
+and a `speedup`, `compare` tables the outcomes and the median gain per variant. Where a bench
+was used, it adds the trials kept, the causes of those that were not, and how many only tried
+other numbers in the same code (`Swept`). Run such a benchmark on a machine with nothing else
+on it: a busy one moves every timing.
 
 **Measuring.** Each run records its loop steps (`model_calls`) and side calls (a compaction,
 `side_calls`), the prompt, completion and prefix-cached tokens summed over every call, the
@@ -630,23 +606,11 @@ answer (`answer_secs`). A task can hold the run to a context (`context_mode`,
 (`approval="refuse"`, read in `refused`). `python -m mimir.evals compare` tables what each
 condition cost and tests the runs two conditions share pairwise (McNemar).
 
-**Other agents on the same tasks.** `--agent mini-swe-agent|opencode|copilot` runs each as
-one more condition of the loop, at the same model and graded by the same adapter. Their
-calls, and MIMIR's, go through the meter, an OpenAI-compatible relay that records every
-completion request by the key a run is given:
-
-```bash
-python -m mimir.evals.meter serve --upstream http://vllm-host:8000 --log meter.jsonl &
-python -m mimir.evals run --adapter mimir.evals.benchmarks.scientific:Scientific \
-    --agent mini-swe-agent --agent opencode --agent copilot \
-    --meter http://127.0.0.1:8099 --meter-log meter.jsonl --model <model> --out cmp.json
-python -m mimir.evals.meter summary meter.jsonl     # the log totalled per run
-```
-
-`--upstream MODEL=URL` routes a model to its own server. Each agent runs with its
-configuration in a directory of the run's own (its XDG config, data and state); the flags
-used are those the agents document, to check against the installed versions before a
-graded run.
+**Another program's runs.** A program that lays out the workspace itself asks `live_run(task,
+model)` for the run alone, in the current directory. Its tasks need not be `BenchTask`s: the
+engine reads the fields it knows (`BenchTask.of`). MIMIR ships no benchmark: scientific
+tasks, published benchmarks and the comparison with other agents are a project apart,
+`agent-bench`, which runs an installed MIMIR as one agent among others.
 
 **The engine approves every tool without confirmation — only point it at trusted workloads in
 a sandbox.**
