@@ -15,6 +15,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.4.0] — 2026-12-25
+
 ### Added
 - **Another program can drive a run**: `mimir.runner.live_run` runs one task in the current
   directory and leaves the agent connected to be graded, and the engine takes the tasks of
